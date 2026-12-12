@@ -1,0 +1,116 @@
+{
+  "format": "foliage.scene",
+  "version": 1,
+  "name": "The island post",
+  "mode": "2d",
+  "gravity": [0, -9.81, 0],
+  "environment": {
+    "background": "#7d9db7",
+    "ambientColor": "#ffffff",
+    "ambientIntensity": 1.2,
+    "sound": {
+      "automatic": true,
+      "ambience": "breeze",
+      "ambienceVolume": 0.38
+    }
+  },
+  "layers": [
+    {
+      "id": "dawn",
+      "name": "Sunrise",
+      "parallax": [0, 0],
+      "repeat": "x"
+    },
+    {
+      "id": "clouds",
+      "name": "Cloud ribbons",
+      "parallax": [0.08, 0.04],
+      "repeat": "x",
+      "drift": [0.25, 0]
+    },
+    {
+      "id": "spires",
+      "name": "Distant cliffs",
+      "parallax": [0.21, 0.14],
+      "repeat": "x"
+    },
+    {
+      "id": "balloons",
+      "name": "Mail fleet",
+      "parallax": [0.32, 0.18],
+      "repeat": "x",
+      "drift": [0.4, 0]
+    },
+    {
+      "id": "valley",
+      "name": "Cypress forest",
+      "parallax": [0.55, 0.29],
+      "repeat": "x"
+    },
+    {
+      "id": "world",
+      "name": "The post route"
+    }
+  ],
+  "entities": [
+    {"id":"main-camera","name":"Main Camera","transform":{"position":[3,2.2,50]},"components":{"camera":{"projection":"orthographic","orthoSize":5.625,"near":0.1,"far":200,"pixelPerfect":true,"pixelsPerUnit":16},"behaviors":{"FollowCamera2D":{"target":"player","offset":[0,1.5,0],"lookAhead":2,"deadZone":1.65,"useBounds":true,"minX":-7,"maxX":94,"minY":-3.5,"maxY":14}}}},
+    {"id":"game","name":"Morning mail","transform":{"position":[0,0,0]},"components":{"behaviors":{"GameRules":{"goal":"none","title":true,"titleText":"Kitepost","subtitle":"Carry three letters across the sky.","helpText":"{move} Run   ·   {jump} Jump twice   ·   Land by each red box","winEvent":"mail-delivered","winText":"All letters delivered!","titleColor":"#ffda73","winColor":"#ffda73","useLives":"off","falls":false,"save":"on"},"PostRoute":{"letter":"letter","sails":"sails"},"UiScreen":{"file":"ui/hud.ui.json","shows":"always"}}}},
+    {"id":"sunrise","name":"Sunrise","layer":"dawn","transform":{"position":[3,2.2,-20]},"components":{"sprite":{"image":"assets/sunrise.sprite.json","lit":false},"backdrop":true}},
+    {"id":"clouds","name":"Cloud ribbons","layer":"clouds","transform":{"position":[3,2.2,-20]},"components":{"sprite":{"image":"assets/clouds.sprite.json","lit":false},"backdrop":true}},
+    {"id":"spires","name":"Rainstone cliffs","layer":"spires","transform":{"position":[3,-0.5,-20]},"components":{"sprite":{"image":"assets/spires.sprite.json","lit":false},"backdrop":true}},
+    {"id":"balloons","name":"Mail balloons","layer":"balloons","transform":{"position":[3,2.2,-20]},"components":{"sprite":{"image":"assets/balloons.sprite.json","lit":false},"backdrop":true}},
+    {"id":"valley","name":"Cypress canopy","layer":"valley","transform":{"position":[3,-5.5,-20]},"components":{"sprite":{"image":"assets/valley.sprite.json","lit":false},"backdrop":true}},
+    {"id":"island-1","name":"Sky island 1","transform":{"position":[-0.5,0,0]},"components":{"sprite":{"image":"assets/bluff-11.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[11,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-2","name":"Sky island 2","transform":{"position":[9,1,0]},"components":{"sprite":{"image":"assets/bluff-4.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[4,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-3","name":"Sky island 3","transform":{"position":[17,2,0]},"components":{"sprite":{"image":"assets/bluff-8.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[8,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-4","name":"Sky island 4","transform":{"position":[25.5,3,0]},"components":{"sprite":{"image":"assets/bluff-3.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[3,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-5","name":"Sky island 5","transform":{"position":[33,1,0]},"components":{"sprite":{"image":"assets/bluff-4.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[4,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-6","name":"Sky island 6","transform":{"position":[44,2,0]},"components":{"sprite":{"image":"assets/bluff-8.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[8,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-7","name":"Sky island 7","transform":{"position":[52.5,3.5,0]},"components":{"sprite":{"image":"assets/bluff-3.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[3,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-8","name":"Sky island 8","transform":{"position":[58.5,5.5,0]},"components":{"sprite":{"image":"assets/bluff-3.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[3,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-9","name":"Sky island 9","transform":{"position":[65.5,3.5,0]},"components":{"sprite":{"image":"assets/bluff-3.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[3,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-10","name":"Sky island 10","transform":{"position":[73.5,1,0]},"components":{"sprite":{"image":"assets/bluff-3.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[3,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"island-11","name":"Sky island 11","transform":{"position":[86.5,2,0]},"components":{"sprite":{"image":"assets/bluff-13.sprite.json","order":1,"lit":false},"collider":{"shape":"box","size":[13,2,1],"offset":[0,-1,0]},"tags":["island"]}},
+    {"id":"station","name":"Post office","transform":{"position":[-3,0,0]},"components":{"sprite":{"image":"assets/post-office.sprite.json","order":-4,"lit":false}}},
+    {"id":"station-flag","name":"Dispatch flag","transform":{"position":[-3,4.6,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-5,"lit":false,"animation":"wave"}}},
+    {"id":"tree-1","name":"Orchard tree","transform":{"position":[15,2,0]},"components":{"sprite":{"image":"assets/tangerine.sprite.json","order":-3,"lit":false}}},
+    {"id":"tree-2","name":"Tangerines","transform":{"position":[19,2,0]},"components":{"sprite":{"image":"assets/tangerine.sprite.json","order":-4,"lit":false}}},
+    {"id":"tree-3","name":"Summit tree","transform":{"position":[58.5,5.5,0]},"components":{"sprite":{"image":"assets/tangerine.sprite.json","order":-3,"lit":false}}},
+    {"id":"mill","name":"Windmill","transform":{"position":[42,2,0]},"components":{"sprite":{"image":"assets/mill.sprite.json","order":-4,"lit":false}}},
+    {"id":"sails","name":"Windmill sails","transform":{"position":[42,6.5,0]},"components":{"sprite":{"image":"assets/sails.sprite.json","order":-3,"lit":false}}},
+    {"id":"beacon","name":"Lighthouse","transform":{"position":[88,2,0]},"components":{"sprite":{"image":"assets/beacon.sprite.json","order":-4,"lit":false}}},
+    {"id":"tree-4","name":"Beacon tree","transform":{"position":[91,2,0]},"components":{"sprite":{"image":"assets/tangerine.sprite.json","order":-3,"lit":false}}},
+    {"id":"hedge-0","name":"Hedge","transform":{"position":[-5,0,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-1","name":"Hedge","transform":{"position":[2.25,0,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-2","name":"Hedge","transform":{"position":[9,1,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-3","name":"Hedge","transform":{"position":[32.5,1,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-4","name":"Hedge","transform":{"position":[45.5,2,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-5","name":"Hedge","transform":{"position":[52.5,3.5,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-6","name":"Hedge","transform":{"position":[65.5,3.5,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-7","name":"Hedge","transform":{"position":[82.5,2,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"hedge-8","name":"Hedge","transform":{"position":[86,2,0]},"components":{"sprite":{"image":"assets/hedge.sprite.json","order":-2,"lit":false}}},
+    {"id":"flag-0","name":"Trail pennant","transform":{"position":[3.5,0,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-1","name":"Trail pennant","transform":{"position":[19.8,2,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-2","name":"Trail pennant","transform":{"position":[25,3,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-3","name":"Trail pennant","transform":{"position":[46.5,2,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-4","name":"Trail pennant","transform":{"position":[52,3.5,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-5","name":"Trail pennant","transform":{"position":[73,1,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"flag-6","name":"Trail pennant","transform":{"position":[81,2,0]},"components":{"sprite":{"image":"assets/pennant.sprite.json","order":-1,"lit":false,"animation":"wave"}}},
+    {"id":"orchard","name":"Orchard","transform":{"position":[16.5,2,0]},"components":{"sprite":{"image":"assets/postbox.sprite.json","order":2,"lit":false,"animation":"waiting"},"tags":["postbox"]}},
+    {"id":"mill-box","name":"Windmill","transform":{"position":[44.5,2,0]},"components":{"sprite":{"image":"assets/postbox.sprite.json","order":2,"lit":false,"animation":"waiting"},"tags":["postbox"]}},
+    {"id":"tower","name":"Lighthouse","transform":{"position":[85,2,0]},"components":{"sprite":{"image":"assets/postbox.sprite.json","order":2,"lit":false,"animation":"waiting"},"tags":["postbox"]}},
+    {"id":"letter","name":"Next delivery","transform":{"position":[16.5,4.5,0]},"components":{"sprite":{"image":"assets/letter.sprite.json","order":3,"lit":false,"animation":"hover"}}},
+    {"id":"stamp-1","name":"Sun stamp 1","transform":{"position":[2.5,0.95,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-2","name":"Sun stamp 2","transform":{"position":[6,3.45,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-3","name":"Sun stamp 3","transform":{"position":[12,4.5,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-4","name":"Sun stamp 4","transform":{"position":[22.5,5.25,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-5","name":"Sun stamp 5","transform":{"position":[29,7.5,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-6","name":"Sun stamp 6","transform":{"position":[37,5.5,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-7","name":"Sun stamp 7","transform":{"position":[49.5,5.6,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-8","name":"Sun stamp 8","transform":{"position":[55.5,7.1,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-9","name":"Sun stamp 9","transform":{"position":[62,10.1,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-10","name":"Sun stamp 10","transform":{"position":[69,7.5,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"stamp-11","name":"Sun stamp 11","transform":{"position":[78,6,0]},"components":{"sprite":{"image":"assets/stamp.sprite.json","order":3,"lit":false,"animation":"shine"},"tags":["stamp"]}},
+    {"id":"player","name":"Pip","transform":{"position":[0,0.05,0]},"components":{"sprite":{"image":"assets/pip.sprite.json","order":10,"lit":false,"animation":"idle"},"body":{"kind":"kinematic"},"collider":{"shape":"capsule","size":[0.77,1.62,0.8],"offset":[0,0.82,0]},"tags":["player"],"behaviors":{"PlatformerCharacter":{"runSpeed":7,"jumpHeight":3,"gravity":38,"airControl":0.9,"airJumps":1,"respawnBelow":-6,"upJumps":true,"dust":true,"attack":"none"}}}}
+  ]
+}

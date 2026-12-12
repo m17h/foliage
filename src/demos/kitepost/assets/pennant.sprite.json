@@ -1,0 +1,28 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "pennant.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.14,
+    0
+  ],
+  "frames": {
+    "type": "grid",
+    "frameWidth": 38,
+    "frameHeight": 50
+  },
+  "animations": {
+    "wave": {
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "fps": 7,
+      "loop": true
+    }
+  }
+}

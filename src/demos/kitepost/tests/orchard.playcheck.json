@@ -1,0 +1,24 @@
+{
+  "name": "Post the first letter and keep a stamp",
+  "steps": [
+    { "kind": "wait", "ms": 700 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 650 },
+    { "kind": "object", "id": "stamp-1", "enabled": true },
+    { "kind": "keys", "keys": ["KeyD"], "ms": 570 },
+    { "kind": "wait", "ms": 160 },
+    { "kind": "event", "name": "stamp-collected" },
+    { "kind": "object", "id": "stamp-1", "enabled": false },
+    { "kind": "keys", "keys": ["KeyD", "Space"], "ms": 890 },
+    { "kind": "wait", "ms": 180 },
+    { "kind": "keys", "keys": ["KeyD", "Space"], "ms": 900 },
+    { "kind": "wait", "ms": 350 },
+    { "kind": "event", "name": "letter-posted" },
+    { "kind": "saved", "present": true },
+    { "kind": "reopen" },
+    { "kind": "wait", "ms": 700 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 800 },
+    { "kind": "object", "id": "stamp-1", "enabled": false }
+  ]
+}

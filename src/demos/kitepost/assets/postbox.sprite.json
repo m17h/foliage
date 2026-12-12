@@ -1,0 +1,32 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "postbox.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0
+  ],
+  "frames": {
+    "type": "grid",
+    "frameWidth": 32,
+    "frameHeight": 36
+  },
+  "animations": {
+    "waiting": {
+      "frames": [
+        0
+      ],
+      "fps": 1,
+      "loop": true
+    },
+    "delivered": {
+      "frames": [
+        1
+      ],
+      "fps": 1,
+      "loop": true
+    }
+  }
+}

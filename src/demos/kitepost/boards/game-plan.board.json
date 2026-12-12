@@ -1,0 +1,51 @@
+{
+  "format": "foliage.board",
+  "version": 1,
+  "title": "Kitepost",
+  "description": "Pip carries three letters across the sky islands before the balloons leave.",
+  "cards": [
+    {
+      "id": "orchard",
+      "title": "Learn the jump",
+      "text": "Run right past the pennant. Hold jump as you leave the grass and land by the orchard box.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Change Pip’s jump height or air control, then test the same crossing. The first box saves your place.",
+      "links": ["entity:player", "entity:orchard", "behavior:PlatformerCharacter"]
+    },
+    {
+      "id": "mill",
+      "title": "Ride the wind",
+      "text": "Jump again near the top of the first leap to reach the windmill.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Change Mill speed on Morning mail to turn the sails faster. Move the box along the grass to change its checkpoint.",
+      "links": ["entity:mill-box", "entity:sails", "entity:game", "behavior:PostRoute"]
+    },
+    {
+      "id": "tower",
+      "title": "Mail for the keeper",
+      "text": "Climb to the lone orange tree, then follow the islands down toward the lighthouse.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The route visits postboxes from left to right. Duplicate a box on a flat island to add a stop.",
+      "links": ["entity:tower", "behavior:GameRules"]
+    },
+    {
+      "id": "stamps",
+      "title": "Collect sun stamps",
+      "text": "Find a route through the floating stamps. Missed stamps never hold up a delivery.",
+      "kind": "system",
+      "status": "built",
+      "note": "Duplicate and position stamps to draw another path. The HUD counts them automatically.",
+      "links": ["entity:stamp-1", "behavior:PostRoute", "behavior:UiScreen"]
+    },
+    {
+      "id": "dusk",
+      "title": "The evening route",
+      "text": "What if the lighthouse keeper needed Pip to carry a reply back at sunset?",
+      "kind": "quest",
+      "status": "idea"
+    }
+  ]
+}

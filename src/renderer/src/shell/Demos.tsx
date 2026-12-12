@@ -58,6 +58,9 @@ function DemoPicture({ demo, opening }: { demo: DemoInfo; opening: boolean }) {
           <Gamepad2 size={18} strokeWidth={1.5} />
         </span>
       )}
+      <span className="absolute top-1 right-1 rounded bg-overlay/90">
+        <Badge>{modeLabel(demo)}</Badge>
+      </span>
       <span
         className={cn(
           'absolute inset-0 flex items-center justify-center bg-black/40 transition-opacity duration-150 ease-out',
@@ -89,11 +92,8 @@ function DemoCard({ demo, opening, disabled, onOpen }: { demo: DemoInfo; opening
       >
         <DemoPicture demo={demo} opening={opening} />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-base font-medium text-fg">{demo.title}</span>
-            <Badge>{modeLabel(demo)}</Badge>
-          </span>
-          <span className="line-clamp-2 text-xs text-fg-subtle">{opening ? 'Opening…' : demo.description}</span>
+          <span className="truncate text-sm font-medium text-fg">{demo.title}</span>
+          <span className="line-clamp-3 text-xs text-fg-subtle">{opening ? 'Opening…' : demo.description}</span>
         </span>
       </button>
     </li>
@@ -120,7 +120,7 @@ export function DemoCards() {
         </h2>
         <p className="truncate text-xs text-fg-faint">Finished games to play and take apart. Each opens as your own copy.</p>
       </div>
-      <ul className="grid grid-cols-3 gap-2">
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
         {DEMOS.map((demo) => (
           <DemoCard
             key={demo.id}

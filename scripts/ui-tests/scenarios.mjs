@@ -3646,3 +3646,6 @@ scenarios.push({
 
 import { artDirectionScenario } from './art-direction.mjs'
 scenarios.push(artDirectionScenario)
+
+import { platformerScenario } from './platformer.mjs'
+scenarios.push(platformerScenario)

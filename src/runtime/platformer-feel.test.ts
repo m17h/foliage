@@ -9,6 +9,7 @@ import { PlatformerMotor, PLATFORMER_DEFAULTS } from './character2d'
 import { roundedBoxOf } from './physics/colliders'
 import { colliderExtent } from './character2d/probe'
 import { createTestGame, type TestGame } from './testing'
+import { setCheckpoint } from './gameplay'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -67,6 +68,24 @@ async function play(sc: unknown) {
   }
   return { p, api, events, ys, run }
 }
+
+it('uses a checkpoint after falling, on the player’s plane, while manual restart keeps its original start', async () => {
+  const { p, run } = await play(scene([0, 0], [ground], { respawnBelow: -5 }))
+  run(10)
+  setCheckpoint(t!.game, p.position.clone().set(6, 0.05, 3))
+  p.position.y = -6
+  run(30)
+  expect(p.position.x).toBeCloseTo(6)
+  expect(p.position.z).toBeCloseTo(0)
+  ;(p.get('PlatformerCharacter') as unknown as { respawn(): void }).respawn()
+  run(10)
+  expect(p.position.x).toBeCloseTo(0)
+  setCheckpoint(t!.game, p.position.clone().set(2, -7, 0))
+  p.position.y = -6
+  run(30)
+  expect(p.position.x).toBeCloseTo(0)
+  expect(p.position.y).toBeCloseTo(0, 1)
+})
 
 describe('platformer grounding (corners are not ground)', () => {
   it('the motor ignores ground contact while moving up: no landing, no refunded air jump', () => {

@@ -1,0 +1,11 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "sunrise.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0.5
+  ]
+}

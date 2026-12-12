@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, SpriteAnimator2D, colliderExtent, comboClips, gameplayUI, healthOf, isEnemy, playerFell, sideProbe, usableInFront, usableOf, type Entity, type FightValues, type HurtEvent, type Situation2D } from 'engine'
+import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, SpriteAnimator2D, checkpointOf, colliderExtent, comboClips, findPlayer, gameplayUI, healthOf, isEnemy, playerFell, sideProbe, usableInFront, usableOf, type Entity, type FightValues, type HurtEvent, type Situation2D } from 'engine'
 
 /**
  * A side-view character the player runs and jumps with, ready to play:
@@ -8,7 +8,7 @@ import { defineBehavior, CharacterActions, FIGHT_PARAMS, PlatformerMotor, Sprite
  * fair. Optional: jumps in the air, wall slides and wall jumps, a dash.
  * It climbs objects with the Ladder behavior, drops through and lands on
  * One-way platforms (down + jump drops), rides Moving platforms, walks up
- * slopes, and starts over where it began when it falls off the world.
+ * slopes, and comes back at the last checkpoint or the start after a fall.
  *
  * The sprite animates by itself from the names its animations already have
  * (idle, walk, run, jump, fall, land, climb, hurt...; "Which animation plays
@@ -68,7 +68,7 @@ export default defineBehavior({
     dashAction: { type: 'action', kind: 'button', default: 'dodge', label: 'Dash with', group: 'More' },
     interactAction: { type: 'action', kind: 'button', default: 'interact', label: 'Use with', description: 'Opens doors and chests, talks, reads signs, pulls levers in front of it.', group: 'More' },
     climbSpeed: { type: 'number', default: 3.5, min: 0.2, max: 20, step: 0.1, unit: 'm/s', label: 'Climb speed', description: 'How fast it climbs objects with the Ladder behavior.', group: 'More' },
-    respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height puts it back where it started (never above the ground it starts on, nor above the bottom of a side-view tilemap).', group: 'More' },
+    respawnBelow: { type: 'number', default: -15, min: -1000, max: 100, step: 0.5, unit: 'm', label: 'Respawn below', description: 'Falling below this height returns the player to the last checkpoint or the start. The fall line stays below the start and any side-view tilemap.', group: 'More' },
     safeAfterHit: { type: 'number', default: 1, min: 0, max: 5, step: 0.1, unit: 's', label: 'Safe after a hit', description: 'How long it blinks and can’t be hurt again after getting hurt.', group: 'More' },
     hurtPush: { type: 'number', default: 1, min: 0, max: 6, step: 0.1, unit: 'm', label: 'Pushed back when hurt', description: 'How far a hit throws it back, away from what hit it (a stronger hit throws it further; 0: it only hops).', group: 'More' },
     solidEnemies: { type: 'boolean', default: false, label: 'Enemies are solid', description: 'On: it bumps into enemies and can stand on them. Off: it and enemies pass through each other (touching still hurts, landing on one still stomps it).', group: 'More' },
@@ -350,8 +350,8 @@ export default defineBehavior({
       return game.physics.overlapPoint(probe, { exclude: entity, includeTriggers: true }).some((o) => o.behaviors.includes('Ladder'))
     }
 
-    const respawn = () => {
-      entity.position.copy(start)
+    const bringBack = (at: THREE.Vector3) => {
+      entity.position.copy(at)
       motor.reset()
       safeFor = Math.max(safeFor, 0.6)
       emit('respawn')
@@ -469,7 +469,7 @@ export default defineBehavior({
         motor.launch(motor.velocity.x, Math.sqrt(2 * params.gravity * Math.max(0, height)))
       },
       /** Puts it back where it started. */
-      respawn,
+      respawn() { bringBack(start) },
       /** Hears 'jump', 'land', 'footstep', 'hurt', 'respawn' (also 'air-jump', 'wall-jump', 'dash', 'climb', 'ledge-assist', 'corner-assist', 'corner-slide'). Returns a function that stops it. */
       on(event: string, fn: (info: unknown) => void) {
         let set = listeners.get(event)
@@ -608,7 +608,9 @@ export default defineBehavior({
         if (entity.position.y < respawnLine()) {
           // A fall costs a life with Game rules (its last: game over, shown once it is back).
           playerFell(game, entity)
-          respawn()
+          // Checkpoints may be drawn in front of the player. Keep its own collision plane.
+          const checkpoint = findPlayer(game) === entity ? checkpointOf(game) : null
+          bringBack(checkpoint && checkpoint.y > respawnLine() ? checkpoint.clone().setZ(start.z) : start)
         }
       },
 

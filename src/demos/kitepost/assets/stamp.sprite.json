@@ -1,0 +1,28 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "stamp.png",
+  "pixelsPerUnit": 16,
+  "filter": "pixel",
+  "pivot": [
+    0.5,
+    0.5
+  ],
+  "frames": {
+    "type": "grid",
+    "frameWidth": 20,
+    "frameHeight": 20
+  },
+  "animations": {
+    "shine": {
+      "frames": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "fps": 5,
+      "loop": true
+    }
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Island post",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "route",
+      "name": "Letters delivered and next stop",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-left", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "next", "type": "text", "text": "{data.route}" }
+      ]
+    },
+    {
+      "id": "stamps",
+      "name": "Bonus stamps",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-right", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "count", "type": "text", "text": "{data.stamps}" }
+      ]
+    }
+  ],
+  "sample": { "data.route": "1 / 3   Windmill  →", "data.stamps": "Stamps   3 / 11" }
+}

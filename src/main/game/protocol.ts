@@ -210,7 +210,7 @@ export function gamePageHtml(buildId: number): string {
 
 export interface ServedBuild {
   id: number
-  js: string
+  js: Blob
   map: string
 }
 
@@ -300,8 +300,16 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     case 'bundle': {
       const build = source.getBuild(route.build)
       if (!build) return text(404, 'No build.')
-      const js = `${build.js}\n//# sourceMappingURL=game.js.map?build=${build.id}\n`
-      return new Response(js, { status: 200, headers: baseHeaders('text/javascript; charset=utf-8') })
+      const started = performance.now()
+      const js = new Blob([build.js, `\n//# sourceMappingURL=game.js.map?build=${build.id}\n`])
+      const response = new Response(js, { status: 200, headers: baseHeaders('text/javascript; charset=utf-8') })
+      // Chromium omits custom-scheme scripts from the Resource Timing API.
+      // Keep only bounded timing metadata for the automation driver.
+      if (process.env.FOLIAGE_AUTOMATION) {
+        if (performance.getEntriesByName('foliage:bundle').length >= 16) performance.clearMeasures('foliage:bundle')
+        performance.measure('foliage:bundle', { start: started, detail: build.id })
+      }
+      return response
     }
     case 'map': {
       const build = source.getBuild(route.build)

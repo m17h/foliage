@@ -37,7 +37,8 @@ async function build(files: Record<string, string>) {
   const projectRoot = dir(files)
   const runner = createEsbuildRunner({ projectRoot, projectName: 'Test', mainScene: 'scenes/main.scene.json', engine: engine() })
   try {
-    return { projectRoot, result: await runner.run() }
+    const raw = await runner.run()
+    return { projectRoot, result: { ...raw, js: raw.js && new TextDecoder().decode(raw.js) } }
   } finally {
     await runner.dispose()
   }
@@ -151,9 +152,10 @@ describe('esbuild runner', () => {
     const wasm = map.sources.filter((s) => /@recast-navigation[\\/]wasm[\\/]dist[\\/]recast-navigation\.wasm-compat\.js$/.test(s))
     expect(wasm).toHaveLength(1)
     // Wrapped to run on first import() (runtime/nav/recast.ts), not when the game starts.
-    expect(result.js).toMatch(/var init_recast_navigation_wasm_compat = __esm\(/)
+    const text = new TextDecoder().decode(result.js!)
+    expect(text).toMatch(/var init_recast_navigation_wasm_compat = __esm\(/)
     // Play builds carry the code that edits the paused game (loaded when the editor first asks; exports never do).
-    expect(result.js).toContain('foliage-edit-pick')
+    expect(text).toContain('foliage-edit-pick')
   })
 
   it('reports syntax errors with project file, line, column and line text', async () => {
@@ -244,7 +246,7 @@ describe('build queue', () => {
       dispose: vi.fn(async () => undefined),
     }
     const finish = (index: number, js = `js${index}`) =>
-      runs[index]!.resolve({ ok: true, errors: [], warnings: [], behaviorFiles: [], js, map: '{}', inputs: ['behaviors/A.ts'] })
+      runs[index]!.resolve({ ok: true, errors: [], warnings: [], behaviorFiles: [], js: new TextEncoder().encode(js), map: '{}', inputs: ['behaviors/A.ts'] })
     return { runner, runs, finish, maxActive: () => maxActive }
   }
 

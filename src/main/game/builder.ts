@@ -28,7 +28,7 @@ export interface RawBuild {
   errors: BuildMessage[]
   warnings: BuildMessage[]
   behaviorFiles: string[]
-  js: string | null
+  js: Uint8Array | null
   map: string | null
   /** Project-relative paths of every project file in the bundle (forward slashes). */
   inputs: string[]
@@ -43,7 +43,7 @@ export interface BuildRunner {
 
 export interface BuildOutput {
   id: number
-  js: string
+  js: Blob
   map: string
   /** Content hash of `js`; equal hashes mean the game did not change. */
   hash: string
@@ -144,7 +144,8 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
       if (disposed) throw new Error('The build was cancelled because the project closed.')
       try {
         const result = await ctx.rebuild()
-        const js = result.outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? null
+        const script = result.outputFiles.find((file) => file.path.endsWith('.js'))
+        const js = script?.contents ?? null
         const map = result.outputFiles.find((file) => file.path.endsWith('.js.map'))?.text ?? null
         const inputs = projectInputs(result.metafile)
         return {
@@ -155,7 +156,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           js,
           map,
           inputs,
-          live: live && js !== null ? live.info(js, inputs) : null,
+          live: live && script ? live.info(script.text, inputs) : null,
         }
       } catch (error) {
         if (!isBuildFailure(error)) throw error
@@ -331,6 +332,16 @@ export class BuildQueue {
           }
         }
         if (this.disposed) return
+        // Hash esbuild's UTF-8 output directly. Keep one immutable copy per
+        // retained build so each iframe can read its own stream without
+        // re-encoding the entire game. The per-build map URL is added later.
+        const output = raw.ok && raw.js !== null ? {
+          id,
+          js: new Blob([raw.js as Uint8Array<ArrayBuffer>]),
+          map: raw.map ?? '{"version":3,"sources":[],"mappings":""}',
+          hash: createHash('sha1').update(raw.js).digest('hex'),
+          live: raw.live ?? null,
+        } : null
         const result: BuildResult = {
           id,
           ok: raw.ok,
@@ -340,9 +351,6 @@ export class BuildQueue {
           behaviorFiles: raw.behaviorFiles,
         }
         if (raw.ok) this.inputs = new Set(raw.inputs)
-        const output = raw.ok && raw.js !== null
-          ? { id, js: raw.js, map: raw.map ?? '{"version":3,"sources":[],"mappings":""}', hash: createHash('sha1').update(raw.js).digest('hex'), live: raw.live ?? null }
-          : null
         this.lastResult = result
         try {
           this.options.onEnd?.(result, output, trigger)

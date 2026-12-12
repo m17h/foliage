@@ -190,6 +190,9 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
       await writeFile(file, (await window.webContents.capturePage()).toPNG())
       return { file }
     }
+    case 'bundleTimings': return performance.getEntriesByName('foliage:bundle', 'measure').map((entry) => ({
+      id: (entry as PerformanceMeasure).detail, at: performance.timeOrigin + entry.startTime, duration: entry.duration,
+    }))
     // Run page JavaScript mid-sequence (e.g. press Play as the user does); its value is returned.
     case 'eval': return { value: await window.webContents.executeJavaScript(params?.code ?? 'null', true) as unknown }
     // Force throttling on or off (to show what a test sees without keep-running).

@@ -36,8 +36,8 @@ beforeEach(() => {
 })
 
 const builds = new Map([
-  [3, { id: 3, js: 'console.log(3)', map: '{"version":3}' }],
-  [4, { id: 4, js: 'console.log(4)', map: '{"version":3,"v":4}' }],
+  [3, { id: 3, js: new Blob(['console.log("🌱")']), map: '{"version":3}' }],
+  [4, { id: 4, js: new Blob(['console.log(4)']), map: '{"version":3,"v":4}' }],
 ])
 const source = { getBuild: (id: number | null) => (id !== null ? builds.get(id) : undefined) ?? builds.get(4) ?? null }
 const get = (url: string, headers: Record<string, string> = {}, method = 'GET') =>
@@ -108,6 +108,16 @@ describe('game request handler', () => {
     expect(await bundle.text()).toBe('console.log(4)\n//# sourceMappingURL=game.js.map?build=4\n')
     expect(bundle.headers.get('content-type')).toContain('javascript')
     expect(await (await get('age-game://game/game.js.map?build=3')).text()).toBe('{"version":3}')
+  })
+
+  it('serves independent UTF-8 streams for the same build and keeps map URLs separate', async () => {
+    const requests = [3, 4, 3].map(async (id) => {
+      const response = await get(`age-game://game/game.js?build=${id}`)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      return response.text()
+    })
+    const old = 'console.log("🌱")\n//# sourceMappingURL=game.js.map?build=3\n'
+    expect(await Promise.all(requests)).toEqual([old, 'console.log(4)\n//# sourceMappingURL=game.js.map?build=4\n', old])
   })
 
   it('serves project files with ranges and refuses dot folders and escapes', async () => {

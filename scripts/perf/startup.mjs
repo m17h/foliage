@@ -1,4 +1,4 @@
-import { appendFileSync, realpathSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 
 const play = 'window.__foliage.play.getState()'
@@ -9,10 +9,21 @@ async function firstFrame(app, at, edited = false) {
   const frame = await app.waitForGame(`window.__game?.firstFrameAt >= ${at} &&
     ${edited ? 'window.__foliageBenchEdit === true' : 'true'} && ({
       at: window.__game.firstFrameAt, origin: performance.timeOrigin, load: window.__game.lastLoad,
+      interactive: performance.getEntriesByType('navigation')[0].domInteractive,
       marks: Object.fromEntries(performance.getEntriesByType('mark')
         .filter(m => m.name.startsWith('foliage:')).map(m => [m.name.slice(8), m.startTime]))
     })`, edited ? 'the edited behavior to run and draw' : 'the first frame of this run', 60_000)
   const gameMs = frame.at - frame.origin
+  // Script requests can overlap when an inspector also starts. Only
+  // attribute the tail to one request when we can identify it unambiguously.
+  const responses = (await app.call('dev:bundleTimings')).filter(r => r.at >= frame.origin && r.at <= frame.at)
+  const [script] = responses
+  const bundle = {
+    documentInteractiveMs: Math.round(frame.interactive),
+    requests: responses.map(r => ({ buildId: r.id, atMs: Math.round(r.at - frame.origin), prepareMs: Math.round(r.duration) })),
+    // Includes interprocess transfer, streaming compilation and scheduling.
+    responseToEntryMs: responses.length === 1 ? Math.round(frame.origin + frame.marks.entry - script.at - script.duration) : null,
+  }
   const phases = {}
   let last = 0
   // These are elapsed intervals. Some file reads overlap physics startup.
@@ -41,7 +52,7 @@ async function firstFrame(app, at, edited = false) {
   }
   return {
     totalMs: Math.round(frame.at - at), buildId: id, buildMs: durationMs,
-    beforeGameMs: Math.round(frame.origin - at), editor, gameMs: Math.round(gameMs), phases, load: frame.load,
+    beforeGameMs: Math.round(frame.origin - at), editor, gameMs: Math.round(gameMs), bundle, phases, load: frame.load,
   }
 }
 
@@ -104,10 +115,25 @@ export async function editBehavior(app, dir, name) {
   const file = realpathSync(join(project, 'behaviors', behavior))
   const rel = relative(realpathSync(join(dir, 'projects')), file)
   if (isAbsolute(rel) || rel.split(sep)[0] === '..') throw new Error('Expected a disposable demo copy')
-  const previous = await app.eval(play + '.build.id')
+  const original = readFileSync(file, 'utf8')
+  const updated = original.replace(/(\bdescription:\s*['"])/, '$1Edited during benchmark. ')
+  if (updated === original) throw new Error('Expected a description in ' + behavior)
+  const previous = await app.eval(`(() => {
+    const runs = window.__perfInspections = []
+    window.__perfObserver = new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.dataset?.ageGame === 'inspect') runs.push(Number(new URL(node.src).searchParams.get('build')))
+      }
+    })
+    window.__perfObserver.observe(document.body, { childList: true, subtree: true })
+    return ${play}.build.id
+  })()`)
   const at = performance.timeOrigin + performance.now()
-  appendFileSync(file, '\nObject.assign(globalThis, { __foliageBenchEdit: true })\n')
+  writeFileSync(file, updated + '\nObject.assign(globalThis, { __foliageBenchEdit: true })\n')
   const { totalMs, ...frame } = await firstFrame(app, at, true)
   if (frame.buildId <= previous) throw new Error('The edited behavior did not trigger a new build')
-  return { behavior, editMs: totalMs, ...frame }
+  await app.waitFor(`${play}.behaviors.some(b => b.name === '${behavior.slice(0, -3)}' &&
+    b.description?.startsWith('Edited during benchmark. '))`, 'the editor to receive the updated behavior')
+  const inspections = await app.eval('(window.__perfObserver.disconnect(), window.__perfInspections)')
+  return { behavior, editMs: totalMs, inspections, ...frame }
 }

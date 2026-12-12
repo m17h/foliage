@@ -603,20 +603,19 @@ existing projects working, and measure quality alongside latency and usage.
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
-**Next for Codex.** Claude is the only live chat provider. The shared host now runs scripted
-Codex turns through real editor tools. Read [the host notes](src/main/agent/README.md#codex-integration-status)
-and [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
-The [local provider test](src/main/agent/README.md#testing-the-installed-client-without-a-subscription-turn)
-now exercises the installed client without using a subscription. On Windows with 0.177.1,
-a global instruction file still reached thread setup with project documents disabled.
-The editor warns and refuses to send a prompt in that case. Next, let a creator with a
-customized Codex home use a separate profile signed in through the official client. Keep
-the existing installation easy to use when compatible. Never copy or read auth files.
-Recheck isolation on resume, model changes and macOS. Cover moved projects, expired
-sessions, unavailable workspaces and session recovery after restart. Keep native writes
-off until file guards and undo cover them. Verify local program conversions stay within
-the correct experiment. Test an opt-in live edit in a disposable project, then expose
-provider choice with explicit context handoff and per-provider settings.
+**Next for Codex.** Experimental editor-tool chat and switching are wired in d897a34.
+Read [the host notes](src/main/agent/README.md#codex-integration-status) and
+[switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+Use one dedicated Codex home with official ChatGPT sign-in. Personal CLI settings
+can load unrelated instructions even with project documents disabled. Keep the
+terminal profile unchanged. The [local provider test](src/main/agent/README.md#testing-the-installed-client-without-a-subscription-turn)
+covers a new process and resume. Always clear and recheck a restored environment.
+The next live check needs a person to complete browser sign-in and an explicitly
+requested subscription test in a disposable game. Confirm editor actions, save,
+undo, restarting and both switch directions with a hand edit between replies.
+Check macOS separately. Keep native shell and file writes off. Test expired sessions,
+workspace restrictions, usage limits and experiment-specific model conversion.
+Continue P1a and P1c while live verification is pending.
 
 **Next for performance.** Use the game-page CPU
 profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
@@ -662,9 +661,12 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, 61f9f02. Use the starting game's behavior registry during automatic
     restarts. Fall back to a separate inspector if needed. Test pause, cancellation, errors,
     waiting callers, stale responses and project closure.
-  - [ ] Reduce navigation and initialization time further. Rechecked the production build on 2026-12-11.
-    All 11 ineffective dynamic imports remain. Split one optional screen and check its first use.
-    Targets remain 500 ms first and 150 ms repeat.
+  - [x] 2026-12-11, eecea24. Load Pixel Studio on first picture. Preserve the shared styles,
+    store and save lifecycle. Paired production builds differed by 259,374 fewer initial
+    JavaScript bytes (58,466 gzip) and four more initial chunks. The new studio chunk
+    was 263,504 bytes. Scenario 8 verified opening, drawing, undo, redo and autosave.
+  - [ ] Measure startup and first use on hardware. Ten ineffective dynamic imports remain.
+    Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
   - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
     guide setup and recheck readiness. Keep credentials with Codex. Never silently use a paid
@@ -677,13 +679,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
       Clear the result on account refresh. Keep sign-in, compatibility and usage separate.
     - [x] 2026-12-11, f57503c. Warn in Settings if extra instructions loaded. Never display
       file paths or contents. Keep successful tool registration separate from chat availability.
-    - [ ] Offer a clean Codex profile through the official sign-in flow when needed.
-      Use an app-specific Codex home outside the game, with no changes to the user's usual
-      profile. Leave the default profile selected until the user chooses otherwise.
-      Follow the [app-server account flow](https://developers.openai.com/codex/app-server/).
-      Keep the browser callback and sign-in state with Codex. Test cancellation, closing
-      Settings, sign-in failure and restart. Recheck the chosen profile before dispatch.
-      Never log a sign-in URL or transfer session IDs or permissions between profiles.
+    - [x] 2026-12-11, d897a34. Use a Foliage-only Codex profile with browser sign-in,
+      cancellation, sign-out and model discovery. Test with synthetic callbacks. The
+      installed client returned an expected browser host and accepted cancellation.
+    - [ ] Complete real browser sign-in and verify the signed-in profile across restart.
     - [ ] Distinguish unavailable workspaces, expired sessions and usage limits when starting
       a turn. Keep the last sign-in check separate from permission to run a model.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
@@ -704,9 +703,12 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     - [x] 2026-12-11, f57503c. Route validated editor calls through local program consent
       without loading remote services. Verify allow, deny, stop, disconnection and early
       completion. Exercise a declined 3D tools download in the editor.
-    - [ ] Verify isolation across clients and session changes. Complete live subscription
-      turns, recovery and per-provider session resumption after restart.
-  - [ ] **P1b.3 · Easy switching.** Put the provider picker beside the model in chat. Remember
+    - [x] 2026-12-11, d897a34. Connect the provider to the editor host. Bind each session
+      to its game and conversation. Exercise a resumed turn with a fresh CLI process and
+      local mock provider. Restore empty environments and check before sending.
+    - [ ] Verify live turns, recovery, isolation across clients and per-provider session
+      resumption after an editor restart.
+  - [x] **P1b.3 · Easy switching.** (2026-12-11, d897a34, scripted scenario 50) Put the provider picker beside the model in chat. Remember
     the choice and each provider's model. Support switching either way in an existing conversation
     between replies. Show what context goes to the new provider. Keep private session IDs separate.
     Preserve old Claude projects, chat history and an easy return to Claude.
@@ -1643,3 +1645,14 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   The full rerun passed 4,636 tests with 35 skipped. All 59 focused checks passed with
   both Codex options enabled. Windows UI scenarios 9, 10, 35, 46, 47, 48 and 49 passed.
   The full UI suite, installer, macOS, live sign-in flow and provider switching remain open.
+- 2026-12-11 — §4l P1a and P1b continued in eecea24 and d897a34. Pixel Studio now
+  loads on first open. The Codex account, editor host and chat picker are connected.
+  Windows scenario 50 started without Claude and exercised scripted Codex → Claude →
+  Codex, with and without shared history. In a disposable profile, the actual CLI
+  returned the expected login host and acknowledged cancellation. A loopback provider
+  verified resume with the installed client. No subscription prompt was sent.
+  Windows checks passed with typecheck, lint, standalone agent import, the production
+  build (10 ineffective dynamic import warnings), 4,652 Vitest passes and 35 skips.
+  The focused suite with both Codex options passed 90 tests. UI scenarios 8, 9, 10,
+  35, 46–50 passed. Full UI, installer, macOS, completed browser authentication and live
+  subscription switching still need verification.

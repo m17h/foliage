@@ -1363,6 +1363,13 @@ Use `--memory-control mixed --cycles 90 --gc-every 10` for a shorter combined
 run with fewer forced collections. Keep the collection intervals identical when
 comparing results.
 
+For a run without attaching the editor debugger or forcing garbage collection, use
+`npm run bench:perf -- --memory-control mixed --cycles 90 --no-editor-gc`. Omit
+`--gc-every` in this mode. The report tracks which processes hosted Play and
+inspection frames. After both frames leave, it samples the app again immediately
+and after 3 and 12 seconds. Compare these idle samples separately from memory
+during repeated switches. A renderer can exit several seconds after Stop.
+
 Use `--trace` for separate local Perfetto traces (`.pftrace`) of first Play, the last
 unchanged restart, the code edit and live Tuning. Recording begins before the game frame
 exists. Match `BackgroundCompileTask::Run` and `v8.streamingCompile.complete` against the
@@ -1488,6 +1495,14 @@ its license is `src/runtime/gameplay/fonts/Tiny5-OFL.txt`.
   (`src/main/dev-seams.ts`, `electron.vite.config.ts`).
 - `node scripts/runtime-harness.mjs --project <dir>` runs a project on the
   game runtime outside the editor, with scripted input and screenshots.
+- `node scripts/live-bench.mjs --plain-permission edits` previews the game
+  comparison without calling Claude. Use `--jobs 1` for isolated timings or
+  up to four sessions in parallel for throughput. To recover an interrupted
+  run, pass `--resume <path-to-report.json>` with the same prompts, model,
+  permission, Git and Undo options. A completed build and follow-up count
+  even if a check failed. Back up the report and pictures before cleanup.
+  See the [December trials](docs/reviews/2026-12-12-finish/README.md) for
+  an example and the opt-in required for real subscription calls.
 - The tools clean up after themselves (`scripts/lib/housekeeping.mjs`).
   `shot.mjs`, `npm run test:ui` and `live-bench.mjs` share one automation
   build per state of the sources (`.shots/build/app-<hash>`, rebuilt only when

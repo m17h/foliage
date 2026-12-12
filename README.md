@@ -1159,8 +1159,10 @@ checks that the changed code rendered and the editor received the updated descri
 list for a normal automatic restart. `edit.editMs` includes file watching
 and automatic restart. In a separate Play, `tuning.commandToDrawMs` records four Tuning tool
 commands through the first render with each new exposure, including local command dispatch.
-`tuning.repeatMs` is the median of the last three. Both edit and Tuning measurements end in the
-game frame, independent of how often the driver polls it.
+`tuning.repeatMs` is the median of the last three. `tuning.frames` splits out renderer time,
+including the lighting setup and draw calls, and records the WebGL program count before and
+after each updated frame. These are elapsed CPU times and can include waiting on the GPU.
+Both edit and Tuning measurements end in the game frame, independent of how often the driver polls it.
 
 With `--stress`, each game workload starts in a new Play. Lantern Hollow draws 256 animated runners
 and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and

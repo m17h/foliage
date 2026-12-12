@@ -85,11 +85,11 @@ export async function tune(app) {
   }] })
   if (made.isError) throw new Error(made.text)
   const first = await app.gameEval('window.__game.firstFrameAt')
-  const commandToDrawMs = []
+  const frames = []
   for (const exposure of [1.75, 0.75, 1.5, 1]) {
-    commandToDrawMs.push(await changeExposure(app, exposure, first))
+    frames.push(await changeExposure(app, exposure, first))
   }
-  return { commandToDrawMs }
+  return { commandToDrawMs: frames.map(f => f.commandToDrawMs), frames }
 }
 
 async function changeExposure(app, exposure, first) {
@@ -99,21 +99,40 @@ async function changeExposure(app, exposure, first) {
     if (game.environment.look.exposure === ${exposure}) throw new Error('Expected a change in exposure')
     const render = game.view.render
     game.view.render = function (...args) {
-      const updated = game.environment.look.exposure === ${exposure}
-      const result = render.apply(this, args)
-      if (updated) {
-        window.__perfTuned = performance.timeOrigin + performance.now()
+      if (game.environment.look.exposure !== ${exposure}) return render.apply(this, args)
+      // Measure only the first updated frame. In a plain 3D game the first
+      // exposure change can also turn on sky lighting and the post stack.
+      const { look, renderer } = this
+      const { beginFrame, draw } = look
+      const frame = { exposure: ${exposure}, post: look.usesPost, programsBefore: renderer.info.programs.length }
+      const timed = (fn, field) => function (...values) {
+        const start = performance.now()
+        const value = fn.apply(this, values)
+        frame[field] = performance.now() - start
+        return value
+      }
+      look.beginFrame = timed(beginFrame, 'lightingMs')
+      look.draw = timed(draw, 'drawMs')
+      const start = performance.now()
+      try {
+        const result = render.apply(this, args)
+        const end = performance.now()
+        window.__perfTuned = { ...frame, at: performance.timeOrigin + end, renderMs: end - start,
+          programsAfter: renderer.info.programs.length }
+        return result
+      } finally {
+        look.beginFrame = beginFrame
+        look.draw = draw
         game.view.render = render
       }
-      return result
     }
   })()`)
   const at = performance.timeOrigin + performance.now()
   const result = await app.call('tool:sliders', { values: { perfExposure: exposure } })
   if (result.isError) throw new Error(result.text)
-  const drawn = await app.waitForGame('window.__perfTuned', 'a frame with the new exposure')
+  const { at: drawn, ...frame } = await app.waitForGame('window.__perfTuned', 'a frame with the new exposure')
   if (drawn < at || first !== await app.gameEval('window.__game.firstFrameAt')) throw new Error('Tuning restarted the game')
-  return Math.round(drawn - at)
+  return { ...frame, commandToDrawMs: Math.round(drawn - at) }
 }
 
 // Use an external edit to exercise the real file watcher, build queue and

@@ -31,7 +31,8 @@ import { lstat, readdir, readFile, rm } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { checkProjectFile, keepsHandRecord, projectFileKind } from '../../shared/file-check'
 import { handBaselines } from './hand-baselines'
-import { PROJECT_DATA_DIRS } from '../../shared/project'
+import { PROJECT_DATA_DIR, PROJECT_DATA_DIRS } from '../../shared/project'
+import { MANIFEST_PATH } from '../blender/outputs'
 import { holdFileEvents } from '../project/file-event-hold'
 import { editorWriteSeq, lastEditorWrite, sha256Hex } from '../project/editor-writes'
 import { guardLockedScene, isScenePath, lockedScene } from './scene-lock-guard'
@@ -69,7 +70,12 @@ export async function listCheckable(root: string, checkable = true): Promise<Sta
       if (++visited > MAX_ENTRIES) return
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (!SKIP_DIRS.has(lower(entry.name))) await walk(full, depth + 1)
+        // Only this record is project state in checkpoints. Avoid descending
+        // into generated types or following links through the data directory.
+        if (!checkable && depth === 0 && lower(entry.name) === PROJECT_DATA_DIR) {
+          const s = await lstat(join(root, MANIFEST_PATH)).catch(() => null)
+          if (s?.isFile()) out.set(MANIFEST_PATH, `${s.size}:${s.mtimeMs}`)
+        } else if (!SKIP_DIRS.has(lower(entry.name))) await walk(full, depth + 1)
       } else if (entry.isFile()) {
         const path = relative(root, full).split(sep).join('/')
         if (checkable ? !projectFileKind(path) : TEMP_FILE.test(entry.name)) continue
@@ -235,7 +241,7 @@ export class ShellFileCheck {
   }
 
   /** After a command (or a background command's output): what it changed, and problems with it. */
-  async finish(toolUseId: string): Promise<ShellCheckResult> {
+  async finish(toolUseId: string, blender = false): Promise<ShellCheckResult> {
     const started = this.pending.get(toolUseId)
     this.pending.delete(toolUseId)
     try {
@@ -267,7 +273,7 @@ export class ShellFileCheck {
         notices.push(`Couldn't check your locks in ${unchecked.join(', ')} around a command that changed ${unchecked.length === 1 ? 'it' : 'them'}. Check ${unchecked.length === 1 ? 'it' : 'them'}.`)
       }
       const all = [...messages, ...(problems ? [problems] : []), ...(types ? [types] : [])]
-      return { message: all.length ? all.join('\n\n') : null, notice: notices.length ? notices.join(' ') : null, changed: await this.changedByCommand(before, now), keptAside }
+      return { message: all.length ? all.join('\n\n') : null, notice: notices.length ? notices.join(' ') : null, changed: await this.changedByCommand(before, now, blender), keptAside }
     } finally {
       this.holds.get(toolUseId)?.()
       this.holds.delete(toolUseId)
@@ -282,11 +288,12 @@ export class ShellFileCheck {
   }
 
   /** Files that differ between the lists, except ones holding exactly what the editor saved meanwhile. */
-  private async changedByCommand(before: Snapshot, now: Snapshot): Promise<string[]> {
+  private async changedByCommand(before: Snapshot, now: Snapshot, blender: boolean): Promise<string[]> {
     const out: string[] = []
     const paths = new Set([...before.stamps.keys(), ...now.stamps.keys()])
     for (const path of paths) {
       if (before.stamps.get(path) === now.stamps.get(path)) continue
+      if (!blender && lower(path) === MANIFEST_PATH) continue
       if (this.others(path, before.at)) continue
       const editor = lastEditorWrite(path, before.since)
       if (editor) {

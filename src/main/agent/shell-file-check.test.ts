@@ -8,6 +8,8 @@ import type { FileChangeEvent } from '../../shared/project'
 import { heldBack } from '../project/file-event-hold'
 import { noteEditorWrite, resetEditorWrites } from '../project/editor-writes'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck, listCheckable, takeSnapshot } from './shell-file-check'
+import { CheckpointStore } from './checkpoints'
+import { ReplyLedger } from './reply-ledger'
 
 let dir = ''
 const put = async (path: string, text: string) => {
@@ -27,6 +29,42 @@ afterEach(async () => {
 })
 
 describe('the file check after a shell command', () => {
+  it('undoes Blender output ownership with the model and leaves regenerated data alone', async () => {
+    const manifest = '.foliage/blender.json'
+    const original = '{"version":1,"scripts":{}}'
+    await put(manifest, original)
+    const store = new CheckpointStore({ dir: join(dir, '.cache/checkpoints'), projectDir: dir })
+    const before = (await store.create('before-reply')).id
+    const check = new ShellFileCheck(dir)
+    const ledger = new ReplyLedger()
+    ledger.start('reply', 0)
+    await check.start('model')
+    await put('assets/villager.glb', 'new model')
+    await put(manifest, '{"version":1,"scripts":{"villager.blender.py":{"outputs":{}}}}')
+    await put('.foliage/types/index.d.ts', 'generated')
+    const { changed } = await check.finish('model', true)
+    expect(changed.sort()).toEqual([manifest, 'assets/villager.glb'])
+    ledger.action('reply', { id: 'model', kind: 'tool', tool: 'mcp__engine__run_blender', summary: 'Villager', files: changed })
+    ledger.finish('reply', 0, { ai: [], user: [] })
+    const after = (await store.create('after-reply')).id
+    const undo = await store.restore({ target: before, from: before, to: after, expected: after },
+      (paths, existed) => ledger.scope('reply', paths, existed))
+    expect(undo.stale === false && undo.restored.sort()).toEqual([manifest, 'assets/villager.glb'])
+    expect(await readFile(join(dir, manifest), 'utf8')).toBe(original)
+    expect(await readFile(join(dir, '.foliage/types/index.d.ts'), 'utf8')).toBe('generated')
+  })
+
+  it('does not attribute a concurrent Blender record to an ordinary command or a different conversation', async () => {
+    const check = new ShellFileCheck(dir, undefined, undefined, () => false)
+    await check.start('command')
+    await put('.foliage/blender.json', 'another run')
+    expect((await check.finish('command')).changed).toEqual([])
+    const other = new ShellFileCheck(dir, undefined, undefined, () => true)
+    await other.start('other')
+    await put('.foliage/blender.json', 'newer record')
+    expect((await other.finish('other', true)).changed).toEqual([])
+  })
+
   it('matches the shell tools', () => {
     expect(['Bash', 'PowerShell', 'BashOutput'].every((t) => SHELL_TOOLS.test(t))).toBe(true)
     expect(SHELL_TOOLS.test('Write')).toBe(false)

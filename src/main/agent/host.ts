@@ -830,7 +830,7 @@ export class AgentHost implements AgentProvider {
   private async afterCommand(threadId: string, turnId: string, check: ShellFileCheck, input: { tool_use_id: string; tool_name: string; tool_input: unknown }): Promise<string | null> {
     try {
       const shared = this.conversations.commandEnded(threadId, input.tool_use_id)
-      const result = await check.finish(input.tool_use_id)
+      const result = await check.finish(input.tool_use_id, input.tool_name === BLENDER_TOOL)
       const shell = SHELL_TOOLS.test(input.tool_name)
       replyLedger.action(turnId, { id: input.tool_use_id, kind: shell ? 'command' : 'tool', tool: input.tool_name,
         summary: summarize(input.tool_input, ['command', 'script_path', 'description', 'name', 'prompt']), files: result.changed })

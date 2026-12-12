@@ -92,3 +92,22 @@ host page. Repeat after updating the same game. Storage can be partitioned
 by the embedding site or disabled, so a direct visit may have a different
 save. The loopback tests cannot establish CDN behavior, upload acceptance,
 physical audio playback or how a new player understands the game.
+
+### Check an existing upload against a tested ZIP
+
+With the same Playwright setup as above, pass the game directory as a third argument.
+Use its HTTPS URL ending in a slash, without credentials, a query or a fragment.
+HTTP works only on loopback. For example, after uploading Kitepost yourself, run
+
+```powershell
+node scripts/check-web-zip.mjs kitepost "C:\Games\Kitepost (Web).zip" "https://games.example.org/kitepost/"
+```
+
+This reads the deployed build. It uploads nothing. The check compares the downloaded
+game script and selected art byte for byte with the ZIP. It blocks service workers
+and third-party requests, plays directly and in a cross-site test frame, and checks
+audio output, input and saved progress after reload. Redirects to a CDN, modified
+assets and policies that forbid embedding may fail this test. Inspect those failures
+on the intended host. The frame here is a test page, so also check the host's own
+player. Both modes passed in Chrome against an independently served nested local
+directory containing the extracted Kitepost archive on 2026-12-12.

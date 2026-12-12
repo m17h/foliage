@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Entity } from '@shared/scene'
-import { dropIntent, friendlyName } from './drop-actions'
+import { dropIntent, friendlyName } from './drop-intent'
 
 const entity = (id: string, components: Record<string, unknown>): Entity => ({
   id,

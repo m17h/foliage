@@ -266,7 +266,7 @@ describe('behaviors bring what they need', () => {
 
 describe('tags', () => {
   it('reads a comma-separated list into clean names', async () => {
-    const { parseTags, isTagList } = await import('./TagsSection')
+    const { parseTags, isTagList } = await import('./tags')
     expect(parseTags(' player, enemy , ,player,boss ')).toEqual(['player', 'enemy', 'boss'])
     expect(parseTags('')).toEqual([])
     expect(isTagList(['a'])).toBe(true)

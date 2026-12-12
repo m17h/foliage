@@ -16,6 +16,7 @@ import { playStore } from '@/store/play'
 import { commitEntities, describeEntities } from '@/panels/inspector/edit'
 import { addBehaviorWithNeedsPatch, humanizeBehaviorName } from '@/panels/inspector/behavior-model'
 import { sceneStore } from '@/store/scene'
+import { placeObject } from '@/world/actions'
 import { useMotionBrowser } from '@/panels/motion/motion-store'
 import { newTerrain } from '@/terrain/NewTerrainDialog'
 import type { DemoId } from '@shared/demos'
@@ -322,7 +323,6 @@ export function entry(id: string): HowTo | undefined {
  * AI's set_up_character takes, as plain steps a person can undo.
  */
 export async function makeModelPlayable(path: string): Promise<void> {
-  const { placeObject } = await import('@/world/actions')
   const { characterHandlers } = await import('@/engine-rpc/character-handlers')
   const id = await placeObject(path)
   if (!id) return

@@ -6,10 +6,10 @@
  * objects you can arrange freely) instead of snapping back on reload.
  * The Objects panel shows it as a message; the AI's tools get it as an error.
  */
-import { copyOfEntity } from '@shared/objects/format'
+import { COPY_KEY, copyOfEntity } from '@shared/objects/format'
 import { ownersOf } from '@shared/objects/link'
 import type { Entity, SceneDoc } from '@shared/scene'
-import { findEntity } from '@shared/scene-ops'
+import { findEntity, updateEntity } from '@shared/scene-ops'
 import { toast } from '@/components/ui'
 import { sceneStore } from '@/store/scene'
 
@@ -91,8 +91,30 @@ export function blocksPartMove(ids: readonly string[]): boolean {
   const name = copies.length === 1 ? (findEntity(doc, copies[0]!)?.name ?? 'this copy') : `${copies.length} copies`
   toast.info(`The parts of ${name} keep the original’s order`, {
     description: 'Unlink to arrange them freely (it stops following the original), or change the original itself (Edit original).',
-    // Loaded when used: the Objects panel's commands import this file and stay free of file access.
-    action: { label: 'Unlink', onClick: () => void import('./actions').then((m) => m.unlinkCopies(copies)) },
+    action: { label: 'Unlink', onClick: () => unlinkCopies(copies) },
   })
   return true
+}
+
+/** Turns copies back into ordinary objects (their nested copies stay linked). One undo step. */
+export function unlinkCopies(ids: readonly string[]): void {
+  const doc = sceneStore.getState().doc
+  if (!doc) return
+  const roots = ids.filter((id) => {
+    const entity = findEntity(doc, id)
+    return entity && copyOfEntity(entity) && !copyOfPart(doc, id)
+  })
+  if (!roots.length) {
+    toast.info('Only whole copies can be unlinked', { description: 'Select the copy itself (its top object), not one of its parts.' })
+    return
+  }
+  const name = findEntity(doc, roots[0]!)!.name
+  sceneStore.getState().commit(roots.length === 1 ? `Unlink ${name}` : `Unlink ${roots.length} copies`, (d) => {
+    let next = d
+    for (const id of roots) {
+      const entity = findEntity(next, id)
+      if (entity) next = updateEntity(next, id, { components: { [COPY_KEY]: null } })
+    }
+    return next
+  })
 }

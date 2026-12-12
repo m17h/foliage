@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Sparkles, Trash, TriangleAl
 import { ColorField, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, Field, IconButton, Slider, Switch, Tooltip, Collapse } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { draftAgentRequest } from '@/shell/agent-handoff'
-import { LazySliderSource } from '@/sliders/LazySliderSource'
+import { SliderSource } from '@/sliders/MakeSlider'
 import { type FilterDoc, type FilterUniform } from '@shared/filters/format'
 import { deleteFilter, filterDoc, moveFilter, setFilterDocQuietly, setFilterEnabled, useFiltersStore, type FilterEntry } from './store'
 import { SHOW_FILTERS_HINT, useFiltersView } from './view'
@@ -94,9 +94,9 @@ function FilterRow({ entry, first, last }: { entry: FilterEntry; first: boolean;
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <LazySliderSource address={doc ? { on: [`filter:${entry.id}`], field: 'enabled', label: doc.label ?? entry.id } : null} className="flex-none">
+        <SliderSource address={doc ? { on: [`filter:${entry.id}`], field: 'enabled', label: doc.label ?? entry.id } : null} className="flex-none">
           <Switch checked={!!doc?.enabled && !problem} disabled={!doc || !!problem} onCheckedChange={(on) => setFilterEnabled(entry.id, on)} aria-label={`${doc?.label ?? entry.id} on`} />
-        </LazySliderSource>
+        </SliderSource>
       </div>
       <Collapse open={open && !!doc}>
         <div className="flex flex-col gap-1 pb-1.5 pl-4">
@@ -118,7 +118,7 @@ function UniformField({ id, doc, name, u }: { id: string; doc: FilterDoc; name: 
   const address = { on: [`filter:${id}`], field: `uniforms.${name}`, label: `${doc.label ?? id} ${label.toLowerCase()}`, ...(u.type === 'number' ? { min: u.min, max: u.max, step: u.step } : {}) }
   return (
     <Field label={label}>
-      <LazySliderSource address={address} color={u.type === 'color'}>
+      <SliderSource address={address} color={u.type === 'color'}>
         {u.type === 'number' ? (
           <Slider value={typeof u.value === 'number' ? u.value : 0} min={u.min ?? 0} max={u.max ?? 1} step={u.step ?? 0.01} withInput aria-label={label} onChange={set} />
         ) : u.type === 'color' ? (
@@ -126,7 +126,7 @@ function UniformField({ id, doc, name, u }: { id: string; doc: FilterDoc; name: 
         ) : (
           <Switch checked={u.value === true} onCheckedChange={set} aria-label={label} />
         )}
-      </LazySliderSource>
+      </SliderSource>
     </Field>
   )
 }

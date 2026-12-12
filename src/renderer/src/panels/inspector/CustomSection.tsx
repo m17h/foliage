@@ -3,7 +3,7 @@
  * of primitives get typed rows; anything deeper is shown as read-only JSON
  * with an "Edit as JSON" dialog.
  */
-import { LazySliderSource as SliderSource } from '@/sliders/LazySliderSource'
+import { SliderSource } from '@/sliders/MakeSlider'
 import { memo, useEffect, useMemo, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Braces, Copy, Ellipsis, FileBraces, PencilLine, Trash } from 'lucide-react'

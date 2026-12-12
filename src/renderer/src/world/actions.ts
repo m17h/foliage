@@ -329,28 +329,7 @@ export async function placeObject(path: string, at?: { x: number; y: number } | 
 
 // --- unlink, use the original's value, apply to the original ---------------------------------
 
-/** Turns copies back into ordinary objects (their nested copies stay linked). One undo step. */
-export function unlinkCopies(ids: readonly string[]): void {
-  const doc = scene().doc
-  if (!doc) return
-  const roots = ids.filter((id) => {
-    const info = copyInfo(doc, id)
-    return info && info.rootId === id
-  })
-  if (!roots.length) {
-    toast.info('Only whole copies can be unlinked', { description: 'Select the copy itself (its top object), not one of its parts.' })
-    return
-  }
-  const name = findEntity(doc, roots[0]!)!.name
-  scene().commit(roots.length === 1 ? `Unlink ${name}` : `Unlink ${roots.length} copies`, (d) => {
-    let next = d
-    for (const id of roots) {
-      const entity = findEntity(next, id)
-      if (entity) next = updateEntity(next, id, { components: { [COPY_KEY]: null } })
-    }
-    return next
-  })
-}
+export { unlinkCopies } from './structure'
 
 /** The original's value of one setting of a copy (undefined when the original has none). */
 export function originalValue(info: CopyInfo, setting: string): unknown {

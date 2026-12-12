@@ -4,8 +4,8 @@
  * and turns everything the game reports into console entries and stats.
  */
 import { kitPreview } from '@shared/kit2d/catalog'
-import { ATLAS_VERSION, atlasPreviewKey, builtinAtlas, builtinAtlasReady } from '@shared/tilemap/art/atlas'
-import { atlasToData, type AtlasData } from '@shared/tilemap/art/atlas-data'
+import { ATLAS_VERSION, atlasPreviewKey, builtinAtlas, builtinAtlasReady, type TileAtlas } from '@shared/tilemap/art/atlas'
+import { atlasToBlobs } from '@shared/tilemap/art/atlas-data'
 import { getTilemap } from '@/tilemap/store'
 import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { useSoundSettings } from '@/sound/preview'
@@ -423,16 +423,16 @@ export function setGameProfiling(gpu: boolean): void {
 }
 
 /** Match against the editor's open scene. Never load a file or generate art on a frame's request. */
-function openingAtlas(scenePath: string, key: string): AtlasData | null {
+function openingAtlas(scenePath: string, key?: string): TileAtlas | null {
   const scene = sceneStore.getState()
   if (!scene.doc || scene.path !== scenePath) return null
   for (const entity of scene.doc.entities) {
     const file = entity.components.tilemap?.file
     const doc = file && getTilemap(file)?.doc
-    if (!doc || atlasPreviewKey(doc.look, doc.view) !== key || !builtinAtlasReady(doc.look, doc.view)) continue
+    if (!doc || (key !== undefined && atlasPreviewKey(doc.look, doc.view) !== key) || !builtinAtlasReady(doc.look, doc.view)) continue
     const atlas = builtinAtlas(doc.look, doc.view)
     if (atlas.pixels.byteLength + atlas.normals.byteLength > 64 * 1024 * 1024) return null
-    return atlasToData(atlas, ATLAS_VERSION)
+    return atlas
   }
   return null
 }
@@ -441,7 +441,7 @@ function post(target: PlaySession, message: HostMessage): void {
   try {
     const transfer = message.type === 'kit-preview'
       ? [...message.preview.sheets.values()].flatMap((s) => [s.image, s.normal])
-      : message.type === 'atlas-preview' && message.data ? [message.data.pixels, message.data.normals] : []
+      : []
     target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN, transfer)
   } catch {
     // The frame is gone.
@@ -473,7 +473,8 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'need-atlas':
       if (!current.started && !current.answeredAtlas) {
         current.answeredAtlas = true
-        post(current, { type: 'atlas-preview', data: openingAtlas(current.scene, message.key) })
+        const atlas = openingAtlas(current.scene, message.key)
+        post(current, { type: 'atlas-preview', data: atlas ? atlasToBlobs(atlas, ATLAS_VERSION) : null })
       }
       break
     case 'ready':
@@ -612,15 +613,24 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
 
 /**
  * Frames that just stopped: a game saves where the player is as it closes (Stop), and that
- * message arrives after the frame is gone. Only saves are taken from them, for a moment.
+ * message arrives after the frame is gone. Accept final saves and trace entries for a moment.
  */
-const retired: { source: MessageEventSource; owner: PlaySaveOwner; project: string; until: number; traceRun: number }[] = []
+const FINAL_MESSAGES_MS = 3000
+const retired = new Map<MessageEventSource, { owner: PlaySaveOwner; project: string; until: number; traceRun: number }>()
+
+function awaitFinalMessages(source: MessageEventSource, owner: PlaySaveOwner, project: string, traceRun: number): void {
+  const receipt = { owner, project, until: now() + FINAL_MESSAGES_MS, traceRun }
+  retired.set(source, receipt)
+  // Release the detached window even if the user never presses Play again.
+  // Capture only the sender and receipt here, never the whole Play session.
+  setTimeout(() => {
+    if (retired.get(source) === receipt) retired.delete(source)
+  }, FINAL_MESSAGES_MS)
+}
 
 function onRetiredMessage(event: MessageEvent): boolean {
-  const t = now()
-  for (let i = retired.length - 1; i >= 0; i--) if (retired[i]!.until < t) retired.splice(i, 1)
-  const frame = retired.find((r) => r.source === event.source)
-  if (!frame) return false
+  const frame = event.source && retired.get(event.source)
+  if (!frame || now() > frame.until) return false // timers can be delayed while hidden
   const peek = peekGameMessage(event.data)
   // The last of the event trace (sent as it stops) still belongs to that run.
   if (peek?.type === 'trace') {
@@ -649,7 +659,7 @@ export function clearSavedProgress(): void {
 
 function onWindowMessage(event: MessageEvent): void {
   if (event.origin !== GAME_ORIGIN || !event.source) return
-  if (retired.length && onRetiredMessage(event)) return
+  if (retired.size && onRetiredMessage(event)) return
   const current = session
   if (current && event.source === current.frame.contentWindow) handlePlayMessage(current, event.data)
   else if (inspect && event.source === inspect.frame.contentWindow) handleInspectMessage(inspect, event.data)
@@ -667,7 +677,7 @@ function teardown(target: PlaySession): void {
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
   const source = target.frame.contentWindow
   if (source && projectPath && !hung) {
-    retired.push({ source, owner: target.owner, project: projectPath, until: now() + 3000, traceRun: target.traceRun })
+    awaitFinalMessages(source, target.owner, projectPath, target.traceRun)
     // Stopping is the game's "quit": it saves where the player is (when it saves) before it goes.
     if (target.started && !target.closing) post(target, { type: 'closing' })
   }
@@ -1052,7 +1062,12 @@ export function setGameOutlines(on: boolean, tiles = true): boolean {
   return true
 }
 
-function snapshot(watch?: string[], reading?: SnapshotReading): Promise<GameSnapshot | null> {
+/** A picture can still be useful when the game is busy. Never wait a full snapshot timeout for hints. */
+export async function captureSubjects() {
+  return (await snapshot(undefined, undefined, true))?.subjects ?? []
+}
+
+function snapshot(watch?: string[], reading?: SnapshotReading, subjectsOnly = false): Promise<GameSnapshot | null> {
   const current = running()
   if (!current) return Promise.resolve(null)
   const requestId = ++snapshotId
@@ -1060,9 +1075,9 @@ function snapshot(watch?: string[], reading?: SnapshotReading): Promise<GameSnap
     const timer = setTimeout(() => {
       snapshots.delete(requestId)
       resolve(null)
-    }, SNAPSHOT_TIMEOUT_MS)
+    }, subjectsOnly ? 100 : SNAPSHOT_TIMEOUT_MS)
     snapshots.set(requestId, { session: current, resolve, timer })
-    post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}), ...(reading ? { reading } : {}) })
+    post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}), ...(reading ? { reading } : {}), ...(subjectsOnly ? { subjectsOnly } : {}) })
   })
 }
 
@@ -1097,6 +1112,10 @@ function sendControlsOnReady(target: PlaySession): void {
     target.sentKitPreview = true
     const scene = sceneStore.getState()
     if (scene.doc && scene.path === target.scene) {
+      // Let Play begin its own cache lookup while physics and WebGL start.
+      // Recheck before sharing any pixels, even when we just sent the hint.
+      const atlas = openingAtlas(target.scene)
+      if (atlas) post(target, { type: 'atlas-hint', look: atlas.look, view: atlas.view, key: atlasPreviewKey(atlas.look, atlas.view) })
       const preview = kitPreview(scene.doc.entities)
       if (preview) post(target, { type: 'kit-preview', preview })
     }

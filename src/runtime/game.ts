@@ -43,12 +43,13 @@ import { SlidersImpl } from './sliders'
 import { FilterRegistry } from './filters'
 import { BehaviorInstance, EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { HudBoxReporter } from './hud-boxes'
+import { projectSubjects } from './capture-subjects'
 import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
 import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
 import { normalizeObjectPath } from '@shared/objects/format'
 import { TerrainAssets } from './terrain/runtime'
-import { playAtlasPreview } from './tilemap/atlas-cache'
+import type { AtlasMaker } from './tilemap/atlas-cache'
 import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
 import { prepareParticleAtlas } from './effects/shapes'
@@ -168,6 +169,8 @@ export interface GameRuntimeOptions {
   fixedReplay?: boolean
   hasOptionalFile?: (path: string) => boolean
   markStartup?(phase: string): void
+  /** The editor's already drawn tiles for the opening scene, if available. */
+  openingAtlas?: AtlasMaker
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
   /** Where the player's settings live (default: the page's storage, one key per game, apart from the save). */
@@ -930,7 +933,7 @@ export class GameRuntime implements Game {
       const doc = await this.objects.expandScene(parsed.doc)
       const t1 = performance.now()
       // Sprites show (and `auto` colliders fit them) from the first frame.
-      const preview = this.options.editor && !this.firstFrameAt ? playAtlasPreview(this.host, this.options.markStartup) : undefined
+      const preview = !this.firstFrameAt ? this.options.openingAtlas : undefined
       const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
       const loading = this.world.preload(doc, preview)
       if (this.options.editor && warm.effects.length) {
@@ -1296,6 +1299,16 @@ export class GameRuntime implements Game {
         if (this.running && !this.loading) this.render()
         break
       case 'snapshot': {
+        if (message.subjectsOnly) {
+          const clock = this.clock
+          const subjects = this.loading || clock.held || this.editCamera || this.outlines || this.navOverlay
+            ? [] : projectSubjects(this.world.entities.values(), this.active)
+          this.host.post({ type: 'snapshot', requestId: message.requestId, snapshot: {
+            scene: this.scenePath, time: clock.elapsed, frame: clock.frame, paused: clock.paused,
+            entities: [], truncated: true, subjects,
+          } })
+          break
+        }
         const query = message.reading
         const value = query?.kind === 'score' ? this.screens.data.get('score')
           : query?.kind === 'health' ? healthOf(this.world.getEntity(query.id))?.amount

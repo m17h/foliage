@@ -97,6 +97,26 @@ async function start() {
 }
 
 describe('behavior discovery during Play', () => {
+  it('accepts a final save but expires the sender even without more frame traffic', async () => {
+    const frame = await start()
+    const save = vi.spyOn(await import('./saved-progress'), 'writePlaySave')
+    // Advance just the retirement timer. With the message clock held steady
+    // the second save would still pass if expiry depended on another message.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      controller.actions.stop()
+      vi.advanceTimersByTime(2500)
+      send(frame, { type: 'save', data: 'final' })
+      expect(save).toHaveBeenCalledWith('/game', 'final', 'player')
+      vi.advanceTimersByTime(600)
+      send(frame, { type: 'save', data: 'too late' })
+      expect(save).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+      save.mockRestore()
+    }
+  })
+
   it('uses one Play frame per build, waits for its registry and ignores a retired frame', async () => {
     const original = await start()
     expect(store.getState().behaviors[0]?.name).toBe('Original')
@@ -214,6 +234,32 @@ describe('behavior discovery during Play', () => {
   })
 })
 
+it('captures a stable session with HUD overlap and rejects a reply after Stop', async () => {
+  const frame = await start()
+  const { gameViewRect } = await import('./agent')
+  const { noteHudBoxes } = await import('@/sliders/hud')
+  const rect = vi.spyOn(await import('./frames'), 'playFrameRect').mockReturnValue({ left: 20, top: 28, width: 600, height: 300 } as DOMRect)
+  try {
+    // The HUD reports in game CSS pixels before the editor scales the view.
+    noteHudBoxes([{ x: 90, y: 40, width: 20, height: 20 }], { width: 1000, height: 500 })
+    const shot = gameViewRect()
+    const [last] = vi.mocked(frame.contentWindow.postMessage).mock.calls.at(-1)!
+    const { message } = last as { message: { requestId: number } }
+    expect(message).toMatchObject({ type: 'snapshot', subjectsOnly: true })
+    const enemy = { kind: 'enemy', x: 0.1, y: 0.1, height: 0.08 }
+    const player = { ...enemy, kind: 'player', x: 0.5 }
+    send(frame, { type: 'snapshot', requestId: message.requestId, snapshot: {
+      scene: mainScene, time: 0, frame: 0, paused: false, entities: [], truncated: true, subjects: [enemy, player],
+    } })
+    await expect(shot).resolves.toEqual({ x: 20, y: 28, width: 600, height: 300, subjects: [{ ...enemy, underUi: true }, { ...player, underUi: false }] })
+    const stale = gameViewRect()
+    controller.actions.stop()
+    await expect(stale).rejects.toThrow('changed while capturing')
+  } finally {
+    rect.mockRestore()
+  }
+})
+
 describe('opening atlas during Play', () => {
   it.each(['matching', 'wrong palette', 'different map', 'cold editor'])('answers once for a %s request', async (kind) => {
     const { sceneStore } = await import('@/store/scene')
@@ -235,7 +281,6 @@ describe('opening atlas during Play', () => {
       latest = build(1)
       const started = controller.actions.start()
       const frame = await nextFrame(0, 'play')
-      ready(frame, 'Original')
       const key = atlasPreviewKey(doc.look, doc.view)
       setActivePalette(presetDoc())
       if (kind !== 'cold editor') rememberBuiltinAtlas({
@@ -243,6 +288,9 @@ describe('opening atlas during Play', () => {
         pixels, normals: pixels.slice(), slots: [], pics: [], terrains: new Map(), buildMs: 0,
       })
       const post = vi.mocked(frame.contentWindow.postMessage)
+      ready(frame, 'Original')
+      const hints = post.mock.calls.map(([envelope]) => (envelope as { message: { type: string } }).message).filter(message => message.type === 'atlas-hint')
+      expect(hints).toEqual(kind === 'cold editor' ? [] : [{ type: 'atlas-hint', look: doc.look, view: doc.view, key: atlasPreviewKey(doc.look, doc.view) }])
       post.mockClear()
       const request = { type: 'need-atlas', key: kind === 'wrong palette' ? key : atlasPreviewKey(doc.look, kind === 'different map' ? 'side' : doc.view) }
       send(frame, { type: 'need-atlas', key: 'x'.repeat(65) })
@@ -251,10 +299,12 @@ describe('opening atlas during Play', () => {
       expect(post).toHaveBeenCalledTimes(1)
       const [reply, origin, transfer] = post.mock.calls[0]!
       expect(origin).toBe(GAME_ORIGIN)
-      expect(transfer).toHaveLength(kind === 'matching' ? 2 : 0)
-      expect(structuredClone(reply, { transfer })).toMatchObject({
-        channel: GAME_CHANNEL, message: { type: 'atlas-preview', data: kind === 'matching' ? { palette: paletteKey(), pixels: pixels.buffer } : null },
+      expect(transfer).toHaveLength(0)
+      const copy = structuredClone(reply, { transfer }) as { message: { data: { pixels: Blob } | null } }
+      expect(copy).toMatchObject({
+        channel: GAME_CHANNEL, message: { type: 'atlas-preview', data: kind === 'matching' ? { palette: paletteKey(), pixels: expect.any(Blob) } : null },
       })
+      if (copy.message.data) expect(await copy.message.data.pixels.arrayBuffer()).toEqual(pixels.buffer)
       expect(pixels.byteLength).toBe(4)
       send(frame, { type: 'started', scene: mainScene })
       expect(await started).toMatchObject({ ok: true })

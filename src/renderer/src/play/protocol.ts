@@ -10,6 +10,7 @@ import { TRACE_BATCH } from '@shared/event-trace'
 import { MAX_LIVE_ID } from '@shared/live-numbers/format'
 import {
   BACKDROP_WHY,
+  CAPTURE_SUBJECT_LIMIT,
   EDIT_POSES_MAX,
   GAME_CHANNEL,
   PICK_MAX,
@@ -163,6 +164,12 @@ const SnapshotEntitySchema = z.object({
 })
 
 const SnapshotSchema = z.object({
+  subjects: z.array(z.object({
+    kind: z.enum(['player', 'enemy', 'hazard']),
+    x: finite.min(0).max(1),
+    y: finite.min(0).max(1),
+    height: finite.positive().max(1),
+  })).max(CAPTURE_SUBJECT_LIMIT).optional(),
   scene: capped(500),
   time: finite,
   frame: finite,

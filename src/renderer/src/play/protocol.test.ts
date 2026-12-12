@@ -52,6 +52,18 @@ describe('game message validation', () => {
     expect(parseGameEnvelope(wrap({ type: 'snapshot', requestId: 3, snapshot: { scene: 's', time: 1, frame: 2, paused: false, truncated: false, entities: [{ ...entity, position: [0, NaN, 0] }] } }))).toBeNull()
   })
 
+  it('accepts bounded picture hints only from within the frame', () => {
+    const enemy = { kind: 'enemy', x: 0.8, y: 0.5, height: 0.1 }
+    const read = (subjects: unknown[]) => parseGameEnvelope(wrap({
+      type: 'snapshot', requestId: 9, snapshot: { scene: 's', time: 1, frame: 1, paused: false, entities: [], truncated: true, subjects },
+    }))
+    expect(read([{ ...enemy, extra: 'unused' }])).toMatchObject({ snapshot: { subjects: [enemy] } })
+    expect(read(Array.from({ length: 13 }, () => enemy))).toBeNull()
+    for (const bad of [{ kind: 'unknown' }, { height: -1 }, { x: Infinity }, { y: 1.1 }]) {
+      expect(read([{ ...enemy, ...bad }])).toBeNull()
+    }
+  })
+
   it('validates each behavior and reports the invalid ones by name', () => {
     const ready = parseGameEnvelope(wrap({
       type: 'ready',

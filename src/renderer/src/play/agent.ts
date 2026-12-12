@@ -21,7 +21,8 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
+import { behaviorsSettled, captureGameCanvas, captureSubjects, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
+import { useHudStore } from '@/sliders/hud'
 import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
@@ -232,13 +233,22 @@ export async function gameCanvasCapture(params: { maxSize?: number }) {
   return captureGameCanvas(params.maxSize ?? 1280)
 }
 
-export function gameViewRect() {
-  const session = currentSession()
-  if (!session) throw new Error('The game is not running. Start it with play_game first.')
+export async function gameViewRect() {
+  if (!currentSession()) throw new Error('The game is not running. Start it with play_game first.')
+  const token = playRunToken()
+  const points = await captureSubjects()
+  if (!currentSession() || playRunToken() !== token) throw new Error('The game changed while capturing it. Try again.')
   const rect = playFrameRect()
   if (!rect) throw new Error('The game view is not visible in the editor right now.')
   if (rect.width < 2 || rect.height < 2) throw new Error('The game view is too small to capture.')
-  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+  const { boxes, size } = useHudStore.getState()
+  const subjects = points.map((point) => {
+    const x = point.x * (size?.width ?? 0)
+    const y = point.y * (size?.height ?? 0)
+    const underUi = !!size && !!boxes?.some((b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)
+    return { ...point, underUi }
+  })
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height, subjects }
 }
 
 // --- the paused game (BUILD-PLAN 4g; docs/design/2026-12-08-pause-edit.md §8) ---------------------------

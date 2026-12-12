@@ -352,7 +352,18 @@ export type SnapshotReading =
   | { kind: 'item'; inventory: string; item: string; owner?: string }
   | { kind: 'score' }
 
+/** Where to check the Play picture. Coordinates and height are fractions of the view. */
+export interface CaptureSubject {
+  kind: 'player' | 'enemy' | 'hazard'
+  x: number
+  y: number
+  height: number
+}
+export const CAPTURE_SUBJECT_LIMIT = 12
+
 export interface GameSnapshot {
+  /** Only requested for a Play picture. No entity list is transferred with it. */
+  subjects?: CaptureSubject[]
   /** Optional numeric reading requested with this snapshot. Missing if the game has no such value. */
   reading?: number
   scene: string
@@ -466,7 +477,7 @@ export type HostMessage =
   /** Private fixed-clock recording only. Zero waits for the initial frame. */
   | { type: 'replay-advance'; requestId: number; ticks: number }
   /** A nonempty watch list restricts the snapshot to matching ids or names, before the entity cap. */
-  | { type: 'snapshot'; requestId: number; watch?: string[]; reading?: SnapshotReading }
+  | { type: 'snapshot'; requestId: number; watch?: string[]; reading?: SnapshotReading; subjectsOnly?: boolean }
   /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
   | { type: 'capture'; requestId: number; maxSize: number }
   /** The placement lint on the scene as its file places things (runtime/placement.ts). */
@@ -492,7 +503,8 @@ export type HostMessage =
   | { type: 'set-save'; data: string | null }
   /** Cached built-in sprites for the opening scene, before the save arrives. */
   | { type: 'kit-preview'; preview: import('./kit2d/catalog').KitPreview }
-  | { type: 'atlas-preview'; data: import('./tilemap/art/atlas-data').AtlasData | null }
+  | { type: 'atlas-hint'; key: string; look: import('./tilemap/format').TilemapLook; view: import('./tilemap/format').TilemapView }
+  | { type: 'atlas-preview'; data: import('./tilemap/art/atlas-data').AtlasData<Blob> | null }
   /** Play in the editor: the player's settings from earlier Play of the project, sent right before `set-save`. */
   | { type: 'set-settings'; data: string | null }
   /** Play in the editor: one of the player's settings changed by the person in the editor (Play menu › Less shaking and flashing); kept as `game.settings.set` keeps it. */

@@ -46,7 +46,10 @@ async function firstFrame(app, at, edited = false) {
   const renderer = {
     webglMs: elapsed('webgl', 'webglReady'),
     studioEnvironmentMs: frame.marks.studio === undefined ? null : elapsed('studio', 'studioReady'),
+    // The message carries immutable blob references. Include decoding and
+    // local IndexedDB reads in the separate hint-to-usable-pixels interval.
     atlasPreviewMs: frame.marks.atlasReceived === undefined ? null : elapsed('atlasRequested', 'atlasReceived'),
+    atlasLookupMs: frame.marks.atlasUsable === undefined ? null : elapsed('atlasHint', 'atlasUsable'),
     atlasPreviewMiss: frame.marks.atlasMiss !== undefined,
     particleAtlasMs: frame.marks.particlesReady === undefined ? null : elapsed('particlesRequested', 'particlesReady'),
     particleAtlasMiss: frame.marks.particlesMiss !== undefined,

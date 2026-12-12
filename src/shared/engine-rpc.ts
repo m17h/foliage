@@ -28,7 +28,7 @@ import type { SurfaceRpcMethods } from './surface/rpc'
 import type { EditorRpcMethods } from './editor-rpc'
 import type { ExportRpcMethods } from './export'
 import type { UiRpcMethods } from './ui-doc/rpc'
-import type { BuildMessage, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus, UiHit } from './play'
+import type { BuildMessage, CaptureSubject, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus, UiHit } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
 
@@ -289,7 +289,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Where the game is shown, in CSS pixels of the editor page. Used by `game.capture`. */
   'game.viewRect': {
     params: Record<string, never>
-    result: { x: number; y: number; width: number; height: number }
+    result: { x: number; y: number; width: number; height: number; subjects?: (CaptureSubject & { underUi: boolean })[] }
   }
   /** The running game's canvas, rendered on demand (no HTML over it): what game.capture falls back to when the window shows nothing. */
   'game.canvasCapture': {

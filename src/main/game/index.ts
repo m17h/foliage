@@ -19,6 +19,7 @@ import { checkTypesForBuild, enableGameTypeChecks, typeCheckForConsole } from '.
 import { createConsoleTypeChecker } from './type-console'
 import { keptStartNotes } from './kept-start'
 import { darknessNote, measureDarkness } from './darkness'
+import { compositionNote } from './composition'
 import { getCurrentProject } from '../project/state'
 
 /** Must run before the app is ready. */
@@ -102,23 +103,26 @@ async function captureNavmesh(maxSize: number): Promise<EngineCapture> {
 async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
   const window = getMainWindow()
   if (!window) throw new Error('The editor window is not available.')
-  const rect = await invokeEngine('game.viewRect', {})
-  const zoom = window.webContents.getZoomFactor()
-  const area = {
-    x: Math.max(0, Math.round(rect.x * zoom)),
-    y: Math.max(0, Math.round(rect.y * zoom)),
-    width: Math.max(1, Math.round(rect.width * zoom)),
-    height: Math.max(1, Math.round(rect.height * zoom)),
-  }
   // Only the game: editor overlays over it (the Sliders panel, play hints, menus, toasts) are hidden for the picture
   // (renderer/src/shell/clean-capture.ts).
   const contents = window.webContents
   await contents.executeJavaScript(`document.documentElement.dataset.cleanCapture = ''; new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => r(true))); setTimeout(() => r(false), 400) })`, true).catch(() => false)
   let image: Electron.NativeImage
+  let subjects: Parameters<typeof compositionNote>[0]
   let current = true
   try {
     // A window that is not being drawn (covered or minimized) gives a black or an out-of-date picture.
     current = await drawsNow(contents)
+    // Sample the view after waiting for the compositor, close to the actual picture.
+    const rect = await invokeEngine('game.viewRect', {})
+    subjects = rect.subjects
+    const zoom = contents.getZoomFactor()
+    const area = {
+      x: Math.max(0, Math.round(rect.x * zoom)),
+      y: Math.max(0, Math.round(rect.y * zoom)),
+      width: Math.max(1, Math.round(rect.width * zoom)),
+      height: Math.max(1, Math.round(rect.height * zoom)),
+    }
     image = current ? await capturePageWithin(contents, area) : nativeImage.createEmpty()
   } finally {
     void contents.executeJavaScript('delete document.documentElement.dataset.cleanCapture', true).catch(() => undefined)
@@ -127,7 +131,7 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
   // although the game runs. Then the game renders a frame and sends its canvas (without its HTML).
   if (!current || image.isEmpty() || looksBlank(image)) {
     const canvas = await invokeEngine('game.canvasCapture', { maxSize: Math.max(16, Math.min(MAX_CAPTURE, Math.floor(maxSize))) }).catch(() => null)
-    if (canvas) return { ...canvas, note: 'The editor window is covered or minimized, so this is the picture the game renders, without HTML it draws over it (HUD, menus).' }
+    if (canvas) return { ...canvas, note: ['The editor window is covered or minimized, so this is the picture the game renders, without HTML it draws over it (HUD, menus).', compositionNote(subjects)].filter(Boolean).join(' ') }
     if (image.isEmpty()) throw new Error('The game could not be captured. Is the editor window minimized or hidden?')
   }
   const limit = Math.max(16, Math.min(MAX_CAPTURE, Math.floor(maxSize)))
@@ -138,8 +142,9 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
   }
   const final = image.getSize()
   // A picture mostly near-black (a murky cave or night): said in numbers, since it is easy to miss by eye (darkness.ts).
-  const dark = darknessNote(measureDarkness(image.toBitmap(), final.width, final.height))
-  return { mimeType: 'image/jpeg', base64: image.toJPEG(88).toString('base64'), width: final.width, height: final.height, ...(dark ? { note: dark } : {}) }
+  const bytes = image.toBitmap()
+  const note = darknessNote(measureDarkness(bytes, final.width, final.height)) ?? compositionNote(subjects, { bytes, ...final })
+  return { mimeType: 'image/jpeg', base64: image.toJPEG(88).toString('base64'), width: final.width, height: final.height, ...(note ? { note } : {}) }
 }
 
 /** Call once the app is ready. Returns a function that stops the build service. */

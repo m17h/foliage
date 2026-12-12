@@ -21,6 +21,7 @@ import { errorParts, forwardConsole, Host } from './host'
 import { initPhysics } from './physics/world'
 import { loadSliders } from './sliders'
 import { hostBackend } from './save'
+import { forgetPlayAtlasHint, hintPlayAtlas, playAtlasPreview } from './tilemap/atlas-cache'
 
 declare global {
   interface Window {
@@ -52,6 +53,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     host.error(problem.message, undefined, problem.behavior ? { behavior: problem.behavior } : undefined)
   }
   for (const note of registry.notes) console.warn(`[game] ${note.message}`)
+  const ready = () => host.post({ type: 'ready', mode, behaviors: registry.infos })
+  if (mode === 'inspect') return ready()
   // The editor answers "ready" with the controls it has (they may be newer than the saved file);
   // keep them until the runtime exists.
   const early: { controls?: unknown; sliders?: unknown; filters?: unknown; settings?: string | null; data: { path: string; doc: unknown }[] } = { data: [] }
@@ -59,12 +62,14 @@ export async function boot(options: GameBootOptions): Promise<void> {
   let gotSave: (text: string | null) => void = () => {}
   const savedText = new Promise<string | null>((resolve) => {
     gotSave = resolve
-    if (!editor || mode !== 'play') resolve(null)
+    if (!editor) resolve(null)
     else setTimeout(() => resolve(null), 3000)
   })
   let preview: KitPreview | undefined
-  const stopEarlyListener = mode === 'play' ? host.listen((message) => {
+  const openingAtlas = editor ? playAtlasPreview(host, mark) : undefined
+  const stopEarlyListener = host.listen((message) => {
     if (editor && message.type === 'kit-preview') preview = message.preview
+    if (openingAtlas && message.type === 'atlas-hint') void palette.then(() => hintPlayAtlas(openingAtlas, message, mark))
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
     if (message.type === 'set-filters') early.filters = message.filters
@@ -73,9 +78,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     // The player's settings come just before the save (runtime/settings.ts), so they are here when it is.
     if (message.type === 'set-settings') early.settings = typeof message.data === 'string' ? message.data : null
     if (message.type === 'set-save') gotSave(typeof message.data === 'string' ? message.data : null)
-  }) : () => {}
-  host.post({ type: 'ready', mode, behaviors: registry.infos })
-  if (mode === 'inspect') return
+  })
   // A static host may return a branded error page (even HTTP 200) for
   // missing files. Only fetch optional settings the exported project has.
   const optional = options.optionalFiles && new Set(options.optionalFiles)
@@ -90,6 +93,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     await response.body?.cancel()
     return null
   })
+  ready()
 
   if (host.connected) forwardConsole(host)
   const loading = document.getElementById('foliage-loading')
@@ -116,7 +120,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     mark('construct')
     // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
     const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, hasOptionalFile: included, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, openingAtlas, hasOptionalFile: included, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
     window.__game = runtime
     mark('constructed')
     stopEarlyListener()
@@ -129,6 +133,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     })
     window.addEventListener('pagehide', () => runtime.dispose(), { once: true })
   } catch (error) {
+    stopEarlyListener()
+    if (openingAtlas) forgetPlayAtlasHint(openingAtlas)
     fatal(new Error(`The game engine could not start: ${errorParts(error).message}`))
     return
   }
@@ -165,6 +171,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     if (loading) loading.textContent = 'The first scene could not load. Check that all game files were uploaded together.'
     // Already reported as fatal by loadScene.
     return
+  } finally {
+    if (openingAtlas) forgetPlayAtlasHint(openingAtlas)
   }
   mark('start')
   runtime.start()

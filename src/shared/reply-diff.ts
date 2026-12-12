@@ -1,6 +1,7 @@
 /** Read-only reply comparison. The experiment merger identifies what the reply
  * changed. Here a later edit is a difference from the reply's END, even if it
  * puts the original value back. Never use MergePart.both for that decision. */
+import { choiceFor } from './reply-choices'
 import { filePart, isEntryDoc, isScene, partsOfFile, same, type MergePart } from './experiments/merge'
 import type { ReplyField, ReplyPart } from './reply-review'
 
@@ -80,7 +81,7 @@ function fieldLabel(path: string[]): string {
   }).join(' · ') || 'Value')
 }
 
-function compare(part: MergePart, before: unknown, after: unknown, current: unknown): ReplyPart {
+function compare(part: MergePart, before: unknown, after: unknown, current: unknown, offer: boolean): ReplyPart {
   const fields: ReplyField[] = []
   let omitted = 0
   function visit(a: unknown, b: unknown, now: unknown, path: string[]): void {
@@ -93,7 +94,11 @@ function compare(part: MergePart, before: unknown, after: unknown, current: unkn
       }
     }
     if (fields.length === MAX_FIELDS) { omitted++; return }
+    const choice = offer && part.kind === 'object' && part.change === 'changed' && part.key &&
+      same(b, now) && same(get(before, 'parent'), get(after, 'parent')) && same(get(after, 'parent'), get(current, 'parent'))
+      ? choiceFor(part.key, path, a, b) : undefined
     fields.push({
+      ...(choice && { choice }),
       label: fieldLabel(path), before: display(a), after: display(b),
       ...(!same(b, now) ? { current: display(now) } : {}),
     })
@@ -137,7 +142,7 @@ function whole(path: string, before: string | null, after: string | null, curren
   return summary()
 }
 
-export function replyParts(path: string, before: string | null, after: string | null, current: string | null): Comparison {
+export function replyParts(path: string, before: string | null, after: string | null, current: string | null, offer = false): Comparison {
   if (before === after) return { parts: [], omitted: 0 }
   const scene = isScene(path)
   const fallback = () => whole(path, before, after, current)
@@ -164,7 +169,7 @@ export function replyParts(path: string, before: string | null, after: string | 
   }
   if (!parts.length) return fallback()
   return {
-    parts: parts.slice(0, MAX_PARTS).map((p) => compare(p, a.valueOf(p), b.valueOf(p), c.valueOf(p))),
+    parts: parts.slice(0, MAX_PARTS).map((p) => compare(p, a.valueOf(p), b.valueOf(p), c.valueOf(p), offer)),
     omitted: Math.max(0, parts.length - MAX_PARTS),
   }
 }

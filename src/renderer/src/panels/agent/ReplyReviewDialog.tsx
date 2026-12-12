@@ -1,13 +1,15 @@
-/** Read-only review. Kept separate from the whole-file undo confirmation. */
-import { useEffect, useMemo, useState } from 'react'
+/** Review changes and selectively revert independent properties of the open scene. */
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Code2, FileDiff, Image as ImageIcon, LocateFixed, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { ReplyFile, ReplyPart, ReplyReview } from '@shared/reply-review'
-import { Badge, Button, Dialog, DialogContent, EmptyState, Icon, SearchInput, Section, Spinner } from '@/components/ui'
+import type { ReplyField, ReplyFile, ReplyPart, ReplyReview } from '@shared/reply-review'
+import { Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, Icon, SearchInput, Section, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useAgentStore } from '@/store/agent'
 import { experimentOfThread, threadInView, useExperiments } from '@/store/experiments'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
+import { previewChoices } from '@shared/reply-choices'
+import { applyReplyChoices } from './lib/apply-reply-choices'
 import { locateReplyObject } from './lib/locate-reply-object'
 
 const fileIcons = { objects: Box, art: ImageIcon, code: Code2 }
@@ -24,12 +26,19 @@ function omitted(n: number, what: string) {
   return n > 0 ? <p className="text-xs text-fg-muted">{n} more {what}{n === 1 ? '' : 's'} outside the preview limit.</p> : null
 }
 
-function FieldTable({ part }: { part: ReplyPart }) {
+interface Picks {
+  fields: ReadonlySet<ReplyField>
+  toggle: (field: ReplyField) => void
+}
+
+function FieldTable({ part, picks }: { part: ReplyPart; picks?: Picks | undefined }) {
+  const selectable = picks && part.fields.some(f => f.choice)
   const current = part.fields.some((field) => field.current !== undefined)
   return (
     <table className="selectable w-full table-fixed text-left text-xs">
       <thead className="bg-panel text-fg-muted">
         <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:font-medium">
+          {selectable && <th className="w-16">Reject</th>}
           <th>Property</th>
           <th>Before</th>
           <th>After</th>
@@ -40,6 +49,10 @@ function FieldTable({ part }: { part: ReplyPart }) {
         {part.fields.map((field, index) => (
           <tr key={index} data-review-field={field.label}
             className="border-t border-line align-top whitespace-pre-wrap [overflow-wrap:anywhere] [&>td]:px-3 [&>td]:py-2 [&>td]:font-mono">
+            {selectable && <td className="text-center">
+              {field.choice && <Checkbox aria-label={'Reject ' + part.title + ' · ' + field.label} data-review-reject={field.label}
+                checked={picks.fields.has(field)} onCheckedChange={() => picks.toggle(field)} />}
+            </td>}
             <th scope="row" className="px-3 py-2 font-normal text-fg-muted">{field.label}</th>
             <td data-review-before="" className="text-fg-muted">{field.before}</td>
             <td data-review-after="">{field.after}</td>
@@ -71,12 +84,13 @@ function Artwork({ file }: { file: ReplyFile }) {
 
 interface ReviewProps {
   review: ReplyReview
+  picks?: Picks | undefined
   scene: string | null
   objects: ReadonlySet<string>
   locate: (path: string, id: string, former?: ReplyPart['former']) => void
 }
 
-export function ReviewFiles({ review, scene, objects, locate }: ReviewProps) {
+export function ReviewFiles({ review, scene, objects, locate, picks }: ReviewProps) {
   const [selected, setSelected] = useState(scene)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
@@ -124,6 +138,10 @@ export function ReviewFiles({ review, scene, objects, locate }: ReviewProps) {
             <Badge variant={changeColors[file.change]}>{changeNames[file.change]}</Badge>
           </div>
           <div className="flex flex-col gap-3 p-4">
+            {picks && file.path === scene && file.parts.some(p => p.fields.some(f => f.choice)) && (
+              <p className="text-xs text-fg-muted">Check the changes you want to reject. You can keep everything else.
+                Only independent properties that haven’t changed again can be selected.</p>
+            )}
             {(file.conflict || file.later !== false) && (
               <div role="note" className="flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2 text-xs">
                 <Icon icon={TriangleAlert} className="mt-px shrink-0 text-warning" />
@@ -171,7 +189,7 @@ export function ReviewFiles({ review, scene, objects, locate }: ReviewProps) {
                     <Section defaultOpen={false} title={`${part.fields.length} properties`} className="border-t" contentClassName="px-0">
                       <FieldTable part={part} />
                     </Section>
-                  ) : !!part.fields.length && <FieldTable part={part} />}
+                  ) : !!part.fields.length && <FieldTable part={part} picks={file.path === scene ? picks : undefined} />}
                   {!!part.omitted && <div className="px-3 py-2">{omitted(part.omitted, 'field')}</div>}
                 </article>
               )
@@ -187,6 +205,11 @@ export function ReviewFiles({ review, scene, objects, locate }: ReviewProps) {
 export default function ReplyReviewDialog({ threadId, itemId, author, busy, close }: {
   threadId: string; itemId: string; author: string; busy: boolean; close: () => void
 }) {
+  const live = useRef(true)
+  useEffect(() => { live.current = true; return () => { live.current = false } }, [])
+  const [chosen, setChosen] = useState<ReadonlySet<ReplyField>>(new Set())
+  const [confirm, setConfirm] = useState(false)
+  const [working, setWorking] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const [review, setReview] = useState<ReplyReview | null>(null)
   const [error, setError] = useState('')
@@ -208,6 +231,33 @@ export default function ReplyReviewDialog({ threadId, itemId, author, busy, clos
     return () => { live = false }
   }, [threadId, itemId, refresh])
 
+  const openFile = review?.files.find(f => f.path === scene)
+  const enabled = !!openFile && canLocate && !loading && !busy && !working
+  const picks: Picks = { fields: chosen, toggle: (field) => setChosen(prev => {
+    const next = new Set(prev)
+    if (next.has(field)) next.delete(field)
+    else next.add(field)
+    return next
+  }) }
+  const fail = (message: string) => {
+    setError(message)
+    setChosen(new Set())
+    setConfirm(false)
+  }
+  const preview = () => {
+    if (!enabled || !doc || !previewChoices(doc, openFile, chosen)) return fail('The scene changed. Refresh the review and choose again.')
+    setConfirm(true)
+  }
+  const apply = async () => {
+    if (!enabled) return
+    setWorking(true)
+    try {
+      const problem = await applyReplyChoices(threadId, itemId, openFile, chosen, () => live.current)
+      if (problem) fail(problem)
+      else close()
+    } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
+    finally { setWorking(false) }
+  }
   const locate: ReviewProps['locate'] = (path, id, former) => {
     close()
     requestAnimationFrame(() => {
@@ -215,17 +265,36 @@ export default function ReplyReviewDialog({ threadId, itemId, author, busy, clos
     })
   }
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) close() }}>
-      <DialogContent data-testid="reply-review" size="xl" title="Review changes"
-        description={`Compare the files before and after ${author}’s reply. Later edits are marked separately.`}
-        footer={<>
-          <span className="mr-auto text-xs text-fg-muted">{busy ? 'Wait for active replies to finish before refreshing.' : 'Read-only · Refresh to check for newer edits.'}</span>
+    <Dialog open onOpenChange={(open) => { if (!open && !working) close() }}>
+      <DialogContent data-testid="reply-review" size="xl" title={confirm ? 'Reject selected changes?' : 'Review changes'}
+        description={confirm ? 'Only these properties will change. You can undo them together in the editor.'
+          : `Compare the files before and after ${author}’s reply. Later edits are marked separately.`}
+        footer={confirm ? <>
+          <Button disabled={working} onClick={() => setConfirm(false)}>Back</Button>
+          <Button variant="primary" data-testid="review-apply" disabled={!enabled} loading={working} onClick={() => void apply()}>Reject selected changes</Button>
+        </> : <>
+          <span className="mr-auto text-xs text-fg-muted">{busy ? 'Wait for active replies to finish before refreshing.'
+            : chosen.size ? chosen.size + ' selected · Refresh clears your choices.' : 'Refresh to check for newer edits.'}</span>
           <Button icon={RefreshCw} data-testid="reply-review-refresh" disabled={busy || loading} loading={loading}
-            onClick={() => { setError(''); setLoading(true); setRefresh((n) => n + 1) }}>Refresh</Button>
-          <Button variant="primary" onClick={close}>Done</Button>
+            onClick={() => { setChosen(new Set()); setError(''); setLoading(true); setRefresh((n) => n + 1) }}>Refresh</Button>
+          {chosen.size > 0 ? <Button variant="primary" data-testid="review-preview" disabled={!enabled} onClick={preview}>Preview changes</Button>
+            : <Button variant="primary" onClick={close}>Done</Button>}
         </>}>
         {error ? <EmptyState icon={TriangleAlert} title="Could not compare this reply" description={error} />
-          : review ? <ReviewFiles review={review} scene={canLocate && !loading && !busy ? scene : null} objects={objects} locate={locate} />
+          : confirm ? <div className="max-h-80 overflow-y-auto">
+            {openFile?.parts.map(part => {
+              const fields = part.fields.filter(f => chosen.has(f))
+              return fields.length ? <div key={part.key} className="mb-3">
+                <h4 className="mb-1 font-medium">{doc?.entities.find(e => e.id === part.key)?.name ?? part.title}</h4>
+                {fields.map((field, i) => <div key={i} className="grid grid-cols-[1fr_1fr_auto_1fr] items-start gap-3 border-t border-line p-2 text-sm [overflow-wrap:anywhere]">
+                  <span>{field.label}</span><span className="font-mono text-fg-muted">{field.after}</span>
+                  <span>→</span><span className="font-mono text-fg">{field.before}</span>
+                </div>)}
+              </div> : null
+            })}
+            {!enabled && <p className="text-sm text-warning">Return to the stopped scene and refresh the review.</p>}
+          </div>
+          : review ? <ReviewFiles review={review} scene={canLocate && !loading && !busy ? scene : null} objects={objects} locate={locate} picks={enabled ? picks : undefined} />
             : <div className="flex h-48 items-center justify-center" role="status"><Spinner label="Comparing saved versions" /></div>}
       </DialogContent>
     </Dialog>

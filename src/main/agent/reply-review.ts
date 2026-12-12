@@ -158,7 +158,8 @@ export async function buildReplyReview(
         for (const ref of oldRefs) link(path, ref, newRefs.has(ref) ? 'both' : 'before')
         for (const ref of newRefs) if (!oldRefs.has(ref)) link(path, ref, 'after')
       }
-      const diff = replyParts(path, oldText, newText, nowText)
+      if (isScene(path) && !file.conflict && previous && result && current) file.revision = digest(current)
+      const diff = replyParts(path, oldText, newText, nowText, !!file.revision)
       file.parts = diff.parts.slice(0, partsLeft)
       file.omitted = diff.omitted + diff.parts.length - file.parts.length
       partsLeft -= file.parts.length

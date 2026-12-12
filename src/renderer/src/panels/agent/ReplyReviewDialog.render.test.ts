@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({ busy: false }))
 vi.mock('@/store/agent', () => ({ useAgentStore: () => state.busy }))
 vi.mock('@/store/experiments', () => ({}))
 vi.mock('@/store/scene', () => ({}))
+vi.mock('@/store/project', () => ({}))
 vi.mock('./lib/locate-reply-object', () => ({}))
 
 const scene = 'scenes/main.scene.json'

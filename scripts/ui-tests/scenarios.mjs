@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { App } from './driver.mjs'
 
+export { newProject, waitForEditor, settledShot, untilFile, startFromTitle, pressInGame }
 const S = 'window.__foliage'
 
 export function expect(ok, message) {
@@ -3509,7 +3510,7 @@ scenarios.push({
       ['create_entity', { preset: 'sprite', id: 'courier', name: 'Courier', components: { sprite: { image: 'art/courier.sprite.json' } } }],
       ['set_up_character', { entity: 'courier', as: 'top-down', camera: false, eject: true }],
       ['delete_entities', { ids: [sign] }],
-      ['update_entity', { id: stall, patch: { name: 'Market stall', transform: { position: [-3, 1, 0] } } }],
+      ['update_entity', { id: stall, patch: { name: 'Market stall', transform: { position: [-3, 1, 0], rotation: [0, 0, 15] } } }],
     ] })
     await app.eval(`${agent}.setState(s => ({
       providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
@@ -3564,8 +3565,35 @@ scenarios.push({
     await settledShot(app, 'located')
     expect(readFileSync(at(file), 'utf8') === second, 'Review replaced a later hand edit.')
     for (const [path, bytes] of assets) expect(readFileSync(at(path)).equals(bytes), 'Review altered ' + path)
+    await app.click('[data-testid=reply-review-open]')
+    const preview = async () => {
+      await app.click(part(stall) + ' [data-review-reject="Position"]')
+      await app.click(part(stall) + ' [data-review-reject="Rotation"]')
+      expect(await app.eval(`!document.querySelector('${part(stall)} [data-review-reject="Name"]')`), 'Later name edit was selectable.')
+      await app.click('[data-testid=review-preview]')
+      await app.waitFor("document.querySelector('[data-testid=review-apply]')", 'confirmation before rejecting changes')
+    }
+    await preview()
+    await settledShot(app, 'choices')
+    const third = await rename('Plum shop')
+    await app.click('[data-testid=review-apply]')
+    await app.waitFor(`document.querySelector('${dialog}')?.innerText.includes('Refresh the review')`, 'stale review refused')
+    expect(readFileSync(at(file), 'utf8') === third, 'Stale choices reached disk.')
+    await app.click('[data-testid=reply-review-refresh]')
+    await app.waitFor(hasDelta('Plum shop'), 'an updated review after the conflict')
+    await preview()
+    await app.click('[data-testid=review-apply]')
+    await app.waitFor(`!document.querySelector('${dialog}')`, 'the two choices applied together')
+    const expected = JSON.parse(third)
+    const transform = expected.entities.find(e => e.id === stall).transform
+    transform.position = [-2, 0, 0]
+    transform.rotation = [0, 0, 0]
+    await untilFile(at(file), text => JSON.stringify(JSON.parse(text)) === JSON.stringify(expected), 'only position and rotation rejected, hand edits preserved')
+    await app.eval(scene + '.undo()')
+    await untilFile(at(file), text => text === third, 'one undo restoring both properties')
+    for (const [path, bytes] of assets) expect(readFileSync(at(path)).equals(bytes), 'Selective review altered ' + path)
     await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
     await app.waitFor(`document.querySelector('section[aria-label="Undo Codex’s changes"]')?.innerText.includes('${file}')`, 'the usual undo warning about the edited scene')
-    expect(readFileSync(at(file), 'utf8') === second, 'Previewing undo altered the scene.')
+    expect(readFileSync(at(file), 'utf8') === third, 'Previewing undo altered the scene.')
   },
 })

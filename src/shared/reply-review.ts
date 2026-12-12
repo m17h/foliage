@@ -4,6 +4,8 @@ import type { AgentRestoreConflict } from './agent'
 import type { MergePart, PartChange, PartGroup } from './experiments/merge'
 
 export interface ReplyField {
+  /** Exact values for a reversible property. Display strings may be clipped. */
+  choice?: import('./reply-choices').ReplyChoice
   label: string
   before: string
   after: string
@@ -30,9 +32,11 @@ export interface ReplyFile {
   omitted: number
   /** Why only a summary is available for this file. */
   note?: string
-  /** Small raster previews, encoded as data URLs. */
+  /** SHA-256 of the current scene at review time. */
+  revision?: string
   /** Exact project paths found in JSON values of other changed files. */
   links?: { path: string; incoming: boolean; when: 'before' | 'after' | 'both' }[]
+  /** Small raster previews, encoded as data URLs. */
   images?: { before?: string; after?: string; current?: string }
 }
 

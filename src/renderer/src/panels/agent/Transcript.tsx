@@ -207,7 +207,7 @@ export function Transcript({ thread }: { thread: AgentThread }) {
           {messageGroups(thread, firstPendingId)}
           {working ? (
             <div className={cn('agent-fade-in', items.length && (isActivity(items[items.length - 1]) ? '' : 'mt-2.5'))}>
-              <WorkingIndicator startedAt={thread.startedAt} />
+              <WorkingIndicator startedAt={thread.startedAt} author={thread.provider === 'codex' ? 'Codex' : 'Claude'} />
             </div>
           ) : null}
           <WhereItLives thread={thread} />

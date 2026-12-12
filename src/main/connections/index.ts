@@ -59,7 +59,7 @@ export function connections(): ConnectionsService {
  * automation moves it before the app is ready).
  */
 export const agentConnections: AgentConnections = {
-  forTurn: (mode, signal) => connections().forTurn(mode, signal),
+  forTurn: (mode, signal, scope) => connections().forTurn(mode, signal, scope),
   redact: (value) => (service ? service.redact(value) : value),
 }
 

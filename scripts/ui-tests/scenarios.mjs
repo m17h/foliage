@@ -2953,3 +2953,29 @@ scenarios.push({
     expect(readFileSync(file, 'utf8') === before, 'Undo did not restore the original scene exactly.')
   },
 })
+
+scenarios.push({
+  name: 'Codex asks before downloading 3D tools and respects Not now',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1', FOLIAGE_BLENDER_FAKE: 'missing', FOLIAGE_BLENDER_FAKE_DOWNLOAD: '1' },
+  async run(t) {
+    const { app } = t
+    await newProject(t, '3d', 'Codex consent')
+    const agent = S + '.agent'
+    const builtIn = "window.__foliageConnections.getState().state?.programs?.find(p => p.id === 'blender')?.builtIn"
+    await app.waitFor(builtIn + "?.state === 'absent'", '3D tools absent')
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex' } : x)
+    }))`)
+    await app.call('dev:scriptNext', { provider: 'codex', calls: [['describe_model', { path: 'assets/hero.fbx' }]] })
+    expect(await app.eval(agent + ".getState().send('Inspect the hero')"), 'Scripted Codex turn was refused')
+    const card = "document.querySelector('[data-testid=three-d-tools-ask]')"
+    await app.waitFor(card + "?.innerText.includes('Codex needs Foliage’s 3D tools to open hero.fbx')", 'Codex download approval')
+    expect(await app.eval("document.querySelector('[data-agent-panel]').innerText.includes('Codex is working') && document.querySelector('[data-agent-panel] textarea').getAttribute('aria-label') === 'Message Codex while it works'"), 'The composer should identify the active provider')
+    await settledShot(app, 'codex-approval')
+    await app.click({ text: 'Not now', selector: '[data-testid=three-d-tools-ask] button' })
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'reply ended')
+    expect(await app.eval('!' + card + ' && ' + builtIn + ".state === 'absent'"), 'Declined download must stay off')
+  },
+})

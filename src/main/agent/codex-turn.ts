@@ -18,6 +18,7 @@ interface Options {
   extra?: Parameters<typeof codexTools>[1]
   news?(): string | null
   cancelTools?(): void
+  authorize?(name: string, input: Params, toolCallId: string): Promise<string | null>
 }
 
 interface Outcome {
@@ -30,6 +31,15 @@ const input = (text: string) => [{ type: 'text', text, text_elements: [] }]
 const failure = (error: string): Outcome => ({ outcome: 'error', error, usage: null })
 const stopped: Outcome = { outcome: 'interrupted', error: null, usage: null }
 const disconnected = failure('Codex stopped before completing this reply. Check AI accounts and try again.')
+
+type Counts = Pick<AgentUsage, 'inputTokens' | 'outputTokens'>
+
+function counts(value: unknown): Counts | null {
+  const { inputTokens, outputTokens } = object(value)
+  if (typeof inputTokens !== 'number' || !Number.isSafeInteger(inputTokens) || inputTokens < 0 ||
+    typeof outputTokens !== 'number' || !Number.isSafeInteger(outputTokens) || outputTokens < 0) return null
+  return { inputTokens, outputTokens }
+}
 
 function turnError(turn: Params): Outcome {
   const info = object(turn.error).codexErrorInfo
@@ -49,6 +59,7 @@ export class CodexTurn {
   private readonly active = new Set<Promise<ToolAnswer>>()
   private readonly tools
   private readonly started = Date.now()
+  private baseline?: Counts
   private usage: AgentUsage | null = null
   private resolve!: (result: Outcome) => void
   private readonly done = new Promise<Outcome>(resolve => { this.resolve = resolve })
@@ -92,8 +103,11 @@ export class CodexTurn {
         this.finish(error instanceof CodexSetupError ? failure(error.message) : disconnected)
       }).finally(() => clearTimeout(timer))
       const result = await this.done
-      if (this.active.size && result.outcome !== 'completed') this.options.cancelTools?.()
-      await Promise.allSettled(this.active)
+      if (this.active.size) {
+        this.options.cancelTools?.()
+        await Promise.allSettled(this.active)
+        if (result.outcome === 'completed') return disconnected
+      }
       return result
     } finally {
       clearTimeout(timer)
@@ -155,10 +169,23 @@ export class CodexTurn {
       }
     }
     if (method === 'thread/tokenUsage/updated') {
-      const { inputTokens, outputTokens } = object(object(p.tokenUsage).last)
-      if (typeof inputTokens === 'number' && typeof outputTokens === 'number') {
-        this.usage = { inputTokens, outputTokens, costUsd: null, durationMs: Date.now() - this.started }
+      // Totals span the thread. The first update of a resumed turn includes
+      // earlier replies, while "last" only covers the latest model request.
+      const usage = object(p.tokenUsage)
+      const total = counts(usage.total)
+      if (!total) return
+      if (!this.baseline) {
+        const first = this.options.session ? counts(usage.last) : total
+        if (!first || first.inputTokens > total.inputTokens || first.outputTokens > total.outputTokens) return
+        this.baseline = {
+          inputTokens: total.inputTokens - first.inputTokens,
+          outputTokens: total.outputTokens - first.outputTokens,
+        }
       }
+      const inputTokens = total.inputTokens - this.baseline.inputTokens
+      const outputTokens = total.outputTokens - this.baseline.outputTokens
+      if (this.usage && (inputTokens < this.usage.inputTokens || outputTokens < this.usage.outputTokens)) return
+      this.usage = { inputTokens, outputTokens, costUsd: null, durationMs: Date.now() - this.started }
     }
   }
 
@@ -173,7 +200,10 @@ export class CodexTurn {
     const toolCallId = randomUUID()
     const name = 'mcp__engine__' + p.tool
     emit({ threadId, type: 'tool-started', toolCallId, name, ...toolLabel(name, p.arguments, cwd), input: p.arguments })
-    const answer = await this.tools.call(p.tool, p.arguments, signal).catch(() => refused('The editor could not complete this operation.'))
+    const authorize = this.options.authorize
+    const answer = await this.tools.call(p.tool, p.arguments, signal,
+      authorize && (args => authorize(name, args, toolCallId)),
+    ).catch(() => refused('The editor could not complete this operation.'))
     if (!signal.aborted && !this.ended) {
       const news = this.options.news?.()
       if (news) answer.contentItems.push({ type: 'inputText', text: news })

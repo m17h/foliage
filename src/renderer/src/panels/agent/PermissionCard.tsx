@@ -143,6 +143,7 @@ function Detail({ item }: { item: ToolItem }) {
 function DownloadAsk({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }) {
   const requestId = item.permission!.requestId
   const d = item.permission!.connection!.download!
+  const author = item.permission!.provider === 'codex' ? 'Codex' : 'Claude'
   const sent = useAgentUi((s) => s.responded[requestId])
   const builtIn = useBlenderStatus()?.builtIn
   const load = useConnectionsStore((s) => s.load)
@@ -157,7 +158,7 @@ function DownloadAsk({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }
     <section
       data-pending-permission={requestId}
       data-testid="three-d-tools-ask"
-      aria-label="Claude needs Foliage’s 3D tools"
+      aria-label={`${author} needs Foliage’s 3D tools`}
       className="agent-rise-in my-1 rounded-lg border border-accent-line bg-raised p-3"
     >
       <div className="flex items-start gap-2.5">
@@ -165,7 +166,7 @@ function DownloadAsk({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }
           <ConnectionGlyph id="blender" size={16} />
         </div>
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-medium text-fg">Claude needs Foliage’s 3D tools {what}.</h3>
+          <h3 className="text-sm font-medium text-fg">{author} needs Foliage’s 3D tools {what}.</h3>
           <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
             One download of {aboutBytes(d.bytes)}, once for all your projects. After that, 3D models work offline.
             {resume ? ` ${formatBytes(d.receivedBytes)} of it is here already.` : ''}
@@ -177,12 +178,12 @@ function DownloadAsk({ item, shortcuts }: { item: ToolItem; shortcuts: boolean }
             </p>
           ) : null}
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <Tooltip content={`Download ${formatBytes(d.bytes)} now; Claude goes on when it’s done`} shortcut={shortcuts ? PERMISSION_SHORTCUTS.allow : undefined}>
+            <Tooltip content={`Download ${formatBytes(d.bytes)} now so ${author} can continue`} shortcut={shortcuts ? PERMISSION_SHORTCUTS.allow : undefined}>
               <Button variant="primary" size="sm" icon={Download} loading={sent === 'allow' && !started} disabled={!!sent && sent !== 'allow'} onClick={() => answerPermission(requestId, 'allow')}>
                 {d.problem ? 'Try again' : 'Get them'}
               </Button>
             </Tooltip>
-            <Tooltip content="Claude makes do with Foliage’s own shapes and won’t ask again in this conversation" shortcut={shortcuts ? PERMISSION_SHORTCUTS.deny : undefined}>
+            <Tooltip content={`${author} won’t ask again in this conversation`} shortcut={shortcuts ? PERMISSION_SHORTCUTS.deny : undefined}>
               <Button variant="ghost" size="sm" loading={sent === 'deny'} disabled={!!sent && sent !== 'deny'} onClick={() => answerPermission(requestId, 'deny')}>
                 Not now
               </Button>

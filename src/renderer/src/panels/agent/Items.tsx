@@ -100,10 +100,10 @@ export const Notice = memo(function Notice({ item }: { item: Of<'notice'> }) {
 })
 
 /** Live line while the agent works between visible outputs, with how long the reply has taken. */
-export function WorkingIndicator({ startedAt }: { startedAt: number | null }) {
+export function WorkingIndicator({ startedAt, author }: { startedAt: number | null; author: string }) {
   const elapsed = useElapsed(startedAt)
   return (
-    <div className="flex h-6 items-center gap-2 text-sm" role="status" aria-label="Claude is working">
+    <div className="flex h-6 items-center gap-2 text-sm" role="status" aria-label={`${author} is working`}>
       <span className="flex size-3.5 shrink-0 items-center justify-center">
         <span className="agent-ring" />
       </span>

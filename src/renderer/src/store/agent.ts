@@ -57,6 +57,7 @@ export type ToolStatus = 'running' | 'ok' | 'error'
 export type PermissionState = 'pending' | AgentPermissionDecision
 
 export interface ToolPermission {
+  provider?: AgentProviderId
   requestId: string
   state: PermissionState
   /** The call goes to a connected service (PixelLab, ...): what it does and whether it spends credits. */
@@ -350,7 +351,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
     }
 
     case 'permission-request': {
-      const permission: ToolPermission = { requestId: event.requestId, state: 'pending', ...(event.connection ? { connection: event.connection } : {}) }
+      const permission: ToolPermission = { requestId: event.requestId, state: 'pending', ...(thread.provider === 'codex' ? { provider: thread.provider } : {}), ...(event.connection ? { connection: event.connection } : {}) }
       const index = event.toolCallId ? findItem(thread.items, 'tool', event.toolCallId) : -1
       const existing = thread.items[index]
       if (existing && existing.kind === 'tool') {

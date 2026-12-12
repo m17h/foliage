@@ -34,7 +34,7 @@ export interface AgentConnections {
    * Everything connected and enabled, and programs on this computer, for one
    * turn in `mode`; null when there is nothing. `signal` ends with the turn.
    */
-  forTurn(mode: AgentPermissionMode, signal?: AbortSignal): Promise<AgentConnectionsTurn | null>
+  forTurn(mode: AgentPermissionMode, signal?: AbortSignal, scope?: 'programs'): Promise<AgentConnectionsTurn | null>
   /** Replaces any saved token found in `value` (deeply) before it leaves the main process. */
   redact<T>(value: T): T
 }

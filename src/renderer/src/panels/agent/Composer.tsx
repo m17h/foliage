@@ -172,6 +172,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   const limited = usePixelScopes((s) => thread.id in s.drafts)
   const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
   const { running } = thread
+  const author = thread.provider === 'codex' ? 'Codex' : 'Claude'
   const written = draft.trim().length > 0
   const inExperiment = useExperiments((s) => experimentOfThread(thread.id, s) !== null)
   const viewingName = useExperiments((s) => s.list.find((e) => e.id === s.viewing)?.name ?? null)
@@ -273,12 +274,12 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
             onChange={(event) => setDraft(thread.id, event.target.value)}
             onKeyDown={onKeyDown}
             placeholder={running ? '' : joinsViewed ? `Describe what to change in ${viewingName}` : separately ? 'Describe the change to try separately' : 'Describe what to build or change'}
-            aria-label={running ? 'Message Claude while it works' : 'Message Claude'}
+            aria-label={running ? `Message ${author} while it works` : `Message ${author}`}
             className="px-2.5 py-2"
           />
           {running && !draft ? (
             <div aria-hidden className="agent-fade-in pointer-events-none absolute inset-x-2.5 top-2 flex min-w-0 items-baseline gap-2 text-sm select-none">
-              <span className="agent-alive shrink-0 font-medium">Claude is working…</span>
+              <span className="agent-alive shrink-0 font-medium">{author} is working…</span>
               <span className="min-w-0 truncate text-xs text-fg-subtle">write to steer it</span>
             </div>
           ) : null}
@@ -287,7 +288,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
         <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1 pb-1">
           <OptionMenu
             label="Permission mode"
-            heading="When Claude wants to act"
+            heading={`When ${author} wants to act`}
             value={thread.settings.permissionMode}
             options={PERMISSION_MODE_OPTIONS}
             onValueChange={setPermissionMode}
@@ -301,12 +302,12 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
               <IconButton label="Stop" shortcut="Esc" variant="subtle" icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />} onClick={() => void interrupt()} />
             ) : null}
             {running && written ? (
-              <Tooltip content="Send it when Claude finishes this reply" shortcut="Alt+Enter">
+              <Tooltip content={`Send it when ${author} finishes this reply`} shortcut="Alt+Enter">
                 <Button size="sm" variant={canSteer ? 'secondary' : 'primary'} icon={ListPlus} className="agent-fade-in" onClick={() => void submit(true)}>Queue</Button>
               </Tooltip>
             ) : null}
             {running && canSteer ? (
-              <Tooltip content="Claude reads it at its next step and adjusts, without starting over" shortcut="Enter">
+              <Tooltip content={`${author} reads it at its next step and adjusts, without starting over`} shortcut="Enter">
                 <Button size="sm" variant="primary" icon={CornerDownRight} className="agent-fade-in" onClick={() => void submit()}>Steer</Button>
               </Tooltip>
             ) : null}

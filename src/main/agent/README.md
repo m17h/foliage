@@ -23,24 +23,47 @@ send is refused before any prompt, project access or fallback to Claude.
   results stop setup before prompting. `codex-turn.ts` accepts only
   dynamic editor calls for the active thread and turn. `codex-tools.ts` uses the same
   Zod inputs and handlers as the engine MCP server. Provider IDs never authorize a restore.
+  For usage, the client reports thread totals and the last step. On resume, subtract
+  the history before the first step and ignore duplicate or regressing totals.
+- The host loads local program decisions without reading remote connection tokens or
+  exposing extra program tools. It checks parsed editor inputs through the same
+  `ThreadPermissions` as Claude before running a handler. Stop, disconnection and premature
+  completion cancel pending approvals. Native permission requests remain unsupported.
 - `scripted-codex.ts` stands in for the app server in UI scenario 48. Run
   `npm run test:ui -- --only "Codex scripted reply"` for an actual edit, disk save and undo.
-  No model or Codex installation is needed.
+  Scenario 49 requests a conversion with 3D tools missing. Declining the download
+  must dismiss the Codex approval and leave the tools absent. Neither scenario needs
+  a model or a Codex installation.
 - **Settings → AI accounts → Check editor tools** runs `codex-check.ts`. To exercise the
   same check directly, set `FOLIAGE_CODEX_PREFLIGHT=1` for
   `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. The first process
   inspects configuration in a temporary directory. The second disables each configured MCP
   server via process arguments before opening an ephemeral thread. An empty table can
   merge with existing settings. Require a disabled runtime state and empty inventory
-  for each registration. Keep configuration and server responses private. Only a count
-  or a sanitized error goes back to the renderer. The RPC allowlist excludes model turns
-  and there is no handler for editor calls.
+  for each registration. Only the count, a flag for inherited instructions or a sanitized
+  error goes back to the renderer. The RPC allowlist excludes model turns and there is
+  no handler for editor calls.
 
-This check verifies setup only. On Windows, Codex 0.177.1 reported a global instruction
-source and an enabled `unified_exec` flag despite the overrides, with `shell_tool` off
-and no thread environments. Before live chat, resolve inherited instructions, prove native
-commands and unrelated integrations are unavailable during a turn, implement approvals
-and verify recovery. Never connect the scripted interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+### Testing the installed client without a subscription turn
+
+Set `FOLIAGE_CODEX_LOCAL=1` for
+`npx vitest run src/main/agent/codex-local.test.ts --maxWorkers=4`. This opt-in test uses
+the installed CLI with a temporary home and project, synthetic sign-in and a mock
+Responses endpoint on loopback. The test confirms the fixture provider before sending
+any synthetic prompt. It checks that a global instruction file blocks the turn. With
+that file removed it compares the function list with the editor definitions, requests
+a scene description, tries an unavailable command and patch in the temporary project,
+then verifies the reply and total usage. It also checks for an unexpected connection
+or test hook. No credentials or real project are needed.
+
+On Windows with Codex 0.177.1, `unified_exec` still reported enabled, but with
+`shell_tool` off and no thread environments the client rejected both native calls.
+The client also advertised a question tool that the host declines. Recheck other
+client versions, models, resumed sessions and macOS before assuming the same behavior.
+Codex can still load a global AGENTS.md with a zero project document budget.
+Keep the instruction check and provide a separate official sign-in option for users
+with a customized profile before enabling live chat. Never connect the scripted
+interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 
 ## Tool definitions have a budget
 

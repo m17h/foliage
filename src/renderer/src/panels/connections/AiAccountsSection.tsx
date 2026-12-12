@@ -4,12 +4,12 @@ import type { Result } from '@shared/project'
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, RefreshCw } from 'lucide-react'
 import { Button, Icon, toast } from '@/components/ui'
 import { selectProvider, useAgentStore } from '@/store/agent'
-import type { AgentProviderStatus } from '@shared/agent'
+import type { AgentProviderStatus, CodexCompatibility } from '@shared/agent'
 import { CopyButton } from '@/panels/agent/CopyButton'
 
 function CodexToolsCheck() {
   const [checking, setChecking] = useState(false)
-  const [result, setResult] = useState<Result<number> | null>(null)
+  const [result, setResult] = useState<Result<CodexCompatibility> | null>(null)
   async function check() {
     setChecking(true)
     setResult(null)
@@ -29,10 +29,16 @@ function CodexToolsCheck() {
         </Button>
         <p className="text-xs text-fg-muted" role="status">
           {checking ? 'Checking in a temporary folder…'
-            : result?.ok ? `Codex accepted ${result.value} editor tools. No prompt was sent.`
+            : result?.ok ? `Codex accepted ${result.value.tools} editor tools. No prompt was sent.`
             : result?.error ?? 'Test compatibility in a temporary folder without starting a chat.'}
         </p>
       </div>
+      {result?.ok && result.value.inheritedInstructions && (
+        <p className="flex items-start gap-2 text-xs text-fg-muted" role="status">
+          <Icon icon={CircleAlert} size={14} className="shrink-0" />
+          Codex loaded extra instructions. Foliage blocks chat with this profile to keep those instructions out of your game.
+        </p>
+      )}
     </div>
   )
 }

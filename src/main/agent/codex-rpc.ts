@@ -27,8 +27,7 @@ export async function initialize(peer: CodexPeer, tools = false) {
 
 // One process per operation. Server request IDs are independent of ours.
 // Never log stdout, stderr, account details or raw RPC errors.
-export function openCodex(file: string, cwd = homedir(), overrides: string[] = []): CodexPeer {
-  const env = childEnvironment()
+export function openCodex(file: string, cwd = homedir(), overrides: string[] = [], env = childEnvironment()): CodexPeer {
   for (const key of Object.keys(env)) if (key.startsWith('FOLIAGE_')) delete env[key]
   const child = spawn(file, ['app-server', '--listen', 'stdio://', ...overrides], {
     cwd, windowsHide: true, env, stdio: ['pipe', 'pipe', 'ignore'],

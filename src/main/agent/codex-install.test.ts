@@ -8,8 +8,8 @@ it.skipIf(process.env.FOLIAGE_CODEX_PREFLIGHT !== '1')('the local Codex installa
   try {
     const result = await check.run()
     if (!result.ok) throw Error(result.error)
-    expect(result.value).toBeGreaterThan(0)
-    console.log('Accepted', result.value, 'Foliage tool definitions. No model turn started.')
+    expect(result.value.tools).toBeGreaterThan(0)
+    console.log('Accepted', result.value.tools, 'Foliage tool definitions. No model turn started.')
   } finally {
     await check.shutdown()
   }

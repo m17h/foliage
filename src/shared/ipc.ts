@@ -7,6 +7,7 @@ import type {
   AgentEvent,
   AgentPermissionResponse,
   AgentProviderStatus,
+  CodexCompatibility,
   AgentRestorePlan,
   AgentRestoreRequest,
   AgentRestoreOutcome,
@@ -134,7 +135,7 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
   /** Check editor tool registration in an empty directory without requesting a reply. */
-  'agent:checkCodexTools': { args: []; result: Result<number> }
+  'agent:checkCodexTools': { args: []; result: Result<CodexCompatibility> }
   /** Refresh Claude on demand. Only inspect Codex when explicitly requested. */
   'agent:getStatus': { args: [refresh?: boolean, checkCodex?: boolean]; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */

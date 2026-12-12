@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { CodexCompatibility } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { findCodex } from './codex-discovery'
 import { initialize, openCodex, type CodexPeer } from './codex-rpc'
@@ -25,7 +26,7 @@ function checkPeer(file: string, cwd: string, servers: string[]): CodexPeer {
 }
 
 export class CodexToolCheck {
-  private pending?: Promise<Result<number>>
+  private pending?: Promise<Result<CodexCompatibility>>
   private readonly controller = new AbortController()
 
   run() {
@@ -37,7 +38,7 @@ export class CodexToolCheck {
     await this.pending
   }
 
-  private async inspect(): Promise<Result<number>> {
+  private async inspect(): Promise<Result<CodexCompatibility>> {
     const { signal } = this.controller
     let cwd: string | undefined
     let peer: CodexPeer | undefined
@@ -60,8 +61,8 @@ export class CodexToolCheck {
       if (signal.aborted || timedOut) throw Error()
       peer = checkPeer(file, cwd, servers)
       const { definitions } = codexTools(async () => { throw Error('No editor operations allowed') })
-      await prepareCodexSession(peer, { cwd, model: null, instructions: 'Use the editor tools.', definitions, ephemeral: true })
-      return { ok: true, value: definitions.length }
+      const { inheritedInstructions } = await prepareCodexSession(peer, { cwd, model: null, instructions: 'Use the editor tools.', definitions, ephemeral: true })
+      return { ok: true, value: { tools: definitions.length, inheritedInstructions } }
     } catch (error) {
       return { ok: false, error: timedOut ? 'Codex took too long. Try checking again.'
         : error instanceof CodexSetupError ? error.message : 'Could not check editor tools. Update Codex and check accounts again.' }

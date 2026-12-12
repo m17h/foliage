@@ -39,7 +39,7 @@ describe('Codex editor compatibility check', () => {
     const pending = check.run()
     expect(check.run()).toBe(pending)
     const result = await pending
-    expect(result).toEqual({ ok: true, value: expect.any(Number) })
+    expect(result).toEqual({ ok: true, value: { tools: expect.any(Number), inheritedInstructions: false } })
     expect(open).toHaveBeenCalledTimes(2)
     const [, cwd, args] = open.mock.calls[1]!
     expect(args).toContain('mcp_servers.example-1.enabled=false')
@@ -54,6 +54,18 @@ describe('Codex editor compatibility check', () => {
     expect(second.onRequest).toBeUndefined()
     expect(cwd).toContain('foliage-codex-check-')
     expect(existsSync(cwd!)).toBe(false)
+  })
+
+  it('reports inherited instructions without disclosing the source or enabling a turn', async () => {
+    const { check, second } = setup()
+    const request = second.request.bind(second)
+    second.request = async (method, params) => {
+      const value = await request(method, params)
+      if (method === 'thread/start') value.instructionSources = ['/private/source']
+      return value
+    }
+    expect(await check.run()).toEqual({ ok: true, value: { tools: expect.any(Number), inheritedInstructions: true } })
+    expect(second.requests.map(r => r.method)).not.toContain('turn/start')
   })
 
   it.each(['a.b', 'bad=name', 'x'.repeat(129)])('refuses an ambiguous configuration key %s before opening a thread', async name => {

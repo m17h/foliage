@@ -8,9 +8,10 @@ import { object } from './mapping'
 export const disabledFeatures = [
   'apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'shell_tool', 'shell_snapshot',
   'memories', 'view_image', 'image_generation', 'browser_use', 'computer_use', 'in_app_browser',
-  'code_mode', 'skill_mcp_dependency_install',
+  'code_mode', 'skill_mcp_dependency_install', 'goals',
 ]
 const settings = {
+  'skills.include_instructions': false, 'skills.bundled.enabled': false, 'features.skip_host_skill_discovery': true,
   web_search: 'disabled', notify: [], project_doc_max_bytes: 0, 'features.unified_exec': false,
   ...Object.fromEntries(disabledFeatures.map(name => ['features.' + name, false])),
 }
@@ -33,6 +34,7 @@ export function serverArgs(servers: string[]) {
 export async function configuredServers(peer: CodexPeer, cwd: string, requireDisabled: boolean) {
   const { config } = await peer.request('config/read', { cwd, includeLayers: false })
   if (!record(config) || config.web_search !== 'disabled' || !empty(config.notify) ||
+    object(config.skills).include_instructions !== false || object(config.features).skip_host_skill_discovery !== true ||
     config.project_doc_max_bytes !== 0 || disabledFeatures.some(name => object(config.features)[name] !== false)) throw unsafe()
   const servers = config.mcp_servers ?? {}
   if (!record(servers) || (requireDisabled && Object.values(servers).some(s => object(s).enabled !== false))) throw unsafe()
@@ -78,6 +80,7 @@ export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
   const servers = await configuredServers(peer, cwd, true)
   const setup = {
     cwd, model, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only',
+    baseInstructions: 'You are the Foliage game editor assistant. Use only the provided editor tools. Ask questions in your reply.',
     developerInstructions: instructions, config: settings,
   }
   const opened = session
@@ -92,5 +95,12 @@ export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
     opened.approvalPolicy !== 'never' || !empty(environments) || opened.modelProvider !== 'openai' ||
     sandbox.type !== 'readOnly' || sandbox.networkAccess !== false) throw unsafe()
   await verifyTools(peer, id, servers)
-  return { id, model: typeof opened.model === 'string' ? opened.model : null }
+  // Codex can still load global AGENTS.md even with a zero project document budget.
+  // Only the inspection-only peer may report this condition without rejecting setup.
+  if (!Array.isArray(opened.instructionSources)) throw unsafe()
+  const inheritedInstructions = opened.instructionSources.length > 0
+  if (inheritedInstructions && !ephemeral) {
+    throw new CodexSetupError('Codex loaded additional instructions. Use a clean Codex profile. No prompt was sent.')
+  }
+  return { id, inheritedInstructions, model: typeof opened.model === 'string' ? opened.model : null }
 }

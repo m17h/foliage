@@ -386,6 +386,10 @@ export class AgentHost implements AgentProvider {
       if (turn.abort.signal.aborted) return
       if (thread.provider === 'codex') {
         if (!openPeer) throw Error('Codex unavailable')
+        const { signal } = turn.abort
+        const programs = await this.host.connections?.forTurn(request.permissionMode, signal, 'programs')
+        if (signal.aborted) return
+        const decide = thread.permissions.callback(request.permissionMode, signal, programs?.verdict)
         const note = this.host.experiments?.note(thread.cwd)
         turn.codex = new CodexTurn(openPeer(), {
           cwd: thread.cwd, request, session: thread.session, signal: turn.abort.signal,
@@ -393,6 +397,13 @@ export class AgentHost implements AgentProvider {
           extra: [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message))],
           news: () => this.conversations.news(request.threadId),
           cancelTools: () => turn.abort.abort(),
+          authorize: async (name, input, toolCallId) => {
+            if (!this.dirActive(thread.cwd)) return 'Project closed.'
+            const decision = await decide(name, input, { signal, toolUseID: toolCallId, requestId: toolCallId })
+            if (!decision) return 'Could not confirm permission.'
+            if (decision.behavior !== 'allow') return decision.message
+            return this.dirActive(thread.cwd) ? null : 'Project closed.'
+          },
           instructions: [SYSTEM_GUIDE, note].filter(Boolean).join('\n\n'),
           invoke: this.engineInvoker(request.threadId, thread, turn),
           emit: event => {

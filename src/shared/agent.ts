@@ -221,6 +221,11 @@ export interface AgentConversationRecord extends AgentConversationInfo {
 
 export type AgentToolKind = 'read' | 'edit' | 'command' | 'search' | 'web' | 'engine' | 'task' | 'other'
 
+export interface CodexCompatibility {
+  tools: number
+  inheritedInstructions: boolean
+}
+
 export interface AgentUsage {
   inputTokens: number
   outputTokens: number

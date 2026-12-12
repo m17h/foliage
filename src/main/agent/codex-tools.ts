@@ -15,12 +15,16 @@ export function codexTools(invoke: EngineInvoker, extra: ReturnType<typeof engin
     type: 'function' as const, name: tool.name, description: tool.description,
     inputSchema: slimSchema(z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' })),
   }))
-  async function call(name: string, input: unknown, signal: AbortSignal): Promise<ToolAnswer> {
+  async function call(name: string, input: unknown, signal: AbortSignal,
+    authorize?: (args: Record<string, unknown>) => Promise<string | null>): Promise<ToolAnswer> {
     const entry = tools.get(name)
     if (!entry) return refused('Unknown editor tool.')
     if (signal.aborted) return refused('Reply stopped.')
     const parsed = entry.schema.safeParse(input)
     if (!parsed.success) return refused(explainIssues(parsed.error, entry.schema, input))
+    const denial = await authorize?.(parsed.data)
+    if (denial !== undefined && denial !== null) return refused(denial)
+    if (signal.aborted) return refused('Reply stopped.')
     const result = await entry.tool.handler(parsed.data, { signal })
     const contentItems: Output[] = []
     for (const part of result.content) {

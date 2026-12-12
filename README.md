@@ -13,7 +13,9 @@ Open **Settings → AI accounts** or **More → AI accounts** in chat to check C
 and Codex. If you use a ChatGPT subscription, follow the [Codex sign-in guide](https://developers.openai.com/codex/auth/)
 and choose **Check again**. Once signed in, choose **Check editor tools** to see whether
 Codex accepts Foliage’s tool definitions in a temporary folder. Both checks run without
-sending prompts or game files. Neither checks your remaining usage. Chat still uses Claude Code.
+sending prompts or game files. If Codex loads extra instructions, Foliage shows a warning
+and blocks the reply before sending anything to a model. Neither check measures your
+remaining usage. Chat still uses Claude Code.
 
 ## Running
 

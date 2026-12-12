@@ -5,6 +5,7 @@ import type { AgentEvent, AgentSendRequest } from '../../shared/agent'
 import { AgentHost } from './host'
 import type { Params } from './codex-rpc'
 import { ScriptedCodex } from './scripted-codex'
+import type { AgentConnections } from '../connections/agent-types'
 import type { EngineInvoker } from './types'
 
 const request: AgentSendRequest = {
@@ -19,13 +20,13 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-function harness(peer = new ScriptedCodex()) {
+function harness(peer = new ScriptedCodex(), connections?: AgentConnections) {
   const events: AgentEvent[] = []
   const invoke = vi.fn().mockResolvedValue({ id: 'crate' })
   const prepare = vi.fn()
   const create = vi.fn(async () => 'before')
   const host = new AgentHost({
-    emit: e => events.push(e), invokeEngine: invoke as EngineInvoker, getProjectDir: () => home, checkpoints: { create },
+    connections, emit: e => events.push(e), invokeEngine: invoke as EngineInvoker, getProjectDir: () => home, checkpoints: { create },
     experiments: { dirOf: id => id === 'exp' ? copy : null, active: dir => dir === home || dir === copy, note: () => null, prepare },
   })
   hosts.push(host)
@@ -36,6 +37,51 @@ function harness(peer = new ScriptedCodex()) {
 }
 
 describe('Codex turns through the shared editor host', () => {
+  it.each(['allow', 'deny', 'stop', 'disconnect', 'early completion'])('resolves a pending editor approval on %s', async action => {
+    const onAllow = vi.fn()
+    const verdict = vi.fn(() => ({
+      action: 'ask' as const, grantKey: 'fixture', onAllow,
+      notice: { connection: 'blender' as const, service: '3D tools', action: 'Open model',
+        subject: null, spends: false, changesLibrary: false, estimate: null },
+    }))
+    const forTurn = vi.fn(async () => ({ verdict, tools: [], guide: 'PRIVATE_GUIDE', servers: {} }))
+    const { host, peer, events, invoke, started, finished } = harness(new ScriptedCodex(), { forTurn, redact: value => value })
+    await host.send(request)
+    await started()
+    expect(forTurn).toHaveBeenCalledWith('ask', expect.any(AbortSignal), 'programs')
+    expect(JSON.stringify(peer.requests)).not.toContain('PRIVATE_GUIDE')
+    const ids = { threadId: peer.threadId, turnId: peer.turnId }
+    const call = (callId: string, preset: string) => peer.onRequest!('item/tool/call', {
+      ...ids, callId, tool: 'create_entity', arguments: { preset, ignored: 'stripped' },
+    })
+    await expect(call('invalid', 'invalid')).resolves.toMatchObject({ success: false })
+    expect(verdict).not.toHaveBeenCalled()
+    const response = call('valid', 'box')
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('permission-request'))
+    const card = events.at(-1)!
+    if (card.type !== 'permission-request') throw Error('Missing approval')
+    expect(card.input).toEqual({ preset: 'box' })
+    expect(card.connection?.service).toBe('3D tools')
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool-started', toolCallId: card.toolCallId }))
+    expect(invoke).not.toHaveBeenCalled()
+    const complete = () => peer.onEvent!('turn/completed', { threadId: peer.threadId, turn: { id: peer.turnId, status: 'completed' } })
+    if (action === 'stop') await host.interrupt(request.threadId)
+    else if (action === 'disconnect') peer.close()
+    else if (action === 'early completion') complete()
+    else host.respondPermission({ requestId: card.requestId, decision: action === 'allow' ? 'allow' : 'deny' })
+    expect(await response).toMatchObject({ success: action === 'allow' })
+    if (action === 'allow' || action === 'deny') complete()
+    await finished()
+    host.respondPermission({ requestId: card.requestId, decision: 'allow' })
+    expect(onAllow).toHaveBeenCalledTimes(action === 'allow' ? 1 : 0)
+    expect(invoke).toHaveBeenCalledTimes(action === 'allow' ? 1 : 0)
+    expect(events.filter(e => e.type === 'permission-resolved')).toMatchObject([
+      { requestId: card.requestId, decision: action === 'allow' ? 'allow' : 'deny' },
+    ])
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished',
+      outcome: action === 'stop' ? 'interrupted' : action === 'allow' || action === 'deny' ? 'completed' : 'error' })
+  })
+
   it('settles in-flight editor work before ending a stopped reply', async () => {
     const { host, peer, events, invoke, started } = harness()
     let settle!: () => void
@@ -158,6 +204,44 @@ describe('Codex turns through the shared editor host', () => {
     expect(next.requests).toContainEqual(expect.objectContaining({ method: 'thread/resume', params: expect.objectContaining({ threadId: peer.threadId }) }))
   })
 
+  it('counts each model step once and excludes earlier replies when resuming', async () => {
+    const { host, peer, events, started, finished } = harness()
+    await host.send(request)
+    await started()
+    function usage(client: ScriptedCodex, input: number, output: number, lastInput: number, lastOutput: number) {
+      client.onEvent!('thread/tokenUsage/updated', {
+        threadId: peer.threadId, turnId: client.turnId, tokenUsage: {
+          total: { inputTokens: input, outputTokens: output },
+          last: { inputTokens: lastInput, outputTokens: lastOutput },
+        },
+      })
+    }
+    function complete(client: ScriptedCodex) {
+      client.onEvent!('turn/completed', { threadId: peer.threadId, turn: { id: client.turnId, status: 'completed' } })
+    }
+    usage(peer, 100, 12, 100, 12)
+    usage(peer, 205, 24, 105, 12)
+    usage(peer, 205, 24, 105, 12)
+    usage(peer, 100, 12, 100, 12)
+    complete(peer)
+    await finished()
+    const first = events.at(-1)!
+    expect(first).toMatchObject({ usage: { inputTokens: 205, outputTokens: 24, costUsd: null } })
+    if (first.type !== 'turn-finished') throw Error('Missing reply')
+    host.replyFinished(first.turnId)
+    const next = new ScriptedCodex()
+    host.scriptCodexTurn(() => next)
+    await host.send(request)
+    await vi.waitFor(() => expect(next.requests.at(-1)?.method).toBe('turn/start'))
+    usage(next, 245, 29, 40, 5)
+    usage(next, 290, 33, 45, 4)
+    usage(next, Number.NaN, 50, 100, 20)
+    complete(next)
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({
+      type: 'turn-finished', usage: { inputTokens: 85, outputTokens: 9, costUsd: null },
+    }))
+  })
+
   it('checks effective features again before resuming a previous session', async () => {
     const { host, events, finished } = harness(new ScriptedCodex([]))
     await host.send(request)
@@ -186,6 +270,8 @@ describe('Codex turns through the shared editor host', () => {
   it.each<[string, string, Params]>([
     ['API key', 'account/read', { account: { type: 'apiKey', key: 'never-log' } }],
     ['sign-out', 'account/read', { account: null }],
+    ['inherited instructions', 'thread/start', { instructionSources: ['never-log'] }],
+    ['unknown instruction sources', 'thread/start', { instructionSources: null }],
     ['other project', 'thread/start', { cwd: copy }],
     ['write access', 'thread/start', { sandbox: { type: 'workspaceWrite' } }],
     ['other provider', 'thread/start', { modelProvider: 'other' }],

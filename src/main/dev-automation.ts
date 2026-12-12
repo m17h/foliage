@@ -253,7 +253,10 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
  * Do not leave the debugger attached between samples. */
 async function memorySample(window: BrowserWindow, collect: boolean) {
   const contents = window.webContents
-  const playFrames = liveGameFrames(window).length
+  const gameFrames = liveGameFrames(window, true)
+  const playPids = gameFrames.filter(f => !f.url.includes('mode=inspect')).map(f => f.osProcessId)
+  const inspectPids = gameFrames.filter(f => f.url.includes('mode=inspect')).map(f => f.osProcessId)
+  const playFrames = playPids.length
   let editor: { heapBytes: number; totalBytes: number; embedderBytes?: number; backingBytes?: number; nodes: number; documents: number; listeners: number } | undefined
   if (collect) {
     if (playFrames) throw new Error('Stop Play and wait for its frame to leave before collecting.')
@@ -274,7 +277,7 @@ async function memorySample(window: BrowserWindow, collect: boolean) {
   const processes = app.getAppMetrics().map(({ pid, creationTime, type, name, memory }) => ({
     pid, creationTime, type, name, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null,
   }))
-  return { processes, playFrames, editorPid: contents.getOSProcessId(), mainHeapBytes: process.memoryUsage().heapUsed, editor }
+  return { processes, playFrames, playPids, inspectPids, editorPid: contents.getOSProcessId(), mainHeapBytes: process.memoryUsage().heapUsed, editor }
 }
 
 let cpuRate = 1
@@ -531,7 +534,13 @@ export function runDevAutomation(window: BrowserWindow): void {
           const calls = JSON.parse(process.env.FOLIAGE_ENGINE_CALLS) as Array<[EngineRpcMethod, unknown]>
           const engine: unknown[] = []
           const ctx: CallContext = { window, shotPath, tools: null }
-          for (const [index, [method, params]] of calls.entries()) engine.push(await runCall(ctx, index, method, params))
+          for (const [index, [method, params]] of calls.entries()) {
+            const step = await runCall(ctx, index, method, params)
+            engine.push(step)
+            // A failed live build must not spend a second turn on the empty template.
+            if (process.env.FOLIAGE_BENCH_STOP_ON_CHAT_ERROR === '1' && String(method) === 'dev:chat' &&
+              (step as { result?: { outcome?: string } }).result?.outcome !== 'completed') break
+          }
           result = { ...(result && typeof result === 'object' ? result : { value: result }), __engine: engine }
         }
         if (process.env.FOLIAGE_METRICS && result && typeof result === 'object') {

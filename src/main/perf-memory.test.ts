@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeSeries, footprint, memoryPlan, privateByRole } from '../../scripts/perf/memory.mjs'
+import { describeSeries, footprint, memoryPlan, privateByRole, processHistory } from '../../scripts/perf/memory.mjs'
 
 describe('opt-in sustained memory benchmark', () => {
   it('keeps an hour of samples separate from warm-up, short checks and other stress runs', () => {
@@ -22,6 +22,25 @@ describe('opt-in sustained memory benchmark', () => {
       expect(() => memoryPlan({ ...opts, 'gc-every': n })).toThrow()
     }
     expect(() => memoryPlan({ memory: true, 'gc-every': '10' })).toThrow()
+    expect(() => memoryPlan({ ...opts, 'no-editor-gc': true })).toThrow()
+    expect(() => memoryPlan({ memory: true, 'no-editor-gc': true })).toThrow()
+    expect(memoryPlan({ 'memory-control': 'play', 'no-editor-gc': true })).toMatchObject({ passive: true, control: 'play' })
+  })
+
+  it('identifies a game while running and tracks stopped memory independently of PID reuse or collection', () => {
+    const history = processHistory()
+    const editor = { type: 'Tab', pid: 1, creationTime: 9, privateKiB: 4096 }
+    const game = { type: 'Tab', pid: 7, creationTime: 10.4, privateKiB: 2048 }
+    history.observe({ editorPid: 1, playPids: [7], processes: [editor, game] }, false)
+    for (let i = 1; i <= 9; i++) {
+      history.observe({ editorPid: 1, processes: [editor, { ...game, privateKiB: i * 1024 }] }, true)
+    }
+    history.observe({ editorPid: 1, inspectPids: [7], processes: [{ ...game, creationTime: 10.9, privateKiB: null }] }, true)
+    expect(history.report()).toEqual([
+      expect.objectContaining({ pid: 1, creationTime: 9, roles: ['editor'], stoppedSamples: 9 }),
+      expect.objectContaining({ pid: 7, creationTime: 10.4, roles: ['play'], stoppedSamples: 9, stoppedPrivateMiB: { first: 1, last: 9, peak: 9, thirds: [2, 5, 8], increasing: true } }),
+      expect.objectContaining({ pid: 7, creationTime: 10.9, roles: ['inspect'], stoppedSamples: 1, stoppedPrivateMiB: null }),
+    ])
   })
 
   it('keeps missing GPU or private data distinct from a real zero', () => {

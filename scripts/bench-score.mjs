@@ -697,6 +697,23 @@ export function buildPlan(prompts, { runs = 3, arms = ['foliage', 'plain'] } = {
   return plan
 }
 
+/** Keep completed trials even when play or Undo failed. Never retry a bad score just to improve it. */
+export function splitTrials(plan, records) {
+  const key = r => JSON.stringify([r.arm, r.prompt, r.run])
+  const done = new Map()
+  for (const r of records) {
+    if (r.build?.outcome !== 'completed' || r.followUp?.outcome !== 'completed') continue
+    if (done.has(key(r))) throw Error('Duplicate completed trial: ' + key(r))
+    done.set(key(r), r)
+  }
+  return { complete: plan.flatMap(r => done.get(key(r)) ?? []), pending: plan.filter(r => !done.has(key(r))) }
+}
+
+export function quotaFailure(record) {
+  return [record.build, record.followUp].some(turn => turn?.outcome === 'error' &&
+    /(?:hit|reached|exceeded) (?:your |the )?(?:(?:weekly|daily|session|usage|plan|subscription|[0-9]+-hour) )?limit\b|quota exceeded|out of (?:extra )?usage/i.test(turn.error ?? ''))
+}
+
 /**
  * Rough cost of a plan. Per real turn, from the owner's session and earlier live runs: a build turn
  * makes 15-60 model requests (the owner's took 73), 0.5-3M input tokens (mostly cached prompt

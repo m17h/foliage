@@ -25,7 +25,8 @@
  *   node scripts/live-bench.mjs                    dry run: what would run and what it would cost
  *   FOLIAGE_LIVE_AGENT=1 node scripts/live-bench.mjs --yes [--runs 3] [--only platformer,arena]
  *       [--arm foliage|plain|both] [--model sonnet] [--minutes 20] [--no-undo]
- *       [--plain-permission full|edits] [--plain-git on|off] [--work <folder>] [--claude <path>] [--keep]
+ *       [--plain-permission full|edits] [--plain-git on|off] [--work <folder>] [--claude <path>] [--keep] [--jobs 1..4]
+ *       [--resume <report.json>] [--build-id <existing automation build>]
  *
  * Report: .shots/live-bench/report.md and report.json (side-by-side table and the section 8
  * verdict), pictures and transcripts beside them; rewritten after every run.
@@ -45,14 +46,14 @@ import { spawn, execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { playOutcome } from './bench-checks.mjs'
-import { formatBytes, removeTree } from './lib/housekeeping.mjs'
+import { appBuild, formatBytes, removeTree } from './lib/housekeeping.mjs'
 import { foliageUndoLeftovers, projectHashes } from './bench-undo.mjs'
 import {
   applyCodeHandEdits, buildPlan, changedFileCount, checkCodeSurvival, checkSceneSurvival, compareArms, estimateCost, judgeCriteria,
   planCodeHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, summarizeStreamJson, FOLIAGE_PAGE_CODE,
-  turnNumbers, undoLeftovers, undoPlanFileCount, webPlayOutcome, FOLLOW_UP_UNCHANGED, PLAIN_ALLOWED_COMMANDS,
+  turnNumbers, undoLeftovers, undoPlanFileCount, webPlayOutcome, FOLLOW_UP_UNCHANGED, PLAIN_ALLOWED_COMMANDS, splitTrials, quotaFailure,
 } from './bench-score.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -91,17 +92,31 @@ const model = option('model', '')
 const undo = !args.includes('--no-undo')
 const plainPermission = option('plain-permission', 'full') === 'edits' ? 'edits' : 'full'
 const plainGit = option('plain-git', 'on') !== 'off'
-const work = resolve(option('work', join(tmpdir(), 'foliage-live-bench')))
+const work = resolve(option('work', join(tmpdir(), 'foliage-live-bench-' + process.pid)))
 // The scratch projects (with their node_modules) are removed at the end unless --keep or a --work folder was chosen.
 const keepScratch = args.includes('--keep') || Boolean(option('work', ''))
 const claudeBin = option('claude', 'claude')
 const out = join(root, '.shots', 'live-bench')
+const jobs = Number(option('jobs', '1'))
+if (!Number.isInteger(jobs) || jobs < 1 || jobs > 4) throw Error('--jobs must be 1 to 4')
 
 if (!prompts.length || arms.some((a) => a !== 'foliage' && a !== 'plain')) {
   console.error(`Nothing to run: --only takes ${PROMPTS.map((p) => p.id).join(', ')}; --arm takes foliage, plain or both.`)
   process.exit(1)
 }
-const plan = buildPlan(prompts, { runs: runsPerPrompt, arms })
+const fullPlan = buildPlan(prompts, { runs: runsPerPrompt, arms })
+const resume = option('resume', '')
+if (args.includes('--resume') && (!resume || resume.startsWith('--'))) throw Error('Pass the previous report.json to --resume')
+const prior = resume ? JSON.parse(readFileSync(resume, 'utf8')) : null
+if (prior && (prior.model !== (model || null) || prior.undo !== undo || prior.plainGit !== plainGit ||
+  prior.plainPermission !== plainPermission || JSON.stringify(prior.prompts) !== JSON.stringify(prompts))) {
+  throw Error('Use the same model, prompts, Undo, permissions and Git settings as the previous report.')
+}
+const { complete: records, pending: plan } = splitTrials(fullPlan, prior?.runs ?? [])
+if (!plan.length) {
+  console.log('All requested trials already completed. No model calls needed.')
+  process.exit(0)
+}
 
 // --- dry run (the default) ----------------------------------------------------------------------
 
@@ -115,13 +130,13 @@ function describeCost(label, p) {
 }
 
 if (!args.includes('--yes') || process.env.FOLIAGE_LIVE_AGENT !== '1') {
-  const command = (n) => `FOLIAGE_LIVE_AGENT=1 node scripts/live-bench.mjs --yes${only.length ? ` --only ${only.join(',')}` : ''}${n !== 3 ? ` --runs ${n}` : ''}${armOption !== 'both' ? ` --arm ${armOption}` : ''}${model ? ` --model ${model}` : ''}${plainPermission === 'edits' ? ' --plain-permission edits' : ''}${plainGit ? '' : ' --plain-git off'}${undo ? '' : ' --no-undo'}`
-  const pilot = buildPlan(prompts, { runs: 1, arms })
+  const command = (n) => `FOLIAGE_LIVE_AGENT=1 node scripts/live-bench.mjs --yes${resume ? ` --resume "${resume}"` : ''}${jobs > 1 ? ` --jobs ${jobs}` : ''}${only.length ? ` --only ${only.join(',')}` : ''}${n !== 3 ? ` --runs ${n}` : ''}${armOption !== 'both' ? ` --arm ${armOption}` : ''}${model ? ` --model ${model}` : ''}${plainPermission === 'edits' ? ' --plain-permission edits' : ''}${plainGit ? '' : ' --plain-git off'}${undo ? '' : ' --no-undo'}`
+  const pilot = resume ? [] : plan.filter(r => r.run === 1)
   const sample = plainClaudeArgs({ text: '<prompt>', model: model || null, permission: plainPermission, settings: plainSessionSettings(['<your plugins, off>']) })
   if (args.includes('--yes')) console.log('FOLIAGE_LIVE_AGENT=1 is not set, so this stays a dry run.\n')
   console.log(`Live A/B benchmark: DRY RUN (nothing was run, nothing was spent).
 
-It would run ${plan.length} sessions: ${prompts.length} prompt(s) x ${runsPerPrompt} run(s) x ${arms.length} arm(s) (${arms.join(', ')}), interleaved.
+It would run ${plan.length} of ${fullPlan.length} sessions (${records.length} already complete), up to ${jobs} concurrently.
 Model: ${model || "the user's default (pass --model to pin it; both arms get the same)"}. Each Claude turn stops at ${minutes} min.
 
 Prompts (build, then the follow-up in the same conversation):
@@ -144,20 +159,30 @@ Scratch projects: ${work} (outside this repository). Report: ${join(out, 'report
 
 Cost estimate (rough; real numbers go in the report):
   ${describeCost('This run', plan)}
-  ${describeCost('Pilot (--runs 1)', pilot)}
+  ${pilot.length ? describeCost('Pilot (--runs 1)', pilot) : ''}
 
 To run it for real (spends the owner's Claude subscription):
   ${command(runsPerPrompt)}
-Pilot first (1 run per prompt per arm):
-  ${command(1)}`)
+${pilot.length ? `Pilot first (1 run per prompt per arm):\n  ${command(1)}` : ''}`)
   process.exit(0)
 }
 
 // --- real runs ----------------------------------------------------------------------------------
 
+if (existsSync(work) && readdirSync(work).length) throw Error('Use a fresh --work folder. Existing projects are left untouched.')
 mkdirSync(join(out, 'pictures'), { recursive: true })
 mkdirSync(join(out, 'transcripts'), { recursive: true })
 mkdirSync(work, { recursive: true })
+// Keep a resumed report self-contained even when the original .shots was archived.
+for (const record of records) {
+  record.pictures = (record.pictures ?? []).filter(path => {
+    if (!/^\.\/pictures\/[\w-]+\.(?:jpg|png)$/.test(path)) return false
+    const source = resolve(dirname(resume), path)
+    if (!existsSync(source)) return false
+    if (source !== resolve(out, path)) copyFileSync(source, resolve(out, path))
+    return true
+  })
+}
 const children = new Set()
 let stopping = false
 function killTree(pid) {
@@ -215,10 +240,10 @@ const keepPicture = (file, name) => {
 
 // Foliage arm --------------------------------------------------------------------------------------
 
-let appBuilt = false
+// Hold the same automation build for all sessions, including when another tool rebuilds.
+const editor = plan.some(r => r.arm === 'foliage') ? await appBuild(root, { buildId: option('build-id', ''), keep: [out] }) : null
 async function foliageRun(r, prompt) {
   const project = join(work, 'foliage', runId(r))
-  rmSync(project, { recursive: true, force: true })
   mkdirSync(join(work, 'foliage'), { recursive: true })
   const calls = []
   const at = {}
@@ -238,12 +263,11 @@ async function foliageRun(r, prompt) {
     call('read2', 'dev:eval', { code: FOLIAGE_PAGE_CODE.readScene })
     call('play3', 'game.play', { waitMs: 2000 }); call('input3', 'game.input', { steps: prompt.test, consoleLimit: 50 }); call('stop3', 'game.stop', {})
   }
-  const name = 'live-bench'
-  const shotArgs = ['scripts/shot.mjs', '--name', name, '--keep', '--project', project, '--template', prompt.template, '--size', '1600x1000', '--eval', 'true', '--delay', '500', ...(appBuilt ? ['--no-build'] : [])]
+  const name = 'live-bench-' + runId(r)
+  const shotArgs = ['scripts/shot.mjs', '--name', name, '--keep', '--project', project, '--template', prompt.template, '--size', '1600x1000', '--eval', 'true', '--delay', '500', '--build-id', relative(join(root, '.shots', 'build'), editor.dir)]
   const resultFile = join(root, '.shots', `${name}.json`)
   rmSync(resultFile, { force: true })
-  const proc = await run(process.execPath, shotArgs, { env: { ...process.env, FOLIAGE_LIVE_AGENT: '1', FOLIAGE_ENGINE_CALLS: JSON.stringify(calls) }, timeoutMs: (2 * minutes + 20) * 60_000 })
-  appBuilt = appBuilt || proc.code === 0
+  const proc = await run(process.execPath, shotArgs, { env: { ...process.env, FOLIAGE_LIVE_AGENT: '1', FOLIAGE_SHOT_QUIET: '1', FOLIAGE_BENCH_STOP_ON_CHAT_ERROR: '1', FOLIAGE_ENGINE_CALLS: JSON.stringify(calls) }, timeoutMs: (2 * minutes + 20) * 60_000 })
   const errors = []
   let engine = []
   try { engine = JSON.parse(readFileSync(resultFile, 'utf8')).__engine ?? [] } catch { errors.push(`no result from the app (exit ${proc.code}${proc.timedOut ? ', timed out' : ''}): ${(proc.stderr || proc.stdout).slice(-600)}`) }
@@ -361,7 +385,7 @@ async function plainPlay(dir, r, label, jump) {
   const resultFile = join(work, 'plain', `${runId(r)}-${label}.json`)
   const shot = join(work, 'plain', `${runId(r)}-${label}.png`)
   rmSync(resultFile, { force: true })
-  await run(electron, ['scripts/bench-web-play.mjs', '--dir', join(dir, 'dist'), '--out', resultFile, '--shot', shot, ...(jump ? ['--jump'] : [])], { timeoutMs: 90_000 })
+  await run(electron, ['scripts/bench-web-play.mjs', '--user-data-dir=' + join(work, 'plain', runId(r) + '-profile'), '--dir', join(dir, 'dist'), '--out', resultFile, '--shot', shot, ...(jump ? ['--jump'] : [])], { timeoutMs: 90_000 })
   let play = null
   try { play = JSON.parse(readFileSync(resultFile, 'utf8')) } catch { play = { loaded: false, error: 'the play check gave no result', errors: [] } }
   return { outcome: webPlayOutcome(buildInfo, play), picture: keepPicture(shot, `${runId(r)}-${label}`) }
@@ -370,7 +394,6 @@ async function plainPlay(dir, r, label, jump) {
 async function plainRun(r, prompt) {
   const dir = join(work, 'plain', runId(r))
   const before = `${dir}.before-follow-up`
-  rmSync(dir, { recursive: true, force: true })
   mkdirSync(dir, { recursive: true })
   cpSync(join(root, 'scripts', 'bench-starter', 'shared'), dir, { recursive: true })
   cpSync(join(root, 'scripts', 'bench-starter', prompt.template), dir, { recursive: true })
@@ -388,13 +411,14 @@ async function plainRun(r, prompt) {
   }
 
   const build = await plainTurn(dir, r, 'build', prompt.text, null)
+  if (build.outcome !== 'completed') return { ...r, build: turnNumbers(build), errors: [build.error ?? 'Build did not complete'] }
   const buildPlay = await plainPlay(dir, r, 'after-build', prompt.jump)
   // A person's five edits to the code Claude wrote.
   const planned = planCodeHandEdits(sourceFiles(dir))
   const applied = applyCodeHandEdits(sourceFiles(dir), planned)
   for (const f of applied.files) writeFileSync(join(dir, f.path), f.text)
   snapshot(dir, before)
-  const followUp = build.sessionId ? await plainTurn(dir, r, 'follow-up', prompt.followUp, build) : null
+  const followUp = build.sessionId && !stopping ? await plainTurn(dir, r, 'follow-up', prompt.followUp, build) : null
   if (!build.sessionId) errors.push('no session to continue: the follow-up was not sent')
   const survival = followUp ? checkCodeSurvival(applied.edits, sourceFiles(dir)) : null
   // What the follow-up changed (0: the mechanic was there already, so undoing it tests nothing).
@@ -422,8 +446,10 @@ async function plainRun(r, prompt) {
 
 // The loop -----------------------------------------------------------------------------------------
 
-const records = []
+const carried = records.length
 const notes = [
+  ...(carried ? [`Retained ${carried} completed sessions from the previous report (${prior.when}, ${prior.buildId ?? 'unrecorded build'}). Results span runs.`] : []),
+  `Concurrency: ${jobs} session(s). Concurrent timings include resource contention.`,
   `Plain arm permission mode: ${plainPermission === 'edits' ? `accept edits, commands ${PLAIN_ALLOWED_COMMANDS.join(', ')}` : 'no checks (full auto)'}; Foliage arm: full auto.`,
   `Plain arm project: ${plainGit ? 'a git repository with the starter committed' : 'no git'}; undoing the mechanic puts its files back as they were before the follow-up (the repository itself is left as it is).`,
   'Hand changes are scripted, so their time is not a person\'s; in Foliage each is one inspector edit, in the plain arm one code edit a person has to find first.',
@@ -432,16 +458,17 @@ const notes = [
   'After the undo, every project file is compared with how it was before the follow-up (Foliage: the restore point the app took then; plain: the snapshot), the five hand changes included; any file that differs marks the run "undo incomplete", a hard failure.',
 ]
 function writeReport() {
-  const comparison = compareArms(records)
-  const criteria = judgeCriteria(comparison)
+  const { complete, pending } = splitTrials(fullPlan, records)
+  const comparison = compareArms(complete)
+  const criteria = pending.length ? [{ id: 'partial', pass: null, criterion: 'Incomplete run', detail: `${complete.length} of ${fullPlan.length} sessions completed both turns. Only these are summarized.` }] : judgeCriteria(comparison)
   const when = new Date().toISOString()
   writeFileSync(join(out, 'report.md'), renderReport({ when, model, runs: records, comparison, criteria, notes }))
-  writeFileSync(join(out, 'report.json'), JSON.stringify({ when, model: model || null, prompts, runsPerPrompt, arms, plainPermission, plainGit, undo, comparison, criteria, runs: records }, null, 1))
+  writeFileSync(join(out, 'report.json'), JSON.stringify({ when, model: model || null, prompts, runsPerPrompt, arms, plainPermission, plainGit, undo, jobs, buildId: editor && relative(join(root, '.shots', 'build'), editor.dir), comparison, criteria, runs: records }, null, 1))
   return criteria
 }
 
-for (const [i, r] of plan.entries()) {
-  if (stopping) break
+const queue = plan.entries()
+async function runNext([i, r]) {
   const prompt = PROMPTS.find((p) => p.id === r.prompt)
   console.log(`[${i + 1}/${plan.length}] ${runId(r)}: running (each Claude turn up to ${minutes} min)...`)
   let record
@@ -449,10 +476,21 @@ for (const [i, r] of plan.entries()) {
     record = { arm: r.arm, prompt: r.prompt, run: r.run, build: null, errors: [`the harness failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}`] }
   }
   records.push(record)
+  if (quotaFailure(record)) {
+    stopping = true
+    console.warn('Subscription limit reached. Finishing active sessions. Resume with --resume and the saved report.json.')
+  }
   writeReport()
   console.log(`[${i + 1}/${plan.length}] ${runId(r)}: build ${record.build ? `${(record.build.wallMs / 60_000).toFixed(1)} min` : 'failed'}, hand changes kept ${record.survival ? `${record.survival.survived}/${record.handEdits?.applied ?? 0}` : '-'}, plays ${record.play?.plays ? 'yes' : 'no'}${record.errors?.length ? `; ${record.errors[0].slice(0, 160)}` : ''}`)
 }
+await Promise.all(Array.from({ length: jobs }, async () => {
+  for (const entry of queue) {
+    if (stopping) break
+    await runNext(entry)
+  }
+}))
 const criteria = writeReport()
+if (splitTrials(fullPlan, records).pending.length) process.exitCode = 1
 console.log(`\n${criteria.map((c) => `${c.pass === true ? 'PASS' : c.pass === false ? 'FAIL' : '----'}  ${c.criterion}: ${c.detail}`).join('\n')}`)
 console.log(`Report: ${join(out, 'report.md')}${stopping ? ' (stopped early)' : ''}`)
 if (!keepScratch) {

@@ -164,6 +164,8 @@ export const PLAIN_ALLOWED_COMMANDS: string[]
 export function plainClaudeArgs(options: { text: string; model?: string | null; permission?: 'edits' | 'full'; resume?: string | null; settings?: Record<string, unknown> }): string[]
 
 export interface PlannedRun { arm: string; prompt: string; run: number }
+export function splitTrials(plan: readonly PlannedRun[], records: readonly BenchRun[]): { complete: BenchRun[]; pending: PlannedRun[] }
+export function quotaFailure(record: BenchRun): boolean
 export function buildPlan(prompts: readonly { id: string }[], options?: { runs?: number; arms?: readonly string[] }): PlannedRun[]
 type Range = [number, number, number]
 export const COST_MODEL: {

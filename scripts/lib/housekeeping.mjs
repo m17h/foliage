@@ -417,11 +417,14 @@ function validBuild(dir) {
  * Also prunes .shots (see pruneShots; `keep` is passed on). Returns { dir, mainScript, built }.
  * The build is marked as in use by this process until it exits.
  */
-export async function appBuild(root, { reuse = false, keep = [], stdio = ['ignore', 'inherit', 'inherit'], logLevel = 'warn', onBuild } = {}) {
+export async function appBuild(root, { reuse = false, buildId, keep = [], stdio = ['ignore', 'inherit', 'inherit'], logLevel = 'warn', onBuild } = {}) {
   const env = { ...process.env, VITE_FOLIAGE_DEV_HOOKS: '1' }
   const builds = join(root, '.shots', 'build')
   let dir
-  if (reuse) {
+  if (buildId) {
+    if (!/^app-[0-9a-f]+(?:\.tmp-\d+)?$/.test(buildId) || !validBuild(join(builds, buildId))) throw Error('Missing or invalid pinned automation build')
+    dir = join(builds, buildId)
+  } else if (reuse) {
     const found = existsSync(builds)
       ? readdirSync(builds)
           .filter((name) => /^app-[0-9a-f]+$/.test(name) && validBuild(join(builds, name)))

@@ -6,6 +6,7 @@
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
  * npm run bench:perf -- --memory-control idle   (or play, switch, mixed)
  * npm run bench:perf -- --memory-control mixed --cycles 100 --gc-every 10
+ * npm run bench:perf -- --memory-control mixed --cycles 100 --no-editor-gc
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -34,6 +35,7 @@ const { values } = parseArgs({ options: {
   'memory-control': { type: 'string' },
   cycles: { type: 'string' },
   'gc-every': { type: 'string' },
+  'no-editor-gc': { type: 'boolean' },
   trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })

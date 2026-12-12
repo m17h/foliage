@@ -32,6 +32,7 @@
  *   --eval <js>        JavaScript to run in the page before the delay; its value (awaited)
  *                      is written to .shots/<id>.json
  *   --no-build         reuse the newest existing build as it is (even if the sources changed)
+ *   --build-id <id>    reuse a specific automation build held by the calling benchmark
  *   --keep             keep this run's user data in .shots/user-data/<id> (for the next run
  *                      with this --name, or to inspect it)
  */
@@ -97,7 +98,7 @@ if (!flag('keep')) {
 }
 
 // With the renderer's automation hooks (window.__foliage...), which normal production builds leave out.
-const build = await appBuild(root, { reuse: flag('no-build'), keep: [project && resolve(project), option('projects', '') && resolve(option('projects', '')), userData, shotPath], stdio: 'inherit' })
+const build = await appBuild(root, { reuse: flag('no-build'), buildId: option('build-id', ''), keep: [project && resolve(project), option('projects', '') && resolve(option('projects', '')), userData, shotPath], stdio: 'inherit' })
 
 const require = createRequire(import.meta.url)
 const electron = require('electron')

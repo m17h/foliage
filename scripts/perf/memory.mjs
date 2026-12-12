@@ -13,6 +13,8 @@ const MiB = 1024 * 1024
 
 export function memoryPlan(options) {
   const control = options['memory-control']
+  const passive = options['no-editor-gc']
+  if (passive && (control === undefined || options['gc-every'] !== undefined)) throw Error('--no-editor-gc requires --memory-control without --gc-every.')
   const gc = Number(options['gc-every'] ?? 1)
   const cycles = Number(options.cycles ?? 40)
   if (options.cycles !== undefined || options['gc-every'] !== undefined) {
@@ -25,7 +27,7 @@ export function memoryPlan(options) {
   if (options.stress || options.trace || modes !== 1) throw Error('Choose one memory test without --stress or --trace.')
   if (control !== undefined) {
     if (!['idle', 'play', 'switch', 'mixed'].includes(control)) throw Error('--memory-control must be idle, play, switch or mixed.')
-    return { mode: 'control', control, warmup: 3, cycles, ...(gc > 1 ? { gc } : {}) }
+    return { mode: 'control', control, warmup: 3, cycles, ...(gc > 1 ? { gc } : {}), ...(passive ? { passive } : {}) }
   }
   return options.memory
     ? { mode: 'hour', warmup: 3, durationMs: 60 * 60 * 1000 }
@@ -77,11 +79,39 @@ export function privateByRole({ processes, editorPid }) {
   }
 }
 
+// Assign roles while frames are alive. At Stop, the same OS process may be
+// reused by Chromium even though all of its game frames have gone away.
+// Sample every measured cycle independently of debugger/collection cadence.
+export function processHistory() {
+  const tracks = new Map()
+  return {
+    observe(snapshot, stopped) {
+      for (const p of snapshot.processes) {
+        if (!Number.isFinite(p.creationTime)) continue
+        const key = p.pid + ':' + p.creationTime
+        if (!tracks.has(key)) tracks.set(key, { pid: p.pid, creationTime: p.creationTime, type: p.type, roles: new Set(), values: [] })
+        const track = tracks.get(key)
+        if (p.pid === snapshot.editorPid) track.roles.add('editor')
+        if (snapshot.playPids?.includes(p.pid)) track.roles.add('play')
+        if (snapshot.inspectPids?.includes(p.pid)) track.roles.add('inspect')
+        if (stopped) track.values.push(p.privateKiB == null ? null : p.privateKiB / 1024)
+      }
+    },
+    report() {
+      return [...tracks.values()].map(({ roles, values, ...process }) => ({
+        ...process, roles: [...roles], stoppedSamples: values.length, stoppedPrivateMiB: describeSeries(values),
+      }))
+    },
+  }
+}
+
 // Run inside the disposable game's own page. Observe the real dispose path,
 // without disposing the game ourselves or keeping a reference after Stop.
 function watchStop(token, expected) {
   const game = window.__game
   const info = game.view.renderer.info
+  const gl = game.view.renderer.getContext()
+  const canRelease = !!gl.getSupportedExtensions()?.includes('WEBGL_lose_context')
   const gpu = () => ({ textures: info.memory.textures, geometries: info.memory.geometries, programs: info.programs?.length ?? null })
   // At pagehide the child can already have lost window.parent. Hand the
   // editor a dedicated port up front, before Chromium starts detaching it.
@@ -97,14 +127,14 @@ function watchStop(token, expected) {
     report({ disposing: true })
     try {
       const result = dispose.apply(this, args)
-      report({ disposed: true, remainingObjects: game.world.entities.size, after: gpu() })
+      report({ disposed: true, remainingObjects: game.world.entities.size, contextReleased: gl.isContextLost(), after: gpu() })
       return result
     } catch (error) {
       report({ error: String(error) })
       throw error
     }
   }
-  return { before: gpu(), objects: game.world.entities.size, edited: game.world.getEntity('memory-probe')?.name === expected }
+  return { before: gpu(), canRelease, objects: game.world.entities.size, edited: game.world.getEntity('memory-probe')?.name === expected }
 }
 
 async function playOnce(app, { name, selector, enterGameplay, stop }, label) {
@@ -136,6 +166,7 @@ async function playOnce(app, { name, selector, enterGameplay, stop }, label) {
   const disposal = await app.waitFor('window.__memoryStop?.disposed && window.__memoryStop', 'runtime disposal in ' + label, 3500)
     .catch(async () => { throw Error('Missing disposal signal in ' + label + ' · ' + JSON.stringify(await app.eval('window.__memoryStop'))) })
   if (disposal.remainingObjects !== 0) throw Error('The world retained objects after Stop in ' + label)
+  if (game.canRelease && !disposal.contextReleased) throw Error('The game WebGL context was still active after Stop in ' + label)
   return { label, playMs, game, playing, disposal }
 }
 
@@ -169,6 +200,7 @@ export async function measureMemory(app, options) {
   if (!copy) throw Error('Could not make the disposable experiment')
   let previous = initial
   const samples = []
+  const history = processHistory()
   let peakMiB = 0
   // Guard a prolonged run against runaway growth. This is a machine safety
   // limit on the app's summed process working sets, not a performance target.
@@ -198,16 +230,26 @@ export async function measureMemory(app, options) {
     // Keep disposal and process safety checks on every cycle, even when
     // measuring how much the debugger and explicit GC disturb an idle app.
     const count = cycles + 1 - plan.warmup
-    const collect = warming || count === 1 || count === plan.cycles || count % (plan.gc ?? 1) === 0
+    const collect = !plan.passive && (warming || count === 1 || count === plan.cycles || count % (plan.gc ?? 1) === 0)
     const stopped = collect ? await idle(app) : await app.call('dev:memory', {})
     const elapsedMs = Math.round(performance.now() - began)
     save({ cycle: cycles + 1, warming, elapsedMs, main, trial, stopped })
     const after = footprint(stopped.processes)
+    if (!warming) {
+      if (main) history.observe(main.playing, false)
+      if (trial) history.observe(trial.playing, false)
+      history.observe(stopped, true)
+    }
     const active = [main, trial].filter(Boolean).map(x => footprint(x.playing.processes).workingSetMiB)
     peakMiB = Math.max(peakMiB, after.workingSetMiB, ...active)
     if (peakMiB > ceiling) throw Error('Stopping memory run for safety. Combined working sets exceeded ' + Math.round(ceiling) + ' MiB.')
     cycles++
-    if (!collect) continue
+    if (!collect) {
+      if (plan.passive && !warming && (count === 1 || count % 10 === 0 || count === plan.cycles)) {
+        console.log('  measured cycle ' + count + ' · ' + Math.round(elapsedMs / 1000) + ' s · app working sets ' + round(after.workingSetMiB) + ' MiB')
+      }
+      continue
+    }
     const editor = stopped.editor
     const tab = stopped.processes.find(p => p.pid === stopped.editorPid)
     const sample = {
@@ -224,10 +266,27 @@ export async function measureMemory(app, options) {
       + ' s · editor heap after GC ' + round(sample.editorHeapMiB) + ' MiB · app working sets ' + round(sample.workingSetMiB) + ' MiB')
   } while (cycles <= plan.warmup || (plan.cycles ? cycles - plan.warmup < plan.cycles : performance.now() - started < plan.durationMs))
 
+  // A renderer may retire after the last frame or remain available for reuse.
+  // Keep this quiet period out of cycle timing and all block medians.
+  const measuredMs = Math.round(performance.now() - started)
+  const idleAfterRun = []
+  if (plan.passive) {
+    await app.waitFor(`window.__foliage.play.getState().behaviorsLoaded && !document.querySelector('iframe[data-age-game]')`, 'Play and inspection to finish', 30_000)
+    const ended = performance.now()
+    for (const ms of [0, 3000, 12_000]) {
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, ms - (performance.now() - ended))))
+      const snapshot = await app.call('dev:memory', {})
+      if (snapshot.playFrames || snapshot.inspectPids.length) throw Error('Unexpected game frame during the idle sample.')
+      idleAfterRun.push({ idleMs: Math.round(performance.now() - ended), ...snapshot })
+    }
+  }
+
   return {
     mode: plan.mode, control: plan.control, snapshots, warmupCycles: plan.warmup, warmupMs, measuredCycles: cycles - plan.warmup, collectedSamples: samples.length,
-    measuredMs: Math.round(performance.now() - started), disposalsIncludingWarmup: disposals, switchesIncludingWarmup: switches,
+    measuredMs, disposalsIncludingWarmup: disposals, switchesIncludingWarmup: switches,
     peakSampledWorkingSetMiB: round(peakMiB),
-    stoppedAfterEditorGC: Object.fromEntries(Object.keys(samples[0]).map(k => [k, describeSeries(samples.map(s => s[k]))])),
+    processHistory: history.report(),
+    ...(plan.passive ? { idleAfterRun } : {}),
+    stoppedAfterEditorGC: samples.length ? Object.fromEntries(Object.keys(samples[0]).map(k => [k, describeSeries(samples.map(s => s[k]))])) : null,
   }
 }

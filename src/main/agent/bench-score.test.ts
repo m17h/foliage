@@ -10,8 +10,21 @@ import {
   changedFileCount, followUpChangedNothing, undoPlanFileCount, undoTested, FOLLOW_UP_UNCHANGED,
   undoComplete, undoIncomplete, undoLeftovers, UNDO_INCOMPLETE,
   keptAllHandEdits, median, planCodeHandEdits, planSceneHandEdits, plainClaudeArgs, plainSessionSettings, renderReport, sameValue,
-  sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE, describeHandEditsForReview,
+  sceneValueAt, summarizeStreamJson, webPlayOutcome, FOLIAGE_PAGE_CODE, describeHandEditsForReview, splitTrials, quotaFailure,
 } from '../../../scripts/bench-score.mjs'
+
+it('resumes interrupted trials without dropping completed games that failed a check', () => {
+  const plan = buildPlan([{ id: 'village' }], { runs: 2 })
+  const completed = { outcome: 'completed' }
+  const error = { outcome: 'error', error: "You've hit your weekly limit · resets Dec 13" }
+  const failedCheck = { ...plan[0]!, build: completed, followUp: completed, undo: { ok: false } }
+  const cutoff = { ...plan[1]!, build: completed, followUp: error }
+  expect(splitTrials(plan, [cutoff, failedCheck, { ...plan[2]!, build: error }])).toEqual({ complete: [failedCheck], pending: plan.slice(1) })
+  expect(quotaFailure(cutoff)).toBe(true)
+  expect(quotaFailure(failedCheck)).toBe(false)
+  expect(splitTrials(plan.slice(1), [failedCheck]).complete).toEqual([])
+  expect(() => splitTrials(plan, [failedCheck, failedCheck])).toThrow('Duplicate completed trial')
+})
 
 type Doc = { entities: Record<string, unknown>[]; environment: Record<string, unknown> }
 const entity = (id: string, name: string, components: Record<string, unknown> = {}, transform: Record<string, unknown> = {}) =>

@@ -8,10 +8,25 @@
  *
  * Judged by webPlayOutcome in scripts/bench-score.mjs. Serves the folder on 127.0.0.1 only.
  */
-import { app, BrowserWindow } from 'electron'
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { readFile, writeFile } from 'node:fs/promises'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+
+// Terminals embedded in desktop apps can make electron.exe run as plain Node.
+// Start the actual browser before loading any Electron APIs.
+if (process.type !== 'browser') {
+  const env = { ...process.env }
+  delete env.ELECTRON_RUN_AS_NODE
+  const result = spawnSync(createRequire(import.meta.url)('electron'), process.argv.slice(1), { env, stdio: 'inherit', windowsHide: true })
+  if (result.error) throw result.error
+  process.exit(result.status ?? 1)
+}
+const { app, BrowserWindow } = createRequire(import.meta.url)('electron')
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
 
 const args = process.argv.slice(2)
 const option = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined }
@@ -49,7 +64,9 @@ void app.whenReady().then(async () => {
   try {
     await new Promise((r) => server.listen(0, '127.0.0.1', r))
     result.url = `http://127.0.0.1:${server.address().port}/`
-    const window = new BrowserWindow({ width: 1280, height: 800, show: true, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true } })
+    // Keep several trials from taking focus from each other or the user.
+    const window = new BrowserWindow({ width: 1280, height: 800, show: false, skipTaskbar: true, x: -16000, y: -16000, webPreferences: { backgroundThrottling: false, sandbox: true, contextIsolation: true } })
+    window.showInactive()
     window.webContents.on('console-message', (event) => {
       const level = event.level ?? event.params?.level
       if (level === 'error' || level === 3) result.errors.push(String(event.message ?? event.params?.message ?? '').slice(0, 400))

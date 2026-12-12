@@ -61,6 +61,34 @@ first draw. Avoid moving the same delay to opening a project or the first intera
   ViewportEngine, the game, world, physics and tuning modules as work touches them. Use behavior tests
   before moving code. Keep manual and agent paths on the same underlying operations.
 
+### Codex and Claude
+
+**P1b · Provider choice.** A creator can sign in with their existing subscription, choose Claude
+or Codex next to the model and keep editing the same game. Support either provider on its own.
+Use the installed Codex client and its [app-server protocol](https://developers.openai.com/codex/app-server/)
+for account state and turns. Follow [ChatGPT subscription sign-in](https://developers.openai.com/codex/auth/).
+Keep sign-in in the official client flow. Distinguish a missing or incompatible client, signed out,
+API-key mode, subscription sign-in, unavailable workspace and exhausted usage. Never copy tokens
+into the app, project or logs. Never switch billing paths automatically.
+
+- Keep the active reply with its original provider until it finishes or the creator stops it.
+  Make the new choice obvious before sending. A switch alone sends nothing. Show a compact
+  handoff of relevant context before the next send. Keep one visible history and label each reply.
+  Resume only the selected provider's own session and reconcile intervening work. Fall back to
+  a fresh session if needed. Never pass opaque session state or hidden reasoning between providers.
+- Route each turn to its own project or experiment folder with the same engine actions, tool
+  validation, approval choices, attachments, progress, interruption, save checks and recovery.
+  Honor project boundaries even for native file tools. A stopped turn cannot keep editing.
+  Match model and effort choices to what the selected installation offers. Keep model preferences
+  separate. Show usage from the provider when available. Leave unknown costs unpriced.
+- Check a Claude-only upgrade and a fresh Codex-only install. With both connected, change a game
+  using Claude, edit it by hand, switch to Codex, play-test, undo the Codex change, reopen and
+  continue with Claude. Repeat in reverse. Check cancellation during an approval, expired login,
+  limits, a missing CLI, offline operation and parallel experiments. Use recorded synthetic replies
+  for automated checks and distinguish those from real subscription smoke tests.
+
+### AI efficiency
+
 **P1b · AI efficiency.** Start with a real multi-step change from a reference game. Measure time,
 tool count, input and output tokens, retries and cost per finished task. Show the creator those totals
 with optional details and make estimates clear. Compare batches of related edits with per-operation

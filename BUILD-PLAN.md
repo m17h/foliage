@@ -605,7 +605,9 @@ and [the benchmark guide](README.md#measuring-performance). Next, use the game-p
 profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
 WebGL creation. Try a reusable engine bundle only if the trace supports it. Preserve project
 isolation, live edits, paused editing, source maps, exports and time to first interaction.
-For P0d, add long synthetic chat and simultaneous experiment workloads with no live AI calls.
+Start P1b with Codex account discovery and the shared provider contract below. Keep Claude
+working throughout. For P0d, add long synthetic chat and simultaneous experiment workloads
+with no live AI calls.
 Keep the hour-long memory test and hardware coverage separate. Begin the P1b workflow
 measurements against the same synthetic conversations. Use the reference games to guide
 P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
@@ -645,7 +647,21 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [ ] Reduce navigation and initialization time further. Rechecked the production build on 2026-12-11.
     All 11 ineffective dynamic imports remain. Split one optional screen and check its first use.
     Targets remain 500 ms first and 150 ms repeat.
-- [ ] **P1b** Reduce AI round trips and context. Measure cost, time, tool calls and hand-edit survival.
+- [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
+  - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
+    guide setup and recheck readiness. Keep credentials with Codex. Never silently use a paid
+    API key or another provider. Show understandable errors and a way to recover.
+  - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
+    permissions, streaming, Stop, steering, checkpoints and undo as Claude. Keep experiment
+    boundaries, file protections and changes made by hand intact.
+  - [ ] **P1b.3 · Easy switching.** Put the provider picker beside the model in chat. Remember
+    the choice and each provider's model. Support switching either way in an existing conversation
+    between replies. Show what context goes to the new provider. Keep private session IDs separate.
+    Preserve old Claude projects, chat history and an easy return to Claude.
+  - [ ] **P1b.4 · Prove parity.** Test both directions on Windows and macOS, including sign-out,
+    limits, missing installs, restart, cancellation, undo and an edit to a real game. Compare time,
+    tokens, tool calls, retries, hand-edit survival and reported usage by provider. See the
+    [acceptance criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 - [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
   games below and use their real production problems to prioritize fixes.
 - [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
@@ -1518,3 +1534,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   3, 13, 15, 19 and 28 passed. Full stress run before the final opening-inspector adjustment,
   then both demos in the ordinary benchmark after it. No live AI calls, full UI suite, installer
   or Mac run. See the §4l measurements and handoff for the next work.
+- 2026-12-11 — Owner added subscription-based Codex support and easy switching with Claude to
+  P1b. Share the workflow and measurements across providers. Preserve existing Claude sessions.

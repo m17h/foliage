@@ -105,6 +105,34 @@ player’s progress. On Windows the opt-in test extracts both ZIPs with the syst
 reader, compares the web entry, script and scene to the original bytes and runs
 the program from the extracted desktop ZIP.
 
+### Windows save and relaunch test
+
+To check a real quit and restart, point `FOLIAGE_WINDOWS_E2E` at a local
+Playwright module. The game supplies Electron, so no browser download is
+needed. Use a new folder for output. This suite replaces its per-demo folders.
+
+```powershell
+$tools = Join-Path $env:TEMP ("foliage-tools-" + [guid]::NewGuid())
+npm install --prefix $tools --no-audit --no-fund playwright
+$env:FOLIAGE_WINDOWS_E2E = Join-Path $tools 'node_modules\playwright'
+$env:FOLIAGE_EXPORT_E2E = Join-Path $env:TEMP ("foliage-proof-" + [guid]::NewGuid())
+npx vitest run --maxWorkers=1 src/main/export/export.e2e.test.ts
+```
+
+The test drives the extracted executable with keyboard input. It closes
+the game normally, waits for the process to exit, relaunches with the same
+profile, then tries a second blank profile. Each demo's `relaunch` folder
+contains screenshots and a `proof.json` with the process IDs and HUD text.
+
+- Honeybell Farm waters a blossom, then picks the pumpkin after Continue.
+- Kitepost delivers a letter and keeps its stamp.
+- Tidechime rings the Sun bell and keeps its marker.
+- Lantern Hollow collects a gem and checks that it stays taken.
+- Ring Runner has no Continue feature. Its score should reset.
+
+This checks isolated profiles on the current PC. Still ask another person
+to extract the ZIP on a clean Windows machine and try it without guidance.
+
 ## Limits
 
 - Desktop programs target the system Foliage runs on. Test web builds on the intended browser and host.

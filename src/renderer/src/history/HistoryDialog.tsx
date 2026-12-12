@@ -110,7 +110,7 @@ export default function HistoryDialog({ home }: { home: string }) {
               <ul className="my-2 font-mono text-xs">{point.sample.map(file => <li key={file} className="truncate" title={file}>{file}</li>)}</ul>
               {point.changed !== null && point.changed > point.sample.length && <p className="text-xs text-fg-muted">And {point.changed - point.sample.length} more</p>}
               <p className="mt-3 text-sm text-fg-muted">{point.unavailable ? 'This version has missing or oversized files. A complete copy is unavailable.'
-                : 'In the experiment, use Bring into my game to preview and choose what to recover.'}</p>
+                : 'Open the Experiments menu beside the copy’s name, then choose Bring into my game to review what to recover.'}</p>
             </div>
           </div>
         ) : history ? <EmptyState icon={History} title="No saved versions yet" description="Save your first version here. Foliage also saves versions around AI replies." />

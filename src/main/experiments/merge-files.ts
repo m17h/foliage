@@ -11,10 +11,8 @@ import type { BringInResult, ExperimentChanges } from '../../shared/experiments/
 import { scanProject, type CheckpointStore, type FileEntry } from '../agent/checkpoints'
 import type { StoredExperiment } from './registry'
 
-/** Larger files are compared by content hash only, never read whole into memory here. */
+/** Larger files are listed as skipped and stay in place. */
 const READ_LIMIT = 32 * 1024 * 1024
-const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin'
-const fold = (p: string) => (caseInsensitive ? p.toLowerCase() : p)
 
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const abs = (root: string, path: string) => {
@@ -23,33 +21,18 @@ const abs = (root: string, path: string) => {
   return full
 }
 
-/** Hashes of a folder's files, reusing the last ones for files whose size and time did not change. */
-class FolderHashes {
-  private readonly known = new Map<string, { size: number; mtimeMs: number; hash: string }>()
-  async scan(root: string): Promise<Map<string, { size: number; hash: string | null }>> {
-    const { files } = await scanProject(root)
-    const out = new Map<string, { size: number; hash: string | null }>()
-    for (const [path, stamp] of files) {
-      const key = `${root}\n${path}`
-      const known = this.known.get(key)
-      if (known && known.size === stamp.size && known.mtimeMs === stamp.mtimeMs) {
-        out.set(path, { size: stamp.size, hash: known.hash })
-        continue
-      }
-      if (stamp.size > READ_LIMIT) {
-        out.set(path, { size: stamp.size, hash: null })
-        continue
-      }
-      const data = await readFile(abs(root, path)).catch(() => null)
-      if (!data) continue
-      const hash = sha(data)
-      this.known.set(key, { size: stamp.size, mtimeMs: stamp.mtimeMs, hash })
-      out.set(path, { size: stamp.size, hash })
-    }
-    return out
+/** Only used for explicit comparisons and merges. A length/time cache cannot
+ * detect a same-size edit with a preserved modification time. */
+async function scan(root: string) {
+  const { files, complete } = await scanProject(root)
+  if (!complete) throw new Error('Some files could not be listed. Check that both project folders are available and try again.')
+  const out = new Map<string, { size: number; hash: string | null }>()
+  for (const [path, stamp] of files) {
+    const hash = stamp.size > READ_LIMIT ? null : sha(await readFile(abs(root, path)))
+    out.set(path, { size: stamp.size, hash })
   }
+  return out
 }
-const hashes = new FolderHashes()
 
 interface Sides {
   base: Record<string, FileEntry>
@@ -58,7 +41,7 @@ interface Sides {
 }
 
 async function sides(experiment: StoredExperiment, store: CheckpointStore): Promise<Sides> {
-  const [base, exp, mine] = await Promise.all([store.files(experiment.base), hashes.scan(experiment.dir), hashes.scan(experiment.home)])
+  const [base, exp, mine] = await Promise.all([store.files(experiment.base, true), scan(experiment.dir), scan(experiment.home)])
   return { base, exp, mine }
 }
 
@@ -66,14 +49,17 @@ const hashOf = (entry: { hash: string | null; size: number } | undefined): strin
 
 /** Files whose content differs between the base and the experiment, grouped into the parts' files. */
 function changedFiles(s: Sides): Map<string, string[]> {
-  const out = new Map<string, string[]>()
-  const paths = new Set([...Object.keys(s.base), ...s.exp.keys()])
-  for (const path of paths) {
-    if (hashOf(s.base[path]) === hashOf(s.exp.get(path))) continue
+  const groups = new Map<string, Set<string>>()
+  const changed = new Set<string>()
+  for (const path of new Set([...Object.keys(s.base), ...s.exp.keys(), ...s.mine.keys()])) {
     const file = partFileOf(path)
-    out.set(file, [...(out.get(file) ?? []), path])
+    if (s.exp.get(path)?.hash === null || s.base[path]?.hash === null ||
+        hashOf(s.base[path]) !== hashOf(s.exp.get(path))) changed.add(file)
+    let group = groups.get(file)
+    if (!group) groups.set(file, group = new Set([file]))
+    group.add(path)
   }
-  return out
+  return new Map([...changed].map(file => [file, [...groups.get(file)!]]))
 }
 
 const decode = (data: Buffer | null) => (data ? data.toString('utf8') : null)
@@ -95,15 +81,24 @@ export function reader(experiment: StoredExperiment, store: CheckpointStore): Re
 /** Everything the experiment changed, as parts (parts of one file come together, in file order). */
 export async function experimentChanges(experiment: StoredExperiment, store: CheckpointStore): Promise<ExperimentChanges & { sides: Sides }> {
   const s = await sides(experiment, store)
+  const entries = (files: Sides['mine']) => Array.from(files, ([path, entry]) => [path, hashOf(entry)] as const)
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+  const revision = sha(Buffer.from(JSON.stringify([experiment.id, experiment.base, entries(s.mine), entries(s.exp)])))
   const read = reader(experiment, store)
   const parts: MergePart[] = []
   const skipped: string[] = []
   for (const [file, paths] of [...changedFiles(s)].sort(([a], [b]) => a.localeCompare(b))) {
-    const extra = paths.filter((p) => p !== file)
+    // Never remove/overwrite an unverified large file or a tile/terrain
+    // chunk the creator added on their side without showing it as a conflict.
+    if (paths.some(p => s.mine.get(p)?.hash === null || s.exp.get(p)?.hash === null || s.base[p]?.hash === null)) {
+      skipped.push(file)
+      continue
+    }
+    const extra = paths.filter((p) => p !== file).sort()
     const structured = (isScene(file) || isEntryDoc(file)) && !extra.length
     if (structured) {
       const [base, exp, mine] = await Promise.all([read.base(file), read.exp(file), read.mine(file)])
-      // Present but too large to read on some side: offered whole.
+      // A missing read is not a deletion.
       const tooBig = (side: Buffer | null, entry: unknown) => side === null && entry !== undefined
       if (tooBig(base, s.base[file]) || tooBig(exp, s.exp.get(file)) || tooBig(mine, s.mine.get(file))) {
         skipped.push(file)
@@ -127,7 +122,7 @@ export async function experimentChanges(experiment: StoredExperiment, store: Che
     const part = filePart(file, docBase === null && docExp !== null ? null : base, docExp === null && docBase !== null ? null : exp, mine, extra)
     parts.push(part)
   }
-  return { parts, skipped, sides: s }
+  return { parts, skipped, sides: s, revision }
 }
 
 async function writeAtomic(target: string, data: string | Uint8Array): Promise<void> {
@@ -146,54 +141,74 @@ async function writeAtomic(target: string, data: string | Uint8Array): Promise<v
  * caller's), so one restore undoes all of it. Parts not chosen, and the user's own version of a
  * part they also changed unless they picked the experiment's, stay as they are.
  */
-export async function bringIn(experiment: StoredExperiment, store: CheckpointStore, choices: Record<string, PartChoice>, checkpoint: () => Promise<string>): Promise<BringInResult & { parts: number }> {
-  const { parts, sides: s } = await experimentChanges(experiment, store)
+export async function bringIn(experiment: StoredExperiment, store: CheckpointStore, choices: Record<string, PartChoice>, expected: string, checkpoint: () => Promise<string>): Promise<BringInResult & { parts: number }> {
+  const before = await checkpoint()
+  const saved = await store.files(before, true)
+  const { parts, sides: s, revision } = await experimentChanges(experiment, store)
+  if (revision !== expected || Object.keys(saved).length !== s.mine.size ||
+    [...s.mine].some(([path, entry]) => !Object.hasOwn(saved, path) || (entry.hash && saved[path]!.hash !== entry.hash))) {
+    throw new Error('The game or experiment changed after the preview. Reopen Bring into my game to review the latest changes.')
+  }
   const chosen = new Map(Object.entries(choices).filter(([id]) => parts.some((p) => p.id === id)))
   const picked = parts.filter((p) => chosen.get(p.id) === 'experiment')
-  const before = await checkpoint()
   const read = reader(experiment, store)
-  const written: string[] = []
+  const written = new Map<string, string | null>()
   const byFile = new Map<string, MergePart[]>()
   for (const part of parts) byFile.set(part.file, [...(byFile.get(part.file) ?? []), part])
-  for (const [file, fileParts] of byFile) {
-    if (!fileParts.some((p) => chosen.get(p.id) === 'experiment')) continue
-    const target = abs(experiment.home, file)
-    if (fileParts[0]!.kind !== 'file') {
-      const [base, exp, mine] = await Promise.all([read.base(file), read.exp(file), read.mine(file)])
-      let text: string | null = null
-      if (exp === null) {
-        // The experiment deleted the file: only when the file is gone as a whole (scenes and documents removed whole).
-      } else if (mine === null) text = decode(exp)
-      else if (isScene(file)) text = applyScene(decode(base) ?? '', decode(exp)!, decode(mine)!, chosen, fileParts)
-      else text = applyEntries(decode(exp)!, decode(mine)!, chosen, fileParts)
-      if (text === null) continue
-      await writeAtomic(target, text)
-      written.push(file)
-      continue
-    }
-    // A whole file, with its data folder: as it is in the experiment (gone where it is gone there).
-    const part = fileParts[0]!
-    const folderPrefix = fold(file.replace(/\.json$/i, '/'))
-    const mineFolder = part.extra || isEntryDocLike(file) ? [...s.mine.keys()].filter((p) => fold(p).startsWith(folderPrefix)) : []
-    const all = [...new Set([file, ...(part.extra ?? []), ...mineFolder])]
-    for (const path of all) {
-      const inExp = s.exp.has(path)
-      const full = abs(experiment.home, path)
-      if (!inExp) {
-        if (s.mine.has(path)) {
-          await rm(full, { force: true })
-          written.push(path)
-        }
+
+  // A merge can span files. If a later write fails, only roll back content
+  // we still own. Keep a newer hand edit even on the error path.
+  async function apply(path: string, data: Buffer | null, expectedHash: string | null) {
+    const target = await store.safeTarget(path)
+    if (!target) throw new Error('Cannot restore this project path: ' + path)
+    const current = await readFile(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if ((current ? sha(current) : null) !== expectedHash) throw new Error('File changed during recovery: ' + path)
+    if (data === null) await rm(target)
+    else await writeAtomic(target, data)
+  }
+  async function change(path: string, data: Buffer | null) {
+    const previous = s.mine.get(path)?.hash ?? null
+    const next = data ? sha(data) : null
+    if (previous === next) return
+    await apply(path, data, previous)
+    written.set(path, next)
+  }
+  try {
+    for (const [file, fileParts] of byFile) {
+      if (!fileParts.some(p => chosen.get(p.id) === 'experiment')) continue
+      if (fileParts[0]!.kind !== 'file') {
+        const [base, exp, mine] = await Promise.all([read.base(file), read.exp(file), read.mine(file)])
+        if (!exp || sha(exp) !== s.exp.get(file)?.hash || (mine ? sha(mine) : undefined) !== s.mine.get(file)?.hash ||
+            (base ? sha(base) : undefined) !== s.base[file]?.hash) throw new Error('The document changed during recovery: ' + file)
+        const text = !mine ? decode(exp) : isScene(file)
+          ? applyScene(decode(base) ?? '', decode(exp)!, decode(mine)!, chosen, fileParts)
+          : applyEntries(decode(exp)!, decode(mine)!, chosen, fileParts)
+        if (text === null) throw new Error('Could not merge the selected parts of ' + file)
+        await change(file, Buffer.from(text))
         continue
       }
-      const data = await readFile(abs(experiment.dir, path))
-      await writeAtomic(full, data)
-      written.push(path)
+      // Include only members of the reviewed group, including map chunks.
+      for (const path of [file, ...(fileParts[0]!.extra ?? [])]) {
+        const data = s.exp.has(path) ? await readFile(abs(experiment.dir, path)) : null
+        if (data && sha(data) !== s.exp.get(path)?.hash) throw new Error('The experiment changed during recovery: ' + path)
+        await change(path, data)
+      }
     }
+    const after = written.size ? await checkpoint() : before
+    return { written: [...written.keys()], before, after, parts: picked.length }
+  } catch (error) {
+    const failed: string[] = []
+    for (const [path, expectedHash] of [...written].reverse()) {
+      try {
+        const original = await store.read(before, path)
+        if ((original ? sha(original) : undefined) !== saved[path]?.hash) throw new Error('Missing original')
+        await apply(path, original, expectedHash)
+      } catch { failed.push(path) }
+    }
+    if (failed.length) throw new Error('Some changes could not be rolled back. Review Project history before continuing. Check ' + failed.slice(0, 3).join(', '))
+    throw error
   }
-  const after = written.length ? await checkpoint() : before
-  return { written, before, after, parts: picked.length }
 }
-
-/** Tile maps and terrains keep a data folder beside their document. */
-const isEntryDocLike = (file: string) => /\.(tilemap|terrain)\.json$/i.test(file)

@@ -190,7 +190,7 @@ export async function scanProject(root: string): Promise<{ files: Map<string, { 
   const walk = async (dir: string, depth: number, inData: boolean): Promise<void> => {
     if (depth > MAX_DEPTH) { complete = false; return }
     let entries
-    try { entries = await readdir(dir, { withFileTypes: true }) } catch { return }
+    try { entries = await readdir(dir, { withFileTypes: true }) } catch { complete = false; return }
     for (const entry of entries) {
       if (files.size >= MAX_FILES) { complete = false; return }
       const full = join(dir, entry.name)
@@ -203,7 +203,7 @@ export async function scanProject(root: string): Promise<{ files: Map<string, { 
         try {
           const s = await lstat(full)
           if (s.isFile()) files.set(posix(relative(root, full)), { size: s.size, mtimeMs: s.mtimeMs })
-        } catch { /* gone meanwhile */ }
+        } catch { complete = false }
       }
     }
   }
@@ -357,7 +357,7 @@ export class CheckpointStore {
   }
 
   /** The project file for a checkpoint path, or null when the path could leave the project or reach `.git`. */
-  private async safeTarget(path: string): Promise<string | null> {
+  async safeTarget(path: string): Promise<string | null> {
     if (!path || path.includes('\0') || path.includes('\\') || isAbsolute(path) || /^[a-z]:/i.test(path)) return null
     const parts = path.split('/')
     if (parts.some((part) => !part || part === '.' || part === '..' || lower(part) === '.git')) return null
@@ -458,7 +458,9 @@ export class CheckpointStore {
   private async createLocked(reason: CheckpointReason, protect: Set<string> = new Set()): Promise<CheckpointInfo> {
     await this.load()
     const readAt = Date.now()
-    const { files, complete } = await scanProject(this.projectDir)
+    const scan = await scanProject(this.projectDir)
+    const { files } = scan
+    let complete = scan.complete
     const entries: Record<string, FileEntry> = {}
     const racy = new Set<string>()
     for (const [path, stamp] of files) {
@@ -466,7 +468,7 @@ export class CheckpointStore {
       const entry = known && (known.hash ? this.objects!.has(known.hash) : stamp.size > this.maxFileBytes)
         ? known
         : await this.keep(path, stamp)
-      if (!entry) continue
+      if (!entry) { complete = false; continue }
       entries[path] = entry
       if (readAt - entry.mtimeMs < RACY_MS) racy.add(path)
     }
@@ -569,10 +571,12 @@ export class CheckpointStore {
   }
 
   /** The files a checkpoint lists (path -> size, time, hash). */
-  files(id: string): Promise<Record<string, FileEntry>> {
+  files(id: string, requireComplete = false): Promise<Record<string, FileEntry>> {
     return this.serial(async () => {
       await this.load()
-      return { ...this.manifestOf(id).files }
+      const point = this.manifestOf(id)
+      if (requireComplete && !point.complete) throw new Error('This version is incomplete. Save a complete version before merging changes.')
+      return { ...point.files }
     })
   }
 

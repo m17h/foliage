@@ -3652,7 +3652,7 @@ import { perfHelpScenario } from './perf-help.mjs'
 scenarios.push(perfHelpScenario)
 
 scenarios.push({
-  name: 'Project history saves a World view, opens yesterday’s game as an experiment and returns without replacing current edits',
+  name: 'Project history branches an older World, recovers one object and undoes without replacing newer work',
   async run(t) {
     const { app } = t
     const folder = await newProject(t, '3d', 'History')
@@ -3671,7 +3671,8 @@ scenarios.push({
     const first = await app.eval("document.querySelector('[data-version]').dataset.version")
     await app.click({ text: 'Done', selector: '[data-testid=project-history] button' })
     await app.eval(`${scene}.renameEntity(${JSON.stringify(id)}, 'Recent box')`)
-    const recent = await untilFile(file, text => text.includes('Recent box'), 'the second box')
+    await app.eval(scene + ".createFromPreset('box', { name: 'Keep this box' })")
+    const recent = await untilFile(file, text => text.includes('Recent box') && text.includes('Keep this box'), 'the later edits')
     await history()
     await app.click('[data-testid=save-version]')
     await app.waitFor("document.querySelectorAll('[data-version]').length === 2", 'two saved versions')
@@ -3683,7 +3684,18 @@ scenarios.push({
     const copy = await app.eval(S + '.project.getState().project.path')
     expect(copy !== folder && readFileSync(join(copy, 'scenes', 'main.scene.json'), 'utf8') === old, 'The copy is not the older version.')
     expect(readFileSync(file, 'utf8') === recent, 'Opening history changed the home project.')
-    await app.eval(S + '.experiments.api.viewExperiment(null)', 60_000)
+    await settledShot(app, 'older')
+    await app.click('[data-testid=experiment-switch] button[aria-label=Experiments]')
+    await app.click({ text: 'Bring into my game', selector: '[role=menuitem]' })
+    await app.waitFor("document.querySelectorAll('[data-testid=bring-in] [data-part]').length === 2", 'a rename and a removal')
+    await app.click("[data-testid=bring-in] button[aria-label='Bring in Keep this box']")
+    await app.waitFor("document.querySelector('[data-testid=bring-in] footer [role=checkbox][aria-checked=false]')", 'no automatic AI call for history')
+    await settledShot(app, 'recover')
+    await app.click({ text: 'Bring in 1 change', selector: '[data-testid=bring-in] button' })
+    await app.waitFor("document.querySelector('[data-testid=bring-in]')?.innerText.includes('is in your game')", 'the restored object')
+    await untilFile(file, s => s.includes('Early box') && s.includes('Keep this box') && !s.includes('Recent box'), 'only the old name recovered')
+    await app.click({ text: 'Undo', selector: '[data-testid=bring-in] button' })
+    await untilFile(file, s => s === recent, 'the exact newer scene after undo')
     await waitForEditor(t)
     await app.waitFor(scene + ".doc.entities.some(e => e.name === 'Recent box')", 'the later edit back in view')
   },

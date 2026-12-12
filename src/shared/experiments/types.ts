@@ -15,6 +15,8 @@ export interface ExperimentInfo {
   /** The copy: where its conversations work. */
   dir: string
   createdAt: number
+  /** Created from project history. Restoring files is a local action by default. */
+  fromHistory?: boolean
   /** Its conversations (the first one started it). */
   threads: string[]
   /** The last time parts of it were brought into the game, and how many. */
@@ -22,6 +24,7 @@ export interface ExperimentInfo {
 }
 
 export interface ExperimentChanges {
+  revision: string
   parts: MergePart[]
   /** Files too large to compare or read (listed, left as they are). */
   skipped: string[]
@@ -47,7 +50,7 @@ export interface ExperimentInvokeMap {
   'experiments:changes': { args: [id: string]; result: Result<ExperimentChanges> }
   /** A file of one side, for showing: a picture as a data URL, a text as it is (null: none, or too big). */
   'experiments:file': { args: [id: string, side: ExperimentSide, path: string]; result: string | null }
-  'experiments:bringIn': { args: [id: string, choices: Record<string, PartChoice>]; result: Result<BringInResult> }
+  'experiments:bringIn': { args: [id: string, choices: Record<string, PartChoice>, revision: string]; result: Result<BringInResult> }
   'experiments:undoBringIn': { args: [id: string]; result: Result<{ restored: string[] }> }
   /** Before the window shows `dir`: the hidden editor that has it saves and lets it go. */
   'experiments:release': { args: [dir: string]; result: Result<null> }

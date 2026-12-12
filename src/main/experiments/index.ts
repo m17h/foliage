@@ -154,8 +154,8 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
     try {
       const e = await experimentOf(String(id))
       await editorHosts().flush(e.dir).catch(() => undefined)
-      const { parts, skipped } = await experimentChanges(e, deps!.checkpoints(e.home))
-      return { ok: true, value: { parts, skipped } }
+      const { parts, skipped, revision } = await experimentChanges(e, deps!.checkpoints(e.home))
+      return { ok: true, value: { parts, skipped, revision } }
     } catch (error) { return failure(error) }
   })
 
@@ -171,15 +171,15 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
     } catch { return null }
   })
 
-  handle('experiments:bringIn', async (id, choices: Record<string, PartChoice>) => {
+  handle('experiments:bringIn', async (id, choices: Record<string, PartChoice>, revision) => {
     try {
       const e = await experimentOf(String(id))
       const shown = getCurrentProject()?.path
       if (!shown || !samePath(shown, e.home)) return { ok: false, error: 'Switch to your game first: the parts are brought into it.' }
-      if (deps!.busy(e.home)) return { ok: false, error: 'Claude is working in your game. Wait for it to finish, or stop it, then try again.' }
+      if (deps!.busy(e.home)) return { ok: false, error: 'An assistant is working in your game. Wait for it to finish, or stop it, then try again.' }
       await editorHosts().flush(e.dir).catch(() => undefined)
       const store = deps!.checkpoints(e.home)
-      const result = await bringIn(e, store, choices && typeof choices === 'object' ? choices : {}, async () => (await store.create('experiment')).id)
+      const result = await bringIn(e, store, choices && typeof choices === 'object' ? choices : {}, revision, async () => (await store.create('experiment')).id)
       const next: StoredExperiment = { ...e, broughtIn: { at: Date.now(), parts: result.parts, before: result.before, after: result.after } }
       await experiments().save(next)
       emit('experiments:changed', { home: e.home })
@@ -192,10 +192,14 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
       const e = await experimentOf(String(id))
       const last = e.broughtIn
       if (!last?.after || last.after === last.before) return { ok: false, error: 'Nothing was brought in to undo.' }
-      if (deps!.busy(e.home)) return { ok: false, error: 'Claude is working in your game. Wait for it to finish, or stop it, then try again.' }
+      if (deps!.busy(e.home)) return { ok: false, error: 'An assistant is working in your game. Wait for it to finish, or stop it, then try again.' }
       const store = deps!.checkpoints(e.home)
-      const outcome = await store.restore({ target: last.before, from: last.before, to: last.after, expected: last.after })
+      const request = { target: last.before, from: last.before, to: last.after, expected: last.after }
+      const plan = await store.plan(request)
+      if (plan.laterEdits.length || plan.unavailable.length) return { ok: false, error: 'Some files changed or became unavailable. Use Project history to recover the earlier version without overwriting newer edits.' }
+      const outcome = await store.restore({ ...request, seen: plan.seen })
       if (outcome.stale) return { ok: false, error: 'The game changed while undoing. Try again.' }
+      if (outcome.failed.length) return { ok: false, error: 'Undo could not restore every file. Check Project history for the saved version.' }
       await experiments().save({ ...e, broughtIn: null })
       emit('experiments:changed', { home: e.home })
       return { ok: true, value: { restored: outcome.restored } }

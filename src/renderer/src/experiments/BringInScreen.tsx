@@ -14,6 +14,7 @@ import { cn } from '@/lib/cn'
 import { diffLines, withContext } from '@/panels/agent/lib/diff'
 import { shellStore } from '@/shell/shell-store'
 import { flushEditorSaves, describeUnsaved } from '@/store/flush-editor'
+import { useAgentStore } from '@/store/agent'
 import { useExperiments } from '@/store/experiments'
 import { finishBringIn, needsFinishing } from './actions'
 
@@ -43,17 +44,24 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
   const [parts, setParts] = useState<MergePart[]>([])
   const [choices, setChoices] = useState<Record<string, Choice>>({})
   const [phase, setPhase] = useState<Phase>({ step: 'loading' })
-  const [finish, setFinish] = useState<boolean | null>(null)
+  const [finish, setFinish] = useState<boolean | null>(experiment.fromHistory ? false : null)
+  const [skipped, setSkipped] = useState<string[]>([])
+  const [revision, setRevision] = useState('')
+  const provider = useAgentStore(s => s.defaultProvider === 'codex' ? 'Codex' : 'Claude')
 
   useEffect(() => {
     let live = true
     void (async () => {
       // The game as the user sees it is what the parts go into.
-      await flushEditorSaves().catch(() => undefined)
+      const saved = await flushEditorSaves()
+      if (!live) return
+      if (!saved.ok) return setPhase({ step: 'error', error: describeUnsaved(saved) })
       const result = await bridge.invoke('experiments:changes', experiment.id).catch((err: unknown) => ({ ok: false as const, error: String(err) }))
       if (!live) return
       if (!result.ok) return setPhase({ step: 'error', error: result.error })
       setParts(result.value.parts)
+      setRevision(result.value.revision)
+      setSkipped(result.value.skipped)
       // Everything is checked; what the user changed too keeps theirs until they pick the experiment's.
       setChoices(Object.fromEntries(result.value.parts.map((p) => [p.id, p.both ? 'mine' : 'experiment'])))
       setPhase({ step: 'choose' })
@@ -74,10 +82,10 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
     }
     setPhase({ step: 'bringing' })
     const picked = Object.fromEntries(Object.entries(choices).filter(([, c]) => c !== 'out')) as Record<string, PartChoice>
-    const result = await bridge.invoke('experiments:bringIn', experiment.id, picked).catch((err: unknown) => ({ ok: false as const, error: String(err) }))
+    const result = await bridge.invoke('experiments:bringIn', experiment.id, picked, revision).catch((err: unknown) => ({ ok: false as const, error: String(err) }))
     if (!result.ok) {
       setPhase({ step: 'choose' })
-      toast.error('Nothing was brought in', { description: result.error })
+      toast.error('Could not finish bringing in changes', { description: result.error })
       return
     }
     setPhase({ step: 'done', count: brought, written: result.value.written.length })
@@ -86,14 +94,21 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
 
   if (phase.step === 'loading') return <><Header experiment={experiment} /><div className="flex flex-1 items-center justify-center"><Spinner label="Comparing the experiment with your game" /></div></>
   if (phase.step === 'error') return <><Header experiment={experiment} /><EmptyState icon={TriangleAlert} title="Could not compare" description={phase.error} action={<Button onClick={close}>Back</Button>} /></>
-  if (phase.step === 'done') return <><Header experiment={experiment} /><Done experiment={experiment} count={phase.count} finishing={finishing && phase.count > 0} /></>
-  if (!parts.length) return <><Header experiment={experiment} /><EmptyState icon={FlaskConical} title="Nothing to bring in" description={`“${experiment.name}” is the same as your game was when it started.`} action={<Button onClick={close}>Back</Button>} /></>
+  if (phase.step === 'done') return <><Header experiment={experiment} /><Done experiment={experiment} provider={provider} count={phase.count} finishing={finishing && phase.count > 0} /></>
+  if (!parts.length && !skipped.length) return <><Header experiment={experiment} /><EmptyState icon={FlaskConical} title="Nothing to bring in" description={`“${experiment.name}” is the same as your game was when it started.`} action={<Button onClick={close}>Back</Button>} /></>
 
   return (
     <>
       <Header experiment={experiment} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-220 flex-col gap-5 px-6 py-5">
+          {skipped.length > 0 && (
+            <details className="rounded-md bg-warning/10 p-2 text-sm text-warning">
+              <summary>{skipped.length} {skipped.length === 1 ? 'file was' : 'files were'} too large or unreadable. These will stay as they are.</summary>
+              {skipped.map(path => <div key={path} className="break-all">{path}</div>)}
+            </details>
+          )}
+          {experiment.fromHistory && <p className="text-sm text-fg-muted">You’re restoring a saved version. Review removals and include any assets and scripts the restored objects need.</p>}
           <p className="text-sm text-fg-muted">
             Everything “{experiment.name}” changed is checked. Uncheck what you don’t want.
             {both ? <> <span className="font-medium text-warning">{both} thing{both === 1 ? '' : 's'} you also changed in your game</span> {both === 1 ? 'is' : 'are'} marked: choose which to keep.</> : null}
@@ -105,7 +120,7 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
         </div>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line px-6 py-3">
-        <Checkbox checked={finishing} onCheckedChange={(on) => setFinish(on === true)} label="Then Claude makes sure it all works together" />
+        <Checkbox checked={finishing} onCheckedChange={(on) => setFinish(on === true)} label={`Then ask ${provider} to check the changes`} />
         <span className="ml-auto flex items-center gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button variant="primary" icon={GitMerge} disabled={!brought} loading={phase.step === 'bringing'} onClick={() => void bring()}>
@@ -228,10 +243,16 @@ function CodeChanges({ experiment, part }: { experiment: ExperimentInfo; part: M
   )
 }
 
-function Done({ experiment, count, finishing }: { experiment: ExperimentInfo; count: number; finishing: boolean }) {
+function Done({ experiment, count, finishing, provider }: { experiment: ExperimentInfo; count: number; finishing: boolean; provider: string }) {
   const [undoing, setUndoing] = useState(false)
   const undo = async () => {
     setUndoing(true)
+    const saves = await flushEditorSaves()
+    if (!saves.ok) {
+      setUndoing(false)
+      toast.error('Your game could not be saved', { description: describeUnsaved(saves) })
+      return
+    }
     const result = await bridge.invoke('experiments:undoBringIn', experiment.id).catch((err: unknown) => ({ ok: false as const, error: String(err) }))
     setUndoing(false)
     if (!result.ok) return toast.error('Could not undo it', { description: result.error })
@@ -243,7 +264,7 @@ function Done({ experiment, count, finishing }: { experiment: ExperimentInfo; co
       <span className="flex size-10 items-center justify-center rounded-full bg-success/15 text-success"><GitMerge size={20} strokeWidth={ICON_STROKE} aria-hidden /></span>
       <div className="flex flex-col gap-1">
         <h3 className="text-md font-semibold text-fg">{count === 1 ? '1 change' : `${count} changes`} from “{experiment.name}” {count === 1 ? 'is' : 'are'} in your game</h3>
-        <p className="max-w-110 text-sm text-fg-muted">{finishing ? 'Claude is making sure it all works together (in the AI panel).' : 'Play your game to try them.'} One undo puts everything back as it was.</p>
+        <p className="max-w-110 text-sm text-fg-muted">{finishing ? `Check the AI panel for ${provider}’s review.` : 'Play your game to try them.'} One undo puts everything back as it was.</p>
       </div>
       <div className="flex items-center gap-2">
         <Button icon={Undo2} loading={undoing} onClick={() => void undo()}>Undo</Button>

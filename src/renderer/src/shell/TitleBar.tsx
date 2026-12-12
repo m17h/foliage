@@ -201,7 +201,7 @@ export function TitleBar() {
       className={cn('app-drag relative flex h-(--titlebar-height) shrink-0 items-center border-b bg-panel select-none transition-[border-color,box-shadow] duration-200', inExperiment ? 'border-accent/70 shadow-[inset_0_-1px_0_var(--color-accent)]' : 'border-line')}
       style={mac ? { paddingLeft: TRAFFIC_LIGHTS_WIDTH } : { paddingRight: WINDOW_CONTROLS_WIDTH }}
     >
-      <div className={cn('flex h-full shrink-0 items-center gap-1', mac ? 'pl-1' : 'pl-2.5')}>
+      <div className={cn('flex h-full min-w-0 items-center gap-1', mac ? 'pl-1' : 'pl-2.5')}>
         <div className="flex size-7 items-center justify-center" aria-hidden>
           <ProductMark size={17} />
         </div>
@@ -209,8 +209,8 @@ export function TitleBar() {
         {editor ? <div className="ml-2 flex min-w-0 items-center"><ExperimentSwitch /></div> : null}
       </div>
 
-      {/* Centered title; never overlaps the side groups because they are wider than its gutters. */}
-      <div className="pointer-events-none absolute inset-y-0 left-1/2 flex max-w-[40%] -translate-x-1/2 items-center">
+      {/* Let long project and experiment names shrink between the menus and Find. */}
+      <div className="pointer-events-none flex min-w-0 flex-1 items-center justify-center overflow-hidden px-2">
         <div className="pointer-events-auto min-w-0">
           <SceneTitle />
         </div>

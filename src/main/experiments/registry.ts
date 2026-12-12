@@ -74,6 +74,7 @@ export class ExperimentRegistry {
       await stat(dir)
       const stored: StoredExperiment = {
         version: 1, id, name: raw.name, home, dir, base: raw.base, createdAt: Number(raw.createdAt) || 0,
+        ...(raw.fromHistory === true && { fromHistory: true }),
         threads: Array.isArray(raw.threads) ? raw.threads.filter((t): t is string => typeof t === 'string') : [],
         broughtIn: raw.broughtIn && typeof raw.broughtIn === 'object' ? raw.broughtIn : null,
       }
@@ -123,7 +124,7 @@ export class ExperimentRegistry {
       // earlier copy also detects edits made after opening that copy.
       if (fromVersion) await store.copyVersion(fromVersion, dir)
       else await copyAll(home, dir, files, (path) => store.read(point.id, path))
-      const stored: StoredExperiment = { version: 1, id, name: await this.freeName(home, name), home, dir, base: point.id, createdAt: Date.now(), threads, broughtIn: null }
+      const stored: StoredExperiment = { version: 1, id, name: await this.freeName(home, name), home, dir, base: point.id, createdAt: Date.now(), threads, broughtIn: null, ...(fromVersion && { fromHistory: true }) }
       await this.save(stored)
       return stored
     } catch (error) {

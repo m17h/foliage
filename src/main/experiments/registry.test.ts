@@ -57,6 +57,7 @@ describe('experiments', () => {
     expect(existsSync(join(copy.dir, 'assets', 'hero.png'))).toBe(true)
     expect(existsSync(join(copy.dir, 'assets', 'recent.txt'))).toBe(false)
     expect(await readFile(join(game, scenePath), 'utf8')).toContain('Now')
+    expect((await registry.list(game)).find(e => e.id === copy.id)?.fromHistory).toBe(true)
     const reopened = new CheckpointManager(join(root, 'user-data', 'checkpoints')).for(game)
     const history = await reopened.history()
     expect(history.points[0]).toMatchObject({ id: copy.base, changed: 3, unavailable: 0 })
@@ -108,12 +109,12 @@ describe('experiments', () => {
     // In the game meanwhile: the user recolored the lamp and added a tree.
     await put(game, 'scenes/main.scene.json', scene([{ id: 'hero', name: 'Hero' }, { id: 'lamp', name: 'Lamp', color: '#ff0000' }, { id: 'tree', name: 'Tree' }]))
 
-    const { parts } = await experimentChanges(e, store)
+    const { parts, revision } = await experimentChanges(e, store)
     const titles = parts.map((p) => `${p.title}:${p.change}${p.both ? ':both' : ''}`).sort()
     expect(titles).toEqual(['Lamp:changed:both', 'Moon:added', 'enemy.ts:changed', 'moon.png:added'])
 
     const choose = (title: string) => parts.find((p) => p.title === title)!.id
-    const result = await bringIn(e, store, { [choose('Moon')]: 'experiment', [choose('moon.png')]: 'experiment', [choose('Lamp')]: 'mine' }, async () => (await store.create('experiment')).id)
+    const result = await bringIn(e, store, { [choose('Moon')]: 'experiment', [choose('moon.png')]: 'experiment', [choose('Lamp')]: 'mine' }, revision, async () => (await store.create('experiment')).id)
     expect(result.parts).toBe(2)
     const now = JSON.parse(await readFile(join(game, 'scenes', 'main.scene.json'), 'utf8'))
     expect(now.entities.map((x: { name: string }) => x.name)).toEqual(['Hero', 'Lamp', 'Moon', 'Tree'])
@@ -127,6 +128,46 @@ describe('experiments', () => {
     expect(existsSync(join(game, 'assets', 'moon.png'))).toBe(false)
     expect(await readFile(join(game, 'scenes', 'main.scene.json'), 'utf8')).toContain('Tree')
     expect(await readFile(join(game, 'scenes', 'main.scene.json'), 'utf8')).not.toContain('Moon')
+  })
+
+  it.each(['home', 'dir'] as const)('rejects a stale comparison after a same-size change to %s', async side => {
+    const store = manager.for(game)
+    const e = await registry.create(game, 'Earlier', [])
+    const path = 'behaviors/enemy.ts'
+    await put(e.dir, path, 'export const speed = 7\n')
+    const { parts, revision } = await experimentChanges(e, store)
+    await put(e[side], path, 'export const speed = 9\n')
+    await expect(bringIn(e, store, { [parts[0]!.id]: 'experiment' }, revision, async () => (await store.create('experiment')).id)).rejects.toThrow(/changed after the preview/)
+    expect(await readFile(join(game, path), 'utf8')).toContain(side === 'home' ? 'speed = 9' : 'speed = 2')
+  })
+
+  it('marks a new hand-drawn chunk as a conflict when recovering an old map', async () => {
+    const store = manager.for(game)
+    const doc = 'maps/island.tilemap.json'
+    await put(game, doc, '{"name":"Before"}')
+    const e = await registry.create(game, 'Map', [])
+    await put(e.dir, doc, '{"name":"After"}')
+    await put(game, 'maps/island.tilemap/new.chunk', 'tiles')
+    const { parts } = await experimentChanges(e, store)
+    expect(parts).toMatchObject([{ file: doc, both: true, extra: ['maps/island.tilemap/new.chunk'] }])
+  })
+
+  it.each([false, true])('rolls back an interrupted recovery without losing a concurrent edit (%s)', async edited => {
+    const store = manager.for(game)
+    const e = await registry.create(game, 'Earlier', [])
+    await put(e.dir, 'assets/sun.png', 'sun')
+    await put(e.dir, 'behaviors/enemy.ts', 'changed')
+    const { parts, revision } = await experimentChanges(e, store)
+    const selected = Object.fromEntries(parts.map(p => [p.id, 'experiment' as const]))
+    let writes = 0
+    await expect(bringIn(e, store, selected, revision, async () => {
+      if (!writes++) return (await store.create('experiment')).id
+      expect(await readFile(join(game, 'assets/sun.png'), 'utf8')).toBe('sun')
+      if (edited) await put(game, 'behaviors/enemy.ts', 'later hand edit')
+      throw new Error('disk full')
+    })).rejects.toThrow(edited ? /Project history/ : /disk full/)
+    expect(existsSync(join(game, 'assets/sun.png'))).toBe(false)
+    expect(await readFile(join(game, 'behaviors/enemy.ts'), 'utf8')).toBe(edited ? 'later hand edit' : 'export const speed = 2\n')
   })
 
   it('throws an experiment away: the copy to the trash, its start no longer kept', async () => {

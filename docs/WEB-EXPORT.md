@@ -55,7 +55,9 @@ serves the game under `/sites/My%20Games/v1/` with case-sensitive paths.
 The embedding page uses `localhost` and the game uses `127.0.0.1` on a
 different port. The iframe includes `?editor=1` to catch accidental editor
 connections. No editor messages should reach the host. The browser test
-blocks off-site HTTP requests and fails on game errors.
+blocks off-site HTTP requests and fails on game errors or HTTP error responses.
+Even optional settings, animation files and terrain or tile packs should only
+be requested when the ZIP contains them.
 
 On a cold load the test delays the entry script for two seconds, checks the
 visible progress indicator and waits for it to clear. It checks a real art

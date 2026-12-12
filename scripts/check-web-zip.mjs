@@ -93,6 +93,7 @@ async function checkGame(context, embedded) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => {
     if (response.ok()) loaded.add(response.url())
+    else if (response.status() >= 400) errors.push(response.status() + ' ' + response.url())
   })
   page.on('console', msg => {
     if (msg.type() === 'error' && msg.text().includes('[game]')) errors.push(msg.text())

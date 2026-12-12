@@ -468,6 +468,8 @@ export type HostMessage =
    * "ready" (the game waits for it before it starts), and again (null) when the user clears it.
    */
   | { type: 'set-save'; data: string | null }
+  /** Cached built-in sprites for the opening scene, before the save arrives. */
+  | { type: 'kit-preview'; preview: import('./kit2d/catalog').KitPreview }
   /** Play in the editor: the player's settings from earlier Play of the project, sent right before `set-save`. */
   | { type: 'set-settings'; data: string | null }
   /** Play in the editor: one of the player's settings changed by the person in the editor (Play menu › Less shaking and flashing); kept as `game.settings.set` keeps it. */

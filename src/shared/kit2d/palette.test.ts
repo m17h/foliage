@@ -17,7 +17,7 @@ import {
   presetDoc,
   setActivePalette,
 } from './palette'
-import { kitSheet } from './catalog'
+import { cachedKitSheet, kit2dDoc, kitPreview, kitSheet, useKitPreview } from './catalog'
 import { builtinAtlas, builtinAtlasReady } from '../tilemap/art/atlas'
 import { tileLook } from '../tilemap/look'
 
@@ -83,6 +83,31 @@ describe('game palette', () => {
     expect(mergePaletteInput({ ...base, tiles: 'classic' }, null).doc).toMatchObject({ preset: 'kit', colors: {}, tiles: 'classic' })
     expect(paletteSummary(base)).toMatch(/Palette \(art\/palette.json, from "Storybook"; painted tiles\): grass #/)
     expect(paletteSummary(null)).toMatch(/none/)
+  })
+
+  it('reuses only rendered kit sprites from the same palette and art version, within the Play budget', () => {
+    const ref = { look: 'rich' as const, view: 'top' as const, id: 'barrel' }
+    const objects = kit2dDoc(ref).entities
+    setActivePalette(presetDoc('storybook'))
+    expect(kitPreview(objects)).toBeNull()
+    const drawn = kitSheet(ref)
+    const bytes = drawn.image.data.byteLength + drawn.normal.data.byteLength
+    expect(kitPreview(objects, bytes - 1)).toBeNull()
+    const outgoing = kitPreview([...objects, ...objects], bytes)!
+    const preview = structuredClone(outgoing, { transfer: [...outgoing.sheets.values()].flatMap((s) => [s.image, s.normal]) })
+    expect(drawn.image.data.byteLength + drawn.normal.data.byteLength).toBe(bytes)
+    expect(preview.sheets.size).toBe(1)
+    setActivePalette(null)
+    useKitPreview(preview)
+    expect(cachedKitSheet(ref)).toBeNull()
+    setActivePalette(presetDoc('storybook'))
+    useKitPreview({ ...preview, version: -1 })
+    expect(cachedKitSheet(ref)).toBeNull()
+    useKitPreview(preview)
+    const restored = cachedKitSheet(ref)!
+    expect(restored.image.data.buffer).not.toBe(drawn.image.data.buffer)
+    expect(Buffer.from(restored.image.data).equals(Buffer.from(drawn.image.data))).toBe(true)
+    expect(Buffer.from(restored.normal.data).equals(Buffer.from(drawn.normal.data))).toBe(true)
   })
 
   it('kit sheets and tile atlases are drawn in the active palette and cached per palette', () => {

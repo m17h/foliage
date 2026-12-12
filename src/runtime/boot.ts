@@ -9,6 +9,7 @@
  */
 import { CONTROLS_FILE } from '@shared/controls'
 import { SLIDERS_FILE } from '@shared/sliders/format'
+import { useKitPreview, type KitPreview } from '@shared/kit2d/catalog'
 import { applyPaletteFile } from '@shared/kit2d/palette'
 import type { GameBootOptions, GameMode } from '@shared/play'
 import { buildRegistry } from './behaviors'
@@ -56,7 +57,9 @@ export async function boot(options: GameBootOptions): Promise<void> {
     if (!editor || mode !== 'play') resolve(null)
     else setTimeout(() => resolve(null), 3000)
   })
+  let preview: KitPreview | undefined
   const stopEarlyListener = mode === 'play' ? host.listen((message) => {
+    if (editor && message.type === 'kit-preview') preview = message.preview
     if (message.type === 'set-controls') early.controls = message.controls
     if (message.type === 'set-sliders') early.sliders = message.sliders
     if (message.type === 'set-filters') early.filters = message.filters
@@ -119,6 +122,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
   runtime.useControlsFile(await controls)
   const paletteProblem = await palette
   if (paletteProblem) runtime.warn(paletteProblem)
+  if (preview) useKitPreview(preview)
+  preview = undefined
   const savedSliders = await sliders
   if (savedSliders.error) runtime.warn(savedSliders.error)
   runtime.sliders.useFile(savedSliders.doc)

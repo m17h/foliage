@@ -21,7 +21,7 @@ import { PLATFORMER } from './items/platformer'
 import { CHARACTERS } from './items/characters'
 import { CAMP } from './items/camp'
 import { kitGameplay } from '../gameplay/kit-defaults'
-import { obtainSheet } from './sheet-cache'
+import { KIT2D_ART_VERSION, fromSheetData, obtainSheet, toSheetData, type KitSheetData } from './sheet-cache'
 import { onPaletteChange, paletteKey } from './palette'
 
 export const KIT2D_SPRITE_PREFIX = 'builtin:kit/'
@@ -155,6 +155,38 @@ export function kitSheet(ref: KitRef): KitSheet {
     SHEETS.set(key, sheet)
   }
   return sheet
+}
+
+/** Already-rendered built-ins only. Transfer fresh copies so the editor keeps its pixels. */
+export interface KitPreview {
+  version: number
+  palette: string
+  sheets: Map<string, KitSheetData>
+}
+
+export function kitPreview(entities: readonly Entity[], budget = 24 * 1024 * 1024): KitPreview | null {
+  const sheets = new Map<string, KitSheetData>()
+  for (const e of entities) {
+    const value = e.components.sprite?.image
+    if (!value || sheets.has(value)) continue
+    const ref = parseKitSprite(value)
+    const sheet = ref && cachedKitSheet(ref)
+    if (!sheet) continue
+    const bytes = sheet.image.data.byteLength + sheet.normal.data.byteLength
+    if (bytes > budget) continue
+    budget -= bytes
+    sheets.set(value, toSheetData(sheet))
+  }
+  return sheets.size ? { version: KIT2D_ART_VERSION, palette: paletteKey(), sheets } : null
+}
+
+/** Use the editor's work only after reading the project's own palette. Misses load as usual. */
+export function useKitPreview(preview: KitPreview): void {
+  if (preview.version !== KIT2D_ART_VERSION || preview.palette !== paletteKey()) return
+  for (const [value, sheet] of preview.sheets) {
+    const ref = parseKitSprite(value)
+    if (ref && !cachedKitSheet(ref)) SHEETS.set(sheetKey(ref), fromSheetData(sheet))
+  }
 }
 
 /** A sheet already built, or null. */

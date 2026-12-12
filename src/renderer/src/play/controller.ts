@@ -3,6 +3,7 @@
  * game in an isolated frame, reads the project's behaviors after each build,
  * and turns everything the game reports into console entries and stats.
  */
+import { kitPreview } from '@shared/kit2d/catalog'
 import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { useSoundSettings } from '@/sound/preview'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
@@ -60,6 +61,7 @@ interface PlaySession {
   buildId: number
   hash: string | null
   scene: string
+  sentKitPreview?: boolean
   started: boolean
   /** `performance.now()` of the last message from the game (or of the frame's creation). */
   lastMessageAt: number
@@ -400,7 +402,9 @@ export function setGameProfiling(gpu: boolean): void {
 
 function post(target: PlaySession, message: HostMessage): void {
   try {
-    target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN)
+    const transfer = message.type === 'kit-preview'
+      ? [...message.preview.sheets.values()].flatMap((s) => [s.image, s.normal]) : []
+    target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN, transfer)
   } catch {
     // The frame is gone.
   }
@@ -917,6 +921,16 @@ function sendControlsOnReady(target: PlaySession): void {
   if (walkableWanted()) post(target, { type: 'navmesh', on: true })
   // The editor's mute (the speaker in the status bar).
   post(target, { type: 'set-audio', muted: useSoundSettings.getState().muted })
+  // The editor and the isolated Play page have separate storage. Share only built-in
+  // sheets already drawn for this scene, once per frame even if it repeats ready.
+  if (!target.sentKitPreview) {
+    target.sentKitPreview = true
+    const scene = sceneStore.getState()
+    if (scene.doc && scene.path === target.scene) {
+      const preview = kitPreview(scene.doc.entities)
+      if (preview) post(target, { type: 'kit-preview', preview })
+    }
+  }
   // The player's settings from earlier Play (before the save: the game starts once the save is here).
   post(target, { type: 'set-settings', data: projectPath ? readPlaySettings(projectPath) : null })
   // The project's saved progress from earlier Play (the game waits for it before it starts).

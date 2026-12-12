@@ -22,6 +22,7 @@ Switch between replies once the queue is empty. You can preview and include rece
 messages or start fresh. Your conversation stays visible either way. Switching sends
 nothing. The next message includes the editor context and any history you chose to
 share. Foliage remembers each provider’s model and reasoning settings.
+Developers can [check sign-in and run a disposable switching test](src/main/agent/README.md#live-subscription-checks).
 
 ## Running
 
@@ -74,6 +75,20 @@ can override the default for a particular picture. Open **View → Game palette*
 to adjust colors. Foliage keeps your guide in `art/game.artdirection.json`
 and leaves it out of exported games.
 
+For an angled 3D view, select the camera's **AngleCamera** settings. Under **Level edges**, turn on
+**Favor the level interior** and set the world's X and Z edges to keep more of the level on screen.
+Check a corner at two window sizes. The camera favors keeping the character
+visible when the level is smaller than the view. Perspective bounds are approximate.
+
+### Make progress easy to read
+
+Select the object with **Hud**. Turn on **Show names** to distinguish counters
+like Letters and Delivered. Turn off **Show totals** if the player spends or
+hands over items. Both settings carry across when you make the HUD your own.
+The Counters widget lets you change them again. On **GameRules**, set **Lives
+picture** to a small image in your project or a built-in icon like `gem`.
+Leave it blank to keep the original character.
+
 ### Review an AI reply
 
 Choose **Review changes** under a completed Claude or Codex reply that changed files.
@@ -99,11 +114,15 @@ files and can replace later edits.
 For a reply with clear ownership and no later edits to its files, **Choose
 objects and files in a copy** prepares an experiment with that reply backed
 out. Your game stays open. Check the specific changes to bring back into it.
-Review removals carefully, especially scripts and assets referenced elsewhere.
+Review removals carefully. Run the part of the game that uses the changed files
+first. The review and removal screens flag files loaded in the last Play session,
+even when code chose the path at runtime. This list is temporary and limited.
+An unmarked file can still be needed on another route or after a different choice.
 The optional AI follow-up is off by default. You can undo the selection as a group.
 
 Expand the small usage line under a reply to check the model, tool attempts,
-failed calls and provider-reported token counts. A repeated call to a failed tool
+failed calls and provider-reported token counts. When available, the cache read
+and write counts are part of the input total. A repeated call to a failed tool
 may be trying a different operation. Cost estimates are not subscription charges.
 
 ### Open an earlier version
@@ -152,9 +171,15 @@ just the lead-up to it. The full recording stays available for another pass. Loo
 positions. **Save as check** keeps an editable test, including the end
 scene and score when available. The pictures are temporary.
 
-Scrubbing moves through captured samples. Replay starts from the beginning
-and can diverge with frame timing, wall clocks or custom randomness. It
-doesn't rewind a running game or change the player's save.
+To try a different move, select a sample and choose **Play from here**. Foliage
+replays the keys from the beginning in a private game. It checks the scene
+revision, code, events and sampled game state before handing you control.
+If they differ, keep the recording and use **Replay to here** to investigate.
+Your original recording and regular save stay intact.
+
+Recording and playback advance at 60 simulation steps per second. Scrubbing
+only moves through pictures. A match cannot guarantee that hidden script state,
+independent timers or custom random sources will behave identically.
 
 ### Repeat a gameplay test
 
@@ -203,7 +228,8 @@ exported files locally. Reloading keeps your progress until you close the previe
 
 For itch.io, upload the **(Web).zip** as an HTML game. For a static site, copy the contents
 of **web** together, including `index.html`. Opening the HTML file directly from disk
-won’t load the game. Foliage leaves publishing to you.
+won’t load the game. Foliage leaves publishing to you. See [web export checks](docs/WEB-EXPORT.md)
+for size and file limits, embedding and browser tests.
 
 ### Other scripts
 
@@ -1307,6 +1333,13 @@ Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `-
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
 
+Run `npm run bench:perf -- --startup-memory` separately to sample editor and
+process memory during open and first Play. Samples roughly 50 ms apart can miss
+brief peaks. The report includes click to first draw and click to the first
+observed response (starting the game or moving). The second interval includes
+time for the driver to notice the draw and send input. `probeToStateMs` starts
+just before the driver sends input. Use ordinary runs for latency comparisons.
+
 Use `npm run bench:perf -- --memory-smoke` for a quick disposal check. For an
 hour of measurements, use `npm run bench:perf -- --memory` with other builds and
 tests stopped. Both default to Ring Runner. Each cycle edits and plays the main
@@ -1323,7 +1356,12 @@ repeat with `play` and `switch`. Each run takes 40 samples after three warm-ups.
 The first repeats the memory probe alone, the second edits and plays twice per
 cycle in one project, and the third switches twice without playing. Look at
 the editor’s private bytes, heap and backing storage as well as total working
-sets. The controls take different amounts of time. Compare growth per cycle.
+sets. The report separates the editor, browser, GPU and utility processes
+from other renderers that may stay alive after Stop. The controls take
+different amounts of time. Compare growth per cycle.
+Use `--memory-control mixed --cycles 90 --gc-every 10` for a shorter combined
+run with fewer forced collections. Keep the collection intervals identical when
+comparing results.
 
 Use `--trace` for separate local Perfetto traces (`.pftrace`) of first Play, the last
 unchanged restart, the code edit and live Tuning. Recording begins before the game frame
@@ -1333,6 +1371,10 @@ Trace recording adds overhead and can include local file paths. Compare speed wi
 In the normal report, `renderer.webglMs` times the WebGL renderer constructor and
 `renderer.studioEnvironmentMs` times the neutral reflection map, or is null if skipped.
 These are parts of startup, already included in the elapsed times.
+
+Compatible Play builds serve Rapier’s embedded WebAssembly as a separate local
+file. Each Play frame still creates its own physics world. If the package format
+changes, the build retains the original embedded module. Exports build independently.
 
 The first Play click happens as soon as the editor opens. The build starts in the background
 while the project opens, so part of it can overlap the wait for the first frame. Each restart

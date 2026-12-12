@@ -40,7 +40,7 @@ import {
   type DataTable,
 } from '@shared/game-data/format'
 import { searchRows } from '@shared/game-data/ops'
-import { addRowTo, deleteRowsIn, duplicateRowsIn, moveRowsIn, renameRowId, setValue, valueGesture } from './actions'
+import { addRowTo, deleteRowsIn, duplicateRowsIn, moveRowsIn, renameRowId, setTableSettings, setValue, valueGesture } from './actions'
 import { AddFieldMenu, FieldSettings } from './FieldSettings'
 import { DATA_ICON, tintOf } from './icons'
 import { SheetView } from './SheetView'
@@ -70,7 +70,7 @@ export function TableView({ id, path, table }: { id: string; path: string; table
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-table={id}>
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <Icon size={16} strokeWidth={1.75} aria-hidden style={{ color: tintOf(table.icon) }} className="shrink-0" />
-        <InlineText value={table.name} required aria-label="Table name" className="-ml-0.5 min-w-0 max-w-64 text-md font-semibold" onCommit={(v) => import('./actions').then((a) => a.setTableSettings(id, { name: v }, `Rename table “${table.name}” to “${v}”`))} />
+        <InlineText value={table.name} required aria-label="Table name" className="-ml-0.5 min-w-0 max-w-64 text-md font-semibold" onCommit={(v) => setTableSettings(id, { name: v }, `Rename table “${table.name}” to “${v}”`)} />
         <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
           {table.rows.length} {table.rows.length === 1 ? one : plural(one)}
         </span>

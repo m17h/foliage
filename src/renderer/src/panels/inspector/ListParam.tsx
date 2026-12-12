@@ -34,7 +34,7 @@ import {
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSceneStore } from '@/store/scene'
-import { ActionPicker } from '@/panels/controls'
+import { ActionPicker } from '@/panels/controls/ActionPicker'
 import { ObjectParamPicker } from '@/world/ui/ObjectParamPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { EffectParamPicker } from '@/effects/EffectParamPicker'

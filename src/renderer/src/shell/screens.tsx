@@ -2,21 +2,24 @@
  * The editor's full-size screens, in switcher order. See `CoverScreen.tsx`
  * for how a screen is hosted and how to add one.
  */
-import type { ReactNode } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { Brush, Database, Flame, Gamepad2, GalleryThumbnails, GitMerge, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
-import { BringInScreen } from '@/experiments/BringInScreen'
-import { DataScreen } from '@/game-data/DataScreen'
-import { MakeScreen } from '@/learn/MakeScreen'
 import type { LucideIcon } from 'lucide-react'
-import { BoardScreen } from '@/panels/board'
-import { ControlsScreen } from '@/panels/controls'
 import { SpriteEditorHost } from '@/panels/sprites/SpriteEditorHost'
-import { BakeScreen } from '@/panels/bake'
 import { PixelStudioHost } from '@/panels/pixel/PixelStudioHost'
-import { CharacterScreen } from '@/panels/character'
-import { WorkbenchScreen } from '@/effects/workbench/WorkbenchScreen'
 import type { CommandId } from './commands'
 import type { ScreenId } from './shell-store'
+
+// Only the active editor needs its panels. Project stores and save guards
+// remain resident, so switching screens never suspends pending work.
+const DataScreen = lazy(() => import('@/game-data/DataScreen').then(m => ({ default: m.DataScreen })))
+const BringInScreen = lazy(() => import('@/experiments/BringInScreen').then(m => ({ default: m.BringInScreen })))
+const MakeScreen = lazy(() => import('@/learn/MakeScreen').then(m => ({ default: m.MakeScreen })))
+const BoardScreen = lazy(() => import('@/panels/board/BoardScreen').then(m => ({ default: m.BoardScreen })))
+const ControlsScreen = lazy(() => import('@/panels/controls/ControlsScreen').then(m => ({ default: m.ControlsScreen })))
+const BakeScreen = lazy(() => import('@/panels/bake/BakeScreen').then(m => ({ default: m.BakeScreen })))
+const CharacterScreen = lazy(() => import('@/panels/character/CharacterScreen').then(m => ({ default: m.CharacterScreen })))
+const WorkbenchScreen = lazy(() => import('@/effects/workbench/WorkbenchScreen').then(m => ({ default: m.WorkbenchScreen })))
 
 export interface ScreenSpec {
   id: ScreenId

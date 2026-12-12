@@ -15,7 +15,8 @@
  * never shrinking below its minimum. Showing, hiding and resets are drawn as a
  * move (dock-motion.ts) over a layout that is final from the start.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Spinner } from '@/components/ui'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { Group, Panel, Separator, useGroupRef } from 'react-resizable-panels'
@@ -397,7 +398,11 @@ export function Workspace() {
       {SCREENS.map((screen) =>
         screen.render && screen.id !== 'world' ? (
           <CoverScreen key={screen.id} id={screen.id} agentPresent={agent !== null}>
-            <PanelBoundary name={screen.label}>{screen.render()}</PanelBoundary>
+            <PanelBoundary name={screen.label}>
+              <Suspense fallback={<div className="flex flex-1 items-center justify-center"><Spinner label={'Opening ' + screen.label} /></div>}>
+                {screen.render()}
+              </Suspense>
+            </PanelBoundary>
           </CoverScreen>
         ) : null,
       )}

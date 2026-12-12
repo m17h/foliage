@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerQuestion, questionWords, sectionsOf } from './reference-search'
-import { referenceAnswer, referenceSections } from './reference-tool'
+import { referenceAnswer, referenceFor, referenceSections, referenceTool } from './reference-tool'
 
 describe('engine_reference answers plain questions', () => {
   it('splits topics into headed sections and playbooks into requests', () => {
@@ -30,5 +30,24 @@ describe('engine_reference answers plain questions', () => {
 
   it('says what exists when nothing matches', () => {
     expect(referenceAnswer('zzzz qqqq')).toContain('Topics:')
+  })
+
+  it('sends a topic once per call, retaining ranked headings and other matching sections', async () => {
+    const question = 'how do I add footstep sounds'
+    const tool = referenceTool()
+    const read = async (topics: string[]) => {
+      const result = await tool.handler({ topics, question }, {})
+      const item = result.content[0]!
+      if (item.type !== 'text') throw new Error('Expected a reference answer')
+      return item.text
+    }
+    const text = await read(['sound', 'sound'])
+    expect(text).toEqual(await read(['sound']))
+    expect(text).toContain(referenceFor('sound')!)
+    for (const hit of answerQuestion(question, referenceSections())) {
+      expect(text).toContain(`[${hit.topic} > ${hit.heading}]`)
+      expect(text.split(hit.text)).toHaveLength(2)
+    }
+    expect(text.length).toBeLessThan(referenceFor('sound')!.length + referenceAnswer(question).length)
   })
 })

@@ -84,10 +84,15 @@ export function referenceSections(): Section[] {
 }
 
 /** The answer to a plain question: the best sections, each under its topic and heading. */
-export function referenceAnswer(question: string): string {
+export function referenceAnswer(question: string, supplied?: ReadonlySet<string>): string {
   const hits = answerQuestion(question, referenceSections())
   if (!hits.length) return `Nothing in the reference matches "${question}". Topics: ${REFERENCE_TOPICS.join(', ')}.`
-  return hits.map((h) => `[${h.topic} > ${h.heading}]\n${h.text}`).join('\n\n')
+  // Keep the ranked pointers even if this call already returns the entire
+  // topic. A later call still gets the full text after a context reset.
+  return hits.map((h) => {
+    const heading = `[${h.topic} > ${h.heading}]`
+    return supplied?.has(h.topic) ? heading : `${heading}\n${h.text}`
+  }).join('\n\n')
 }
 
 export function referenceTool() {
@@ -96,7 +101,13 @@ export function referenceTool() {
     'engine_reference',
     'Read the engine reference: topics by name (the index in your instructions; tools with large inputs name theirs, e.g. pixel-ops), several in one call, or a question in plain words ("how do I make a top-down character attack?") answered with the sections that cover it.',
     { topics: z.array(z.enum(topics as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(800).optional() },
-    async ({ topics: asked, question }) => ({ content: [{ type: 'text' as const, text: [...(asked ?? []).map((t) => referenceFor(t)), ...(question ? [referenceAnswer(question)] : [])].join('\n\n') || `Give topics or a question. Topics: ${topics.join(', ')}.` }] }),
+    async ({ topics: asked, question }) => {
+      const unique = new Set(asked)
+      const parts = Array.from(unique, referenceFor)
+      if (question) parts.push(referenceAnswer(question, unique))
+      const text = parts.join('\n\n') || `Give topics or a question. Topics: ${topics.join(', ')}.`
+      return { content: [{ type: 'text' as const, text }] }
+    },
     // The instructions send the agent here before most work: listed up front even when tool search defers the rest.
     { alwaysLoad: true, annotations: { readOnlyHint: true } },
   )

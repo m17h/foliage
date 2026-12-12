@@ -351,7 +351,14 @@ const RULES: Partial<Record<MarkKind, (c: Ctx, m: Mark) => void>> = {
 export function dressMarks(marks: readonly Mark[], options: DressOptions): Placement[] {
   const c: Ctx = { o: options, rand: rng(options.seed ?? 1), out: [], taken: [], mark: 0 }
   const order = marks.map((m, i) => ({ m, i })).sort((a, b) => (a.m.kind === 'building' ? 0 : 1) - (b.m.kind === 'building' ? 0 : 1) || a.i - b.i)
+  const plots = marks.flatMap((m) => m.kind === 'building' && m.rect ? [m.rect] : [])
   for (const { m, i } of order) {
+    // A building already dresses its own corners. Its door mark is the cell just
+    // outside the front wall, so a second set of supplies would block the walk.
+    if (m.kind === 'door' && m.at && m.facing === 'down') {
+      const [x, y] = m.at
+      if (plots.some((r) => Math.abs(x - r.x - r.w / 2) <= 0.5 && Math.abs(y + 1 - r.y) < 0.001)) continue
+    }
     const set = m.set ? kitSet(m.set) : KIT_SETS.find((s) => s.kinds.includes(m.kind)) ?? null
     if (options.sets && set && !options.sets.map((s) => s.toLowerCase().replace(/\s+/g, '-')).includes(set.id)) continue
     const rule = RULES[m.kind]

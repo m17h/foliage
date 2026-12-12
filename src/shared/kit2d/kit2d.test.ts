@@ -369,6 +369,16 @@ describe('2D kit sets', () => {
     expect(dressMarks([mark, mark], { look: 'classic', view: 'top', density: 1 }).every((p) => p.mark === 0)).toBe(true)
   })
 
+  it('dresses a plot once and still dresses standalone door marks', () => {
+    for (const w of [7, 8]) {
+      const plot = { kind: 'building' as const, rect: { x: 0, y: 0, w, h: 6 }, item: 'house' }
+      const door = { kind: 'door' as const, at: [Math.floor(w / 2) + 0.5, -1] as [number, number], facing: 'down' as const }
+      const options = { look: 'classic' as const, view: 'top' as const, seed: 7, density: 1 }
+      expect(dressMarks([plot, door], options)).toEqual(dressMarks([plot], options))
+      expect(dressMarks([door], options).length).toBeGreaterThan(0)
+    }
+  })
+
   it('places few lamp posts, apart from each other: by the square, along the path, at doors', () => {
     const marks = [
       { kind: 'plaza' as const, rect: { x: -8, y: -5, w: 16, h: 10 } },

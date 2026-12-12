@@ -341,19 +341,15 @@ function patches(g: Gen, id: string, area: number, rMin: number, rMax: number, o
   }
 }
 
-/** A plot for a building of the 2D kit: flat ground, a yard, its door facing the road. */
-function plot(g: Gen, x: number, y: number, w: number, h: number, tags: string[], facing: Place['facing'] = 'down', yard = 'dirt-light'): void {
+/** The kit always draws the facade at the bottom of the plot, even across the street. */
+function plot(g: Gen, x: number, y: number, w: number, h: number, tags: string[]): void {
   g.rect('walls', null, x - 1, y - 1, w + 2, h + 3)
   g.rect('details', null, x - 1, y - 1, w + 2, h + 3)
   g.blob('ground', 'grass', x - 2, y - 2, w + 4, h + 4, 0.15, 3)
   // A worn patch of yard in front of the door, ragged at its edge.
-  const yx = facing === 'left' ? x - 1 : facing === 'right' ? x + w + 1 : x + w / 2
-  const yy = facing === 'up' ? y - 1.5 : facing === 'down' ? y + h + 1.2 : y + h / 2
-  g.disc('ground', yard, yx, yy, Math.max(2, Math.min(w, h) * 0.4), 0.55)
-  g.place('building', x, y, { w, h, facing, tags })
-  const dx = facing === 'left' ? x - 1 : facing === 'right' ? x + w : x + (w >> 1)
-  const dy = facing === 'up' ? y - 1 : facing === 'down' ? y + h : y + (h >> 1)
-  g.place('door', dx, dy, { facing, tags })
+  g.disc('ground', 'dirt-light', x + w / 2, y + h + 1.2, Math.max(2, Math.min(w, h) * 0.4), 0.55)
+  g.place('building', x, y, { w, h, facing: 'down', tags })
+  g.place('door', x + (w >> 1), y + h, { facing: 'down', tags })
 }
 
 // --- top-down maps ----------------------------------------------------------------------------
@@ -387,18 +383,68 @@ function meadow(g: Gen): void {
   g.place('chest', clear[0] + 4, clear[1] - 2)
 }
 
+/** Join each front step to the nearest street, square or already connected walk. */
+function villageWalks(g: Gen): void {
+  const reserved = new Set<number>()
+  const key = (x: number, y: number) => y * g.W + x
+  for (const p of g.places) {
+    if (!['building', 'prop', 'yard', 'field'].includes(p.kind)) continue
+    const w = p.w ?? 1, front = p.y + (p.h ?? 1)
+    for (let y = p.y; y < front; y++) for (let x = p.x; x < p.x + w; x++) reserved.add(key(x, y))
+    if (p.kind === 'building') {
+      // Keep turns beyond the corner props, leaving a two-tile approach in the middle.
+      const mid = p.x + (w >> 1)
+      for (let y = front; y < front + 2; y++) for (let x = p.x; x < p.x + w; x++) {
+        // Leave room for the shop's offset door and cottages on odd-width plots.
+        const landing = y === front && Math.abs(x + 0.5 - (p.x + w / 2)) <= 1.5
+        if (!landing && (x < mid - 1 || x > mid)) reserved.add(key(x, y))
+      }
+    }
+  }
+  const clear = (x: number, y: number) => g.data.inside(x, y) && !reserved.has(key(x, y)) && !g.get('walls', x, y) && g.get('ground', x, y) !== 'water'
+  const road = (x: number, y: number) => ['path', 'stone-floor'].includes(g.get('ground', x, y))
+  const pave = (x: number, y: number) => {
+    if (clear(x, y) && !road(x, y)) g.set('ground', x, y, 'path')
+  }
+  for (const door of g.places) {
+    if (door.kind !== 'door') continue
+    const sx = door.x, sy = door.y
+    if (!clear(sx, sy)) continue
+    // Four-way steps cannot cut diagonally through a fence or a corner post.
+    const queue = [key(sx, sy)]
+    const from = new Map([[queue[0]!, -1]])
+    for (let i = 0; i < queue.length; i++) {
+      const k = queue[i]!
+      const x = k % g.W, y = Math.floor(k / g.W)
+      if (road(x, y)) {
+        for (let a = sx - 2; a <= sx + 1; a++) pave(a, sy)
+        for (let step = from.get(k)!; step !== -1; step = from.get(step)!) {
+          const px = step % g.W, py = Math.floor(step / g.W)
+          for (let j = py; j <= py + 1; j++) {
+            pave(px, j)
+            pave(clear(px - 1, j) ? px - 1 : px + 1, j)
+          }
+        }
+        break
+      }
+      for (const [nx, ny] of [[x, y - 1], [x, y + 1], [x - 1, y], [x + 1, y]] as const) {
+        // Plots are at most 13 tiles off a road. Bound the search on very large maps.
+        if (Math.abs(nx - sx) > 24 || Math.abs(ny - sy) > 24 || from.has(key(nx, ny)) || !clear(nx, ny)) continue
+        from.set(key(nx, ny), k)
+        queue.push(key(nx, ny))
+      }
+    }
+  }
+}
+
 function village(g: Gen): void {
   const { W, H } = g
   grassBase(g)
   const cx = Math.round(W / 2)
   const cy = Math.round(H / 2)
-  // Roads: east-west and north-south through a square.
-  const ew = g.band('ground', 'path', [[-2, cy], [cx, cy + 1], [W + 2, cy - 1]], 3, 0.25)
-  const ns = g.band('ground', 'path', [[cx + 1, -2], [cx, cy], [cx - 1, H + 2]], 3, 0.25)
-  g.rect('ground', 'stone-floor', cx - 7, cy - 5, 15, 11)
   g.place('plaza', cx - 7, cy - 5, { w: 15, h: 11 })
   g.place('prop', cx, cy, { tags: ['well'] })
-  // Building plots along the roads, doors facing them.
+  // The direction here is the side of the plot nearest the street.
   const plots: [number, number, number, number, string[], Place['facing']][] = [
     [cx - 22, cy - 13, 8, 6, ['house'], 'down'],
     [cx - 11, cy - 15, 9, 7, ['inn'], 'down'],
@@ -426,22 +472,27 @@ function village(g: Gen): void {
     if (Math.abs(y - cy) < 26 || g.r() < 0.3 || taken(x, y, w, h)) continue
     plots.push([x, y, w, h, [kinds[plots.length % kinds.length]!], side < 0 ? 'right' : 'left'])
   }
-  for (const [x, y, w, h, tags, facing] of plots) {
-    if (x < 2 || y < 2 || x + w > W - 2 || y + h > H - 3) continue
-    plot(g, x, y, w, h, tags, facing)
-    // A short path from the door to the road.
-    const dx = x + (w >> 1)
-    const dy = y + (h >> 1)
-    // A short, slightly winding path from the door to the road.
-    if (facing === 'down') g.band('ground', 'path', [[dx, y + h], [dx + (g.r() - 0.5) * 2, cy - 1]], 2, 0.6)
-    else if (facing === 'up') g.band('ground', 'path', [[dx, y - 1], [dx + (g.r() - 0.5) * 2, cy + 2]], 2, 0.6)
-    else if (facing === 'right') g.band('ground', 'path', [[x + w, dy], [cx - 1, dy + (g.r() - 0.5) * 2]], 2, 0.6)
-    else g.band('ground', 'path', [[x - 1, dy], [cx + 2, dy + (g.r() - 0.5) * 2]], 2, 0.6)
-    if (facing === 'down' || facing === 'up') g.place('yard', x - 1, facing === 'down' ? y + h : y - 3, { w: w + 2, h: 3 })
+  const lots = plots.filter(([x, y, w, h]) => x >= 5 && y >= 2 && x + w <= W - 2 && y + h <= H - 3)
+  for (const [x, y, w, h, tags] of lots) plot(g, x, y, w, h, tags)
+  // Paint the streets after the plots so the inn's grass cannot cut the road in two.
+  const ew = g.band('ground', 'path', [[-2, cy], [cx, cy + 1], [W + 2, cy - 1]], 3, 0.25)
+  const ns = g.band('ground', 'path', [[cx + 1, -2], [cx, cy], [cx - 1, H + 2]], 3, 0.25)
+  g.rect('ground', 'stone-floor', cx - 7, cy - 5, 15, 11)
+  // A full-width fenced front yard would close off the walk when populated.
+  // Leave the yard out where a bend in the street already occupies its site.
+  const yard = (x: number, y: number, w: number) => {
+    for (let j = y; j < y + 3; j++) for (let i = x; i < x + w; i++) {
+      if (['path', 'stone-floor'].includes(g.get('ground', i, j))) return
+    }
+    g.place('yard', x, y, { w, h: 3 })
+  }
+  for (const [x, y, w, h, , facing] of lots) {
+    if (facing === 'down') yard(x + (w >> 1) + 2, y + h, Math.ceil(w / 2) - 1)
+    if (facing === 'up') yard(x, y - 3, w)
   }
   // Fenced gardens behind the houses.
   for (const [x, y, w, , tags, facing] of plots.slice(0, 2)) {
-    if (tags[0] !== 'house' || facing !== 'down' || y < 9) continue
+    if (tags[0] !== 'house' || facing !== 'down' || y < 9 || x < 5) continue
     const gy = y - 7
     for (let i = 0; i < w; i++) {
       g.set('walls', x + i, gy, 'fence')
@@ -457,24 +508,33 @@ function village(g: Gen): void {
   }
   // Fields south-east, a stream to the west.
   const fx = Math.round(W * 0.68)
-  const fy = Math.round(H * 0.74)
+  let fy = Math.round(H * 0.74)
+  for (const [x, y, w, h] of lots) {
+    if (x < fx + 16 && x + w > fx && y < fy + 9) fy = Math.max(fy, y + h + 4)
+  }
   if (fy + 10 < H) {
     g.rect('ground', 'farmland', fx, fy, 16, 9)
     g.fill('details', 'crops', (x, y) => (y - fy) % 3 !== 2, fx + 1, fy + 1, fx + 15, fy + 8)
     g.place('field', fx, fy, { w: 16, h: 9 })
   }
-  const stream = g.band('ground', 'water', [[Math.round(W * 0.12), -2], [Math.round(W * 0.1), cy], [Math.round(W * 0.16), H + 2]], 3, 0.5)
-  g.band('ground', 'sand', [[Math.round(W * 0.12), -2], [Math.round(W * 0.1), cy], [Math.round(W * 0.16), H + 2]], 5.4, 0.5, (x, y) => g.get('ground', x, y) !== 'water')
+  const west = Math.min(...lots.map(([x]) => x - 4))
+  const bank = (f: number) => Math.min(west, Math.round(W * f))
+  const stream: [number, number][] = [[bank(0.12), -2], [bank(0.1), cy], [bank(0.16), H + 2]]
+  g.band('ground', 'water', stream, 3, 0.5)
+  g.band('ground', 'sand', stream, 5.4, 0.5, (x, y) => !['water', 'path'].includes(g.get('ground', x, y)))
   g.fill('walls', null, (x, y) => ['water', 'sand'].includes(g.get('ground', x, y)))
   // A bridge where the road crosses the stream.
   for (const [x, y] of ew) if (g.get('ground', Math.round(x), Math.round(y)) === 'water') for (let k = -1; k <= 1; k++) g.set('details', Math.round(x), Math.round(y) + k, 'bridge')
-  void stream
-  // Lamps along the roads, barrels by the shop.
-  for (let i = 0; i < ew.length; i += 26) g.place('prop', Math.round(ew[i]![0]), Math.round(ew[i]![1]) - 3, { tags: ['lamp'] })
-  for (let i = 0; i < ns.length; i += 26) g.place('prop', Math.round(ns[i]![0]) + 3, Math.round(ns[i]![1]), { tags: ['lamp'] })
+  // Barrels by the shop, benches and lamps beside the roads.
   g.place('prop', cx + 19, cy - 7, { tags: ['barrel'] })
   g.place('prop', cx + 20, cy - 7, { tags: ['crate'] })
   g.place('prop', cx - 9, cy + 7, { tags: ['bench'] })
+  villageWalks(g)
+  const lamp = (x: number, y: number) => {
+    if (g.free(x, y, ['grass', 'tall-grass', 'dirt-light', 'sand'], 0)) g.place('prop', x, y, { tags: ['lamp'] })
+  }
+  for (let i = 0; i < ew.length; i += 26) lamp(Math.round(ew[i]![0]), Math.round(ew[i]![1]) - 3)
+  for (let i = 0; i < ns.length; i += 26) lamp(Math.round(ns[i]![0]) + 3, Math.round(ns[i]![1]))
   // Woods around the village.
   const roads = [...ew, ...ns].filter((_, i) => i % 2 === 0)
   forest(g, (x, y) => {
@@ -683,9 +743,9 @@ function farm(g: Gen): void {
   const { W, H } = g
   grassBase(g)
   const road = g.band('ground', 'path', [[-2, Math.round(H * 0.5)], [Math.round(W * 0.5), Math.round(H * 0.52)], [W + 2, Math.round(H * 0.45)]], 3, 0.3)
-  plot(g, Math.round(W * 0.2), Math.round(H * 0.18), 9, 7, ['house'], 'down')
+  plot(g, Math.round(W * 0.2), Math.round(H * 0.18), 9, 7, ['house'])
   g.band('ground', 'path', [[Math.round(W * 0.2) + 4, Math.round(H * 0.18) + 8], [Math.round(W * 0.2) + 5, Math.round(H * 0.5)]], 2, 0.6)
-  plot(g, Math.round(W * 0.38), Math.round(H * 0.16), 11, 8, ['barn'], 'down')
+  plot(g, Math.round(W * 0.38), Math.round(H * 0.16), 11, 8, ['barn'])
   g.blob('ground', 'dirt-light', Math.round(W * 0.38), Math.round(H * 0.16) + 8, 11, Math.round(H * 0.5) - Math.round(H * 0.16) - 8, 0.2, 3)
   g.place('yard', Math.round(W * 0.38), Math.round(H * 0.16) + 9, { w: 11, h: 5 })
   // Fenced fields south of the road.

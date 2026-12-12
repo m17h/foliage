@@ -285,6 +285,39 @@ describe('starting maps', () => {
     const img = renderMap(doc, data, new MapResolver(doc, { atlases: [builtinAtlas('classic', 'top')] }), { cell: 2 })
     expect(img.width).toBe(256)
   })
+
+  it.each([
+    [80, 60, 7], // Populate's brick house at (23, 41), across the street from the first lot.
+    [150, 150, 7], // Plots on both sides of the north-south road.
+    [106, 121, 89], // A roadside lamp used to stand in the middle of a walk.
+    [64, 34, 1], // Little clearance between the last row of houses and the map edge.
+  ])('connects every visible village door to the square at %ix%i, seed %i', (w, h, seed) => {
+    const { doc, data } = generateMap({ start: 'village', size: [w, h], seed })
+    const streets = new WalkGrid(w, h)
+    const walls = doc.layers.findIndex((l) => l.id === 'walls')
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const ground = doc.terrains[data.get(0, x, y) - 1]?.id
+      if ((ground === 'path' || ground === 'stone-floor') && !data.get(walls, x, y)) streets.cost[y * w + x] = 1
+    }
+    for (const p of doc.places) {
+      if (!['building', 'prop', 'field', 'yard'].includes(p.kind)) continue
+      for (let y = p.y; y < p.y + (p.h ?? 1); y++) for (let x = p.x; x < p.x + (p.w ?? 1); x++) {
+        if (p.kind === 'yard') expect(streets.walkable(x, y), p.id).toBe(false)
+        streets.cost[y * w + x] = 0
+      }
+    }
+    const plots = doc.places.filter((p) => p.kind === 'building')
+    const doors = doc.places.filter((p) => p.kind === 'door')
+    expect(plots.length).toBeGreaterThan(0)
+    expect(doors).toHaveLength(plots.length)
+    if (w === 80) expect(doors).toContainEqual(expect.objectContaining({ x: 23, y: 41, tags: ['house'] }))
+    for (const p of plots) {
+      const x = p.x + Math.floor(p.w! / 2), y = p.y + p.h!
+      expect(doors).toContainEqual(expect.objectContaining({ x, y, facing: 'down' }))
+      expect(streets.walkable(x, y), p.id).toBe(true)
+      expect(findPath(streets, x, y, Math.round(w / 2) - 1, Math.round(h / 2), { diagonal: false }), p.id).not.toBeNull()
+    }
+  })
 })
 
 describe('starting maps save', () => {

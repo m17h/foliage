@@ -4,6 +4,7 @@
  * engine's everywhere in this project (cards, scenes, play) with the same
  * settings; it is then the project's to change (by hand or with the agent).
  */
+import { currentAiOrigin } from '@/store/ai-edits'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { BUILTIN_SOURCES } from './builtin-sources'
@@ -19,7 +20,7 @@ export async function customizeBehavior(name: string): Promise<CustomizeResult> 
   if (!source) throw new Error(`"${name}" is not one of the engine's behaviors.`)
   const path = `behaviors/${name}.ts`
   if ((await readProjectText(path)) !== null) return { path, created: false }
-  const result = await bridge.invoke('project:writeFile', path, source)
+  const result = await bridge.invoke('project:makeFiles', [{ path, text: source }], null, currentAiOrigin())
   if (!result.ok) throw new Error(result.error)
   return { path, created: true }
 }

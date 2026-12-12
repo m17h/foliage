@@ -1,7 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { readProjectText } from './project-files'
+import { projectFileExists, readProjectText } from './project-files'
 
 afterEach(() => { vi.unstubAllGlobals() })
+
+it('checks for collisions without requesting the bytes of existing assets', async () => {
+  const get = vi.fn().mockResolvedValueOnce(new Response(null)).mockResolvedValueOnce(new Response(null, { status: 404 })).mockRejectedValueOnce(new TypeError())
+  vi.stubGlobal('fetch', get)
+  expect(await projectFileExists('maps/Big farm.tilemap.json')).toBe(true)
+  expect(get).toHaveBeenCalledWith('age-game://game/project/maps/Big%20farm.tilemap.json', { method: 'HEAD', cache: 'no-store' })
+  expect(await projectFileExists('sounds/hop.sound.json')).toBe(false)
+  expect(await projectFileExists('terrains/island.terrain.json')).toBe(false)
+})
 
 it('reads the latest successful body and releases unread errors across project switches', async () => {
   const missing = new Response('Not found', { status: 404 })

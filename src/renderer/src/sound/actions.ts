@@ -9,7 +9,7 @@ import { isBuiltinSound, SOUND_FILE_SUFFIX, SoundComponentSchema, soundRef } fro
 import { builtinSound, builtinSoundSource } from '@shared/sound/library'
 import { SceneSoundSchema } from '@shared/sound/scene'
 import { bridge } from '@/lib/bridge'
-import { projectFileUrl } from '@/lib/project-files'
+import { projectFileExists } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { toast } from '@/components/ui'
@@ -50,15 +50,6 @@ export function attachSound(ids: readonly string[], ref: string): void {
   }))
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    const response = await fetch(projectFileUrl(path), { cache: 'no-store' })
-    return response.ok
-  } catch {
-    return false
-  }
-}
-
 function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'sound'
 }
@@ -67,7 +58,7 @@ export async function freeSoundPath(name: string): Promise<string> {
   const base = `${SOUNDS_DIR}/${slug(name)}`
   for (let i = 1; i < 1000; i++) {
     const path = `${base}${i === 1 ? '' : `-${i}`}${SOUND_FILE_SUFFIX}`
-    if (!(await exists(path))) return path
+    if (!(await projectFileExists(path))) return path
   }
   throw new Error('Too many sound files with this name.')
 }

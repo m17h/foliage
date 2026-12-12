@@ -4,6 +4,7 @@
  * before/after views of the temporal-stability pass.
  */
 import { parseBakeRecipe, type BakeRecipeInput } from '@shared/bake'
+import { projectFileExists } from '@/lib/project-files'
 import { openBakeScreen } from '@/panels/bake/session'
 import { bakeController } from './controller'
 import { contactSheet, pictureDataUrl, stack } from './previews'
@@ -30,7 +31,7 @@ export function installBakeDevHook(): void {
       if (!parsed.ok) throw new Error(parsed.error)
       const path = name ? (name.endsWith('.bake.json') ? name : `${name}.bake.json`) : null
       let recipePath: string
-      if (path && (await fetch(`age-game://game/project/${path}`, { cache: 'no-store' }).then((r) => r.ok).catch(() => false))) {
+      if (path && await projectFileExists(path)) {
         const current = await c.readRecipe(path)
         await c.saveRecipe(path, { ...parsed.recipe, model: current.model, outputs: current.outputs, baked: current.baked }, { bake: false })
         recipePath = path

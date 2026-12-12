@@ -23,6 +23,15 @@ export function projectFileUrl(relativePath: string, version?: string | number):
   return `${GAME_ORIGIN}/project/${path}${version === undefined ? '' : `?v=${encodeURIComponent(String(version))}`}`
 }
 
+/** Probe candidate file names without opening a download for each collision. */
+export async function projectFileExists(relativePath: string): Promise<boolean> {
+  try {
+    return (await fetch(projectFileUrl(relativePath), { method: 'HEAD', cache: 'no-store' })).ok
+  } catch {
+    return false
+  }
+}
+
 /** Text of a project file, or null when it does not exist or cannot be read. */
 export async function readProjectText(relativePath: string): Promise<string | null> {
   try {

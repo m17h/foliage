@@ -12,7 +12,7 @@ import { applyTerrainOps, type TerrainOp } from '@shared/terrain/ops'
 import { coverByRules, defaultPaintRules, defaultScatterRules, paintByRules, ruleContext } from '@shared/terrain/rules'
 import { clearObjects, placeObjects } from '@shared/terrain/scatter'
 import { decodePng, encodePng } from '@shared/pixel/png'
-import { projectFileUrl } from '@/lib/project-files'
+import { projectFileExists } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import type { TerrainData } from '@shared/terrain/data'
@@ -91,15 +91,6 @@ export function terrainStandPoint(): [number, number, number] | undefined {
   return undefined
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    const response = await fetch(projectFileUrl(path), { cache: 'no-store', method: 'GET' })
-    return response.ok
-  } catch {
-    return false
-  }
-}
-
 function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'terrain'
 }
@@ -109,7 +100,7 @@ export async function freeTerrainPath(name: string): Promise<string> {
   const base = `${TERRAINS_DIR}/${slug(name)}`
   for (let i = 1; i < 1000; i++) {
     const path = `${base}${i === 1 ? '' : `-${i}`}.terrain.json`
-    if (!getTerrain(path) && !(await exists(path))) return path
+    if (!getTerrain(path) && !(await projectFileExists(path))) return path
   }
   throw new Error('No free terrain file name.')
 }

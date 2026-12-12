@@ -20,7 +20,7 @@ import { dressMarks } from '@shared/kit2d/sets'
 import { kit2dItem, kitObjectPath, parseKitObjectPath, type KitRef } from '@shared/kit2d/catalog'
 import { placedKitLight, placedKitOccluder, placedKitSway } from '@shared/kit2d/placed'
 import type { Mark } from '@shared/kit2d/marks'
-import { projectFileUrl } from '@/lib/project-files'
+import { projectFileExists } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
 import { toast } from '@/components/ui'
@@ -44,14 +44,6 @@ export function sceneTilemaps(doc: SceneDoc | null = sceneStore.getState().doc):
   return (doc?.entities ?? []).filter((e) => e.components.tilemap?.file).map((e) => ({ entity: e, file: e.components.tilemap!.file }))
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    return (await fetch(projectFileUrl(path), { cache: 'no-store' })).ok
-  } catch {
-    return false
-  }
-}
-
 function slug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'map'
 }
@@ -60,7 +52,7 @@ export async function freeTilemapPath(name: string): Promise<string> {
   const base = `${TILEMAPS_DIR}/${slug(name)}`
   for (let i = 1; i < 1000; i++) {
     const path = `${base}${i === 1 ? '' : `-${i}`}.tilemap.json`
-    if (!getTilemap(path) && !(await exists(path))) return path
+    if (!getTilemap(path) && !(await projectFileExists(path))) return path
   }
   throw new Error('No free tilemap file name.')
 }

@@ -26,7 +26,7 @@ import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { isRigPath } from '@shared/rig/format'
 import { builtinSpriteSheet, isBuiltinSprite } from '@shared/character2d/placeholder'
 import { kitSheetAsync, parseKitSprite } from '@shared/kit2d/catalog'
-import { composeForEditor } from '@/lib/rig-source'
+import { clearRigPreviews, composeForEditor } from '@/lib/rig-source'
 
 // --- file versions -----------------------------------------------------------------
 
@@ -58,6 +58,8 @@ function startWatching() {
       thumbCache.clear()
       imageCache.clear()
       maskCache.clear()
+      builtinBitmaps.clear()
+      clearRigPreviews()
       useFileVersions.setState((s) => ({ versions: {}, epoch: s.epoch + 1 }))
     }
   })
@@ -122,21 +124,24 @@ function pump() {
 
 function enqueue<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
+    const cancel = () => {
+      job.cancelled = true
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
     const job = {
       cancelled: false,
       run: async () => {
-        if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
         try {
           resolve(await work())
         } catch (err) {
           reject(err)
+        } finally {
+          signal?.removeEventListener('abort', cancel)
         }
       },
     }
-    signal?.addEventListener('abort', () => {
-      job.cancelled = true
-      reject(new DOMException('Aborted', 'AbortError'))
-    })
+    signal?.addEventListener('abort', cancel, { once: true })
     waiting.push(job)
     pump()
   })
@@ -152,7 +157,10 @@ export class MissingFileError extends Error {
 
 async function fetchBlob(path: string, version: string, signal?: AbortSignal): Promise<Blob> {
   const response = await fetch(projectFileUrl(path, version), { cache: 'no-store', signal })
-  if (!response.ok) throw new MissingFileError(path)
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new MissingFileError(path)
+  }
   return response.blob()
 }
 
@@ -198,11 +206,15 @@ export function loadThumbnail(path: string, version: string, box: number, signal
     thumbStats.decoded++
     thumbStats.totalMs += ms
     thumbStats.maxMs = Math.max(thumbStats.maxMs, ms)
-    thumbCache.set(key, result)
     return result
   }, signal)
-  promise.catch(() => thumbCache.delete(key))
   thumbCache.set(key, promise)
+  // An old decode may finish after project close, eviction, or cancellation.
+  // Only replace our own pending entry, never repopulate a cleared cache.
+  promise.then(
+    (result) => { if (thumbCache.get(key) === promise) thumbCache.set(key, result) },
+    () => { if (thumbCache.get(key) === promise) thumbCache.delete(key) },
+  )
   return promise
 }
 

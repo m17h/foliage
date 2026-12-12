@@ -3468,3 +3468,93 @@ scenarios.push({
     expect(await app.eval("document.querySelectorAll('[data-testid=check-step]').length") === steps.length && readFileSync(file, 'utf8') === source, 'Cancel changed the recorded check.')
   },
 })
+
+scenarios.push({
+  name: 'Review a scripted Codex reply across art, code and scene changes without losing hand edits',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1', FOLIAGE_LIVE_AGENT: '0' },
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '2d', 'Market review')
+    const scene = S + '.scene.getState()'
+    const agent = S + '.agent'
+    const file = 'scenes/main.scene.json'
+    const art = 'art/courier.png'
+    const code = 'behaviors/TopDownCharacter.ts'
+    const pixel = 'art/courier.pixel.json'
+    const at = (path) => join(dir, path)
+    const stall = await app.eval(scene + ".createFromPreset('sprite', { name: 'Old stall', position: [-2, 0, 0] })")
+    const sign = await app.eval(scene + ".createFromPreset('sprite', { name: 'Temporary sign', position: [2, 0, 0] })")
+    await untilFile(at(file), (text) => entityNames(text).includes('Temporary sign'), 'the starting scene')
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial provider status')
+    await app.call('dev:scriptNext', { provider: 'codex', calls: [
+      ['pixel_create', { path: pixel, width: 16, height: 16 }],
+      ['pixel_draw', { doc: pixel, ops: [
+        { op: 'rect', x: 4, y: 3, w: 8, h: 12, color: 5 },
+        { op: 'rect', x: 2, y: 2, w: 12, h: 3, color: 2 },
+        { op: 'rect', x: 6, y: 6, w: 1, h: 2, color: 1 },
+        { op: 'rect', x: 9, y: 6, w: 1, h: 2, color: 1 },
+      ] }],
+      ['pixel_export', { doc: pixel }],
+      ['create_entity', { preset: 'sprite', id: 'courier', name: 'Courier', components: { sprite: { image: 'art/courier.sprite.json' } } }],
+      ['set_up_character', { entity: 'courier', as: 'top-down', camera: false, eject: true }],
+      ['delete_entities', { ids: [sign] }],
+      ['update_entity', { id: stall, patch: { name: 'Market stall', transform: { position: [-3, 1, 0] } } }],
+    ] })
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex' } : x)
+    }))`)
+    expect(await app.eval(agent + ".getState().send('Replace the sign with a playable courier. Rename and move the stall.')"), 'Scripted Codex turn was refused')
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the mixed reply checkpoint')
+    await app.waitFor("document.body.innerText.includes('Scripted Codex reply complete.')", 'all scripted editor tools to finish successfully')
+    const names = entityNames(readFileSync(at(file), 'utf8'))
+    expect(names.includes('Courier') && names.includes('Market stall') && !names.includes('Temporary sign'), 'The scripted scene changes were not saved.')
+    const assets = [art, pixel, code].map((path) => [path, readFileSync(at(path))])
+    const rename = async (name) => {
+      await app.eval(`${scene}.renameEntity(${JSON.stringify(stall)}, ${JSON.stringify(name)})`)
+      return untilFile(at(file), (text) => entityNames(text).includes(name), 'the hand edit ' + name)
+    }
+    const first = await rename('Fruit stand')
+    const dialog = '[data-testid=reply-review]'
+    const row = (path) => dialog + ' [data-review-file="' + path + '"]'
+    const part = (id) => dialog + ' [data-review-part="' + id + '"]'
+    const hasDelta = (current) => `[...document.querySelectorAll('${part(stall)} [data-review-field]')].some(field =>
+      field.querySelector('[data-review-before]')?.textContent.includes('Old stall') &&
+      field.querySelector('[data-review-after]')?.textContent.includes('Market stall') &&
+      field.querySelector('[data-review-current]')?.textContent.includes('${current}'))`
+    await app.click('[data-testid=reply-review-open]')
+    await app.waitFor(`document.querySelector('${row(file)}') && document.querySelector('${row(art)}') && document.querySelector('${row(code)}')`, 'scene, PNG and behavior in the same review')
+    const sprite = 'art/courier.sprite.json'
+    const linked = (path) => dialog + ' [data-review-link="' + path + '"]'
+    await app.click(linked(sprite))
+    await app.click(linked(art))
+    await app.waitFor(`[...document.querySelectorAll('${dialog} img')].some(img => img.src.startsWith('data:image/png') && img.naturalWidth > 0)`, 'the courier picture')
+    await settledShot(app, 'art')
+    await app.click(row(file))
+    await app.waitFor(hasDelta('Fruit stand'), 'original, reply and current stall names in the same field')
+    await app.waitFor(`document.querySelector('${part(stall)} [data-review-later]') &&
+      document.querySelector('${part('courier')}')?.innerText.includes('Courier') &&
+      document.querySelector('${part('courier')}')?.innerText.includes('Added') &&
+      document.querySelector('${part(sign)}')?.innerText.includes('Temporary sign') &&
+      document.querySelector('${part(sign)}')?.innerText.includes('Removed')`, 'added, deleted and subsequently edited objects')
+    expect(await app.eval(`!document.querySelector('${part('courier')} [data-review-later], ${part(sign)} [data-review-later]')`), 'Unchanged objects were flagged as later edits.')
+    expect(readFileSync(at(file), 'utf8') === first, 'Opening review wrote to the scene.')
+    const second = await rename('Orchard stand')
+    await app.click('[data-testid=reply-review-refresh]')
+    await app.waitFor(hasDelta('Orchard stand'), 'a refreshed comparison with both original checkpoints intact')
+    await settledShot(app, 'refreshed')
+    await app.click({ text: 'Show former location', selector: part(sign) + ' button' })
+    await app.waitFor(`!document.querySelector('${dialog}') && !${scene}.doc.entities.some(e => e.id === ${JSON.stringify(sign)})`, 'the old location without recreating the sign')
+    await settledShot(app, 'former')
+    await app.click('[data-testid=reply-review-open]')
+    await app.waitFor(hasDelta('Orchard stand'), 'the current comparison on reopening')
+    await app.click({ text: 'Show in World', selector: part(stall) + ' button' })
+    await app.waitFor(`!document.querySelector('${dialog}') && ${scene}.selection.includes(${JSON.stringify(stall)})`, 'the stall selected in World')
+    await settledShot(app, 'located')
+    expect(readFileSync(at(file), 'utf8') === second, 'Review replaced a later hand edit.')
+    for (const [path, bytes] of assets) expect(readFileSync(at(path)).equals(bytes), 'Review altered ' + path)
+    await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
+    await app.waitFor(`document.querySelector('section[aria-label="Undo Codex’s changes"]')?.innerText.includes('${file}')`, 'the usual undo warning about the edited scene')
+    expect(readFileSync(at(file), 'utf8') === second, 'Previewing undo altered the scene.')
+  },
+})

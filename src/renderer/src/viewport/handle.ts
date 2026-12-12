@@ -18,7 +18,7 @@ export interface ViewportHandle {
   focusSelection(): void
   /** 3D view: looks at a place in the world so a sphere of `radius` meters around it fills the view. */
   frameAround(center: [number, number, number], radius: number): void
-  /** 3D view: looks at a place and marks it for a moment (the way-out notice's "Show me"); nothing in the scene changes. */
+  /** Looks at a place and marks it for a moment (the way-out notice's "Show me"); nothing in the scene changes. */
   showSpot?(at: [number, number, number], radius?: number): void
   /** Objects of the scene that need a picture or model, and how many have it (the loading box). */
   loading?(): { done: number; total: number }

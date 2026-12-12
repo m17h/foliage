@@ -8,14 +8,16 @@
  * Claude's changes back the same way. Not while Claude is working: files
  * would change under it.
  */
-import { useState } from 'react'
-import { ChevronRight, Redo2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
+import { ChevronRight, FileDiff, Redo2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react'
 import type { AgentRestorePlan } from '@shared/agent'
 import { Button, Checkbox, Icon, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useAgentStore } from '@/store/agent'
 import type { ReplyEnd } from '@/store/agent'
 import { conflictReason, isEmptyPlan, restoreRows, restoreSummary, WHOLE_FILES_NOTE, withChosen } from './lib/restore'
+
+const ReplyReviewDialog = lazy(() => import('./ReplyReviewDialog'))
 
 type Phase =
   | { step: 'idle' }
@@ -43,6 +45,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
   const [failed, setFailed] = useState<string[]>([])
   const [showFiles, setShowFiles] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const author = item.provider === 'codex' ? 'Codex' : 'Claude'
   const mode = item.redo ? 'redo' : 'undo'
 
@@ -243,9 +246,16 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         {item.redo ? (
           <span className="min-w-0 flex-1 truncate text-xs text-fg-subtle">{author}’s changes from this reply were undone.</span>
+        ) : item.after ? (
+          <Tooltip content={waitHint ?? `Compare ${item.changed} changed file${item.changed === 1 ? '' : 's'} with your game now`}>
+            <Button data-testid="reply-review-open" variant="ghost" size="sm" icon={FileDiff} className="-ml-1.5 text-fg-muted"
+              disabled={busy || phase.step === 'checking'} onClick={() => setReviewing(true)}>
+              Review changes
+            </Button>
+          </Tooltip>
         ) : null}
         <Tooltip content={waitHint ?? (mode === 'undo' ? `Put the files ${author} changed in this reply back as they were before it (whole files)` : `Redo ${author}’s changes from this reply`)}>
           <Button
@@ -255,15 +265,15 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
             loading={phase.step === 'checking'}
             disabled={busy}
             onClick={() => void check()}
-            className={cn('w-fit text-fg-subtle', !item.redo && '-ml-1.5')}
+            className={cn('w-fit text-fg-subtle', !item.redo && !item.after && '-ml-1.5')}
           >
             {mode === 'undo' ? `Undo ${author}’s changes` : 'Bring them back'}
           </Button>
         </Tooltip>
-        {mode === 'undo' && item.changed && item.changed > 0 ? (
-          <span className="text-2xs text-fg-faint select-none">
-            {item.changed} file{item.changed === 1 ? '' : 's'} changed
-          </span>
+        {reviewing && !item.redo && item.after ? (
+          <Suspense fallback={null}>
+            <ReplyReviewDialog threadId={threadId} itemId={item.id} author={author} busy={busy} close={() => setReviewing(false)} />
+          </Suspense>
         ) : null}
       </div>
       {failed.length ? (

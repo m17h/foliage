@@ -3043,18 +3043,24 @@ export class ViewportEngine implements ViewportHandle {
 
   /** Looks at a place and marks it for a moment: a ring on the ground and a soft column that fade (nothing in the scene changes). */
   showSpot(at: [number, number, number], radius = 1.2): void {
-    if (this.flat) return
-    this.frameAround([at[0], at[1] + 1, at[2]], 6)
+    if (this.flat) this.viewFrom(at)
+    else this.frameAround([at[0], at[1] + 1, at[2]], 6)
     this.clearSpot()
     const group = new Group()
     group.name = 'way-out-spot'
     const color = new Color('#ffb347')
     const ringMaterial = new MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthTest: false, side: DoubleSide })
     const ring = new ThreeMesh(new RingGeometry(radius * 0.75, radius, 48), ringMaterial)
-    ring.rotation.x = -Math.PI / 2
-    ring.position.set(at[0], at[1] + 0.05, at[2])
+    if (this.flat) {
+      ring.position.set(...at)
+      ring.scale.setScalar(0.5)
+    } else {
+      ring.rotation.x = -Math.PI / 2
+      ring.position.set(at[0], at[1] + 0.05, at[2])
+    }
     const columnMaterial = new MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthTest: false, depthWrite: false, side: DoubleSide })
     const column = new ThreeMesh(new CylinderGeometry(radius * 0.75, radius * 0.75, 3, 32, 1, true), columnMaterial)
+    column.visible = !this.flat
     column.position.set(at[0], at[1] + 1.5, at[2])
     ring.renderOrder = column.renderOrder = 999
     group.add(ring, column)

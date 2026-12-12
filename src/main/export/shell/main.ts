@@ -226,7 +226,9 @@ function start(): void {
         let state: unknown = null
         try {
           state = await contents.executeJavaScript(
-            `(() => { const g = window.__game; return g ? { scene: g.scenePath, time: g.time, entities: g.entities.length, canvas: !!document.querySelector('canvas') } : null })()`,
+            `(() => { const g = window.__game; return g ? { scene: g.scenePath, time: g.time, entities: g.entities.length,
+              rules: g.world.findByBehavior('GameRules')[0]?.get('GameRules')?.state,
+              canvas: !!document.querySelector('canvas') } : null })()`,
             true,
           )
         } catch (error) {

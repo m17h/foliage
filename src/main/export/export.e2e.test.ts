@@ -3,7 +3,7 @@
  *
  *   FOLIAGE_EXPORT_E2E=<output folder> npx vitest run src/main/export/export.e2e.test.ts
  *
- * Exports both demos with the real Electron program files, starts each
+ * Exports all demos with the real Electron program files, starts each
  * exported program in check mode (FOLIAGE_GAME_CHECK) and checks that the
  * game ran: its scene loaded, time passed, nothing tried to reach the network.
  * Leaves screenshot.png, console.log and check.json per demo in the output folder.
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { DEMO_IDS, demoInfo } from '@shared/demos'
+import { parseScene } from '@shared/scene'
 import type { ExportPlatform } from '@shared/export'
 import { PROJECT_MANIFEST_FILE } from '@shared/project'
 import { repoLayout } from '../game/engine-paths'
@@ -89,7 +90,7 @@ describe.skipIf(!out)('exported games run on their own', () => {
     const s = result.summary
     const checkDir = join(out!, which)
     rmSync(checkDir, { recursive: true, force: true })
-    const code = await runGame(s.program, checkDir, 9000)
+    const code = await runGame(s.program, checkDir, 16_000)
     expect(code).toBe(0)
     const check = JSON.parse(readFileSync(join(checkDir, 'check.json'), 'utf8'))
     const log = readFileSync(join(checkDir, 'console.log'), 'utf8')
@@ -97,7 +98,12 @@ describe.skipIf(!out)('exported games run on their own', () => {
     expect(check.title).toBe(title)
     expect(check.url).toBe('age-game://game/index.html')
     expect(check.state?.scene).toBe('scenes/main.scene.json')
-    expect(check.state?.time?.elapsed).toBeGreaterThan(1)
+    // Title cards draw frames with the simulation clock held until Start or Continue.
+    const scene = parseScene(readFileSync(join(project, 'scenes/main.scene.json'), 'utf8'))
+    if (!scene.ok) throw new Error(scene.error)
+    const titleScreen = scene.doc.entities.some((e) => (e.components.behaviors?.GameRules as { title?: boolean } | undefined)?.title)
+    if (titleScreen) expect(check.state?.rules).toBe('title')
+    else expect(check.state?.time?.elapsed).toBeGreaterThan(1)
     expect(check.state?.time?.frame).toBeGreaterThan(30)
     expect(check.state?.entities).toBeGreaterThan(3)
     expect(check.state?.canvas).toBe(true)

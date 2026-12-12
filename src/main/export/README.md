@@ -73,7 +73,7 @@ of a non-square picture), else a neutral built-in icon (icons.ts), becomes:
 `FOLIAGE_GAME_CHECK=<folder>` (and `FOLIAGE_GAME_CHECK_MS`, default 8000) makes
 an exported game write `screenshot.png`, `console.log` and `check.json`, then
 quit. `FOLIAGE_EXPORT_E2E=<folder> npx vitest run src/main/export/export.e2e.test.ts`
-exports both demos (and one whose code tries the network) and runs them that way.
+exports all demos (and one whose code tries the network) and runs them that way.
 
 ## Limits
 

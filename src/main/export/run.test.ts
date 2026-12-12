@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEMO_IDS, type DemoId } from '@shared/demos'
+import { DEMO_IDS, demoInfo, type DemoId } from '@shared/demos'
 import type { ExportProgress } from '@shared/export'
 import { PROJECT_MANIFEST_FILE, type ProjectInfo } from '@shared/project'
 import { readZip } from '../motion/zip'
@@ -41,10 +41,11 @@ function writeFiles(root: string, files: Map<string, string | Uint8Array> | Reco
 
 function demoProject(demo: DemoId, extra: Record<string, string> = {}): ProjectInfo {
   const path = temp('foliage-export-project-')
-  writeFiles(path, buildDemoFiles('Demo', demo))
+  const { title } = demoInfo(demo)
+  writeFiles(path, buildDemoFiles(title, demo))
   writeFiles(path, extra)
   const manifest = JSON.parse(readFileSync(join(path, PROJECT_MANIFEST_FILE), 'utf8'))
-  return { path, name: demo === 'ring-runner' ? 'Ring Runner' : 'Lantern Hollow', manifest }
+  return { path, name: title, manifest }
 }
 
 /** A real (small) Windows program, standing in for electron.exe so its icon and name can be set. */
@@ -125,14 +126,23 @@ describe('export game', () => {
     const js = readFileSync(join(game, 'game.js'), 'utf8')
     expect(js).not.toContain('sourceMappingURL')
     expect(js.length).toBeGreaterThan(100_000)
-    expect(js).toContain(demo === 'ring-runner' ? 'behaviors/Collectible.ts' : 'behaviors/Gem.ts')
+    const behaviors = readdirSync(join(project.path, 'behaviors')).filter((f) => f.endsWith('.ts'))
+    expect(behaviors.length).toBeGreaterThan(0)
+    for (const file of behaviors) expect(js.includes('behaviors/' + file), file).toBe(true)
     expect(s.codeBytes).toBe(Buffer.byteLength(js))
     if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
+    if (demo === 'honeybell-farm') {
+      expect(served).toContain('project/art/palette.json')
+      expect(served).toContain('project/tilemaps/farm.tilemap.json')
+      // Direct export works from source chunks, even before the editor has made its optional pack.
+      expect(served).toContain('project/tilemaps/farm.tilemap/0-0.chunk')
+      expect(served).toContain('project/tilemaps/farm.tilemap/1-0.chunk')
+    }
     // Code loaded on first use sits in engine/; 3D navigation (Recast, about 1 MB) only for a game with a 3D scene.
     const chunks = served.filter((f) => /^engine\/[^/]+\.js$/.test(f))
     expect(chunks.length).toBeGreaterThan(0)
     const navBytes = chunks.map((f) => readFileSync(join(game, ...f.split('/')), 'utf8')).filter((text) => /NavMeshQuery|generateSoloNavMesh|recast/i.test(text)).reduce((n, text) => n + text.length, 0)
-    if (demo === 'lantern-hollow') expect(navBytes).toBe(0)
+    if (demoInfo(demo).mode === '2d') expect(navBytes).toBe(0)
     else expect(navBytes).toBeGreaterThan(700_000)
     expect(js).not.toContain('generateSoloNavMesh')
 

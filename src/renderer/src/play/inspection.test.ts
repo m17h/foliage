@@ -141,6 +141,28 @@ describe('behavior discovery during Play', () => {
     expect(store.getState().status).toBe('stopped')
   })
 
+  it('does not count a cancelled automatic restart as a failure of the next game', async () => {
+    await start()
+    change(2)
+    await nextFrame(1, 'play')
+    controller.actions.stop()
+    // Let the in-flight restart report its outcome, even if Play is still stopped.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await play.flushConsole()
+    expect(store.getState().console.some(e => e.text.includes('Play was stopped'))).toBe(false)
+    const run = controller.actions.start()
+    const next = await nextFrame(frames.length, 'play')
+    ready(next, 'Edited')
+    send(next, { type: 'started', scene: mainScene })
+    expect(await run).toMatchObject({ ok: true })
+    expect(store.getState().console.some(e => e.text.includes('Play was stopped'))).toBe(false)
+    expect(store.getState().errorCount).toBe(0)
+
+    change(3)
+    send(await nextFrame(frames.length, 'play'), { type: 'error', message: 'Broken boot', fatal: true })
+    await vi.waitFor(() => expect(store.getState().console.some(e => e.level === 'error' && e.text.includes('Broken boot'))).toBe(true))
+  })
+
   it('inspects changes while paused without restarting or overwriting the paused session', async () => {
     const paused = await start()
     store.setState({ status: 'paused' })

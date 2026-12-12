@@ -281,7 +281,7 @@ function applyBuild(info: GameBuildInfo): void {
       // While the game is paused (and being changed), a restart would throw away what the person is looking
       // at: the game keeps its code and offers "Restart" (PlayLayer) until they choose to.
       if (playStore.getState().status === 'paused' || pauseEditStore.getState().pendingRestart) pauseEditStore.setState({ pendingRestart: true })
-      else void restartAfterChange()
+      else void restartAfterChange('code')
     }
     inspectIfNeeded()
   } else {
@@ -299,19 +299,17 @@ function applyTypes(info: GameTypesInfo | null): void {
   playStore.setState((state) => replaceTypeEntries(state, typeEntries(info.errors, info.total, Date.now()), () => nextEntryId++))
 }
 
-async function restartAfterLiveChange(): Promise<void> {
+async function restartAfterChange(reason: 'code' | 'live'): Promise<void> {
   if (!session) return
   if (session.owner === 'check') return stop()
-  const result = await restart(playSaveOwner())
+  const pendingStart = restart(playSaveOwner())
+  const restartToken = token
+  const result = await pendingStart
+  // Stop, another edit or a project switch superseded this automatic restart.
+  // A cancelled frame must not add an error to the next Play report.
+  if (restartToken !== token) return
   if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
-}
-
-async function restartAfterChange(): Promise<void> {
-  if (!session) return
-  if (session.owner === 'check') return stop()
-  logEngine('info', 'Game restarted after a code change.')
-  const result = await restart(playSaveOwner())
-  if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
+  if (result.ok && reason === 'code') logEngine('info', 'Game restarted after a code change.')
 }
 
 // --- behaviors (inspect mode) ----------------------------------------------
@@ -1254,7 +1252,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
       post(current, message)
       return true
     },
-    restartGame: () => void restartAfterLiveChange(),
+    restartGame: () => void restartAfterChange('live'),
   })
   unsubscribers.push(() => connectLiveGame(null))
   unsubscribers.push(startLiveNumbers())

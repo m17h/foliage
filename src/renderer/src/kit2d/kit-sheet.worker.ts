@@ -4,8 +4,8 @@ import { buildKitSheet } from '@shared/kit2d/item'
 import { toSheetData } from '@shared/kit2d/sheet-cache'
 import { setActivePalette, type PaletteDoc } from '@shared/kit2d/palette'
 
-self.onmessage = (event: MessageEvent<{ id: number; value: string; palette?: PaletteDoc | null }>) => {
-  const { id, value, palette } = event.data
+self.onmessage = (event: MessageEvent<{ value: string; palette?: PaletteDoc | null }>) => {
+  const { value, palette } = event.data
   try {
     // Drawn in the palette the page asked with (one job at a time, so it holds for the whole build).
     setActivePalette(palette ?? null)
@@ -13,8 +13,8 @@ self.onmessage = (event: MessageEvent<{ id: number; value: string; palette?: Pal
     const def = ref ? kitItemFor(ref) : null
     if (!ref || !def) throw new Error(`"${value}" is not a 2D kit sprite`)
     const data = toSheetData(buildKitSheet(def, ref.look, ref.view))
-    ;(self as unknown as Worker).postMessage({ id, data }, [data.image, data.normal])
+    ;(self as unknown as Worker).postMessage({ data }, [data.image, data.normal])
   } catch (error) {
-    ;(self as unknown as Worker).postMessage({ id, error: error instanceof Error ? error.message : String(error) })
+    ;(self as unknown as Worker).postMessage({ error: error instanceof Error ? error.message : String(error) })
   }
 }

@@ -196,7 +196,7 @@ export function cachedKitSheet(ref: KitRef): KitSheet | null {
 
 /**
  * The sheet, built after the current task yields so a page keeps drawing
- * while several items are made (one item at a time).
+ * while several items are made. Duplicate requests share the same job.
  */
 export function kitSheetAsync(ref: KitRef): Promise<KitSheet> {
   const key = sheetKey(ref)
@@ -204,11 +204,7 @@ export function kitSheetAsync(ref: KitRef): Promise<KitSheet> {
   if (done) return Promise.resolve(done)
   let pending = PENDING.get(key)
   if (!pending) {
-    // One sheet at a time: kept from an earlier session, built by the host's worker, or in short slices here.
-    const previous = [...PENDING.values()].pop() ?? Promise.resolve(null)
-    pending = previous
-      .catch(() => null)
-      .then(() => obtainSheet(kitSpriteValue(ref), kitItemFor(ref)!, ref.look, ref.view))
+    pending = obtainSheet(kitSpriteValue(ref), kitItemFor(ref)!, ref.look, ref.view)
       .then((sheet) => {
         // Drawn in the palette that was active when it was asked for: kept only if that is still the one.
         if (sheetKey(ref) === key) SHEETS.set(key, sheet)

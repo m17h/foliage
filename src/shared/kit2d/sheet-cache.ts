@@ -30,13 +30,16 @@ export interface KitSheetData {
 }
 
 /** Builds the sheet of a sprite value in a palette (null: the kit's own colors). */
-export type KitSheetMaker = (value: string, palette: PaletteDoc | null) => Promise<KitSheetData>
+export type KitSheetMaker = (value: string, palette: PaletteDoc | null, lane: number) => Promise<KitSheetData>
 
 let maker: KitSheetMaker | null = null
+let parallel = false
+const queues: (Promise<KitSheet> | undefined)[] = []
 
 /** The host's way of building sheets off the main thread (the editor's worker). */
-export function setKitSheetMaker(next: KitSheetMaker | null): void {
+export function setKitSheetMaker(next: KitSheetMaker | null, parallelAnimations = false): void {
   maker = next
+  parallel = !!next && parallelAnimations
 }
 
 export function toSheetData(s: KitSheet): KitSheetData {
@@ -78,12 +81,12 @@ function db(): Promise<IDBDatabase | null> {
 /** Kept sheets: by art version, palette (none for the kit's colors) and sprite value. */
 const keyOf = (value: string, palette = paletteKey()) => `${KIT2D_ART_VERSION}:${palette ? `${palette}:` : ''}${value}`
 
-export async function loadKept(value: string): Promise<KitSheetData | null> {
+export async function loadKept(value: string, palette = paletteKey()): Promise<KitSheetData | null> {
   const store = await db()
   if (!store) return null
   return new Promise((resolve) => {
     try {
-      const request = store.transaction(STORE, 'readonly').objectStore(STORE).get(keyOf(value))
+      const request = store.transaction(STORE, 'readonly').objectStore(STORE).get(keyOf(value, palette))
       request.onsuccess = () => {
         const v = request.result as KitSheetData | undefined
         resolve(v && v.image instanceof ArrayBuffer && v.image.byteLength === v.width * v.height * 4 ? v : null)
@@ -153,19 +156,32 @@ export async function buildSliced(def: KitItemDef, look: Parameters<typeof build
 }
 
 /** Kept sheet, else the host's maker, else built in slices; the result is kept for the next session. */
-export async function obtainSheet(value: string, def: KitItemDef, look: Parameters<typeof buildKitSheetSteps>[1], view: Parameters<typeof buildKitSheetSteps>[2]): Promise<KitSheet> {
+export function obtainSheet(value: string, def: KitItemDef, look: Parameters<typeof buildKitSheetSteps>[1], view: Parameters<typeof buildKitSheetSteps>[2]): Promise<KitSheet> {
+  // Keep one request at a time per worker. An animated sheet can take hundreds
+  // of times longer than a prop. On multi-core editors let the props go ahead.
+  const lane = parallel && def.anims ? 1 : 0
+  const previous = queues[lane] ?? Promise.resolve()
+  const job = previous.catch(() => undefined).then(() => buildOrLoad(value, def, look, view, lane))
+  queues[lane] = job
+  return job.finally(() => {
+    if (queues[lane] === job) queues[lane] = undefined
+  })
+}
+
+async function buildOrLoad(value: string, def: KitItemDef, look: Parameters<typeof buildKitSheetSteps>[1], view: Parameters<typeof buildKitSheetSteps>[2], lane: number): Promise<KitSheet> {
   const palette = paletteKey()
-  const kept = await loadKept(value)
+  const colors = activePalette()
+  const kept = await loadKept(value, palette)
   if (kept) return fromSheetData(kept)
   let sheet: KitSheet | null = null
   if (maker) {
     try {
-      sheet = fromSheetData(await maker(value, activePalette()))
+      sheet = fromSheetData(await maker(value, colors, lane))
     } catch {
       sheet = null
     }
   }
   sheet ??= await buildSliced(def, look, view)
-  void keep(value, toSheetData(sheet), palette)
+  if (palette === paletteKey()) void keep(value, toSheetData(sheet), palette)
   return sheet
 }

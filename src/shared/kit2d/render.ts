@@ -187,24 +187,36 @@ export function castBuffers(shapes: readonly Shape[], o: RenderOptions): BakeBuf
   const far = 100
   const back: Vec3 = [-cam.f[0] * far, -cam.f[1] * far, -cam.f[2] * far]
   const d = cam.f
-  const candidates: Shape[] = []
+  // Both cameras face along the YZ plane. Rays in a row differ only in X.
+  // Visit each shape's span in model order (ties keep the first hit), then
+  // shade left to right so material and part numbering are unchanged.
+  const xs = Float64Array.from({ length: W }, (_, x) => ((x + 0.5) / S - o.canvas.ox) / ppu)
+  const hits = new Array<Hit | null>(W).fill(null)
+  const origin: Vec3 = [0, 0, 0]
   for (let sy = 0; sy < H; sy++) {
-    for (let sx = 0; sx < W; sx++) {
-      candidates.length = 0
-      for (let k = 0; k < shapes.length; k++) {
-        const r = rects[k]!
-        if (sx >= r.x0 && sx <= r.x1 && sy >= r.y0 && sy <= r.y1) candidates.push(shapes[k]!)
+    const hv = (o.canvas.oy - (sy + 0.5) / S) / ppu / cam.vScale
+    origin[1] = cam.u[1] * hv + back[1]
+    origin[2] = cam.u[2] * hv + back[2]
+    let first = W, last = -1
+    for (let k = 0; k < shapes.length; k++) {
+      const r = rects[k]!
+      if (sy < r.y0 || sy > r.y1) continue
+      const start = Math.max(0, r.x0), end = Math.min(W - 1, r.x1)
+      first = Math.min(first, start)
+      last = Math.max(last, end)
+      const shape = shapes[k]!
+      for (let sx = start; sx <= end; sx++) {
+        origin[0] = xs[sx]!
+        const best = hits[sx]
+        const hit = intersect(shape, origin, d, 0, best ? best.t : Infinity)
+        if (hit && (!best || hit.t < best.t)) hits[sx] = hit
       }
-      if (!candidates.length) continue
-      const hx = ((sx + 0.5) / S - o.canvas.ox) / ppu
-      const hv = (o.canvas.oy - (sy + 0.5) / S) / ppu / cam.vScale
-      const origin: Vec3 = [cam.r[0] * hx + cam.u[0] * hv + back[0], cam.r[1] * hx + cam.u[1] * hv + back[1], cam.r[2] * hx + cam.u[2] * hv + back[2]]
-      let best: Hit | null = null
-      for (const s of candidates) {
-        const hit = intersect(s, origin, d, 0, best ? best.t : Infinity)
-        if (hit && (!best || hit.t < best.t)) best = hit
-      }
+    }
+    for (let sx = first; sx <= last; sx++) {
+      const best = hits[sx]
       if (!best) continue
+      hits[sx] = null
+      origin[0] = xs[sx]!
       const s = best.shape
       const wp: Vec3 = [origin[0] + d[0] * best.t, origin[1] + d[1] * best.t, origin[2] + d[2] * best.t]
       let nrm = best.n

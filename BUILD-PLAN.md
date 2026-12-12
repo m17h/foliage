@@ -599,7 +599,7 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a–c and P2c are underway. Read
+**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a–d and P2c are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -615,15 +615,15 @@ requested subscription test in a disposable game. Confirm editor actions, save,
 undo, restarting and both switch directions with a hand edit between replies.
 Check macOS separately. Keep native shell and file writes off. Test expired sessions,
 workspace restrictions, usage limits and experiment-specific model conversion.
-Continue P1a and P1c while live verification is pending.
+Continue P1a, P1c and P1d while live verification is pending.
 
 **Next for performance.** See [tracing and build memory](#tracing-and-build-memory)
 and [Honeybell Farm first Play measurements](#honeybell-farm-and-2d-kit-startup).
-The editor now supplies a matching tile atlas on a cold Play cache miss. Trace the 6–7 s from
-opening a fresh demo to the editor's first view next. Separate first art generation,
-project setup and viewport rendering. Keep the cold Play win and measure peak memory
-during the 64 MiB copy. For code edits, try building the immutable engine once per project
-separately from the small project rebuild.
+Fresh Honeybell Farm copies now open in about 3.5 s on this Windows machine.
+Measure the remaining 111-frame farmer build alongside the atlas on a lower-core machine.
+Check peak memory during the 64 MiB atlas copy and the two concurrent sheet builds.
+For code edits, try building the immutable engine once per project separately from the small
+project rebuild.
 Splitting output in a single compiler pass still reprocessed the engine. Compare the complete
 edit to first draw and time to first interaction. Reject a change that harms initial opening,
 project isolation, live values, stack mapping, paused editing or exports. Check the first slow
@@ -632,12 +632,20 @@ Ring Runner Tuning frame again with `--trace` and `tuning.frames`.
 **Next for art.** Open Honeybell Farm from Welcome. Use a fresh copy after any demo
 changes, since a returning user can choose an existing copy. Scenario 53 plays the
 two orders with movement and interaction keys, including Stop, Continue and replay.
-Check the wheat gate, path back to the door and pie delivery at narrow and wide sizes,
-including when the player approaches from behind. Review tree cover, the cart at market
-and shoreline details. Scenario 52 checks village plots, Populate and undo. The brick
+The dirt spur through the wheat gate now leads back to the farmhouse. Check the route
+and delivery at narrow and wide sizes, including an approach from behind.
+Review tree cover, the cart at market and shoreline details. Scenario 52 checks village plots, Populate and undo. The brick
 house now has a continuous walk from its front step to the street. Keep improving how
 new maps frame the player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
 only works in 3D. The four unfinished live art prompts remain separate.
+
+**Next for Play checks.** Open a fresh Ring Runner and use Play → Play checks → Run check.
+Scenario 56 deliberately breaks the reward and pickup, then restores both. Scenario 55
+covers authoring, failure, an editable repair draft, cancellation and save isolation.
+Add a save and reopen step next. Keep progress in memory only for that run, exercise
+Continue in Honeybell Farm and ensure Stop and late messages cannot affect another run.
+Today the editor rechecks a file before saving and offers a copy on conflict. A write
+between that read and the final write is still possible. See [the creator guide](README.md#repeat-a-gameplay-test).
 
 **Next for web release.** File → Export game → Web only → Preview web game.
 Scenario 54 checks the exported game in a fresh Chromium partition at a nested path.
@@ -705,7 +713,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     to first frame from 7,944 to 2,551 ms. Repeat median went from 317 to 339 ms.
   - [x] 2026-12-11, bdaf486. Reuse one ready built-in tile atlas on a cold cache miss.
     Two fresh farm runs measured 866 and 880 ms to first Play. No transfer on six restarts.
-  - [ ] Measure startup and first use on hardware. Ten ineffective dynamic imports remain.
+  - [x] 2026-12-11, 0bb2f0e. Draw 2D shapes by scanline and let scenery build alongside
+    animations on editors with at least four hardware threads. Verify identical pixels,
+    lighting maps and metadata on five samples. Measure two fresh farm opens below.
+  - [ ] Measure startup and first use on hardware. Six ineffective dynamic imports remain.
     Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
   - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
@@ -766,9 +777,19 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     allows. Check the opening and harvest views, then walk the full path to the stall.
   - [x] 2026-12-11, b6ad380. Connect front steps to generated village roads. Keep props
     and fences out of the route. Check the seed 7 brick house and undo in scenario 52.
+  - [x] 2026-12-11, 9869900. Extend the path through the wheat gate, require a front
+    approach to bake and check Continue while carrying the pie in scenario 53.
   - [ ] Review signs, occlusion and visibility of the wheat gate during the pie order. Compare the
     first view of a generated farm with the hand-placed reference and test imported art.
 - [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
+  - [x] 2026-12-11, d81172d. Author and reorder timed input and checks for the scene,
+    objects, health, inventory counters, score and events. Report the first failure.
+    Isolate progress and settings. Limit each run to 50 steps, 60 s of input and waits,
+    and 90 s overall. Keep test files out of exports.
+  - [x] 2026-12-11, 43791ed. Rerun saved checks with `play_game` and include a working
+    example in Ring Runner. Test broken mechanics and repairs with the same checks.
+  - [ ] Verify progress after reopening and test item inventories beyond counters.
+  - [ ] Record inputs as editable steps and allow a time scale. Coordinate replay with P3a.
 
 ### P2 · Give creators better decisions and an easier release
 
@@ -939,11 +960,20 @@ on an 805 × 884 drawing buffer, with the active game sampled after the title. T
 | Transfer pixel copies (36c2c9b) | 6,834 | 2,551 | 23 | 2,080 | 339 | 1,241 |
 | Also reuse the cold tile atlas, first trial | 6,924 | 866 | 315 | 81 | 347 | 1,425 |
 | Opening scene only (bdaf486), two orders | 6,875 | 880 | 345 | 87 | 344 | 1,255 |
+| Draw by scanline and overlap sheets (0bb2f0e), first trial | 3,581 | 906 | 346 | 92 | 362 | 1,341 |
+| Same change, second trial | 3,485 | 849 | 328 | 87 | 334 | 1,243 |
+
+In the earlier trace a 111-frame farmer sheet occupied the worker for about 5 s.
+The other 25 sheets waited. Scanning only the portion of each row covered by each
+shape cut the standalone rich farmer build from 6,826 to 3,249 ms. On this machine
+a second worker now handles animations while the first draws scenery. Both new runs
+reached 240 fps with no recorded hitches and 11 idle draws. The improvement was in
+opening the editor. First and repeat Play times stayed close to the previous trial.
 
 Play and the editor have separate storage. The editor sends ready built-in sheets from
 the opening scene once per Play session (24 MiB pixel budget). The runtime checks art
 version and palette after loading its own project. Imported images, misses and exports
-keep their normal loaders. The editor retains the original buffers. The last trial
+keep their normal loaders. The editor retains the original buffers. Transferring pixel copies
 reduced the time waiting for the save message on repeat from 55–66 ms with ordinary
 cloning to 19–20 ms. The original restarts ranged from 302 to 352 ms. Repeat before
 drawing conclusions about small differences. The original three samples reached 240 fps with
@@ -985,8 +1015,8 @@ now checks process separation as well as both saved scenes and the unchanged ori
   with no custom code.
 - [x] (done 2026-11-30, as G1) **Real type checking** for game code (ship engine `.d.ts` + tsconfig; type-check
   in `check_game_code`) (M)
-- [ ] **Play tests that check game state**: health, inventory, events, `expect`
-  checks, time scale (M)
+- [ ] **Play tests that check game state** (M). Health, counters, events, scene, score and
+  object checks landed in §4l P1d. Persistence, input recording and time scale remain.
 - [ ] **One Claude reply = one undo step**, and what it changed is outlined in the
   world (M)
 - [x] (done 2026-11-30, as G7) **Effects editor**: change a Claude-made particle effect without JSON (M)
@@ -1835,3 +1865,18 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows typecheck, lint and production build passed with 10 existing ineffective
   dynamic import warnings. The default suite passed 4,684 tests with 36 skipped.
   UI scenarios 3, 7, 13, 19, 52, 53 and 54 passed.
+- 2026-12-11 — §4l P1a, P1c and P1d. 0bb2f0e reduced fresh Honeybell Farm opening
+  from 6,875 ms to 3,581 and 3,485 ms on Windows. First Play measured 906 and 849 ms.
+  Matched hashes for pixels, normals and animation data on three farmer variants,
+  the farmhouse and an apple tree. 9869900 connected the wheat gate and verified
+  delivery after stopping with a baked pie. d81172d and 43791ed added Play checks
+  and a Ring Runner example. Disabled the well, doubled the ring reward and removed
+  the ring in disposable copies. The checks caught all three faults and passed after
+  repair. Verified cancellation, unchanged saves and the same reports via the agent tool.
+  59512ad preserved hand-written drafts across repeated repair requests and shortened
+  the per-turn instructions after the size test caught an overrun. No limit was raised.
+  Windows typecheck, lint and production build passed with six dynamic import warnings.
+  Default suite passed 4,727 tests with 36 skipped. A focused run passed 26 tests,
+  including the two new draft tests added during the full run.
+  UI scenarios 3, 7, 19, 50 and 53–56 passed. Used scripted tools and local web preview.
+  No subscription turns, macOS checks or publishing.

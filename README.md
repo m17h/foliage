@@ -45,6 +45,25 @@ count follows the number of plants. Select **Market day** to change **Time to ri
 or **Wheat for pie**. Set the wheat count to zero for a single order. Open the plan
 board to find the objects and behaviors behind each step.
 
+### Repeat a gameplay test
+
+Open a fresh copy of **Ring Runner** and choose **Play → Play checks… → Run check**.
+The example moves right, checks for the `collected` event and expects the score to
+rise from zero to one. Change the last step to expect two and run it again to see
+the failure report. Set it back to one when you're done. **Run check** saves your edits.
+
+In any project, open the scene you want to test and choose **New check**. Add key
+presses and waits, then check the scene, an object's enabled state, health, an
+inventory count, score or an event. An event counts if it happened at any point
+in this run up to that step. Checks can have up to 50 steps and a minute of input
+and waits. Each run starts with empty progress and default settings. Your regular
+Play save and the AI's save stay separate.
+
+A failure highlights the first step that went wrong. **Fix with AI** puts the
+details in a draft for you to review and send. The AI can rerun the same check
+with `play_game({check: "tests/first-ring.playcheck.json"})`. Checks live in the
+project's `tests` folder and stay out of exported games.
+
 ### Share a game
 
 Choose **File → Export game**. Pick your desktop platform, **Web only**, or **Both**.

@@ -3,6 +3,7 @@
  * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
  * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
+ * npm run bench:perf -- --memory-control idle   (or play or switch)
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -27,6 +28,7 @@ const { values } = parseArgs({ options: {
   stress: { type: 'boolean' },
   memory: { type: 'boolean' },
   'memory-smoke': { type: 'boolean' },
+  'memory-control': { type: 'string' },
   trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })

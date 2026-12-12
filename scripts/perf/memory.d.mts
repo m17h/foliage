@@ -1,6 +1,7 @@
 /** Pure calculations used by the isolated memory benchmark. */
-export function memoryPlan(options: { memory?: boolean; 'memory-smoke'?: boolean; stress?: boolean; trace?: boolean }):
+export function memoryPlan(options: { memory?: boolean; 'memory-smoke'?: boolean; 'memory-control'?: string; stress?: boolean; trace?: boolean }):
   | { mode: 'hour'; warmup: number; durationMs: number }
+  | { mode: 'control'; control: 'idle' | 'switch' | 'play'; warmup: number; cycles: number }
   | { mode: 'smoke'; warmup: number; cycles: number }
   | null
 export function describeSeries(values: readonly (number | null)[]): {

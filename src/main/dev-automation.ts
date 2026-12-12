@@ -254,7 +254,7 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
 async function memorySample(window: BrowserWindow, collect: boolean) {
   const contents = window.webContents
   const playFrames = liveGameFrames(window).length
-  let editor: { heapBytes: number; totalBytes: number; nodes: number; documents: number; listeners: number } | undefined
+  let editor: { heapBytes: number; totalBytes: number; embedderBytes?: number; backingBytes?: number; nodes: number; documents: number; listeners: number } | undefined
   if (collect) {
     if (playFrames) throw new Error('Stop Play and wait for its frame to leave before collecting.')
     const dbg = contents.debugger
@@ -262,9 +262,11 @@ async function memorySample(window: BrowserWindow, collect: boolean) {
     dbg.attach('1.3')
     try {
       await dbg.sendCommand('HeapProfiler.collectGarbage')
-      const { usedSize, totalSize } = await dbg.sendCommand('Runtime.getHeapUsage') as { usedSize: number; totalSize: number }
+      const { usedSize, totalSize, embedderHeapUsedSize, backingStorageSize } = await dbg.sendCommand('Runtime.getHeapUsage') as {
+        usedSize: number; totalSize: number; embedderHeapUsedSize?: number; backingStorageSize?: number
+      }
       const { nodes, documents, jsEventListeners } = await dbg.sendCommand('Memory.getDOMCounters') as { nodes: number; documents: number; jsEventListeners: number }
-      editor = { heapBytes: usedSize, totalBytes: totalSize, nodes, documents, listeners: jsEventListeners }
+      editor = { heapBytes: usedSize, totalBytes: totalSize, embedderBytes: embedderHeapUsedSize, backingBytes: backingStorageSize, nodes, documents, listeners: jsEventListeners }
     } finally {
       if (dbg.isAttached()) dbg.detach()
     }

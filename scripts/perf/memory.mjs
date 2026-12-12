@@ -12,9 +12,13 @@ const marker = 'memory-probe'
 const MiB = 1024 * 1024
 
 export function memoryPlan(options) {
-  if (!options.memory && !options['memory-smoke']) return null
-  if (options.stress || options.trace || (options.memory && options['memory-smoke'])) {
-    throw Error('Choose --memory or --memory-smoke on its own, without --stress or --trace.')
+  const control = options['memory-control']
+  const modes = [options.memory, options['memory-smoke'], control !== undefined].filter(Boolean).length
+  if (!modes) return null
+  if (options.stress || options.trace || modes !== 1) throw Error('Choose one memory test without --stress or --trace.')
+  if (control !== undefined) {
+    if (!['idle', 'play', 'switch'].includes(control)) throw Error('--memory-control must be idle, play or switch.')
+    return { mode: 'control', control, warmup: 3, cycles: 40 }
   }
   return options.memory
     ? { mode: 'hour', warmup: 3, durationMs: 60 * 60 * 1000 }
@@ -146,6 +150,9 @@ export async function measureMemory(app, options) {
   // Guard a prolonged run against runaway growth. This is a machine safety
   // limit on the app's summed process working sets, not a performance target.
   const ceiling = Math.min(8192, totalmem() / MiB / 2)
+  let disposals = 0, switches = 0
+  const play = !plan.control || plan.control === 'play'
+  const switching = !plan.control || plan.control === 'switch'
   const began = performance.now()
   let started, warmupMs
   let cycles = 0
@@ -155,20 +162,30 @@ export async function measureMemory(app, options) {
       started = performance.now()
       warmupMs = Math.round(started - began)
     }
-    const main = await playOnce(app, options, 'Game ' + cycles)
-    await switchTo(app, copy, previous)
-    const trial = await playOnce(app, options, 'Experiment ' + cycles)
-    previous = trial.label
-    await switchTo(app, null, main.label)
+    // Use the same collection path in each control. Two Plays in the same
+    // project isolate frame teardown. Two switches alone isolate editor reload.
+    if (plan.control === 'idle') await new Promise(resolve => setTimeout(resolve, 50))
+    const main = play ? await playOnce(app, options, 'Game ' + cycles) : null
+    if (switching) await switchTo(app, copy, previous)
+    const trial = play ? await playOnce(app, options, 'Experiment ' + cycles) : null
+    if (trial) previous = trial.label
+    if (switching) await switchTo(app, null, main?.label ?? initial)
+    if (switching) switches += 2
+    if (play) disposals += 2
     const stopped = await idle(app)
     const elapsedMs = Math.round(performance.now() - began)
     save({ cycle: cycles + 1, warming, elapsedMs, main, trial, stopped })
     const after = footprint(stopped.processes)
-    const active = [main, trial].map(x => footprint(x.playing.processes).workingSetMiB)
+    const active = [main, trial].filter(Boolean).map(x => footprint(x.playing.processes).workingSetMiB)
     peakMiB = Math.max(peakMiB, after.workingSetMiB, ...active)
     if (peakMiB > ceiling) throw Error('Stopping memory run for safety. Combined working sets exceeded ' + Math.round(ceiling) + ' MiB.')
     const editor = stopped.editor
+    const tab = stopped.processes.find(p => p.pid === stopped.editorPid)
     const sample = {
+      editorPrivateMiB: tab?.privateKiB == null ? null : tab.privateKiB / 1024,
+      editorWorkingSetMiB: tab ? tab.workingSetKiB / 1024 : null,
+      editorEmbedderMiB: editor.embedderBytes == null ? null : editor.embedderBytes / MiB,
+      editorBackingMiB: editor.backingBytes == null ? null : editor.backingBytes / MiB,
       ...after, editorHeapMiB: editor.heapBytes / MiB, mainHeapMiB: stopped.mainHeapBytes / MiB,
       nodes: editor.nodes, documents: editor.documents, listeners: editor.listeners, ...stopped.gpu,
     }
@@ -180,8 +197,8 @@ export async function measureMemory(app, options) {
   } while (cycles <= plan.warmup || (plan.cycles ? samples.length < plan.cycles : performance.now() - started < plan.durationMs))
 
   return {
-    mode: plan.mode, snapshots, warmupCycles: plan.warmup, warmupMs, measuredCycles: samples.length,
-    measuredMs: Math.round(performance.now() - started), disposalsIncludingWarmup: 2 * cycles, switchesIncludingWarmup: 2 * cycles,
+    mode: plan.mode, control: plan.control, snapshots, warmupCycles: plan.warmup, warmupMs, measuredCycles: samples.length,
+    measuredMs: Math.round(performance.now() - started), disposalsIncludingWarmup: disposals, switchesIncludingWarmup: switches,
     peakSampledWorkingSetMiB: round(peakMiB),
     stoppedAfterEditorGC: Object.fromEntries(Object.keys(samples[0]).map(k => [k, describeSeries(samples.map(s => s[k]))])),
   }

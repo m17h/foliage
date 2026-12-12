@@ -6,6 +6,11 @@ describe('opt-in sustained memory benchmark', () => {
     expect(memoryPlan({ stress: true })).toBeNull()
     expect(memoryPlan({ memory: true })).toEqual({ mode: 'hour', warmup: 3, durationMs: 3_600_000 })
     expect(memoryPlan({ 'memory-smoke': true })).toEqual({ mode: 'smoke', warmup: 1, cycles: 2 })
+    for (const control of ['idle', 'play', 'switch']) {
+      expect(memoryPlan({ 'memory-control': control })).toEqual({ mode: 'control', control, warmup: 3, cycles: 40 })
+      expect(() => memoryPlan({ memory: true, 'memory-control': control })).toThrow()
+    }
+    expect(() => memoryPlan({ 'memory-control': 'unknown' })).toThrow()
     for (const key of ['stress', 'trace', 'memory-smoke']) expect(() => memoryPlan({ memory: true, [key]: true })).toThrow()
   })
 

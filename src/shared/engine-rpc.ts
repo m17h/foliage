@@ -5,7 +5,9 @@
  * through the same command path as the user's own edits, so everything an
  * agent does to the scene appears instantly and can be undone.
  */
+import type { FrameAdvice, QualityComparison } from './performance-help'
 import type { CheckResult } from './play-checks'
+import type { ArtGuide, GuidePatch } from './art-guide'
 import type { PaletteInputValue } from './kit2d/palette'
 import type { BehaviorInfo } from './behavior'
 import type { EnvironmentPatch } from './look/patch'
@@ -77,6 +79,8 @@ export interface GameStateReport {
   errorCount: number
   warningCount: number
   stats: GameStats | null
+  performance?: FrameAdvice
+  qualityComparison?: QualityComparison | null
   pointerLocked: boolean
   console: GameConsoleLine[]
   /** Matching console lines left out because of the limit (the oldest ones). */
@@ -227,8 +231,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   'scene.setEnvironment': {
     /** Mood, environment fields, sky / fog / look parts (merged; null removes) and time of day: see look/patch.ts. */
     /** `palette`: the game palette (kit2d/palette.ts), a preset id or fields merged over art/palette.json; null = the kit's colors. */
-    params: { environment: EnvironmentPatch & { palette?: PaletteInputValue } }
-    result: { environment: Environment; timeOfDay: number; palette?: string }
+    params: { environment: EnvironmentPatch & { palette?: PaletteInputValue; artDirection?: GuidePatch } }
+    result: { environment: Environment; timeOfDay: number; palette?: string; artDirection?: { guide: ArtGuide; changed: string[]; saved: boolean; before?: ArtGuide } }
   }
   'editor.select': {
     /** `ui`: in the paused game, a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText"). */
@@ -269,7 +273,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     result: { status: PlayStatus; wasRunning: boolean }
   }
   'game.state': {
-    params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean }
+    params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; compareQuality?: boolean }
     result: GameStateReport
   }
   /** Plays the steps, releases everything, then reports the state. */

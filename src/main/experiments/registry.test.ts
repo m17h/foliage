@@ -41,6 +41,37 @@ afterEach(async () => {
 })
 
 describe('experiments', () => {
+  it('opens a verified older version using today as the merge base and keeps the original intact', async () => {
+    const store = manager.for(game)
+    const old = await store.create('manual')
+    const scenePath = 'scenes/main.scene.json'
+    const bytes = await readFile(join(game, scenePath))
+    const picture = { scene: scenePath, image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' }
+    expect(await store.picture(old.id, 'wrong', picture)).toBe(false)
+    expect(await store.picture(old.id, (await store.files(old.id))[scenePath]!.hash!, picture)).toBe(true)
+    await put(game, scenePath, scene([{ id: 'hero', name: 'Now' }]))
+    await put(game, 'assets/recent.txt', 'recent')
+    await rm(join(game, 'assets', 'hero.png'))
+    const copy = await registry.create(game, 'Earlier', [], old.id)
+    expect(await readFile(join(copy.dir, scenePath))).toEqual(bytes)
+    expect(existsSync(join(copy.dir, 'assets', 'hero.png'))).toBe(true)
+    expect(existsSync(join(copy.dir, 'assets', 'recent.txt'))).toBe(false)
+    expect(await readFile(join(game, scenePath), 'utf8')).toContain('Now')
+    const reopened = new CheckpointManager(join(root, 'user-data', 'checkpoints')).for(game)
+    const history = await reopened.history()
+    expect(history.points[0]).toMatchObject({ id: copy.base, changed: 3, unavailable: 0 })
+    expect(history.points[1]).toMatchObject({ id: old.id, picture, changed: null })
+    expect(history.bytes).toBeGreaterThan(0)
+    const { parts } = await experimentChanges(copy, store)
+    expect(parts.some(p => p.title === 'Lamp')).toBe(true)
+  })
+
+  it('discards incomplete attempts instead of quietly mixing today and a missing version', async () => {
+    await expect(registry.create(game, 'Missing', [], 'missing')).rejects.toThrow(/no longer kept/)
+    expect(await registry.list(game)).toEqual([])
+    expect(await readFile(join(game, 'behaviors/enemy.ts'), 'utf8')).toContain('speed = 2')
+  })
+
   it('makes a copy of the game outside it, without dependencies or engine files, and lists it', async () => {
     const e = await registry.create(game, 'Night version', ['thread-1'])
     expect(e.dir.startsWith(join(root, 'user-data', 'experiments'))).toBe(true)

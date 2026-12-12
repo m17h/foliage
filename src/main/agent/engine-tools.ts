@@ -4,6 +4,7 @@ import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { MOOD_IDS } from '../../shared/look/patch'
 import { MOODS_2D } from '../../shared/layers2d/moods'
 import { TRANSITION_KINDS } from '../../shared/transition/format'
+import { compareAdvice, QUALITY_METHOD } from '../../shared/performance-help'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
@@ -90,7 +91,8 @@ export const engineSchemas = {
     pixels: part.describe('3D drawn as pixel art (2.5D): {} = on; height, outline, edges, shades; null = off'),
     weather: part,
     sound: part.describe('Scene sound merged: {} = on (ambience follows the mood); fields: engine_reference("sound"); null = silent'),
-    palette: z.unknown().optional().describe('2D: game palette (every scene), a preset (storybook, dusk...) or {colors, saturation, tint}; topic art-direction'),
+    palette: z.unknown().optional().describe('2D game colors: preset or {colors, saturation, tint}'),
+    artDirection: z.unknown().optional().describe('Project style guide, alone. {} reads, {preview:true,...} previews. Topic art-direction.'),
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport'), ui: z.string().max(300).optional().describe('Paused game: select a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText")') },
   capture_viewport: {
@@ -103,6 +105,7 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
+    compareQuality: z.literal(true).optional().describe('Alone during Play: preview cheaper graphics with pictures and timings'),
     check: z.string().min(1).max(260).optional().describe('Alone: run tests/<name>.playcheck.json on the open scene with fresh progress'),
     mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild and play; running: use current game (default when active); stop: back to editing'),
     scene: z.string().min(1).max(500).optional().describe('start: scene path (default: open scene)'),
@@ -110,7 +113,7 @@ export const engineSchemas = {
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
     watch: z.array(z.string().min(1).max(WATCH_LIMITS.length)).max(WATCH_LIMITS.count).optional().describe('Entity ids or names reported after each step (default: the player)'),
-    capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Screenshot as the user sees it (HUD included), at the end; "colliders": physics outlines; "navmesh" (3D): walkable area, walker routes orange'),
+    capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Final picture. colliders: physics outlines. navmesh (3D): walkable area, walker routes orange'),
     frames: z.number().optional().describe('2-8 pictures over time after the input'),
     every: z.number().optional().describe('ms between frames (100)'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
@@ -174,6 +177,23 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
+  if (p.compareQuality) {
+    if (Object.entries(p).some(([key, value]) => key !== 'compareQuality' && value !== undefined)) return fail('Use compareQuality alone during Play.')
+    return invoke('game.state', { compareQuality: true, entities: false, consoleLimit: 0 }).then(({ qualityComparison: pair, performance, stats }) => {
+      if (!pair) return { isError: true, content: [{ type: 'text' as const, text: stats?.breakdown?.quality === 'low'
+        ? 'Already using the lowest quality.' : 'No comparison available. Try again in a running game with a steady camera.' }] }
+      const { image: original, ...before } = pair.before
+      const { image: preview, ...after } = pair.after
+      return { content: [
+        { type: 'text' as const, text: JSON.stringify({
+          scene: pair.scene, before, after, performance, method: QUALITY_METHOD, reading: compareAdvice(pair),
+          note: pair.overridden ? 'Game code controls quality. Original restored.' : 'Original restored. Use set_environment quality only if the creator wants the trade-off.',
+        }) },
+        { type: 'image' as const, mimeType: 'image/jpeg', data: original },
+        { type: 'image' as const, mimeType: 'image/jpeg', data: preview },
+      ] }
+    }).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  }
   if (p.check !== undefined) {
     if (Object.entries(p).some(([key, value]) => key !== 'check' && value !== undefined)) return fail('Use check on its own. It starts and stops the game for you.')
     return invoke('game.runCheck', { path: p.check }).then((result) => ({
@@ -350,7 +370,7 @@ export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] 
       return engineToolCall(invoke, 'scene.updateEntity', { ...one, patch: one.patch ?? {} } as EngineRpcParams<'scene.updateEntity'>)
     }),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
-    tool('set_environment', 'Change the look in one undoable step: mood first, then sky/fog/look fields merged over it (null removes; fields: engine_reference("look")), then timeOfDay; sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p as never)),
+    tool('set_environment', 'Scene mood then sky/fog/look fields (null removes, topic look), timeOfDay and sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p as never)),
     tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
     tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, ({ view, ...p }) => engineToolCall(invoke, 'viewport.capture', { ...p, ...(view ? { view: toView(view) } : {}) })),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column, and type errors against the engine's API (types: wrong names or arguments; they don't stop Play but are usually bugs). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {
@@ -359,7 +379,7 @@ export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] 
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run a saved check or test the game without adding test code. Combine input, watch, capture, frames and stop. Reports errors, placement, events, positions, animations, facing and console. Mode running alone: full report with console ids, file:line, fps and entities. Capture alone: picture with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run checks or combine input, watch, capture, frames and stop. Reports errors, placement, events, pose and console. Mode running alone: console ids, file:line, performance advice and entities. Capture includes HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

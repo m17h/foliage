@@ -13,6 +13,7 @@ import { loadAppInfo } from './platform'
 import { AboutDialog, ShortcutsDialog } from './ShellDialogs'
 import { CommandPalette } from './CommandPalette'
 import { NewCharacterDialog } from '@/panels/character/NewCharacterDialog'
+import { useDirectionDialog } from '@/palette/direction'
 import { NewPixelArtDialog } from '@/panels/pixel/NewPixelArtDialog'
 import { SheetCutDialog } from '@/panels/pixel/SheetCutDialog'
 import { PixelArtDialog } from '@/panels/pixel/PixelArtDialog'
@@ -34,6 +35,8 @@ import './shell.css'
 // Restore panel visibility before the first render so the dock never jumps.
 startLayoutPersistence()
 
+const ArtDirectionDialog = lazy(() => import('@/palette/ArtDirectionDialog'))
+const HistoryDialog = lazy(() => import('@/history/HistoryDialog'))
 const PlayChecksDialog = lazy(() => import('@/play/checks-ui/PlayChecksDialog'))
 
 /**
@@ -55,6 +58,8 @@ function useProjectErrorToasts() {
 export function Shell() {
   const projectPath = useProjectStore((s) => s.project?.path)
   const editor = !!projectPath
+  const directionOpen = useDirectionDialog((s) => s.open)
+  const historyOpen = useShellStore((s) => s.historyOpen)
   const playChecksOpen = useShellStore((s) => s.playChecksOpen)
   useGlobalShortcuts()
   useProjectErrorToasts()
@@ -109,6 +114,8 @@ export function Shell() {
       <SettingsDialog />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
+      {editor && directionOpen && <Suspense fallback={null}><ArtDirectionDialog key={projectPath} /></Suspense>}
+      {editor && historyOpen && <Suspense fallback={null}><HistoryDialog key={projectPath} home={projectPath} /></Suspense>}
       {editor && playChecksOpen && <Suspense fallback={null}><PlayChecksDialog key={projectPath} projectPath={projectPath} /></Suspense>}
       {editor ? <MyEffectsDialogs /> : null}
       {editor ? <PixelFlow /> : null}

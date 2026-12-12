@@ -164,6 +164,12 @@ export function ReviewFiles({ review, scene, objects, locate, picks }: ReviewPro
                 ))}
               </div>
             )}
+            {file.views && <Section title="World views" defaultOpen={false} className="rounded-md border border-line">
+              <div className="flex gap-3">{(['before', 'after'] as const).map(when => <figure key={when} className="min-w-0 flex-1">
+                <figcaption className="mb-1.5 text-xs font-medium text-fg-muted">{when === 'before' ? 'Before' : 'After'}</figcaption>
+                <img src={file.views![when]} alt={when + ' the reply'} className="h-44 w-full rounded-md bg-panel object-contain" />
+              </figure>)}</div>
+            </Section>}
             <Artwork file={file} />
             {file.note && <p className="text-sm text-fg-muted">{file.note}</p>}
             {file.parts.toSorted((a, b) => Number(b.later) - Number(a.later)).map((part, i) => {

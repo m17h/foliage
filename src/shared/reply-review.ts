@@ -37,6 +37,7 @@ export interface ReplyFile {
   /** Exact project paths found in JSON values of other changed files. */
   links?: { path: string; incoming: boolean; when: 'before' | 'after' | 'both' }[]
   /** Small raster previews, encoded as data URLs. */
+  views?: { before: string; after: string }
   images?: { before?: string; after?: string; current?: string }
 }
 

@@ -4,6 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AGENT_EFFORTS, AGENT_PROVIDERS } from '../../shared/agent'
+import type { GuideContext } from './art-guide'
 import { CodexTurn } from './codex-turn'
 import type { CodexPeer } from './codex-rpc'
 import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
@@ -366,10 +367,10 @@ export class AgentHost implements AgentProvider {
     this.notice(threadId, "Claude Code no longer has this older conversation, so Claude doesn't remember what was said above.", 'info')
     return true
   }
-  private prompt(request: AgentSendRequest) {
+  private prompt(request: AgentSendRequest, artDirection: GuideContext | undefined) {
     const left = this.conversations.leftover(request.threadId)
     if (left.length && request.context) request = { ...request, context: { ...request.context, handEdits: [...left, ...(request.context.handEdits ?? [])].slice(-25) } }
-    return userPrompt(request, { others: this.conversations.brief(request.threadId) })
+    return userPrompt(request, { others: this.conversations.brief(request.threadId), artDirection })
   }
 
   private async run(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
@@ -388,6 +389,8 @@ export class AgentHost implements AgentProvider {
       }
       if (turn.abort.signal.aborted) return
       if (thread.provider === 'codex') {
+        const artDirection = await this.host.readGuideContext?.(thread.cwd)
+        if (turn.abort.signal.aborted) return
         const { signal } = turn.abort
         const programs = await this.host.connections?.forTurn(request.permissionMode, signal, 'programs')
         if (signal.aborted) return
@@ -403,7 +406,7 @@ export class AgentHost implements AgentProvider {
         turn.codex = new CodexTurn(client.peer, {
           clientCwd: client.cwd,
           cwd: thread.cwd, request, session: thread.session, signal: turn.abort.signal,
-          prompt: this.prompt(request),
+          prompt: this.prompt(request, artDirection),
           extra: [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message))],
           news: () => this.conversations.news(request.threadId),
           cancelTools: () => turn.abort.abort(),
@@ -618,7 +621,9 @@ export class AgentHost implements AgentProvider {
       // One query per turn + explicit resume preserves the on-disk conversation
       // without keeping idle subprocesses alive. Streaming input stays open until
       // result so MCP and permission control requests retain their transport.
-      const prompt = this.prompt(request)
+      const artDirection = await this.host.readGuideContext?.(thread.cwd)
+      if (turn.abort.signal.aborted) return
+      const prompt = this.prompt(request, artDirection)
       let releasePrompt!: () => void
       const promptReady = new Promise<void>((r) => { releasePrompt = r })
       async function* input(): AsyncGenerator<SDKUserMessage> {

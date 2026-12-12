@@ -13,6 +13,7 @@ import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
+import type { QualityComparison } from '@shared/performance-help'
 import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput } from '@shared/play'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
@@ -537,6 +538,11 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'pointer-lock':
       playStore.setState({ pointerLocked: message.locked })
       break
+    case 'quality-comparison':
+      if (comparing?.session === current && comparing.id === message.requestId) {
+        finishComparison(message.result)
+      }
+      break
     case 'capture': {
       const waiting = captures.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -666,6 +672,7 @@ function teardown(target: PlaySession): void {
     clearTimeout(waiting.timer)
     waiting.resolve(null)
   }
+  if (comparing?.session === target) finishComparison(null)
   for (const [id, waiting] of captures) {
     if (waiting.session !== target) continue
     captures.delete(id)
@@ -893,6 +900,33 @@ function sendInput(events: SyntheticInput[]): void {
   const current = running()
   if (!current || !Array.isArray(events) || events.length === 0) return
   post(current, { type: 'input', events: events.slice(0, MAX_INPUT_EVENTS) })
+}
+
+let comparing: {
+  session: PlaySession
+  id: number
+  timer: ReturnType<typeof setTimeout>
+  resolve: (value: QualityComparison | null) => void
+} | null = null
+
+function finishComparison(result: QualityComparison | null): void {
+  const request = comparing
+  if (!request) return
+  comparing = null
+  clearTimeout(request.timer)
+  request.resolve(result)
+}
+
+/** At most one diagnostic draw at a time. Never disrupt recorded checks. */
+export function compareGameQuality(): Promise<QualityComparison | null> {
+  const current = running()
+  if (!current || current.closing || current.owner === 'check' || comparing) return Promise.resolve(null)
+  const id = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finishComparison(null), 5000)
+    comparing = { session: current, id, timer, resolve }
+    post(current, { type: 'compare-quality', requestId: id })
+  })
 }
 
 type CanvasImage = Extract<GameMessage, { type: 'capture' }>['image']

@@ -109,17 +109,20 @@ export class ExperimentRegistry {
    * Makes an experiment of the game at `home` (its editor saved first): a pinned restore point of
    * the game, then its files copied (copy-on-write where the disk can) and checked against it.
    */
-  async create(home: string, name: string, threads: string[]): Promise<StoredExperiment> {
+  async create(home: string, name: string, threads: string[], fromVersion?: string): Promise<StoredExperiment> {
     const id = `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
     const folder = join(this.folderOf(home), id)
     const dir = join(folder, 'game')
     const store = this.checkpoints(home)
-    const point = await store.create('experiment')
+    const point = await store.create('experiment', fromVersion)
     await store.pin(`experiment:${id}`, point.id)
     try {
       const files = await store.files(point.id)
       await mkdir(dir, { recursive: true })
-      await copyAll(home, dir, files, (path) => store.read(point.id, path))
+      // Base the merge on the game today, so choosing changes from an
+      // earlier copy also detects edits made after opening that copy.
+      if (fromVersion) await store.copyVersion(fromVersion, dir)
+      else await copyAll(home, dir, files, (path) => store.read(point.id, path))
       const stored: StoredExperiment = { version: 1, id, name: await this.freeName(home, name), home, dir, base: point.id, createdAt: Date.now(), threads, broughtIn: null }
       await this.save(stored)
       return stored

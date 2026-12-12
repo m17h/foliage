@@ -27,6 +27,7 @@ function harness(peer = new ScriptedCodex(), connections?: AgentConnections) {
   const create = vi.fn(async () => 'before')
   const host = new AgentHost({
     connections, emit: e => events.push(e), invokeEngine: invoke as EngineInvoker, getProjectDir: () => home, checkpoints: { create },
+    readGuideContext: async (project) => project === copy ? { lighting: 'Moon over the experiment' } : undefined,
     experiments: { dirOf: id => id === 'exp' ? copy : null, active: dir => dir === home || dir === copy, note: () => null, prepare },
   })
   hosts.push(host)
@@ -129,6 +130,7 @@ describe('Codex turns through the shared editor host', () => {
     const { host, peer, events, invoke, prepare, create, started, finished } = harness()
     expect((await host.send({ ...request, experiment: 'exp' })).ok).toBe(true)
     await started()
+    expect(JSON.stringify(peer.requests.at(-1)?.params.input)).toContain('Moon over the experiment')
     expect(prepare).toHaveBeenCalledWith(copy)
     expect(create).toHaveBeenCalledWith(copy)
     const local = events[0]!

@@ -40,7 +40,7 @@ export type ExperimentSide = 'base' | 'experiment' | 'mine'
 export interface ExperimentInvokeMap {
   'experiments:list': { args: [home: string]; result: ExperimentInfo[] }
   /** Makes the copy (the editor saved first). */
-  'experiments:create': { args: [request: { home: string; name: string; threads: string[] }]; result: Result<ExperimentInfo> }
+  'experiments:create': { args: [request: { home: string; name: string; threads: string[]; fromVersion?: string }]; result: Result<ExperimentInfo> }
   'experiments:update': { args: [id: string, patch: { name?: string; threads?: string[] }]; result: Result<ExperimentInfo> }
   /** Throws it away: the copy goes to the system trash. */
   'experiments:discard': { args: [id: string]; result: Result<null> }

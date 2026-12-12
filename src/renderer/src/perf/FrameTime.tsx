@@ -4,17 +4,22 @@
  * calls, objects and stutters, from the game's frame profiler
  * (runtime/perf). GPU passes are timed only while this is open.
  */
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { Images, Sparkles } from 'lucide-react'
 import { create } from 'zustand'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
+import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { usePlayStore } from '@/store/play'
 import { setGameProfiling } from '@/play/controller'
-import type { FrameBreakdown } from '@shared/play'
+import { frameAdvice, lowerQuality, performanceDraft } from '@shared/performance-help'
+import { draftAgentRequest } from '@/shell/agent-handoff'
+import type { FrameBreakdown, GameStats } from '@shared/play'
+
+const QualityDialog = lazy(() => import('./QualityDialog'))
 
 /** Open state, so Find can open it too. */
 export const useFrameTime = create<{ open: boolean }>(() => ({ open: false }))
-export const openFrameTime = () => useFrameTime.setState({ open: true })
+export function openFrameTime() { useFrameTime.setState({ open: true }) }
 
 const STAGES: [key: string, label: string][] = [
   ['scripts', 'Game code'],
@@ -44,38 +49,50 @@ const count = (v: number) => (v >= 10_000 ? `${Math.round(v / 1000)}k` : v.toLoc
 
 export function FrameTime({ fps }: { fps: number }) {
   const open = useFrameTime((s) => s.open)
+  const [compare, setCompare] = useState<GameStats | null>(null)
   const playing = usePlayStore((s) => s.status === 'playing' || s.status === 'paused')
   useEffect(() => {
-    setGameProfiling(open)
+    if (!open) return
+    setGameProfiling(true)
+    return () => setGameProfiling(false)
   }, [open])
   useEffect(() => {
     if (!playing) useFrameTime.setState({ open: false })
   }, [playing])
   return (
-    <Popover open={open} onOpenChange={(next) => useFrameTime.setState({ open: next })}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            'hidden shrink-0 rounded-sm px-1 text-xs text-fg-subtle tabular outline-none hover:bg-hover hover:text-fg-muted focus-visible:ring-1 focus-visible:ring-accent-line @min-[460px]:inline',
-            open && 'bg-hover text-fg-muted',
-          )}
-          title="Frame time"
-        >
-          {fps} fps
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72" align="start" onOpenAutoFocus={(e) => e.preventDefault()}>
-        <Breakdown />
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={open} onOpenChange={(next) => useFrameTime.setState({ open: next })}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              'hidden shrink-0 rounded-sm px-1 text-xs text-fg-subtle tabular outline-none hover:bg-hover hover:text-fg-muted focus-visible:ring-1 focus-visible:ring-accent-line @min-[460px]:inline',
+              open && 'bg-hover text-fg-muted',
+            )}
+            title="Frame time"
+            data-testid="frame-time"
+          >
+            {fps} fps
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="max-h-[min(90vh,var(--radix-popover-content-available-height))] w-80 overflow-y-auto" align="start"
+          onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()}>
+          <Breakdown onCompare={setCompare} />
+        </PopoverContent>
+      </Popover>
+      {compare && playing && <Suspense fallback={null}>
+        <QualityDialog stats={compare} close={() => setCompare(null)} />
+      </Suspense>}
+    </>
   )
 }
 
-function Breakdown() {
+function Breakdown({ onCompare }: { onCompare: (stats: GameStats) => void }) {
   const stats = usePlayStore((s) => s.stats)
   const b = stats?.breakdown
   if (!stats || !b) return <p className="text-fg-subtle">Measuring…</p>
+  const advice = frameAdvice(stats)
+  const target = lowerQuality(b.quality)
   const frame = stats.fps > 0 ? 1000 / stats.fps : 0
   const stages = STAGES.map(([key, label]) => ({ key, label, v: b.stages[key] ?? 0 })).filter((s) => s.v >= 0.05).sort((x, y) => y.v - x.v)
   const max = Math.max(0.01, ...stages.map((s) => s.v))
@@ -87,6 +104,22 @@ function Breakdown() {
         <span className="tabular text-fg-muted">
           {ms(frame)} ms <span className="text-fg-subtle">· {Math.round(stats.fps)} fps</span>
         </span>
+      </div>
+      <div className="flex flex-col gap-2 rounded-md border border-line bg-panel p-2.5" data-testid="frame-advice">
+        <div className="flex flex-col gap-1">
+          <span className="font-medium">{advice.title}</span>
+          <p className="text-xs leading-relaxed text-fg-muted">{advice.detail}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {target && <Button size="sm" icon={Images} data-testid="compare-quality" onClick={() => {
+            useFrameTime.setState({ open: false })
+            onCompare(stats)
+          }}>Compare quality</Button>}
+          <Button size="sm" icon={Sparkles} data-testid="frame-ask-ai" onClick={() => {
+            useFrameTime.setState({ open: false })
+            draftAgentRequest(performanceDraft(stats))
+          }}>Ask AI</Button>
+        </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Total label="CPU" value={b.cpuMs} hint="Game code, physics and preparing the picture" strong={!gpuBound} />

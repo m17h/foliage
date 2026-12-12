@@ -22,6 +22,7 @@ import {
   FolderPlus,
   FolderX,
   Import,
+  Palette,
   PersonStanding,
   Brush,
   Info,
@@ -149,6 +150,7 @@ function FileMenu({ editor }: { editor: boolean }) {
           <CommandItem id="file.import" icon={Import} />
           <CommandItem id="file.newPixelArt" icon={Brush} />
           <CommandItem id="file.newCharacter" icon={PersonStanding} />
+          <CommandItem id="file.history" icon={Clock} />
           <CommandItem id="file.reveal" inset label={`Show in ${fileManagerName(platform)}`} />
           <DropdownMenuSeparator />
           <CommandItem id="game.export" icon={Package} />
@@ -252,6 +254,9 @@ function ViewMenu() {
           </DropdownMenuRadioItem>
         ))}
       </DropdownMenuRadioGroup>
+      <DropdownMenuSeparator />
+      <CommandItem id="view.artDirection" icon={Brush} />
+      <CommandItem id="view.palette" icon={Palette} />
       <DropdownMenuSeparator />
       <DropdownMenuLabel>Panels</DropdownMenuLabel>
       {PANEL_ITEMS.map(({ command, shown }) => (

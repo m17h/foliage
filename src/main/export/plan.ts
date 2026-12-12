@@ -14,6 +14,7 @@
  *             settings, art-program files, notes, build folders): left out
  *             unless a scene, another game file or the game's code names them
  */
+import { GUIDE_FILE } from '@shared/art-guide'
 import { posix } from 'node:path'
 import { HERO_MODEL, HERO_MOTION_PACKS } from '@shared/hero3d'
 import { BOARD_SUFFIX, BOARDS_DIR } from '@shared/board'
@@ -64,7 +65,7 @@ export function classifyPath(path: string): PathKind {
   if (parts.some((part) => part.startsWith('.'))) return 'editor'
   if (parts.some((part) => part.toLowerCase() === 'node_modules')) return 'editor'
   if (parts.length > 1 && NEVER_TOP_DIRS.has(top)) return 'editor'
-  if (lower.endsWith('.playcheck.json')) return 'editor'
+  if (lower === GUIDE_FILE || lower.endsWith('.playcheck.json')) return 'editor'
   if (lower.endsWith(BOARD_SUFFIX) || JUNK_NAMES.has(name) || (parts.length === 1 && NEVER_ROOT_NAMES.has(name))) return 'editor'
   if (CODE_EXTENSIONS.some((ext) => lower.endsWith(ext))) return 'code'
   if (!isServablePath(path)) return 'unsafe-name'
@@ -105,7 +106,7 @@ export function planExport(files: readonly ProjectFile[], corpus: string, option
 /** Files whose text can name other files: read into the corpus. */
 export function isCorpusFile(path: string): boolean {
   const lower = path.toLowerCase()
-  if (lower.endsWith('.playcheck.json')) return false
+  if (lower === GUIDE_FILE || lower.endsWith('.playcheck.json')) return false
   return lower.endsWith('.json') || lower.endsWith('.gltf') || CODE_EXTENSIONS.some((ext) => ext !== '.map' && ext !== '.py' && lower.endsWith(ext))
 }
 

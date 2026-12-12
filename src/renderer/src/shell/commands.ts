@@ -7,6 +7,7 @@
  * Ctrl on Windows/Linux and Cmd on macOS. The first entry of `keys` is the
  * one shown in menus and tooltips; the others are extra bindings.
  */
+import { openDirectionDialog } from '@/palette/direction'
 import { openPaletteDialog } from '@/palette/store'
 import { effectsPreview } from '@/effects/preview'
 import { filtersView } from '@/filters/view'
@@ -305,6 +306,12 @@ export const COMMANDS = {
     category: 'File',
     editor: true,
     run: () => openNewCharacterDialog(),
+  },
+  'file.history': {
+    label: 'Project history…',
+    category: 'File',
+    editor: true,
+    run: () => shellStore.setState({ historyOpen: true }),
   },
   'file.reveal': {
     label: 'Show project folder',
@@ -630,6 +637,12 @@ export const COMMANDS = {
     },
   },
   /** The game palette: colors of the built-in tiles and 2D kit things in every scene (palette/PaletteDialog.tsx). */
+  'view.artDirection': {
+    label: 'Art direction',
+    category: 'View',
+    editor: true,
+    run: openDirectionDialog,
+  },
   'view.palette': {
     label: 'Game palette',
     category: 'View',

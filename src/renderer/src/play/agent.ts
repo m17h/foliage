@@ -11,6 +11,7 @@ import type {
   GamePlayReport,
   GameStateReport,
 } from '@shared/engine-rpc'
+import { frameAdvice } from '@shared/performance-help'
 import { PICK_MAX, type ConsoleEntry, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
 import type { Transform, Vec3 } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
@@ -18,7 +19,7 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, tryGameTransition } from './controller'
+import { behaviorsSettled, captureGameCanvas, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, tryGameTransition } from './controller'
 import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
@@ -153,8 +154,15 @@ export function stopGame() {
   return { status: playStore.getState().status, wasRunning }
 }
 
-export function gameState(params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean }): Promise<GameStateReport> {
-  return stateReport(params)
+export async function gameState(params: EngineRpcParams<'game.state'>): Promise<GameStateReport> {
+  const token = playRunToken()
+  const report = await stateReport(params)
+  if (report.stats?.breakdown && report.status === 'playing') report.performance = frameAdvice(report.stats)
+  if (params.compareQuality) {
+    if (token !== playRunToken()) throw new Error('Play restarted. Compare the new run instead.')
+    report.qualityComparison = await compareGameQuality()
+  }
+  return report
 }
 
 /** A recorded chord can change while some keys remain down. Only check

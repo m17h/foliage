@@ -10,6 +10,8 @@ export interface AgentHostDependencies {
   emit: (event: AgentEvent) => void
   invokeEngine: <M extends EngineRpcMethod>(method: M, params: EngineRpcParams<M>, options?: EngineCallIdentity) => Promise<EngineRpcResult<M>>
   getProjectDir: () => string | null
+  /** Read design references from the conversation's project, including experiment copies. */
+  readGuideContext?(project: string): Promise<import('./art-guide').GuideContext | undefined>
   codexClient?(project: string, threadId: string): Promise<{ peer: import('./codex-rpc').CodexPeer; cwd: string }>
   /**
    * Experiments (main/experiments): the folder of a conversation that works in one (null: unknown

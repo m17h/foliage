@@ -3,6 +3,8 @@
  * tools) against the live editor. Scene edits go through the scene store, so
  * they render immediately, autosave, and land in the user's undo history.
  */
+import { GuidePatchSchema } from '@shared/art-guide'
+import { applyDirection } from '@/palette/direction'
 import { applyPaletteInput } from '@/palette/store'
 import { PaletteInputSchema } from '@shared/kit2d/palette'
 import {
@@ -298,7 +300,11 @@ const handlers: Handlers = {
   async 'scene.setEnvironment'({ environment: patch }) {
     const base = requireDoc()
     // The game palette is the project's (art/palette.json), not the scene's: written on its own.
-    const { palette, ...environment0 } = patch
+    const { palette, artDirection, ...environment0 } = patch
+    if (artDirection !== undefined) {
+      if (palette !== undefined || Object.keys(environment0).length) throw new Error('Change artDirection separately from palette and scene settings.')
+      return { environment: base.environment, timeOfDay: sceneTimeOfDay(base), artDirection: await applyDirection(artDirection) }
+    }
     let environment: typeof environment0 = environment0
     const paletteLine = palette !== undefined ? await applyPaletteInput(palette) : undefined
     const withPalette = <T extends object>(r: T) => (paletteLine ? { ...r, palette: paletteLine } : r)
@@ -492,6 +498,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         weather: z.record(z.string(), z.unknown()).nullable().optional(),
         sound: z.record(z.string(), z.unknown()).nullable().optional(),
         palette: PaletteInputSchema.optional(),
+        artDirection: GuidePatchSchema.optional(),
       }) }),
       'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
       'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),
@@ -505,6 +512,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.runCheck': z.strictObject({ path: z.string().max(260).regex(/^tests\/(?!\.)[^\\/:\x00-\x1f]+\.playcheck\.json$/) }),
       'game.stop': z.strictObject({}),
       'game.state': z.strictObject({
+        compareQuality: z.boolean().optional(),
         consoleLimit: z.number().int().min(0).max(200).optional(),
         sinceConsoleId: z.number().int().min(0).optional(),
         entities: z.boolean().optional(),

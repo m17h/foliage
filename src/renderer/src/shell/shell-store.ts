@@ -32,6 +32,7 @@ interface ShellState {
   /** Opening a demo the user already has a copy of: asks whether to open that copy or start a fresh one. */
   demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
+  historyOpen: boolean
   playChecksOpen: boolean
   aboutOpen: boolean
   /** The command palette (Mod+K): search every command, thing to add and screen. */
@@ -58,6 +59,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   newProjectOpen: false,
   demoPrompt: null,
   shortcutsOpen: false,
+  historyOpen: false,
   playChecksOpen: false,
   aboutOpen: false,
   paletteOpen: false,

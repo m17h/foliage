@@ -262,7 +262,7 @@ export class GameRenderer {
   }
 
   /** Draws the scene. `prepare` runs once world matrices are up to date (billboards turn to the camera there). */
-  render(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void): void {
+  render(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void, frozenAt?: number): void {
     if (this.contextLost) return
     const renderer = this.renderer
     const profile = frameProfile
@@ -283,14 +283,14 @@ export class GameRenderer {
     this.fitShadows(camera)
     const now = performance.now()
     profile.add(STAGE.shadowFit, now - t)
-    if (this.lastRender) {
+    if (frozenAt === undefined && this.lastRender) {
       const seconds = Math.min(0.1, (now - this.lastRender) / 1000)
       this.look.advance(seconds)
       advanceMaterialTime(seconds)
     }
     this.lastRender = now
     const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
-    this.look.beginFrame(camera, sun, this.casterRadius, now)
+    this.look.beginFrame(camera, sun, this.casterRadius, frozenAt ?? now)
     t = performance.now()
     profile.add(STAGE.look, t - now)
     this.crowd.begin(camera, this.scan)

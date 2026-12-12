@@ -102,7 +102,7 @@ export async function refreshExperiments(): Promise<void> {
 }
 
 /** Makes an experiment of the game for these conversations (the editor saves first). */
-export async function makeExperiment(name: string, threads: string[]): Promise<ExperimentInfo | null> {
+export async function makeExperiment(name: string, threads: string[], fromVersion?: string): Promise<ExperimentInfo | null> {
   const home = useExperiments.getState().home
   if (!home) return null
   if (!samePath(shownDir(), home)) {
@@ -116,7 +116,7 @@ export async function makeExperiment(name: string, threads: string[]): Promise<E
   }
   useExperiments.setState({ making: name })
   try {
-    const made = await bridge.invoke('experiments:create', { home, name, threads })
+    const made = await bridge.invoke('experiments:create', { home, name, threads, ...(fromVersion && { fromVersion }) })
     if (!made.ok) {
       toast.error('Could not make a copy of your game', { description: made.error })
       return null

@@ -10,6 +10,7 @@
  *   age-game://game/game.js                             bundle: engine runtime + project code
  *   age-game://game/project/<relative path>             files of the open project (read only)
  */
+import type { QualityComparison } from './performance-help'
 import type { BehaviorInfo } from './behavior'
 import type { ControlsDoc } from './controls'
 import type { TraceEntry } from './event-trace'
@@ -383,6 +384,7 @@ export type GameMessage =
   | { type: 'stats'; stats: GameStats }
   | { type: 'snapshot'; requestId: number; snapshot: GameSnapshot }
   | { type: 'pointer-lock'; locked: boolean }
+  | { type: 'quality-comparison'; requestId: number; result: QualityComparison | null }
   /** Answer to `capture`: the game's canvas (no HTML over it), or null when it could not be read. */
   | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
   /** Answer to `placement`: the placement lint's lines (empty when everything stands where it should). */
@@ -472,6 +474,8 @@ export type HostMessage =
   | { type: 'files-changed'; paths: string[] }
   /** Time GPU passes too (the frame breakdown is open); costs a little, so only while someone looks. */
   | { type: 'profile'; gpu: boolean }
+  /** Draw this view at current and lower quality, then restore it before the next tick. */
+  | { type: 'compare-quality'; requestId: number }
   /** The editor's sound: muted (the speaker in the status bar) and its volume, on top of the game's own volumes. */
   | { type: 'set-audio'; muted: boolean; volume?: number }
   /**

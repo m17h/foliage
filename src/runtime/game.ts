@@ -80,6 +80,8 @@ import { navigationApi } from './nav'
 import { NavOverlay } from './nav/overlay'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
 import type { FrameBreakdown } from '@shared/play'
+import type { QualityComparison } from '@shared/performance-help'
+import { measureQuality } from './perf/quality-comparison'
 import { placementReport } from './placement'
 import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
@@ -670,16 +672,18 @@ export class GameRuntime implements Game {
   }
   /** The scene's terrain (the first one), or null. */
   /** Effects and weather step by the game time that passed and get ready for `camera` (world matrices are current here). */
-  private prepareEffects(camera: PerspectiveCamera | OrthographicCamera): void {
+  private prepareEffects(camera: PerspectiveCamera | OrthographicCamera, still = false): void {
     // The environment may change from anywhere (scene load, sliders, the editor): weather and wind follow it.
     if (this.environment && this.environment !== this.effectsEnvironment) {
       this.effectsEnvironment = this.environment
       this.effectsHost.setEnvironment(this.environment, this.sceneMode)
     }
-    const dt = this.world.stepEffects()
-    this.effects.update(dt)
-    // 2D water: waves step with game time; things moving through it make them.
-    this.water.update(dt)
+    if (!still) {
+      const dt = this.world.stepEffects()
+      this.effects.update(dt)
+      // 2D water: waves step with game time; things moving through it make them.
+      this.water.update(dt)
+    }
     if (this.view.look) this.view.look.water.time = this.water.time
     const component = this.activeComponent
     const pixel = this.sceneMode === '2d' && !!component && component.projection === 'orthographic' && component.pixelPerfect ? component.pixelsPerUnit : 0
@@ -1156,6 +1160,9 @@ export class GameRuntime implements Game {
       case 'input':
         if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
         break
+      case 'compare-quality':
+        this.host.post({ type: 'quality-comparison', requestId: message.requestId, result: this.compareQuality() })
+        break
       case 'profile':
         frameProfile.gpu = message.gpu === true
         break
@@ -1500,9 +1507,59 @@ ${error}`)
     this.world.prepareTilemaps(camera, this.clock.elapsed)
     setSurfaceQuality(this.view.look.quality)
     this.surfaces.prepare()
-    this.prepareEffects(camera)
+    this.prepareEffects(camera, this.comparing)
     // Sound is placed with the final camera of this frame.
-    this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
+    if (!this.comparing) this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
+  }
+
+  private comparing = false
+
+  /** The game thread cannot advance between the two pictures. Never run game
+   * code, transition callbacks, edit overlays or audio updates for redraws. */
+  private compareQuality(): QualityComparison | null {
+    if (!this.options.editor || !this.running || this.loading || this.frozen || this.comparing) return null
+    const { renderer, look } = this.view
+    const camera = this.editCamera ?? this.active
+    const started = performance.now()
+    this.comparing = true
+    try {
+      const gl = renderer.getContext()
+      const pixel = new Uint8Array(4)
+      const projection = camera.projectionMatrix.clone()
+      const world = camera.matrixWorld.clone()
+      return frameProfile.outsideFrames(() => measureQuality({
+        scene: this.scenePath,
+        quality: look.quality,
+        override: look.explicitQuality,
+        setQuality: (value) => {
+          look.setQuality(value)
+          this.view.applyQuality()
+        },
+        now: () => performance.now(),
+        draw: () => {
+          try {
+            this.view.render(camera, this.prepareRender, started)
+          } finally {
+            this.artMotion.restore()
+          }
+        },
+        finish: () => {
+          if (gl.isContextLost() || renderer.getRenderTarget() || !camera.projectionMatrix.equals(projection) || !camera.matrixWorld.equals(world)) {
+            throw new Error('This view changed during the comparison.')
+          }
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+          return [gl.drawingBufferWidth, gl.drawingBufferHeight]
+        },
+        picture: () => this.captureCanvas(640, false)?.base64 ?? null,
+      }))
+    } catch {
+      return null
+    } finally {
+      this.comparing = false
+      this.statsStart += performance.now() - started
+      this.clock.resetFrameTime()
+      this.needsRender = true
+    }
   }
 
   private render(): void {
@@ -1542,9 +1599,9 @@ ${error}`)
   }
 
   /** Renders a frame and reads the canvas in the same task (the drawing buffer is intact until it is shown), scaled to maxSize, as JPEG. */
-  private captureCanvas(maxSize: number): { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null {
+  private captureCanvas(maxSize: number, redraw = true): { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null {
     try {
-      if (this.running && !this.loading) this.render()
+      if (redraw && this.running && !this.loading) this.render()
       const source = this.view.canvas
       if (!source.width || !source.height) return null
       const scale = Math.min(1, Math.max(16, Math.min(4096, Math.floor(maxSize) || 1280)) / Math.max(source.width, source.height))

@@ -19,6 +19,7 @@ import { pixelDocParts, untaggedLayers } from '@shared/pixel/parts'
 import { encodePng } from '@shared/pixel/png'
 import type { Rect, Raster } from '@shared/pixel/raster'
 import { renderPreview } from '@shared/pixel/render'
+import { defaultPixelStyle } from '@shared/art-guide'
 import { BUILTIN_STYLES, builtinStyle, styleNotes } from '@shared/pixel/styles'
 import { autotileSet, checkTileSeams, isoGroundTile, makeTexture, makeTextureVariants, paintTileMap, textureBanding, textureField, tilesetJson, TEXTURE_BANDING_LIMIT } from '@shared/pixel/tiles'
 import type { PixelCraftRpcMethods, PixelToolResult } from '@shared/pixel/rpc'
@@ -32,6 +33,7 @@ type Handlers = { [M in keyof PixelCraftRpcMethods]: (params: PixelCraftRpcMetho
 
 /** Palette for a new document: a style's, a built-in or another document's (default meadow). */
 async function newPalette(palette: string | undefined, style: string | undefined) {
+  if (!style && !palette) style = await defaultPixelStyle(pixelIo().read)
   const st = style ? builtinStyle(style) : undefined
   if (style && !st) throw new Error(`Unknown style "${style}". Built-in styles: ${BUILTIN_STYLES.map((s) => s.name).join(', ')}.`)
   const pal = await paletteFromParam(palette ?? st?.palette)
@@ -46,7 +48,7 @@ function modelOf(doc: PixelDoc) {
 async function makeDoc(path: string, width: number, height: number, palette: string | undefined, style: string | undefined, layers: string[], frames = 1): Promise<{ path: string; doc: PixelDoc }> {
   const p = docPath(path)
   const { pal, ramps, style: st } = await newPalette(palette, style)
-  const doc = createPixelDoc({ width, height, palette: pal.colors, ramps, layers, frames, base: pixelDocBaseName(p), normalMap: false })
+  const doc = createPixelDoc({ width, height, palette: pal.colors, ramps, layers, frames, base: pixelDocBaseName(p), normalMap: false, pixelsPerUnit: st?.pixelsPerUnit })
   if (st) {
     doc.light = [st.light[0], st.light[1]]
     doc.notes = styleNotes(st)

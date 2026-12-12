@@ -94,6 +94,22 @@ describe('Claude provider lifecycle (no Electron or live model requests)', () =>
     await h.provider.shutdown()
   })
 
+  it('refreshes saved art direction on each reply without changing the user message', async () => {
+    const readGuideContext = vi.fn().mockResolvedValueOnce({ lighting: 'Rose sunset' }).mockResolvedValueOnce({ lighting: 'Grey dawn' })
+    const provider = new AgentHost({ emit: () => {}, invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, readGuideContext })
+    try {
+      const q = setQuery()
+      await provider.send(request)
+      await tick()
+      await provider.send(request)
+      await tick()
+      expect(readGuideContext).toHaveBeenCalledWith(cwd)
+      expect(q.prompts[0]?.message.content).toContain('Rose sunset')
+      expect(q.prompts[1]?.message.content).toContain('Grey dawn')
+      expect(q.prompts[1]?.message.content).not.toContain('Rose sunset')
+      expect(q.prompts[1]?.message.content).toContain(request.text)
+    } finally { await provider.shutdown() }
+  })
   it('passes the open screens’ context to the agent, including the character editor’s', async () => {
     const h = harness()
     const q = setQuery()

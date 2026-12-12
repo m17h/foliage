@@ -168,6 +168,23 @@ export class FrameProfiler {
     return this.ext
   }
 
+  /** A short batch of diagnostic redraws between frames. Keep their timings,
+   * draw calls and the wait for readback out of the next gameplay summary. */
+  outsideFrames<T>(run: () => T): T {
+    const stages = this.acc.slice(), calls = this.calls, triangles = this.triangles
+    const timing = this.timing
+    this.timing = false
+    try {
+      return run()
+    } finally {
+      this.acc.set(stages)
+      this.calls = calls
+      this.triangles = triangles
+      this.timing = timing
+      this.lastFrameStart = 0
+    }
+  }
+
   /** A frame begins (`now` from performance.now()). */
   beginFrame(now: number): void {
     this.started = now

@@ -6,6 +6,7 @@ import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
+import { readGuideContext } from './art-guide'
 import { AgentHost } from './host'
 import { CodexToolCheck } from './codex-check'
 import { CodexLogin, profileClient } from './codex-profile'
@@ -38,7 +39,7 @@ function conversationsOf(projectDir: string): ConversationStore {
 /** A project folder's restore points (the game's, or an experiment copy's). */
 export const checkpointStore = (projectDir: string) => checkpoints().for(projectDir)
 // Conversations belong to the open game, also while one of its experiments is in view (main/experiments).
-const agents = new AgentHost({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
+const agents = new AgentHost({ readGuideContext, emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
   experiments: agentExperiments,
   async codexClient(project, threadId) {
     const file = await findCodex()
@@ -193,6 +194,19 @@ export function registerAgentIpc(): void {
     if (!project) return { ok: false, error: 'Open a project first.' }
     await replyLedger.load(project, replyId)
     return { ok: true, value: replyLedger.actions(replyId) }
+  })
+  handle('agent:history', async (home, save) => {
+    const current = currentHome()
+    if (!current || current !== home || getCurrentProject()?.path !== current) return { ok: false, error: 'Return to your game to see its history.' }
+    if (save && agents.busy(current)) return { ok: false, error: 'Wait for active replies to finish first.' }
+    return withCheckpoints(current, async (store) => {
+      if (save === true) await store.create('manual')
+      return store.history()
+    })
+  })
+  handle('agent:historyPicture', (project, id, hash, picture) => {
+    if (!project || project !== getCurrentProject()?.path || typeof id !== 'string' || !/^[a-z0-9]+-[a-f0-9]{8}$/.test(id)) return false
+    return checkpoints().for(project).picture(id, hash, picture)
   })
   handle('agent:reviewReply', async (request) => {
     if (!isRestoreRequest(request) || !request.reply || !request.to || request.redo) return { ok: false, error: 'This reply has no completed comparison.' }

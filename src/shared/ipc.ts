@@ -157,6 +157,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   /** Forgets a thread and stops anything it is running. */
   'agent:disposeThread': { args: [threadId: string]; result: void }
   /** Saves the project as it is now (after a reply, once the editor has written its edits). `changed`: files that differ from checkpoint `since`. */
+  'agent:history': { args: [home: string, save: boolean]; result: Result<import('./project-history').ProjectHistory> }
+  'agent:historyPicture': { args: [project: string, id: string, hash: string, picture: import('./project-history').HistoryPicture]; result: boolean }
   'agent:saveCheckpoint': { args: [since: string | null, report?: AgentReplyReport | null]; result: Result<{ id: string; changed: number }> }
   /** What restoring a checkpoint would change ("Undo Claude's changes"), without changing anything. */
   'agent:reviewReply': { args: [request: AgentRestoreRequest]; result: Result<ReplyReview> }
@@ -342,6 +344,8 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:interrupt',
   'agent:respondPermission',
   'agent:disposeThread',
+  'agent:history',
+  'agent:historyPicture',
   'agent:saveCheckpoint',
   'agent:reviewReply',
   'agent:planRestore',

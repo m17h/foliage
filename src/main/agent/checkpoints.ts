@@ -34,6 +34,8 @@ import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir,
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
+import type { CheckpointReason, HistoryPicture, ProjectHistory } from '../../shared/project-history'
+import { imageSize } from '../connections/files/image'
 import { buildReplyReview } from './reply-review'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
 import type { AgentRestoreConflict, AgentRestorePlan, AgentRestoreRequest } from '../../shared/agent'
@@ -66,7 +68,7 @@ const windowsLike = process.platform === 'win32' || process.platform === 'darwin
 const lower = (name: string) => (windowsLike ? name.toLowerCase() : name)
 const posix = (path: string) => path.split(sep).join('/')
 
-export type CheckpointReason = 'before-reply' | 'after-reply' | 'before-undo' | 'experiment'
+export type { CheckpointReason } from '../../shared/project-history'
 
 export interface FileEntry {
   size: number
@@ -80,6 +82,7 @@ interface Manifest {
   id: string
   createdAt: number
   reason: CheckpointReason
+  picture?: HistoryPicture
   /** False when the project had more files than a checkpoint lists: it can't be restored from. */
   complete: boolean
   files: Record<string, FileEntry>
@@ -480,8 +483,61 @@ export class CheckpointStore {
   }
 
   /** Saves the project's files as they are now. */
-  create(reason: CheckpointReason): Promise<CheckpointInfo> {
-    return this.serial(() => this.createLocked(reason))
+  create(reason: CheckpointReason, protect?: string): Promise<CheckpointInfo> {
+    return this.serial(() => this.createLocked(reason, protect ? new Set([protect]) : new Set()))
+  }
+
+  /** Attach only an editor view of the exact scene version in this checkpoint. */
+  picture(id: string, hash: string, picture: HistoryPicture): Promise<boolean> {
+    return this.serial(async () => {
+      await this.load()
+      const m = this.manifests!.get(id)
+      if (!m?.complete || m.picture || !picture || typeof picture.scene !== 'string' ||
+        typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash) || m.files[picture.scene]?.hash !== hash ||
+        typeof picture.image !== 'string' || picture.image.length > 280_000 ||
+        !/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(picture.image)) return false
+      const size = imageSize(Buffer.from(picture.image.split(',')[1]!, 'base64'))
+      if (!size || size.width > 224 || size.height > 224) return false
+      await this.saveManifest({ ...m, picture: { scene: picture.scene, image: picture.image } })
+      return true
+    })
+  }
+
+  history(): Promise<ProjectHistory> {
+    return this.serial(async () => {
+      await this.load()
+      const bytes = [...this.objects!.values()].reduce((sum, size) => sum + size, 0)
+      const points = this.sorted().map((m, i, all) => {
+        const previous = all[i - 1]
+        const paths = previous ? changedPaths(previous.files, m.files) : null
+        const entries = Object.values(m.files)
+        return {
+          id: m.id, reason: m.reason, createdAt: m.createdAt, count: entries.length,
+          changed: paths?.length ?? null, sample: paths?.slice(0, 12) ?? [],
+          unavailable: m.complete ? entries.filter(e => !e.hash || !this.objects!.has(e.hash)).length : entries.length || 1,
+          ...(m.picture && { picture: m.picture }),
+        }
+      }).reverse()
+      return { points, bytes, maxBytes: this.maxBytes, maxPoints: this.maxCheckpoints }
+    })
+  }
+
+  /** Populate only a fresh experiment. Never silently substitute today's file
+   * for a missing, oversized or damaged historical version. */
+  copyVersion(id: string, dir: string): Promise<void> {
+    return this.serial(async () => {
+      await this.load()
+      const files = this.manifestOf(id).files
+      for (const [path, entry] of Object.entries(files)) {
+        const target = resolve(dir, path)
+        if (!target.startsWith(resolve(dir) + sep) || path.includes('\\') || path.includes(':') ||
+          path.split('/').some(p => !p || p === '.' || p === '..')) throw new CheckpointError('Invalid path in the saved project.')
+        const bytes = await this.readKept(entry)
+        if (!bytes) throw new CheckpointError('A saved copy of ' + path + ' is unavailable. Your game is unchanged.')
+        await mkdir(dirname(target), { recursive: true })
+        await writeFile(target, bytes, { flag: 'wx' })
+      }
+    })
   }
 
   /** Keeps a checkpoint until `unpin` (by `holder`; one per holder): an experiment's start. */
@@ -550,7 +606,13 @@ export class CheckpointStore {
       const before = this.manifestOf(from).files
       const after = this.manifestOf(to).files
       const changes = scope(changedPaths(before, after), (path) => Object.hasOwn(before, path))
-      return buildReplyReview(before, after, changes, (path) => this.safeTarget(path), (entry) => this.readKept(entry))
+      const result = await buildReplyReview(before, after, changes, (path) => this.safeTarget(path), (entry) => this.readKept(entry))
+      for (const file of result.files) {
+        const old = this.manifestOf(from).picture
+        const next = this.manifestOf(to).picture
+        if (old?.scene === file.path && next?.scene === file.path) file.views = { before: old.image, after: next.image }
+      }
+      return result
     })
   }
 

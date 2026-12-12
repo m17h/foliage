@@ -10,6 +10,8 @@ import { BUILTIN_PALETTES, builtinPalette } from '@shared/pixel/palettes'
 import { TEXTURE_KINDS, type TextureKind } from '@shared/pixel/tiles'
 import { EFFECT_KINDS, type EffectKind } from '@shared/pixel/fx'
 import { pixelCraftHandlers } from '@/engine-rpc/pixel-craft-handlers'
+import { defaultPixelStyle } from '@shared/art-guide'
+import { readProjectText } from '@/lib/project-files'
 import { BUILTIN_STYLES } from '@shared/pixel/styles'
 import { Button, Dialog, DialogContent, Field, Input, NumberField, SegmentedControl, Select, toast } from '@/components/ui'
 import { pixelHandlers } from '@/engine-rpc/pixel-handlers'
@@ -75,6 +77,8 @@ export function NewPixelArtDialog() {
   const [kind, setKind] = useState<Kind>('character')
   const [size, setSize] = useState<[number, number]>([24, 32])
   const [style, setStyle] = useState('bright-platformer')
+  const [suggestion, setSuggestion] = useState<string | undefined>()
+  const [loading, setLoading] = useState(false)
   const [view, setView] = useState<View>('side')
   const [busy, setBusy] = useState(false)
   const [start, setStart] = useState<Start>('blank')
@@ -82,12 +86,20 @@ export function NewPixelArtDialog() {
   const [effect, setEffect] = useState<EffectKind>('slash')
 
   useEffect(() => {
-    if (folder !== null) {
-      setName('')
-      setBusy(false)
-      setStart('blank')
-    }
-  }, [folder])
+    if (folder === null) return
+    let active = true
+    setName('')
+    setBusy(false)
+    setStart('blank')
+    setLoading(true)
+    void defaultPixelStyle(readProjectText).then((saved) => {
+      if (!active) return
+      setSuggestion(saved)
+      setStyle(saved ?? 'bright-platformer')
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [folder, project?.path])
 
   const styleDef = BUILTIN_STYLES.find((s) => s.name === style)
   // A style suggests sizes and a view.
@@ -113,7 +125,7 @@ export function NewPixelArtDialog() {
   const exists = pixelStore.getState().paths.includes(path)
 
   const create = async () => {
-    if (!slug || exists) return
+    if (!slug || exists || loading) return
     setBusy(true)
     try {
       const isPalette = style.startsWith('palette:')
@@ -160,7 +172,7 @@ export function NewPixelArtDialog() {
             <Button variant="ghost" size="sm" onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" size="sm" loading={busy} disabled={!slug || exists} onClick={() => void create()}>
+            <Button variant="primary" size="sm" loading={busy} disabled={!slug || exists || loading} onClick={() => void create()}>
               Create and open
             </Button>
           </>
@@ -210,7 +222,12 @@ export function NewPixelArtDialog() {
             </div>
           </Field>
           <Field label="Look" hint={styleDef ? styleDef.rules[0] : 'Only the colors; no drawing rules.'}>
-            <Select value={style} onValueChange={setStyle} options={options} aria-label="Style or palette" />
+            <div className="flex flex-col gap-1.5">
+              <Select value={style} disabled={loading} onValueChange={setStyle} options={options} aria-label="Style or palette" />
+              {suggestion && <span data-testid="direction-suggestion" className="text-xs text-fg-muted">
+                {suggestion === style ? 'From Art direction' : 'Override for this picture only'}
+              </span>}
+            </div>
           </Field>
           <Field label="Seen from">
             <SegmentedControl<View>

@@ -238,6 +238,11 @@ export class WorldLook {
     return this.qualityOverride ?? this.qualityName
   }
 
+  /** Preserve game code's override, including an explicit choice equal to the scene default. */
+  get explicitQuality(): Quality | null {
+    return this.qualityOverride
+  }
+
   get qualitySettings(): QualitySettings {
     return QUALITY[this.quality]
   }

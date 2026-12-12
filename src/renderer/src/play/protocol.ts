@@ -4,6 +4,7 @@
  * `@shared/play`, strings are capped and arrays bounded before use.
  */
 import { z } from 'zod'
+import { lowerQuality } from '@shared/performance-help'
 import { BehaviorInfoSchema, type BehaviorInfo } from '@shared/behavior'
 import { TRACE_BATCH } from '@shared/event-trace'
 import { MAX_LIVE_ID } from '@shared/live-numbers/format'
@@ -194,6 +195,15 @@ const TraceEntrySchema = z.object({
   index: z.number().int().nonnegative().optional(),
 })
 
+const QualitySampleSchema = z.object({
+  quality: z.enum(['low', 'medium', 'high']),
+  pixels: z.tuple([z.number().int().positive().max(32768), z.number().int().positive().max(32768)]),
+  ms: finite.min(0).max(10_000),
+  min: finite.min(0).max(10_000),
+  max: finite.min(0).max(10_000),
+  image: z.string().min(1).max(1_200_000).regex(/^[A-Za-z0-9+/=]+$/),
+}).refine((s) => s.min <= s.ms && s.ms <= s.max)
+
 const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), mode: z.enum(['play', 'inspect']), behaviors: z.array(z.unknown()).max(MAX_BEHAVIORS) }),
   z.object({ type: z.literal('need-atlas'), key: z.string().min(1).max(64) }),
@@ -207,6 +217,16 @@ const MessageSchema = z.discriminatedUnion('type', [
     fatal: z.boolean().optional(),
   }),
   z.object({ type: z.literal('stats'), stats: StatsSchema }),
+  z.object({
+    type: z.literal('quality-comparison'),
+    requestId: z.number().int().nonnegative(),
+    result: z.object({
+      scene: z.string().min(1).max(500),
+      overridden: z.boolean(),
+      before: QualitySampleSchema,
+      after: QualitySampleSchema,
+    }).refine((pair) => lowerQuality(pair.before.quality) === pair.after.quality).nullable(),
+  }),
   z.object({ type: z.literal('snapshot'), requestId: z.number().int().nonnegative(), snapshot: SnapshotSchema }),
   z.object({ type: z.literal('pointer-lock'), locked: z.boolean() }),
   z.object({

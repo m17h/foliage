@@ -18,6 +18,7 @@ import { applyPixelOps, compactFrames, resolveFrames, resolveLayer, setCels, typ
 import { PixelOpSchema, PreviewParamsSchema, FrameSelSchema } from '@shared/pixel/ops-schema'
 import { buildPaletteModel } from '@shared/pixel/palette-model'
 import { BUILTIN_PALETTES, builtinPalette } from '@shared/pixel/palettes'
+import { checkPixelStyle, defaultPixelStyle } from '@shared/art-guide'
 import { BUILTIN_STYLES, PIXEL_STYLE_SUFFIX, builtinStyle, parsePixelStyle, styleNotes, type PixelStyle } from '@shared/pixel/styles'
 import { encodePng, type RgbaImage } from '@shared/pixel/png'
 import { extractPalette, imageToPixelArt, snapToPalette } from '@shared/pixel/quantize'
@@ -289,6 +290,10 @@ export const pixelHandlers: Handlers = {
       return { text: `${path} exists already; opened it.\n${describeDoc(doc, path)}` }
     }
     let style: PixelStyle | null = null
+    if (!params.style && !params.palette && !params.ramps) {
+      const name = await defaultPixelStyle(pixelIo().read)
+      if (name) style = builtinStyle(name) ?? null
+    }
     if (params.style) {
       if (params.style.toLowerCase().endsWith(PIXEL_STYLE_SUFFIX)) {
         const text = await pixelIo().read(normalizePath(params.style))
@@ -330,6 +335,11 @@ ${params.notes}` : params.notes
     const { path, doc } = await openDoc(params.doc)
     const f = pixelFile(path)
     let text = describeDoc(doc, path, { checks: params.checks, scripts: params.scripts })
+    const style = params.checks === false ? undefined : await defaultPixelStyle(pixelIo().read)
+    if (style) {
+      const checks = checkPixelStyle(doc, { style })
+      text += '\nArt direction (' + style + '): ' + checks.map((r) => r.label + (r.match ? ' matches' : ' differs · ' + r.detail)).join(', ')
+    }
     if (f?.warnings.length) text += `\nRepaired when read: ${f.warnings.join(' ')}`
     if (f?.conflicts.length) text += `\nLast merge with the file kept the editor's version of: ${f.conflicts.join(', ')}`
     if (params.grid) {

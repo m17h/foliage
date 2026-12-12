@@ -4,6 +4,7 @@
  * "<name>.png").
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GUIDE_FILE, serializeGuide } from '@shared/art-guide'
 import { decodePng, encodePng } from '@shared/pixel/png'
 import { runPaintScriptLocally } from '@shared/pixel/script-local'
 import { connectPixel, file, flushPixelSaves, type PixelIo } from '@/store/pixel'
@@ -52,6 +53,37 @@ function picture(): Uint8Array {
 }
 
 afterEach(() => files.clear())
+
+describe('project pixel defaults', () => {
+  it('uses the game style for new art and generators, leaving overrides, imported colors and existing pictures intact', async () => {
+    const { pixelCraftHandlers } = await import('./pixel-craft-handlers')
+    const conn = connectPixel(io())
+    try {
+      const create = pixelHandlers['pixel.create']
+      files.set(GUIDE_FILE, serializeGuide({ style: 'handheld' }))
+      await create({ path: 'art/moss', width: 16, height: 16 })
+      await pixelCraftHandlers['pixel.generate']({ kind: 'texture', texture: 'grass', path: 'art/grass', size: 8, variants: 1 })
+      for (const name of ['art/moss.pixel.json', 'art/grass.pixel.json']) {
+        expect(file(name)?.doc?.palette).toHaveLength(4)
+        expect(file(name)?.doc?.export.pixelsPerUnit).toBe(8)
+      }
+      const hand = await pixelHandlers['pixel.inspect']({ doc: 'art/moss' })
+      expect(hand.text).toContain('Scale matches')
+      await create({ path: 'art/plain', width: 16, height: 16, palette: 'meadow' })
+      expect(file('art/plain.pixel.json')?.doc?.export.pixelsPerUnit).toBe(16)
+      await create({ path: 'art/neon', width: 16, height: 16, style: 'modern-indie' })
+      expect(file('art/neon.pixel.json')?.doc?.notes).toContain('modern-indie')
+      files.set('art/coin.png', picture())
+      await pixelHandlers['pixel.import']({ source: 'art/coin.png', path: 'art/import.pixel.json' })
+      expect(file('art/import.pixel.json')?.doc?.palette).toHaveLength(2)
+      files.set(GUIDE_FILE, serializeGuide({ style: 'modern-indie' }))
+      await create({ path: 'art/moss', width: 32, height: 32 })
+      expect(file('art/moss.pixel.json')?.doc?.palette).toHaveLength(4)
+      expect((await pixelHandlers['pixel.inspect']({ doc: 'art/moss' })).text).toContain('Scale differs')
+      await flushPixelSaves()
+    } finally { conn.disconnect() }
+  })
+})
 
 describe('pixel.import keeps the user’s files', () => {
   it('importing hero.png leaves hero.png and an existing hero.sprite.json byte-identical', async () => {

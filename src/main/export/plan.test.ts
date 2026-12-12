@@ -19,6 +19,12 @@ describe('which project files an export carries', () => {
     expect(missingArtNote(refs, [])).toBeNull()
   })
 
+  it('keeps art direction private even when named by a project file', () => {
+    const path = 'art/game.artdirection.json'
+    expect(planExport(files(path, 'art/palette.json'), path).included).toEqual(files('art/palette.json'))
+    expect(isCorpusFile(path)).toBe(false)
+  })
+
   it('keeps Play checks and their example references out of the game', () => {
     const file = 'tests/walk.playcheck.json'
     expect(classifyPath(file)).toBe('editor')

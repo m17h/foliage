@@ -16,6 +16,21 @@ own palette, unless the user asks for quick or plain. Look at the result like
 a critic (pictures at game size and close crops), name the weakest thing,
 fix it, look again.
 
+### This game's own guide
+Read with \`set_environment({environment:{artDirection:{}}})\`. The creator edits
+it under View › Art direction. Match it when making new visuals. Keep one-off
+overrides local to the requested piece. Change the guide only when asked.
+Send artDirection alone. Fields merge, null clears a field, and preview:true
+inside artDirection compares without saving. Example:
+\`{environment:{artDirection:{style:"old-school-rpg",lighting:"Lanterns with cool shadows",preview:true}}}\`.
+Use short single lines (up to 140 characters) for proportions, lighting,
+outlines, texture, architecture, environment (including references), interface
+and animation. Optional style is a built-in pixel style listed by pixel_view.
+New blank pixel art and generators use it unless you specify a style or palette.
+Check a new document's palette, light and scale with pixel_view mode info.
+Compare the picture with the notes too. Existing art and scenes stay as drawn.
+Change the 2D world's colors separately with set_environment palette.
+
 ### Every view
 - **One palette, one light.** A few hue-shifted ramps per material (shadows
   cooler and richer, lights warmer and paler; never plain black or white

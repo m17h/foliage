@@ -12,6 +12,23 @@ vi.mock('../game/type-report', () => ({ playTypeNote: vi.fn(async () => null) })
 const whenStopped = (result: unknown) => vi.fn(async (method: string) => (method === 'game.state' ? { status: 'stopped' } : result)) as unknown as EngineInvoker
 
 describe('engine MCP tools', () => {
+  it('compares quality in the running game without starting, editing or putting pixels into model text', async () => {
+    const sample = { quality: 'high', pixels: [800, 600], ms: 4, min: 3, max: 5, image: 'originalJPEG' }
+    const invoke = vi.fn().mockResolvedValue({ qualityComparison: {
+      scene: 'main.scene.json', overridden: false, before: sample, after: { ...sample, image: 'previewJPEG', quality: 'medium' },
+    } }) as unknown as EngineInvoker
+    const result = await playGame(invoke, { compareQuality: true })
+    expect(invoke).toHaveBeenCalledWith('game.state', { compareQuality: true, entities: false, consoleLimit: 0 })
+    expect(result.content).toMatchObject([
+      { type: 'text', text: expect.stringContaining('Original restored') },
+      { type: 'image', data: 'originalJPEG' }, { type: 'image', data: 'previewJPEG' },
+    ])
+    expect(JSON.stringify(result.content[0])).not.toContain('JPEG')
+    expect(await playGame(invoke, { compareQuality: true, mode: 'start' })).toMatchObject({ isError: true })
+    expect(invoke).toHaveBeenCalledTimes(1)
+    expect(await playGame(whenStopped({}), { compareQuality: true })).toMatchObject({ isError: true })
+  })
+
   it('forwards typed RPC JSON and converts failures to tool errors', async () => {
     const invoke = vi.fn().mockResolvedValue({ entityCount: 0 }) as unknown as EngineInvoker
     expect(await engineToolCall(invoke, 'scene.describe', {})).toEqual({ content: [{ type: 'text', text: '{"entityCount":0}' }] })

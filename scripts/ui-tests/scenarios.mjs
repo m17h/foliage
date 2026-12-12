@@ -3555,6 +3555,11 @@ scenarios.push({
     await app.click('[data-testid=reply-review-refresh]')
     await app.waitFor(hasDelta('Orchard stand'), 'a refreshed comparison with both original checkpoints intact')
     await settledShot(app, 'refreshed')
+    await app.click({ text: 'World views', selector: dialog + ' button' })
+    await app.waitFor(`[...document.querySelectorAll('${dialog} img')].filter(img => img.naturalWidth > 0).length === 2`, 'before and after views of the scene')
+    await settledShot(app, 'worlds')
+    await app.click({ text: 'World views', selector: dialog + ' button' })
+    await app.waitFor(`!document.querySelector('${dialog} img') && !document.querySelector('${dialog}').getAnimations({subtree:true}).some(a => a.playState === 'running')`, 'the World views to finish collapsing')
     await app.click({ text: 'Show former location', selector: part(sign) + ' button' })
     await app.waitFor(`!document.querySelector('${dialog}') && !${scene}.doc.entities.some(e => e.id === ${JSON.stringify(sign)})`, 'the old location without recreating the sign')
     await settledShot(app, 'former')
@@ -3597,3 +3602,47 @@ scenarios.push({
     expect(readFileSync(at(file), 'utf8') === third, 'Previewing undo altered the scene.')
   },
 })
+
+import { perfHelpScenario } from './perf-help.mjs'
+scenarios.push(perfHelpScenario)
+
+scenarios.push({
+  name: 'Project history saves a World view, opens yesterday’s game as an experiment and returns without replacing current edits',
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '3d', 'History')
+    const file = join(folder, 'scenes', 'main.scene.json')
+    const scene = S + '.scene.getState()'
+    const id = await app.eval(scene + ".createFromPreset('box', { name: 'Early box' })")
+    const old = await untilFile(file, text => text.includes('Early box'), 'the first box')
+    const history = async () => {
+      await app.click({ text: 'File', selector: 'button' })
+      await app.click({ text: 'Project history', selector: '[role=menuitem]' })
+      await app.waitFor("document.querySelector('[data-testid=save-version]')?.disabled === false", 'the open history')
+    }
+    await history()
+    await app.click('[data-testid=save-version]')
+    await app.waitFor("document.querySelector('[data-version] img')?.naturalWidth > 0", 'a saved World thumbnail')
+    const first = await app.eval("document.querySelector('[data-version]').dataset.version")
+    await app.click({ text: 'Done', selector: '[data-testid=project-history] button' })
+    await app.eval(`${scene}.renameEntity(${JSON.stringify(id)}, 'Recent box')`)
+    const recent = await untilFile(file, text => text.includes('Recent box'), 'the second box')
+    await history()
+    await app.click('[data-testid=save-version]')
+    await app.waitFor("document.querySelectorAll('[data-version]').length === 2", 'two saved versions')
+    await app.click('[data-version="' + first + '"]')
+    await settledShot(app, 'history')
+    await app.click('[data-testid=branch-version]')
+    await app.waitFor(S + '.experiments.getState().viewing && !' + S + '.experiments.getState().switching', 'the earlier version in its own experiment')
+    await waitForEditor(t)
+    const copy = await app.eval(S + '.project.getState().project.path')
+    expect(copy !== folder && readFileSync(join(copy, 'scenes', 'main.scene.json'), 'utf8') === old, 'The copy is not the older version.')
+    expect(readFileSync(file, 'utf8') === recent, 'Opening history changed the home project.')
+    await app.eval(S + '.experiments.api.viewExperiment(null)', 60_000)
+    await waitForEditor(t)
+    await app.waitFor(scene + ".doc.entities.some(e => e.name === 'Recent box')", 'the later edit back in view')
+  },
+})
+
+import { artDirectionScenario } from './art-direction.mjs'
+scenarios.push(artDirectionScenario)

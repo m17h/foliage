@@ -55,6 +55,7 @@ const INSTEAD: Record<string, string> = {
   'add:import': 'Import copies files from outside the project: ask the user to use Import…, or write the files into the project yourself.',
   'file.newPixelArt': 'Use pixel_create, then editor_command("file.open", {path}) to show it in Pixel Studio.',
   'add:pixel-art': 'Use pixel_create, then editor_command("file.open", {path}) to show it in Pixel Studio.',
+  'file.history': 'Project history is available to the person in the File menu.',
   'file.newCharacter': 'Use create_character (or character_from_image), then file.open to show it in the character editor.',
   'add:layered-character': 'Use create_character (or character_from_image), then file.open to show it in the character editor.',
   'add:terrain': 'Use terrain_create.',

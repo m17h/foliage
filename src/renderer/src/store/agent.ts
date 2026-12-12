@@ -33,6 +33,7 @@ import type {
   AgentUsage,
 } from '@shared/agent'
 import type { Result } from '@shared/project'
+import { saveHistoryPicture } from '@/history/picture'
 import type { ReplyReview } from '@shared/reply-review'
 import type { AgentConnectionNotice } from '@shared/connections'
 import type { PixelScope } from '@shared/pixel/protect'
@@ -1034,6 +1035,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         }
         saving = true
         const saved = await bridge.invoke('agent:saveCheckpoint', item.before, { turnId, ai: report?.ai ?? null, user: report?.user ?? [], others: report?.others ?? [], actions: report?.actions ?? {} })
+        if (saved.ok && saved.value.changed && threadInView(threadId)) void saveHistoryPicture(saved.value.id)
         // Unknown (null) when it failed: the undo then compares with the files as they are.
         updateReply(threadId, item.id, saved.ok ? { after: saved.value.id, changed: saved.value.changed, blocked: null } : { changed: -1, blocked: null })
       } catch {
@@ -1159,6 +1161,7 @@ export function startAgentEvents(): () => void {
     // Right away (not on the next frame): the reply's first engine call may arrive before then.
     if (event.type === 'turn-started') bindTurn(event.threadId, event.turnId)
     else if (event.type === 'turn-finished') endTurn(event.turnId)
+    else if (event.type === 'checkpoint' && event.checkpointId && threadInView(event.threadId)) void saveHistoryPicture(event.checkpointId)
     queue.push(event)
     if (scheduled) return
     scheduled = true

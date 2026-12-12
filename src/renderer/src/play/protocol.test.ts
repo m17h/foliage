@@ -4,6 +4,18 @@ import { isConsoleMessage, MAX_STACK, MAX_TEXT, parseGameEnvelope, peekGameMessa
 const wrap = (message: unknown) => ({ channel: 'age-game', message })
 
 describe('game message validation', () => {
+  it('validates each quality picture, the measurement range and the relative setting', () => {
+    const before = { quality: 'high', pixels: [800, 500], min: 1, ms: 2, max: 3, image: 'QUJD' }
+    const message = (changes: object) => wrap({
+      type: 'quality-comparison', requestId: 4,
+      result: { scene: 'main.scene.json', overridden: false, before, after: { ...before, quality: 'medium', ...changes } },
+    })
+    expect(parseGameEnvelope(message({}))).toMatchObject({ result: { before } })
+    for (const bad of [{ image: 'bad!' }, { image: 'x'.repeat(1_200_001) }, { pixels: [0, 0] }, { quality: 'low' }, { ms: 4 }, { min: -1 }]) {
+      expect(parseGameEnvelope(message(bad))).toBeNull()
+    }
+  })
+
   it('ignores anything without the envelope or with an unknown shape', () => {
     for (const data of [null, 'started', 42, { type: 'started', scene: 's' }, { channel: 'other', message: { type: 'started', scene: 's' } }]) {
       expect(parseGameEnvelope(data)).toBeNull()

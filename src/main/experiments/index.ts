@@ -113,7 +113,11 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
       const home = currentHome()
       if (!home || typeof request?.home !== 'string' || !samePath(request.home, home)) return { ok: false, error: 'Open the game first.' }
       const threads = Array.isArray(request.threads) ? request.threads.filter((t) => typeof t === 'string').slice(0, 20) : []
-      const made = await experiments().create(home, typeof request.name === 'string' ? request.name : 'Experiment', threads)
+      const from = request.fromVersion
+      if (from !== undefined && (typeof from !== 'string' || !from || from.length > 100 || deps!.busy(home))) {
+        return { ok: false, error: 'Wait for any replies to finish and choose a saved version again.' }
+      }
+      const made = await experiments().create(home, typeof request.name === 'string' ? request.name : 'Experiment', threads, from)
       emit('experiments:changed', { home })
       return { ok: true, value: info(made) }
     } catch (error) { return failure(error) }

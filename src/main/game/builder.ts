@@ -112,6 +112,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
   const { projectRoot, engine } = options
   const context: MessageContext = { projectRoot, engineFolders: engineFolderLabels(engine) }
   let entrySource = ''
+  let entryFiles: string[] = []
   let ctx: BuildContext<BuildOptions & { write: false; metafile: true }> | null = null
   let disposed = false
   // The live numbers table ships with the runtime; an engine without it (tests' stand-ins) builds as before.
@@ -143,6 +144,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           return false
         }
       })
+      entryFiles = entryFile ? [...behaviorFiles, entryFile] : behaviorFiles
       entrySource = generateEntrySource({
         projectName: options.projectName,
         mainScene: options.mainScene,
@@ -175,7 +177,11 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           // Ignore tsconfig files found on disk (including any above the project).
           tsconfigRaw: gameTsconfig(engine),
           define: { 'process.env.NODE_ENV': '"development"' },
-          plugins: [...(options.runtime ? [options.runtime.plugin] : []), gamePlugin({ projectRoot, engine, entrySource: () => entrySource }), ...(live ? [live.plugin] : [])],
+          plugins: [
+            ...(options.runtime ? [options.runtime.plugin] : []),
+            gamePlugin({ projectRoot, engine, entrySource: () => entrySource, entryFiles: () => entryFiles }),
+            ...(live ? [live.plugin] : []),
+          ],
         })
       }
       if (disposed) throw new Error('The build was cancelled because the project closed.')

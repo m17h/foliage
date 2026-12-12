@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -139,6 +139,54 @@ describe('Play runtime reuse', () => {
 })
 
 describe('esbuild runner', () => {
+  it('resolves every generated import just once before use and refreshes errors on rebuild', async () => {
+    const { context } = await import('esbuild')
+    const files = ['behaviors/Jump.ts', 'behaviors/Climb.mjs', 'game.ts']
+    const projectRoot = dir(Object.fromEntries(files.map(file => [file, `console.log("${file}")`])))
+    const calls: string[] = []
+    const ctx = await context({
+      absWorkingDir: projectRoot, entryPoints: ['foliage:entry'], bundle: true, write: false, logLevel: 'silent',
+      plugins: [{
+        name: 'observe-entry-lookups',
+        setup(builder) {
+          builder.onResolve({ filter: /^\.\// }, args => {
+            calls.push((args.pluginData ? 'lookup:' : 'use:') + args.path)
+            return undefined
+          })
+        },
+      }, gamePlugin({
+        projectRoot, engine: engine(), entryFiles: () => files,
+        entrySource: () => files.map(file => `require("./${file}")`).join('\n'),
+      })],
+    })
+    try {
+      const output = await ctx.rebuild()
+      expect(output.outputFiles[0]?.text).toContain('behaviors/Climb.mjs')
+      expect(calls.slice(0, files.length).sort()).toEqual(files.map(file => 'lookup:./' + file).sort())
+      expect(calls.slice(files.length)).toEqual(files.map(file => 'use:./' + file))
+      files.push('behaviors/New.ts')
+      await expect(ctx.rebuild()).rejects.toThrow(/Could not resolve.*New\.ts/)
+      writeFileSync(join(projectRoot, 'behaviors/New.ts'), 'console.log("added")')
+      expect((await ctx.rebuild()).outputFiles[0]?.text).toContain('"added"')
+    } finally {
+      await ctx.dispose()
+    }
+  })
+
+  it('still rejects an entry file resolved through a link outside the project', async () => {
+    const { build } = await import('esbuild')
+    const projectRoot = dir({})
+    const outside = dir({ 'game.ts': 'console.log("outside")' })
+    symlinkSync(outside, join(projectRoot, 'linked'), 'junction')
+    await expect(build({
+      absWorkingDir: projectRoot, entryPoints: ['foliage:entry'], bundle: true, write: false, logLevel: 'silent',
+      plugins: [gamePlugin({
+        projectRoot, engine: engine(), entryFiles: () => ['linked/game.ts'],
+        entrySource: () => 'require("./linked/game.ts")',
+      })],
+    })).rejects.toThrow(/leaves the project folder/)
+  })
+
   it('shares engine lookups within a pass, separating require from import and refreshing on rebuild', async () => {
     const { context } = await import('esbuild')
     const projectRoot = dir({

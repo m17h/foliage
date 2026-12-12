@@ -61,6 +61,8 @@ const PROVIDED = ENGINE_PACKAGES.join(', ')
 export interface GamePluginOptions extends ResolveContext {
   /** Source of the virtual entry module, regenerated for every build. */
   entrySource: () => string
+  /** Exact relative files required by the generated Play entry, refreshed every pass. */
+  entryFiles?: () => readonly string[]
 }
 
 // Use the same paths in Play and exports. Leave baseUrl unset so bare imports
@@ -81,11 +83,23 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
     name: 'foliage-game',
     setup(build) {
       build.onResolve({ filter: /^foliage:entry$/ }, () => ({ path: ENTRY_SPECIFIER.slice('foliage:'.length), namespace: 'foliage' }))
-      build.onLoad({ filter: /.*/, namespace: 'foliage' }, () => ({
-        contents: options.entrySource(),
-        loader: 'js',
-        resolveDir: projectRoot,
-      }))
+      // esbuild asks for imports of one module serially. A generated entry
+      // may require hundreds of behaviors. Resolve those known paths together
+      // in bounded batches, with precisely the same esbuild settings as below.
+      // Keep every result (including failures) for the normal policy checks.
+      const entryResolutions = new Map<string, ResolveResult>()
+      build.onLoad({ filter: /.*/, namespace: 'foliage' }, async ({ path: importer }) => {
+        entryResolutions.clear()
+        const files = options.entryFiles?.() ?? []
+        const batch = 8
+        for (let i = 0; i < files.length; i += batch) {
+          await Promise.all(files.slice(i, i + batch).map(async file => {
+            const path = './' + file
+            entryResolutions.set(path, await build.resolve(path, { kind: 'require-call', resolveDir: projectRoot, importer, pluginData: SKIP }))
+          }))
+        }
+        return { contents: options.entrySource(), loader: 'js', resolveDir: projectRoot }
+      })
 
       // Hundreds of imports of the same engine packages resolve from one
       // fixed directory. Share the in-flight lookup too. Keep import
@@ -136,7 +150,8 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
         if (!name && !isInside(projectRoot, resolve(args.resolveDir || projectRoot, args.path))) {
           return { errors: [{ text: `Import "${args.path}" leaves the project folder. Game code can only import files inside the project.` }] }
         }
-        const result = await again(args.path, args.resolveDir || projectRoot)
+        const known = args.namespace === 'foliage' && args.kind === 'require-call' ? entryResolutions.get(args.path) : undefined
+        const result = known ?? await again(args.path, args.resolveDir || projectRoot)
         if (result.errors.length) {
           if (name) {
             return { errors: [{ text: `Package "${name}" was not found. Install it in the project's own node_modules folder, or use a package the engine provides (${PROVIDED}).` }] }

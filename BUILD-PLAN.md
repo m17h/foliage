@@ -601,13 +601,14 @@ existing projects working, and measure quality alongside latency and usage.
 
 **Handoff · 2026-12-11.** P0a–c are in place. P0d and P1a are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
-and [the benchmark guide](README.md#measuring-performance). Next, profile the time from game
-frame navigation to the first line of the bundle. Compare serving and parsing the bundle with
-running the engine separately. Check the simultaneous inspection and Play loads after a code
-edit. Try one change at a time and verify source maps, project isolation, paused editing, real
-exports and time to first interaction. Also add a large 3D terrain workload to P0d using a fresh
-Ring Runner Play. Keep the remaining long-run and hardware cases separate. Use the reference
-games to guide P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
+and [the benchmark guide](README.md#measuring-performance). Next, use the game-page CPU
+profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
+WebGL creation. Try a reusable engine bundle only if the trace supports it. Preserve project
+isolation, live edits, paused editing, source maps, exports and time to first interaction.
+For P0d, add long synthetic chat and simultaneous experiment workloads with no live AI calls.
+Keep the hour-long memory test and hardware coverage separate. Begin the P1b workflow
+measurements against the same synthetic conversations. Use the reference games to guide
+P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
 Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
 
 ### P0 · Protect work and make performance reproducible
@@ -620,8 +621,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
 - [ ] **P0d** Broaden performance coverage.
   - [x] 2026-12-11, b43fbe7. Scroll 524,288 tiles, animate 256 lit sprites and render 48 seeded
     campfires with pooled lighting. Verify draws and activity. Isolate each workload from ordinary Play.
-  - [ ] Add large 3D terrain, long synthetic conversations, simultaneous experiments and hour-long
-    memory tests. Compare on integrated graphics, a modest laptop and macOS.
+  - [x] 2026-12-11, 0b82f03. Fly over a 2,048 × 2,048-cell 3D terrain in a separate Ring Runner
+    Play. Check main-camera draws, travel and changes in the distribution of detail levels.
+  - [ ] Add long synthetic conversations, simultaneous experiments and hour-long memory tests.
+    Compare on integrated graphics, a modest laptop and macOS.
 
 ### P1 · Make iteration fast and check the game
 
@@ -634,7 +637,12 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     runtime, project files, scene loading and first draw. Time automatic code restarts and live Tuning.
   - [x] 2026-12-11, 2950dc0. Pack rig sheets once, yield between clips by elapsed work, and fetch
     sprite colors and normals together. Test output parity and missing normals.
-  - [ ] Reduce navigation and initialization time. Rechecked the production build on 2026-12-11.
+  - [x] 2026-12-11, 3efa6d4. Time game script response preparation separately from the remaining
+    trip to bundle entry. Retain the compiler's UTF-8 bytes and give each frame its own stream.
+  - [x] 2026-12-11, 61f9f02. Use the starting game's behavior registry during automatic
+    restarts. Fall back to a separate inspector if needed. Test pause, cancellation, errors,
+    waiting callers, stale responses and project closure.
+  - [ ] Reduce navigation and initialization time further. Rechecked the production build on 2026-12-11.
     All 11 ineffective dynamic imports remain. Split one optional screen and check its first use.
     Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Reduce AI round trips and context. Measure cost, time, tool calls and hand-edit survival.
@@ -715,6 +723,38 @@ for Ring Runner. The 349 ms first update did not recur. Check for occasional slo
 more launches. Repeat Play medians were 401 / 213 ms and edit to draw was 1,525 / 1,240 ms. First Play
 took 623 ms with Lantern Hollow ready and 843 ms with Ring Runner still building at the click.
 The latter included 174 ms before navigation and 306 ms from navigation to entry.
+
+#### Follow-up on script loading and inspection
+
+Same Windows machine, `npm run bench:perf`, three unchanged restarts. One run per stage.
+Both builds were ready at the first click in the initial and final runs. These are observations,
+not release budgets. The final edit also changes a description so the benchmark can check that
+the editor received the new behavior information from the running game.
+
+| Demo and stage | First Play (ms) | Repeat median (ms) | Edit to draw (ms) | Navigation to script entry after edit (ms) | Hidden inspectors launched after edit |
+|---|---:|---:|---:|---:|---:|
+| Lantern Hollow, initial | 620 | 445 | 1596 | 241 | 1 |
+| Lantern Hollow, retained bytes | 593 | 391 | 1504 | 212 | 1 |
+| Lantern Hollow, plus Play discovery | 616 | 403 | 1457 | 126 | 0 |
+| Ring Runner, initial | 543 | 221 | 1222 | 230 | 1 |
+| Ring Runner, retained bytes | 564 | 212 | 1198 | 219 | 1 |
+| Ring Runner, plus Play discovery | 567 | 198 | 1109 | 119 | 0 |
+
+Script response preparation took 23–35 ms per request in the initial run. It rounded to 0 ms
+after retaining the compiled bytes. The build duration now includes hashing and creating the
+immutable byte buffer. Live-number analysis still reads the text. No browser caching was enabled.
+The game origin does not expose script resource timings. Main-process timing measures response
+preparation. The remaining interval to entry includes transfer, compilation and scheduling.
+In the final run the last two unchanged starts spent 47–52 ms in that interval. After editing,
+both demos requested the script once and the new descriptions reached the editor. Before frame
+navigation the edits still spent 939 / 801 ms, including 683 / 552 ms rebuilding. First Play
+varied and both targets remain open. Ring Runner's first Tuning command again took 340 ms
+with a 10 ms repeat median. Capture a trace of the first command before changing it.
+
+The separate stress run over 4,194,304 terrain cells recorded 896 main-camera draws including
+warm-up. The camera travelled 959 m horizontally. The scene used five levels of detail at the
+end and at most 64 visible chunks. The measured windows reached 240 fps with a worst p95 of
+4.4 ms and zero hitches. This measures rendering without terrain physics, horizon or cast shadows.
 
 ---
 
@@ -1469,3 +1509,12 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   script-only change added repeated Tuning samples and passed lint and the second stress run.
   No live Claude calls, full UI suite, packaged installer, weaker GPU or macOS run. The first and
   repeat Play targets remain open. Use the §4l handoff to continue.
+- 2026-12-11 — §4l P0d and P1a continued in 3efa6d4, 0b82f03 and 61f9f02. Serve immutable
+  game bytes, time script preparation, fly over 3D terrain and read the starting game's
+  behavior registry. An early Stop or fatal error resumes inspection. Paused edits still wait
+  for an explicit restart. Ignore retired frames and keep discovery waiters on the newest build.
+  Windows verification passed with typecheck, lint, production build (11 ineffective dynamic
+  imports), 4,583 tests passed and 33 skipped, including seven controller cases. UI scenarios
+  3, 13, 15, 19 and 28 passed. Full stress run before the final opening-inspector adjustment,
+  then both demos in the ordinary benchmark after it. No live AI calls, full UI suite, installer
+  or Mac run. See the §4l measurements and handoff for the next work.

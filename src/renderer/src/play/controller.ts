@@ -70,6 +70,7 @@ interface PlaySession {
   buildId: number
   hash: string | null
   scene: string
+  replayScene?: string
   sentKitPreview?: boolean
   answeredAtlas?: boolean
   started: boolean
@@ -767,6 +768,7 @@ async function doStart(checkSave: string | null, replaySeed?: number): Promise<P
     buildId: result.id,
     hash: info.hash,
     scene: scenePath,
+    replayScene: replaySeed !== undefined && saved.savedText ? sceneRevision(saved.savedText) : undefined,
     started: false,
     lastMessageAt: now(),
     settle: null,
@@ -858,8 +860,20 @@ export function startReplay(seed: number): Promise<PlayStartResult> {
   return start('check', null, seed)
 }
 
-export function replayBuild(): { id: number; hash: string | null } | null {
-  return session?.owner === 'check' ? { id: session.buildId, hash: session.hash } : null
+// A compact label for the starting scene saved by the editor. The game
+// code hash alone cannot identify edits to scene properties or links.
+function sceneRevision(text: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+export function replayBuild() {
+  if (session?.owner !== 'check') return null
+  const sources = Object.entries(session.live?.files ?? {})
+    .filter(([path]) => path.length <= 260 && /^(?:behaviors\/.*|game)\.[cm]?[jt]sx?$/i.test(path))
+    .slice(0, 128)
+  return { id: session.buildId, hash: session.hash, scene: session.scene, revision: session.replayScene, sources }
 }
 
 export function setCheckSpeed(speed: 1 | 1.5 | 2): void {
@@ -1373,6 +1387,6 @@ export function pressSliderButton(id: string, timeoutMs = 1500): Promise<ButtonP
 }
 
 /** For agent tools: the current play session's build id, or null. */
-export function currentSession(): { buildId: number; scene: string; started: boolean; firstError?: string } | null {
-  return session ? { buildId: session.buildId, scene: session.scene, started: session.started, firstError: session.firstError } : null
+export function currentSession(): { buildId: number; hash: string | null; scene: string; started: boolean; firstError?: string } | null {
+  return session ? { buildId: session.buildId, hash: session.hash, scene: session.scene, started: session.started, firstError: session.firstError } : null
 }

@@ -25,9 +25,15 @@ export function observeReplay(scene: string) {
     const { entries, lost } = useTraceStore.getState()
     // Entries already delivered can receive merged repeats with the same sequence id.
     const fresh = entries.filter((e) => previous.get(e.seq) !== e.count)
+      .map((e) => ({ ...e, count: Math.max(1, e.count - (previous.get(e.seq) ?? 0)) }))
     previous = new Map(entries.map((e) => [e.seq, e.count]))
     if (lost || fresh.length > 12 || snapshot.truncated || ms - (run.moments.at(-1)?.ms ?? 0) > 2 * SAMPLE_MS) run.partial = true
-    run.error = currentSession()?.firstError?.slice(0, 500)
+    const session = currentSession()
+    run.error = session?.firstError?.slice(0, 500)
+    if (session?.buildId !== run.build.id || session.hash !== run.build.hash) {
+      run.partial = true
+      run.error ??= 'The code changed during capture. Record again with a single build.'
+    }
     appendMoment(run, moment(ms, snapshot, fresh, photo?.base64))
   }
   const sample = () => {
@@ -37,6 +43,7 @@ export function observeReplay(scene: string) {
   const onReady = () => {
     const build = replayBuild()
     if (!build) throw new Error('The replay was interrupted.')
+    if (build.scene !== scene) throw new Error('The starting scene changed before recording began.')
     run.build = build
     token = playRunToken()
     started = performance.now()
@@ -47,8 +54,8 @@ export function observeReplay(scene: string) {
   const beforeStop = async () => {
     clearInterval(interval)
     await pending
-    if (!current()) return
-    await read()
+    if (!current()) { run.partial = true; return }
+    try { await read() } catch { run.partial = true }
   }
   const dispose = () => {
     clearInterval(interval)

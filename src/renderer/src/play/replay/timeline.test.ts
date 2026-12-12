@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { codeForQuestion, relevantSources } from './code'
 import type { GameSnapshot } from '@shared/play'
 import { parsePlayCheck } from '@shared/play-checks'
 import { appendMoment, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, type Run } from './timeline'
@@ -38,6 +39,7 @@ describe('gameplay replay', () => {
     expect(chordAt(check.steps, 100)).toEqual(['KeyD'])
     expect(chordAt(check.steps, 1050)).toEqual([])
     const saved = replayCheck({ original: run(), check })
+    expect(saved.steps[0]).toEqual({ kind: 'scene', path: scene })
     expect(saved.steps.slice(-2)).toEqual([{ kind: 'score', value: 1 }, { kind: 'scene', path: scene }])
     expect(check.steps).toHaveLength(2)
     expect(parsePlayCheck(check)).toEqual({ ok: true, check })
@@ -48,6 +50,39 @@ describe('gameplay replay', () => {
     expect(text).toContain('seed 42')
     expect(text).toContain('Build abc')
     expect(text).not.toContain('base64')
+  })
+
+  it('reports sustained mid-run divergence even when the game returns to the recorded endpoint', () => {
+    const original = run()
+    original.moments = [0, 250, 500, 750, 1000, 1250, 1500].map((ms) => moment(ms, snapshot, []))
+    const replay = structuredClone(original)
+    for (const point of replay.moments.slice(1, -1)) point.objects[0]!.position = [150, 0, 0]
+    expect(compareRuns(original, replay)).toMatchObject({ level: 'different', at: 500 })
+    const changed = run()
+    changed.moments[1] = moment(500, snapshot, [{ ...contact, target: { id: 'other', name: 'Box' } }])
+    expect(compareRuns(run(), changed).message).toContain('Contact missing')
+    changed.moments[1] = moment(500, snapshot, [{ ...contact, source: contact.target, target: contact.source }])
+    expect(compareRuns(run(), changed).level).toBe('similar')
+    expect(compareRuns({ ...run(), error: 'oops' }, { ...run(), error: 'The game reported an error. oops' }).level).toBe('unknown')
+  })
+
+  it('uses bounded, build-linked excerpts and labels an edited script in the unsent question', async () => {
+    const original = run()
+    original.build.revision = 'ff0234ab'
+    const point = moment(100, snapshot, [{ ...contact, target: { ...contact.target, kind: 'Box' } }])
+    original.build.sources = [['behaviors/Box.ts', 'old'], ['behaviors/../Box.ts', 'ignored'], ['other.ts', 'ignored']]
+    expect(relevantSources(original, point)).toEqual([['behaviors/Box.ts', 'old']])
+    const src = '\n'.repeat(20) + 'onTriggerEnter(other) { /* boom */ }\n' + 'x'.repeat(4000)
+    vi.stubGlobal('fetch', async () => new Response(src, { headers: { 'Content-Length': String(src.length) } }))
+    try {
+      const [code] = await codeForQuestion(original, point, new AbortController().signal)
+      expect(code).toContain('onTriggerEnter')
+      expect(code).toContain('current file differs')
+      expect(code!.length).toBeLessThan(1600)
+      expect(describeMoment({ original, check: { name: 'Test', steps: [], seed: 123 } }, point)).toContain('editor revision ff0234ab')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('distinguishes differences, insufficient samples and a similar replay after a rebuild', () => {

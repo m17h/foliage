@@ -68,7 +68,7 @@ import { SILENT_PLAYER } from './sound/silent'
 import { endNavigation, stepNavigation } from './nav'
 import { PathImpl } from './path'
 import { pathOf } from '@shared/path/format'
-import { traceOf } from './trace'
+import { refOf, traceOf } from './trace'
 import { JointSystem } from './physics/joints'
 import { specSourceIds } from './spec-sources'
 import { jointOf } from '@shared/joint/format'
@@ -1187,9 +1187,10 @@ export class SceneWorld {
     if (this.recordContacts) {
       const trace = traceOf(this.services.game)
       if (trace) for (const { a, b, trigger, started } of events) {
+        const swap = trigger && a.collider?.component.trigger && !b.collider?.component.trigger
         trace.record({
           kind: 'contact', event: trigger ? (started ? 'entered' : 'left') : (started ? 'touched' : 'separated from'),
-          source: { id: a.entity.id, name: a.entity.name }, target: { id: b.entity.id, name: b.entity.name },
+          source: refOf((swap ? b : a).entity as EntityImpl), target: refOf((swap ? a : b).entity as EntityImpl),
         })
       }
     }

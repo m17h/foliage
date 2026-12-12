@@ -40,6 +40,7 @@ export const replayScenario = {
       const d = document.querySelector('[data-agent-panel] textarea')?.value
       return d?.includes('replayFrame') && d.includes('collected') && d.includes('gameplay-replay.playcheck.json') && d
     })()`, 'an unsent question with a reference to the selected picture')
+    expect(draft.includes('matches recording') && draft.includes('behaviors/') && draft.includes('"code":') && draft.includes('editor revision'), 'Expected a source excerpt and scene context from the captured build.')
     const id = /replayFrame: "([^"]+)"/.exec(draft)?.[1]
     expect(id, 'The AI draft lacks a shared picture.')
     const reply = await app.call('tool:play_game', { replayFrame: id })

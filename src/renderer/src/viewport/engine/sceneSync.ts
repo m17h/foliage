@@ -68,6 +68,8 @@ export interface EntityView {
 }
 
 export interface SceneSyncOptions {
+  /** Let a viewport finish outstanding shader links before deleting a program. */
+  retireMaterial?(material: MeshStandardMaterial): void
   /** URL of a project file (sprite images and sheets). */
   url(path: string): string
   /** How files are read (tests pass fakes). */
@@ -138,10 +140,12 @@ export class SceneSync {
   readonly modelAssets: ModelAssets
   private readonly ownsModels: boolean
   private readonly onModelChange: ((view: ModelView) => void) | undefined
+  private readonly retireMaterial: (material: MeshStandardMaterial) => void
   private selected = new Set<string>()
   private hovered: string | null = null
 
   constructor(options: SceneSyncOptions) {
+    this.retireMaterial = options.retireMaterial ?? (material => material.dispose())
     this.spriteAssets = new SpriteAssets({
       url: options.url,
       io: options.io,
@@ -375,7 +379,7 @@ export class SceneSync {
     if (!mesh) {
       if (view.mesh) {
         view.mesh.removeFromParent()
-        if (!isSharedMaterial(view.mesh.material)) view.mesh.material.dispose()
+        if (!isSharedMaterial(view.mesh.material)) this.retireMaterial(view.mesh.material)
         view.mesh = null
         view.meshShape = null
       }
@@ -397,7 +401,7 @@ export class SceneSync {
       }
       const current = view.mesh.material
       if (wanted && current !== wanted) {
-        if (!isSharedMaterial(current)) current.dispose()
+        if (!isSharedMaterial(current)) this.retireMaterial(current)
         view.mesh.material = wanted
       } else if (!wanted && isSharedMaterial(current)) view.mesh.material = new MeshStandardMaterial()
     }
@@ -554,7 +558,7 @@ export class SceneSync {
 
   private destroyView(view: EntityView): void {
     view.group.removeFromParent()
-    if (view.mesh && !isSharedMaterial(view.mesh.material)) view.mesh.material.dispose()
+    if (view.mesh && !isSharedMaterial(view.mesh.material)) this.retireMaterial(view.mesh.material)
     view.light?.dispose()
     if (view.sprite) {
       this.billboards.delete(view.sprite)

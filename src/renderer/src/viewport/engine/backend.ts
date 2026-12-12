@@ -8,6 +8,7 @@ import { configureRenderer, createEnvironment } from '@runtime/render/look'
 import { type SortItem } from '@runtime/render/sprites'
 import { standAwareSort, type StandSortItem } from '@runtime/render/sprites/stand-sort'
 import { MAX_DPR } from './constants'
+import { MaterialDisposal } from './material-disposal'
 
 /** Render orders at or beyond this magnitude belong to editor overlays, not to sprites. */
 const EDITOR_ORDER = 1e8
@@ -43,6 +44,7 @@ export interface BackendCallbacks {
 export class RenderBackend {
   readonly canvas: HTMLCanvasElement
   readonly renderer: WebGLRenderer
+  readonly materials: MaterialDisposal
   /** Neutral studio-like environment for PBR reflections. */
   environment: Texture | null = null
   private envTarget: WebGLRenderTarget | null = null
@@ -75,6 +77,7 @@ export class RenderBackend {
     renderer.shadowMap.autoUpdate = false
     renderer.autoClear = false
     this.renderer = renderer
+    this.materials = new MaterialDisposal(renderer)
     // Registered after the renderer so three restores its GL state before we rebuild ours.
     canvas.addEventListener('webglcontextlost', this.handleContextLost, false)
     canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false)
@@ -121,6 +124,7 @@ export class RenderBackend {
   private handleContextLost = (event: Event) => {
     event.preventDefault()
     this.contextLost = true
+    this.materials.flush()
     this.callbacks.onContextLost()
   }
 
@@ -138,6 +142,7 @@ export class RenderBackend {
     this.envTarget?.dispose()
     this.envTarget = null
     this.environment = null
+    this.materials.flush()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.canvas.remove()

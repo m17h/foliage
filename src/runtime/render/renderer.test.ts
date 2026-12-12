@@ -5,6 +5,33 @@ import { defaultLook } from '@shared/look/schema'
 import { GameRenderer, needsStudioLight } from './renderer'
 import { SceneScan } from './scan'
 
+describe('retiring a Play canvas', () => {
+  it.each(['active', 'lost', 'unsupported'])('releases an owned context once after disposing its users (%s)', async (state) => {
+    const events: string[] = []
+    const track = (name: string) => () => events.push(name)
+    const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
+      renderer: {
+        dispose: track('renderer'), getContext: () => ({
+          isContextLost: () => state === 'lost',
+          getExtension: (name: string) => name === 'WEBGL_lose_context' && state !== 'unsupported' ? { loseContext: track('release') } : null,
+        }),
+        compileAsync: track('late compile'),
+      },
+      canvas: { removeEventListener: track('unlisten'), remove: track('remove') },
+      envTarget: { dispose: track('lighting') }, look: { dispose: track('look') }, crowd: { dispose: track('crowd') },
+    })
+    vi.stubGlobal('window', { removeEventListener: track('resize') })
+    try {
+      view.dispose()
+      view.dispose()
+      expect(await view.precompile(new PerspectiveCamera())).toEqual({ programs: 0, ms: 0 })
+      expect(events).toEqual(['resize', 'unlisten', 'unlisten', 'lighting', 'crowd', 'look', 'renderer', ...(state === 'active' ? ['release'] : []), 'remove'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('studio lighting in a 2D scene', () => {
   it('checks the current materials, including a lit part of a multi-material mesh', () => {
     const mesh = new Mesh()

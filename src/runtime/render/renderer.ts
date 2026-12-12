@@ -96,6 +96,7 @@ export class GameRenderer {
   private envTarget: WebGLRenderTarget | null = null
   private mark?: GameRendererOptions['mark']
   private contextLost = false
+  private disposed = false
   private readonly resizeObserver: ResizeObserver | null
   private dprQuery: MediaQueryList | null = null
   /** Quantize and texel-snap directional shadows so they do not shimmer while things move. */
@@ -421,6 +422,8 @@ export class GameRenderer {
   }
 
   dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
     this.resizeObserver?.disconnect()
     window.removeEventListener('resize', this.resize)
     this.dprQuery?.removeEventListener('change', this.onDprChange)
@@ -430,6 +433,15 @@ export class GameRenderer {
     this.crowd.dispose()
     this.look.dispose()
     this.renderer.dispose()
-    this.canvas.remove()
+    // The canvas belongs to this game alone. Chromium can reuse the game
+    // process for many Plays. Don't wait for the old document to be collected
+    // before releasing the drawing buffer and driver-owned shader resources.
+    this.contextLost = true
+    try {
+      const gl = this.renderer.getContext()
+      if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+    } finally {
+      this.canvas.remove()
+    }
   }
 }

@@ -23,6 +23,7 @@ import {
   SpriteMaterial,
   Vector3,
   type Camera,
+  type Material,
 } from 'three'
 import type { CameraComponent, LightComponent } from '@shared/scene'
 import type { CameraController } from './cameraController'
@@ -203,7 +204,7 @@ export class HelperLayer {
   private frameHeight = 0
   private lastScene: SceneSync | null = null
 
-  constructor() {
+  constructor(private readonly retireMaterial: (material: Material) => void) {
     this.group.name = 'EditorHelpers'
   }
 
@@ -264,7 +265,7 @@ export class HelperLayer {
         if (entry.shape) {
           entry.shape.removeFromParent()
           entry.shape.geometry.dispose()
-          entry.shape.material.dispose()
+          this.retireMaterial(entry.shape.material)
           entry.shape = null
         }
         entry.shapeKey = key
@@ -447,11 +448,11 @@ export class HelperLayer {
 
   private destroyEntry(entry: HelperEntry): void {
     entry.icon.removeFromParent()
-    entry.material.dispose()
+    this.retireMaterial(entry.material)
     if (entry.shape) {
       entry.shape.removeFromParent()
       entry.shape.geometry.dispose()
-      entry.shape.material.dispose()
+      this.retireMaterial(entry.shape.material)
     }
     this.disposeFrame(entry)
   }
@@ -464,7 +465,7 @@ export class HelperLayer {
     frame.traverse((object) => {
       const lines = object as LineSegments<BufferGeometry, LineBasicMaterial>
       lines.geometry?.dispose()
-      lines.material?.dispose()
+      if (lines.material) this.retireMaterial(lines.material)
     })
   }
 

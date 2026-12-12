@@ -229,7 +229,7 @@ export class ViewportEngine implements ViewportHandle {
   private compiling: Promise<void> | null = null
   private warmSignature = 0
   private readonly sync: SceneSync
-  private readonly helpers = new HelperLayer()
+  private readonly helpers: HelperLayer
   /** Paths: their lines, and point handles on the selected ones (path-handles.ts). */
   private readonly paths = new PathLayer()
   private pathDrag: PathDrag | null = null
@@ -337,7 +337,9 @@ export class ViewportEngine implements ViewportHandle {
     const canvas = this.backend.canvas
     container.appendChild(canvas)
 
+    this.helpers = new HelperLayer(this.backend.materials.retire)
     this.sync = new SceneSync({
+      retireMaterial: this.backend.materials.retire,
       url: (path) => projectFileUrl(path),
       onAssetChange: () => this.onSpriteAssetChange(),
       models: editorModelAssets(),

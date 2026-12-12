@@ -70,6 +70,7 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
   }, [experiment.id, experiment.reversedReply])
 
   const brought = parts.filter((p) => choices[p.id] === 'experiment').length
+  const unchecked = [...new Set(parts.filter(p => choices[p.id] === 'experiment' && p.checkReferences).map(p => p.file))]
   const both = parts.filter((p) => p.both).length
   const finishing = finish ?? needsFinishing(parts, choices)
   const { include, conflicts } = useMemo(() => relatedChoices(parts, choices), [parts, choices])
@@ -116,6 +117,12 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
               : <>Everything “{experiment.name}” changed is checked. Uncheck what you don’t want.</>}
             {both ? <> <span className="font-medium text-warning">{both} thing{both === 1 ? '' : 's'} you also changed in your game</span> {both === 1 ? 'is' : 'are'} marked: choose which to keep.</> : null}
           </p>
+          {unchecked.length > 0 && (
+            <details className="rounded-md bg-warning/10 p-2 text-sm text-warning">
+              <summary>Some links could not be checked. Try these changes in Play, especially files chosen while the game runs.</summary>
+              {unchecked.map(file => <div key={file} className="break-all">{file}</div>)}
+            </details>
+          )}
           {include.length + conflicts.length > 0 && (
             <section className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
               <h3 className="font-medium">Related changes left out</h3>

@@ -37,8 +37,10 @@ export interface MergePart {
   where: string
   /** Files of the part besides `file` (a tile map's data folder). */
   extra?: string[]
-  /** Other selectable parts linked directly from the experiment's JSON. */
+  /** Other selectable parts linked from a document or script. */
   related?: string[]
+  /** Some references were computed, ambiguous or unavailable. */
+  checkReferences?: boolean
 }
 
 /** What the user chose for a part that is brought in: the experiment's version, or (for `both`) keeping theirs. */

@@ -229,6 +229,50 @@ describe('experiments', () => {
     expect((await bringIn(e, store, all, revision, save)).written).toHaveLength(2)
   })
 
+  it('includes a declared behavior, its helper and literal art, and flags computed paths', async () => {
+    const store = manager.for(game)
+    const e = await registry.create(game, 'Shop', [])
+    const doc = JSON.parse(scene([{ id: 'hero', name: 'Hero' }, { id: 'lamp', name: 'Lamp' }]))
+    doc.entities[0].components.behaviors = { Collect: {} }
+    await put(e.dir, 'scenes/main.scene.json', JSON.stringify(doc))
+    await put(e.dir, 'behaviors/items/pickup.ts', `
+      import { choose } from '../../lib/choose'
+      export default defineBehavior({name: 'Collect', setup({ game }) { game.url(choose()) }})`)
+    await put(e.dir, 'lib/choose.ts', "export const choose = () => game.url('assets/coin.png')")
+    await put(e.dir, 'assets/coin.png', 'gold')
+    const { parts } = await experimentChanges(e, store)
+    const hero = parts.find(p => p.title === 'Hero')!
+    const links = relatedChoices(parts, { [hero.id]: 'experiment' })
+    expect(links.include.map(p => p.title).sort()).toEqual(['choose.ts', 'coin.png', 'pickup.ts'])
+    expect(links.include.filter(p => p.checkReferences).map(p => p.title)).toEqual(['pickup.ts'])
+  })
+
+  it('blocks partial script removal when a retained object or module needs it, and permits a rename', async () => {
+    const store = manager.for(game)
+    const script = 'behaviors/lights.ts', helper = 'lib/brightness.ts'
+    const doc = JSON.parse(scene([{ id: 'hero', name: 'Hero' }, { id: 'lamp', name: 'Lamp' }]))
+    doc.entities[1].components.behaviors = { Shine: {} }
+    const code = "import { power } from '../lib/brightness'; export default defineBehavior({ name: 'Shine', power })"
+    await put(game, 'scenes/main.scene.json', JSON.stringify(doc))
+    await put(game, script, code)
+    await put(game, helper, 'export const power = 50')
+    const e = await registry.create(game, 'Earlier', [])
+    await rm(join(e.dir, script))
+    await rm(join(e.dir, helper))
+    const { parts, revision } = await experimentChanges(e, store)
+    const save = async () => (await store.create('experiment')).id
+    for (const path of [script, helper]) {
+      const part = parts.find(p => p.file === path)!
+      await expect(bringIn(e, store, { [part.id]: 'experiment' }, revision, save)).rejects.toThrow('still refers to ' + path)
+      expect(existsSync(join(game, path))).toBe(true)
+    }
+    await put(e.dir, helper, 'export const power = 50')
+    await put(e.dir, 'behaviors/shine.ts', code)
+    const changed = await experimentChanges(e, store)
+    const all = Object.fromEntries(changed.parts.map(p => [p.id, 'experiment' as const]))
+    expect((await bringIn(e, store, all, changed.revision, save)).written).toHaveLength(2)
+  })
+
   it('throws an experiment away: the copy to the trash, its start no longer kept', async () => {
     const e = await registry.create(game, 'Night version', [])
     await registry.discard(e.id)

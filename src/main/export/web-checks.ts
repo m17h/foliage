@@ -4,18 +4,15 @@
  * request a URL. Only look at fields the runtime interprets as file names.
  */
 import { posix } from 'node:path'
-import { parse } from '@babel/parser'
-import { traverseFast } from '@babel/types'
+import { checkCode } from '../project/script-references'
 import { effectFileRefs } from '@shared/effects/package'
 import { TEXTURE_SLOTS, type MaterialFields } from '@shared/material'
 import { readRig, rigSources, sourcePath } from '@shared/rig/format'
 import type { SceneDoc } from '@shared/scene'
-import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import type { TerrainDoc } from '@shared/terrain/format'
 import type { TilemapDoc } from '@shared/tilemap/format'
 import { sheetsOf, tilesetImagePath } from '@shared/tilemap/imported'
 import { actionList, readUiDoc, screenPath, walkNodes, type UiActions } from '@shared/ui-doc/format'
-import { MAX_SCAN_BYTES, pluginsFor } from '../live-numbers/scan'
 import type { CorpusInspector } from './collect'
 import type { ProjectFile } from './plan'
 
@@ -25,39 +22,6 @@ const MIB = 1024 * 1024
 const label = (path: string) => path.length > 130 ? path.slice(0, 63) + '…' + path.slice(-63) : path
 
 type Add = (value: unknown, relative?: boolean) => void
-
-/** Only direct calls to Foliage's file APIs, in modules esbuild included. */
-function checkCode(path: string, text: string, add: Add, dynamic: () => void): boolean {
-  if (!/\b(?:url|loadScene|open|play|fadeTo)\b/.test(text)) return true
-  if (text.length > MAX_SCAN_BYTES) return false
-  const ast = parse(text, { sourceType: 'unambiguous', plugins: pluginsFor(path), allowReturnOutsideFunction: true })
-  traverseFast(ast, (node) => {
-    if (node.type !== 'CallExpression' && node.type !== 'OptionalCallExpression') return
-    const callee = node.callee
-    if ((callee.type !== 'MemberExpression' && callee.type !== 'OptionalMemberExpression') || callee.computed || callee.property.type !== 'Identifier') return
-    const method = callee.property.name
-    let target = callee.object
-    const audio = method === 'play' || method === 'fadeTo'
-    if (method === 'open' || audio) {
-      if (target.type !== 'MemberExpression' || target.computed || target.property.type !== 'Identifier') return
-      const service = target.property.name
-      if (audio ? service !== 'music' && !(method === 'play' && service === 'sound') : service !== 'screens') return
-      target = target.object
-    } else if (method !== 'url' && method !== 'loadScene') return
-    if (target.type !== 'Identifier' || target.name !== 'game') return
-    const arg = node.arguments[0]
-    const file = arg?.type === 'StringLiteral' ? arg.value
-      : arg?.type === 'TemplateLiteral' && !arg.expressions.length ? arg.quasis[0]?.value.cooked : null
-    if (audio) {
-      // Sound names and behavior parameters often select a built-in with no project file.
-      if (file && (isSoundPath(file) || isAudioPath(file))) add(file)
-      else if (arg?.type === 'TemplateLiteral' && arg.expressions.length && arg.quasis.some((part) => part.value.raw.includes('/'))) dynamic()
-    } else if (typeof file !== 'string') dynamic()
-    else if (method !== 'open') add(file)
-    else if (!file.startsWith('builtin:')) add(screenPath(file))
-  })
-  return true
-}
 
 function checkUi(raw: unknown, add: Add, dynamic: () => void): boolean {
   const parsed = readUiDoc(raw)

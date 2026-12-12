@@ -87,6 +87,21 @@ describe('read-only reply comparisons', () => {
     expect(await exists(png)).toBe(false)
   })
 
+  it('links a scene to its declared behavior and the behavior to an asset when both are new', async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const script = 'behaviors/mail/deliver.ts', png = 'art/letters.png'
+    const before = (await store.create('before-reply')).id
+    await write([{ id: 'post', name: 'Post', components: { behaviors: { MailRoute: {} } } }])
+    await put(script, "export default defineBehavior({name:'MailRoute', setup({game}) { game.url('art/letters.png') }})")
+    await put(png, 'letters')
+    const after = (await store.create('after-reply')).id
+    const review = await store.review(before, after, all)
+    expect(review.files.find(f => f.path === scene)?.links).toEqual([{ path: script, incoming: false, when: 'after' }])
+    expect(review.files.find(f => f.path === script)?.links).toEqual(expect.arrayContaining([
+      { path: scene, incoming: true, when: 'after' }, { path: png, incoming: false, when: 'after' },
+    ]))
+  })
+
   it('reports unavailable versions and limits the file list without inventing deletions', async () => {
     const store = new CheckpointStore({ dir: storeDir, projectDir: project, maxFileBytes: 128 })
     const before = (await store.create('before-reply')).id

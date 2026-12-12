@@ -9,7 +9,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { applyEntries, applyScene, filePart, isEntryDoc, isScene, partFileOf, partsOfFile, type MergePart, type PartChoice } from '../../shared/experiments/merge'
 import type { BringInResult, ExperimentChanges } from '../../shared/experiments/types'
 import { scanProject, type CheckpointStore, type FileEntry } from '../agent/checkpoints'
-import { references, referencedPaths } from '../project/references'
+import { ProjectReferences, SCRIPT } from '../project/references'
 import type { StoredExperiment } from './registry'
 
 /** Larger files are listed as skipped and stay in place. */
@@ -79,7 +79,7 @@ export function reader(experiment: StoredExperiment, store: CheckpointStore): Re
   return { base: (path) => store.read(experiment.base, path).catch(() => null), exp: read(experiment.dir), mine: read(experiment.home) }
 }
 
-/** Find direct links in bounded JSON documents. Only group existing choices.
+/** Find direct links in bounded documents and scripts. Only group existing choices.
  * A reference can be optional. Never make an automatic merge decision. */
 async function linkParts(parts: MergePart[], files: Sides['exp'], read: Reader) {
   const candidates = new Map<string, MergePart>()
@@ -87,21 +87,35 @@ async function linkParts(parts: MergePart[], files: Sides['exp'], read: Reader) 
   for (const part of parts) {
     if (part.change === 'removed') continue
     if (part.kind === 'file') candidates.set(part.file, part)
-    if (!part.file.endsWith('.json') || (part.kind !== 'object' && part.kind !== 'file')) continue
+    if ((!part.file.endsWith('.json') && !SCRIPT.test(part.file)) || (part.kind !== 'object' && part.kind !== 'file')) continue
     let group = groups.get(part.file)
     if (!group) groups.set(part.file, group = [])
     group.push(part)
   }
-  const paths = new Set(candidates.keys())
+  const refs = new ProjectReferences(new Set(candidates.keys()), new Set(files.keys()))
   let budget = 16 * 1024 * 1024
   for (const [file, group] of groups) {
     const size = files.get(file)?.size
-    if (!size || size > 2 * 1024 * 1024 || size > budget) continue
+    if (!size) continue
+    if (size > 2 * 1024 * 1024 || size > budget) {
+      refs.uncertain.add(file)
+      continue
+    }
     budget -= size
     const bytes = await read.exp(file)
-    if (!bytes || sha(bytes) !== files.get(file)?.hash) continue
+    if (!bytes || sha(bytes) !== files.get(file)?.hash) {
+      refs.uncertain.add(file)
+      continue
+    }
+    if (SCRIPT.test(file)) {
+      refs.scan(file, bytes.toString('utf8'))
+      continue
+    }
     let root
-    try { root = JSON.parse(bytes.toString('utf8')) } catch { continue }
+    try { root = JSON.parse(bytes.toString('utf8')) } catch {
+      refs.uncertain.add(file)
+      continue
+    }
     const objects = new Map<string, { id: string; parent?: string }>()
     if (Array.isArray(root?.entities)) {
       for (const object of root.entities) if (typeof object?.id === 'string') objects.set(object.id, object)
@@ -109,10 +123,19 @@ async function linkParts(parts: MergePart[], files: Sides['exp'], read: Reader) 
     const objectParts = new Map(group.filter(p => p.kind === 'object').map(p => [p.key, p.id]))
     for (const part of group) {
       const data = part.kind === 'object' ? objects.get(part.key!) : root
-      const links = [...referencedPaths(file, data, paths)].map(p => candidates.get(p)!.id).filter(id => id !== part.id)
+      refs.document(file, data, part.id)
       const parent = part.kind === 'object' && data?.parent && objectParts.get(data.parent)
-      if (parent && parent !== part.id) links.push(parent)
-      if (links.length) part.related = links
+      if (parent && parent !== part.id) part.related = [parent]
+    }
+  }
+  for (const [file, group] of groups) {
+    for (const part of group) {
+      const links = refs.paths(SCRIPT.test(file) ? file : part.id)
+      for (const path of links) {
+        const id = candidates.get(path)!.id
+        if (id !== part.id) (part.related ??= []).push(id)
+      }
+      if (refs.uncertain.has(file)) part.checkReferences = true
     }
   }
 }
@@ -234,15 +257,25 @@ export async function bringIn(experiment: StoredExperiment, store: CheckpointSto
   // This bounded check cannot infer code-generated paths.
   if (removed.size) {
     let budget = 16 * 1024 * 1024
-    for (const file of new Set([...selectedFiles, ...s.mine.keys()])) {
-      if (!file.endsWith('.json') || removed.has(file)) continue
+    const files = new Set([...selectedFiles, ...s.mine.keys()])
+    const refs = new ProjectReferences(removed, files)
+    const retained: string[] = []
+    for (const file of files) {
+      if (!file.endsWith('.json') && !SCRIPT.test(file)) continue
+      if (removed.has(file) && !SCRIPT.test(file)) continue
       const size = Math.max(s.mine.get(file)?.size ?? 0, s.exp.get(file)?.size ?? 0)
       if (size > 2 * 1024 * 1024 || size > budget) continue
       budget -= size
-      const incoming = selectedFiles.has(file) && byFile.get(file)
+      // Read the old definition of removed scripts so we can identify
+      // retained objects that still need them, regardless of filename.
+      const incoming = !removed.has(file) && selectedFiles.has(file) && byFile.get(file)
       const content = incoming && incoming[0]!.kind !== 'file' ? await mergedDocument(file, incoming)
         : decode(await (incoming ? read.exp(file) : read.mine(file)))
-      for (const path of references(file, content, removed)) {
+      refs.scan(file, content)
+      if (!removed.has(file)) retained.push(file)
+    }
+    for (const file of retained) {
+      for (const path of refs.paths(file)) {
         throw new Error(file + ' still refers to ' + path + '. Keep the file or change the reference first.')
       }
     }

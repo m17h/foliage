@@ -1,7 +1,7 @@
 /** Read only the files attributed to this reply, while its checkpoints are pinned
  * by the store queue. Missing content is different from a confirmed deletion. */
 import { createHash } from 'node:crypto'
-import { references } from '../project/references'
+import { ProjectReferences } from '../project/references'
 import { lstat, open } from 'node:fs/promises'
 import { groupOf, isScene } from '../../shared/experiments/merge'
 import { replyParts } from '../../shared/reply-diff'
@@ -69,6 +69,8 @@ export async function buildReplyReview(
   paths.sort((a, b) => Number(isScene(b)) - Number(isScene(a)) || a.localeCompare(b))
   const files: ReplyFile[] = []
   const candidates = new Set(paths.slice(0, MAX_FILES))
+  const previousLinks = new ProjectReferences(candidates, new Set(Object.keys(before)))
+  const resultLinks = new ProjectReferences(candidates, new Set(Object.keys(after)))
   const links = new Map<string, NonNullable<ReplyFile['links']>>()
   const link = (source: string, dest: string, when: 'before' | 'after' | 'both') => {
     if (source === dest) return
@@ -131,11 +133,8 @@ export async function buildReplyReview(
       const text = (bytes: Buffer | null) => bytes === null ? null : new TextDecoder('utf-8', { fatal: true }).decode(bytes)
       const oldText = text(previous), newText = text(result)
       const nowText = file.later && current !== undefined ? text(current) : newText
-      if (path.endsWith('.json')) {
-        const oldRefs = references(path, oldText, candidates), newRefs = references(path, newText, candidates)
-        for (const ref of oldRefs) link(path, ref, newRefs.has(ref) ? 'both' : 'before')
-        for (const ref of newRefs) if (!oldRefs.has(ref)) link(path, ref, 'after')
-      }
+      previousLinks.scan(path, oldText)
+      resultLinks.scan(path, newText)
       if (isScene(path) && !file.conflict && previous && result && current) file.revision = digest(current)
       const diff = replyParts(path, oldText, newText, nowText, !!file.revision)
       file.parts = diff.parts.slice(0, partsLeft)
@@ -149,6 +148,11 @@ export async function buildReplyReview(
     } catch {
       file.note = 'Could not compare the saved versions of this file.'
     }
+  }
+  for (const path of candidates) {
+    const oldRefs = previousLinks.paths(path), newRefs = resultLinks.paths(path)
+    for (const ref of oldRefs) link(path, ref, newRefs.has(ref) ? 'both' : 'before')
+    for (const ref of newRefs) if (!oldRefs.has(ref)) link(path, ref, 'after')
   }
   for (const file of files) file.links = links.get(file.path)
   return { files, omitted: paths.length - files.length }

@@ -431,7 +431,11 @@ export function resolveInProject(relativePath: string): string | null {
   }
   if (!inside(project.path, target)) return null
   try {
-    const root = realpathSync(project.path)
+    // The JS implementation walks all the way from the drive on each
+    // ancestor. Windows can resolve the existing path in one native call.
+    // Recheck every ancestor even on a repeat read: links can change.
+    const canonical = process.platform === 'win32' && realpathSync.native ? realpathSync.native : realpathSync
+    const root = canonical(project.path)
     // Check existing ancestors too: the destination itself may not exist yet.
     let cursor = project.path
     for (const part of relative(project.path, target).split(sep).filter(Boolean)) {
@@ -444,7 +448,7 @@ export function resolveInProject(relativePath: string): string | null {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue
         return null
       }
-      if (!inside(root, realpathSync(cursor))) return null
+      if (!inside(root, canonical(cursor))) return null
     }
     return target
   } catch {

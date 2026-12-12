@@ -11,6 +11,7 @@ export default defineBehavior({
   params: {
     well: { type: 'entity', label: 'Well' },
     stall: { type: 'entity', label: 'Market stall' },
+    gate: { type: 'entity', label: 'Wheat gate' },
     seconds: { type: 'number', default: 2, min: 0.5, max: 30, step: 0.5, label: 'Time to ripen', unit: 's' },
     bundles: { type: 'number', default: 3, min: 0, max: 12, step: 1, label: 'Wheat for pie' },
     home: { type: 'entity', label: 'Farmhouse' },
@@ -25,14 +26,36 @@ export default defineBehavior({
     let wheat: Entity[] = []
     let needed = 0
     let cut = 0
+    let direction = ''
+
+    // On narrow views the field can be offscreen at the market, and the
+    // farmhouse can be offscreen at the gate. Follow the fork in the path.
+    function directions() {
+      if (!player || phase !== 'wheat') return
+      const { x, y } = player.position
+      const gate = params.gate?.position
+      const door = params.home?.position
+      let task = 'Cut wheat below the gate'
+      if (cut >= needed) {
+        if (gate && y < gate.y + 0.5) task = '↑  Leave through the gate'
+        else if (door && y > door.y) task = 'Go around to the front door'
+        else if (door && x > door.x + 1.5) task = '←  Follow the path home'
+        else task = 'Bake at the farmhouse door'
+      } else if (gate && y > gate.y) {
+        if (x > gate.x + 0.8) task = '←  Find the wheat sign'
+        else if (x < gate.x - 0.8) task = 'Find the wheat sign  →'
+        else task = '↓  Cut wheat below the gate'
+      }
+      if (direction === task) return
+      direction = task
+      game.screens.data.set('task', task)
+    }
 
     function publish() {
       if (params.pie) params.pie.enabled = phase === 'pie'
       if (phase === 'wheat' || phase === 'pie') {
-        const task = phase === 'pie' ? 'Take the pie east to market'
-          : cut >= needed ? 'Bake at the farmhouse door'
-          : 'Cut wheat below the gate'
-        game.screens.data.set('task', task)
+        if (phase === 'pie') game.screens.data.set('task', 'Take the pie east to market')
+        else directions()
         game.screens.data.set('basket', phase === 'pie' ? 'Pumpkin pie' : 'Wheat   ' + cut + ' / ' + needed)
         return
       }
@@ -107,7 +130,7 @@ export default defineBehavior({
       } else if (target === 'sell') {
         phase = 'wheat'
         game.sound.play('builtin:coin')
-        gameplayUI(game).message('Sold! “Can you bake a pumpkin pie? The wheat is to the left.”', 4)
+        gameplayUI(game).message('Sold! “Could you bake a pumpkin pie?”', 3)
       } else if (target === 'bake') {
         phase = 'pie'
         game.sound.play('builtin:power-up')
@@ -153,6 +176,7 @@ export default defineBehavior({
       },
       update(dt) {
         if (!player || entity.get('GameRules')?.state !== 'playing') return
+        directions()
         for (const v of vines) {
           if (v.stage !== 'growing') continue
           v.elapsed += dt

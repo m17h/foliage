@@ -34,11 +34,11 @@
     {
       "id": "pie",
       "title": "Cut wheat for the pie",
-      "text": "Walk left from the stall. Follow the fork in the path down through the open gate and cut three bundles of wheat.",
+      "text": "Walk left from the stall. Turn down at the wheat sign, pass through the open gate and cut three bundles.",
       "kind": "quest",
       "status": "built",
       "note": "Change Wheat for pie on Market day. Duplicate a wheat plant or move the gate to reshape the field.",
-      "links": ["entity:game", "entity:crop-wheat-1", "entity:fence-13", "behavior:FarmDay"]
+      "links": ["entity:game", "entity:crop-wheat-1", "entity:fence-13", "entity:wheat-sign", "behavior:FarmDay"]
     },
     {
       "id": "bake",
@@ -48,6 +48,15 @@
       "status": "built",
       "note": "The farmer carries the pie as a child object. Game Rules handles the ending and replay.",
       "links": ["entity:home", "entity:pie", "entity:stall", "behavior:GameRules"]
+    },
+    {
+      "id": "shade",
+      "title": "Keep the farmer in sight",
+      "text": "Tall trees, the stall, the well and the farmhouse fade when the farmer walks behind them.",
+      "kind": "system",
+      "status": "built",
+      "note": "Give a tall sprite the cover tag to let ClearView fade it. Adjust Opacity behind cover on Market day.",
+      "links": ["entity:home", "entity:oak-1", "behavior:ClearView"]
     },
     {
       "id": "bread",

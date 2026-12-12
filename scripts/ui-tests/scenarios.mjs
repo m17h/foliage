@@ -3115,6 +3115,20 @@ scenarios.push({
     const y = "window.__game.world.getEntity('player').position.y"
     const cut = "window.__game.world.findByTag('wheat').filter(w => !w.enabled).length"
     const carrying = "window.__game.world.getEntity('pie').enabled"
+    const roof = "window.__game.world.getEntity('home').sprite.opacity"
+    const resize = async (wide) => {
+      const before = await app.gameEval('innerWidth')
+      await app.eval('document.activeElement?.blur()')
+      await app.key('F11')
+      await app.waitForGame(wide ? 'innerWidth > ' + before * 1.25 : 'innerWidth < ' + before * 0.8, wide ? 'a wide Play view' : 'a narrow Play view')
+      await app.waitFor("!document.querySelector('[data-moving], [data-leaving]')", 'the panels to settle')
+    }
+    const compare = async (name) => {
+      await settledShot(app, name + '-narrow')
+      await resize(true)
+      await settledShot(app, name + '-wide')
+      await resize(false)
+    }
     const text = (line) => app.waitForGame('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
     const start = async (resume) => {
       await app.click({ text: 'Play', selector: play })
@@ -3146,6 +3160,7 @@ scenarios.push({
     }
 
     await start(false)
+    await settledShot(app, 'opening')
     await use('Fill watering can')
     await walkTo(-1.5)
     await pick(1)
@@ -3158,8 +3173,12 @@ scenarios.push({
     await pick(3)
     await walkTo(9)
     await use('Sell harvest')
-    await text('Cut wheat below the gate')
+    await text('Find the wheat sign')
+    await settledShot(app, 'market')
     await walkTo(-2)
+    await text('Cut wheat below the gate')
+    await app.waitForGame("window.__game.world.getEntity('wheat-sign').sprite.ready", 'the painted wheat sign')
+    await compare('wheat-gate')
     await walkTo(-4.5, y)
     await use('Cut wheat')
     await text('1 / 3')
@@ -3169,10 +3188,24 @@ scenarios.push({
     await use('Cut wheat')
     await text('2 / 3')
     await use('Cut wheat')
-    await text('Bake at the farmhouse door')
+    await text('Leave through the gate')
+    await walkTo(-0.8, y)
+    await text('Follow the path home')
+    // Walk around the orchard. The roof should fade without offering the oven from behind.
+    await walkTo(-12.85)
+    await walkTo(5, y)
+    await walkTo(-8.5)
+    await text('Go around to the front door')
+    await app.waitForGame(roof + ' < 0.5', 'the farmhouse to reveal the farmer')
+    await compare('behind-farmhouse')
+    await pressInGame(app, 'KeyE')
+    expect(!await app.gameEval(carrying), 'The farmer baked through the back wall.')
+    await walkTo(-12.85)
     await walkTo(-0.8, y)
     await walkTo(-8.5)
     await walkTo(0.15, y)
+    await text('Bake at the farmhouse door')
+    await app.waitForGame(roof + ' === 1', 'the farmhouse to come back into view')
     await use('Bake pumpkin pie')
     await app.waitForGame(carrying, 'the farmer to carry a pie')
     await resume()
@@ -3180,6 +3213,8 @@ scenarios.push({
     await app.waitForGame(carrying + ' && Math.abs(' + x + ' + 8.5) < 0.65', 'the baked pie and farmhouse checkpoint to be restored')
     await walkTo(-0.8, y)
     await walkTo(9)
+    await text('Sell pumpkin pie')
+    await compare('delivery')
     await use('Sell pumpkin pie')
     await app.waitForGame(rules + " === 'won'", 'the sale to win the game')
     await text('Play again')
@@ -3193,51 +3228,57 @@ scenarios.push({
   },
 })
 
+async function openWebDemo(t, name) {
+  const { app } = t
+  await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+  await app.click({ text: 'Play the ' + name + ' demo' })
+  await waitForEditor(t, 60_000)
+  await app.click({ text: 'File', selector: 'button' })
+  await app.click({ text: 'Export game', selector: '[role=menuitem]' })
+  await app.click({ text: 'Web only', selector: '#export-game-form button' })
+  await app.waitFor("document.querySelector('#export-game-form input.font-mono').value.endsWith(' (Web)')", 'a separate web destination')
+  const folder = join(t.dir, name)
+  await app.fill('#export-game-form input.font-mono', folder)
+  await app.shot('form')
+  await app.click({ text: 'Export', selector: '[role=dialog] button[type=submit]' })
+  await app.waitFor("document.querySelector('[data-testid=export-done]')?.textContent.includes('Web ZIP')", 'the web ZIP')
+  await app.shot('done')
+  const files = readdirSync(folder)
+  expect(files.length === 4 && files.some((f) => f.endsWith(' (Web).zip')) && existsSync(join(folder, 'web', 'index.html')), 'Unexpected files: ' + files)
+  writeFileSync(join(folder, 'web', 'extra.txt'), 'not in the export')
+  await app.click({ text: 'Preview web game', selector: '[role=dialog] button' })
+  const preview = (action, params = {}) => app.call('dev:webPreview', { action, ...params })
+  const read = async (code) => (await preview('eval', { code })).value
+  const wait = async (code, what) => {
+    const end = Date.now() + 30_000
+    while (Date.now() < end) {
+      if (await read(code).catch(() => false)) return
+      await app.call('dev:wait', { ms: 100 })
+    }
+    throw new Error('Preview timed out waiting for ' + what + ': ' + await read('document.body.innerText').catch(() => 'no page'))
+  }
+  const text = (line) => wait('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
+  const startPreview = async () => {
+    await wait("!document.getElementById('foliage-loading') && window.__game?.world.getEntity('game')?.get('GameRules').state === 'title'", 'the title screen')
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await preview('key', { key: 'Enter' })
+      if (await read("window.__game.world.getEntity('game').get('GameRules').state === 'playing'")) return
+    }
+    throw new Error('Could not start from the title screen: ' + await read('[document.hasFocus(), document.body.innerText].join(" ")'))
+  }
+  await text('Start')
+  await wait("!document.getElementById('foliage-loading')", 'the loading screen to clear')
+  expect(await read("location.pathname === '/games/preview/index.html' && !window.bridge && !window.require"), 'Unexpected preview environment: ' + await read("[location.pathname, typeof window.bridge, typeof window.require].join(' ')"))
+  expect(await read("fetch('extra.txt').then(r => r.status === 404)"), 'An extra file was served.')
+  await startPreview()
+  return { preview, read, wait, text, startPreview }
+}
+
 scenarios.push({
   name: 'Web only exports Honeybell Farm, previews the nested site, plays audio and continues after reload',
   async run(t) {
     const { app } = t
-    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Honeybell Farm demo' })
-    await waitForEditor(t, 60_000)
-    await app.click({ text: 'File', selector: 'button' })
-    await app.click({ text: 'Export game', selector: '[role=menuitem]' })
-    await app.click({ text: 'Web only', selector: '#export-game-form button' })
-    await app.waitFor("document.querySelector('#export-game-form input.font-mono').value.endsWith(' (Web)')", 'a separate web destination')
-    const folder = join(t.dir, 'Farm')
-    await app.fill('#export-game-form input.font-mono', folder)
-    await app.shot('form')
-    await app.click({ text: 'Export', selector: '[role=dialog] button[type=submit]' })
-    await app.waitFor("document.querySelector('[data-testid=export-done]')?.textContent.includes('Web ZIP')", 'the web ZIP')
-    await app.shot('done')
-    const files = readdirSync(folder)
-    expect(files.length === 4 && files.some((f) => f.endsWith(' (Web).zip')) && existsSync(join(folder, 'web', 'index.html')), 'Unexpected files: ' + files)
-    writeFileSync(join(folder, 'web', 'extra.txt'), 'not in the export')
-    await app.click({ text: 'Preview web game', selector: '[role=dialog] button' })
-    const preview = (action, params = {}) => app.call('dev:webPreview', { action, ...params })
-    const read = async (code) => (await preview('eval', { code })).value
-    const wait = async (code, what) => {
-      const end = Date.now() + 30_000
-      while (Date.now() < end) {
-        if (await read(code).catch(() => false)) return
-        await app.call('dev:wait', { ms: 100 })
-      }
-      throw new Error('Preview timed out waiting for ' + what + ': ' + await read('document.body.innerText').catch(() => 'no page'))
-    }
-    const text = (line) => wait('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
-    const startPreview = async () => {
-      await wait("!document.getElementById('foliage-loading') && window.__game?.world.getEntity('game')?.get('GameRules').state === 'title'", 'the title screen')
-      for (let attempt = 0; attempt < 6; attempt++) {
-        await preview('key', { key: 'Enter' })
-        if (await read("window.__game.world.getEntity('game').get('GameRules').state === 'playing'")) return
-      }
-      throw new Error('Could not start from the title screen: ' + await read('[document.hasFocus(), document.body.innerText].join(" ")'))
-    }
-    await text('Start')
-    await wait("!document.getElementById('foliage-loading')", 'the loading screen to clear')
-    expect(await read("location.pathname === '/games/preview/index.html' && !window.bridge && !window.require"), 'Unexpected preview environment: ' + await read("[location.pathname, typeof window.bridge, typeof window.require].join(' ')"))
-    expect(await read("fetch('extra.txt').then(r => r.status === 404)"), 'An extra file was served.')
-    await startPreview()
+    const { preview, wait, text, startPreview } = await openWebDemo(t, 'Honeybell Farm')
     await text('Fill watering can')
     await preview('key', { key: 'E' })
     await text('Water the yellow blossoms')
@@ -3690,3 +3731,29 @@ scenarios.push({
 
 import { explorationScenario } from './exploration.mjs'
 scenarios.push(explorationScenario)
+
+for (const [name, objective, asset] of [
+  ['Kitepost', 'Orchard', 'sunrise.png'],
+  ['Tidechime', 'Sun bell', 'harbor.glb'],
+]) {
+  scenarios.push({
+    name: 'Web only exports ' + name + ', loads its art, moves the player and restarts under a nested URL',
+    async run(t) {
+      const { preview, read, wait, text, startPreview } = await openWebDemo(t, name)
+      await text(objective)
+      const magic = await read("fetch('project/assets/" + asset + "').then(async r => r.ok && Array.from(new Uint8Array(await r.arrayBuffer()).slice(0, 4)).join())")
+      expect(magic === (asset.endsWith('.png') ? '137,80,78,71' : '103,108,84,70'), 'Missing or invalid ' + asset + ' in preview')
+      const x = "window.__game.world.getEntity('player').position.x"
+      const initial = await read(x)
+      await preview('key', { key: 'D', holdMs: 380 })
+      await wait(x + ' > ' + (initial + 0.25), 'the player to move right')
+      await preview('shot', { code: 'playing' })
+      await preview('reload')
+      await startPreview()
+      await text(objective)
+      expect(Math.abs(await read(x) - initial) < 0.1, 'Reload kept unsaved movement')
+      await preview('close')
+      await t.app.click({ text: 'Done', selector: '[role=dialog] button' })
+    },
+  })
+}

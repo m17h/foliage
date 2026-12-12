@@ -1,0 +1,8 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "wheat-sign.png",
+  "pixelsPerUnit": 32,
+  "filter": "pixel",
+  "pivot": [0.5, 0]
+}

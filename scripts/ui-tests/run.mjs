@@ -7,6 +7,7 @@
  *
  *   npm run test:ui                       build the app with automation hooks, run every scenario
  *   npm run test:ui -- --only 3           only scenario 3 (or part of a name: --only "pixel")
+ *   npm run test:ui -- --only 6,21,36     run several scenarios with one build
  *   npm run test:ui -- --no-build         reuse the newest build as it is (.shots/build/app-*)
  *   npm run test:ui -- --keep             keep each scenario's temp folder (projects, app log)
  *
@@ -63,9 +64,12 @@ try {
 }
 
 const only = option('only')
+// A numbered set shares one app build and retains all screenshots.
+const numbers = only && /^\d+(,\d+)*$/.test(only) ? new Set(only.split(',').map(Number)) : null
+if (numbers && [...numbers].some(n => n < 1 || n > scenarios.length)) throw Error('Unknown scenario in --only ' + only)
 const picked = scenarios
   .map((scenario, index) => ({ ...scenario, number: index + 1 }))
-  .filter((s) => !only || (/^\d+$/.test(only) ? String(s.number) === only : s.name.toLowerCase().includes(only.toLowerCase())))
+  .filter((s) => !only || (numbers ? numbers.has(s.number) : s.name.toLowerCase().includes(only.toLowerCase())))
 if (!picked.length) {
   console.error(`No scenario matches --only ${only}.`)
   process.exit(1)

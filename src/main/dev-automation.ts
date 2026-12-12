@@ -130,7 +130,7 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     case 'memory': return memorySample(window, !!params?.on)
     // Real input through Chromium (reaches whichever frame has focus, the game's included).
     case 'key': {
-      const p = params as { key?: string; modifiers?: string[]; text?: string } | undefined
+      const p = params as { key?: string; modifiers?: string[]; text?: string; holdMs?: number } | undefined
       if (p?.text) {
         for (const ch of p.text) window.webContents.sendInputEvent({ type: 'char', keyCode: ch })
       } else {
@@ -138,6 +138,7 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
         const modifiers = (p?.modifiers ?? []) as Electron.InputEvent['modifiers']
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
         if (keyCode.length === 1 && !modifiers?.length) window.webContents.sendInputEvent({ type: 'char', keyCode, modifiers })
+        if (p?.holdMs) await sleep(Math.min(p.holdMs, 500))
         window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
       }
       await settle()

@@ -79,9 +79,11 @@
           "FarmDay": {
             "well": "well",
             "stall": "stall",
+            "gate": "fence-13",
             "home": "home",
             "pie": "pie"
           },
+          "ClearView": {},
           "UiScreen": {
             "file": "ui/hud.ui.json",
             "shows": "always"
@@ -144,6 +146,7 @@
         "position": [-8.5, 1.7, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/farmhouse",
           "lit": false
@@ -162,6 +165,7 @@
         "position": [-5, 0.85, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/well",
           "lit": false
@@ -181,6 +185,7 @@
         "scale": [1.22, 1.22, 1]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/market-stall",
           "lit": false
@@ -454,6 +459,19 @@
       }
     },
     {
+      "id": "wheat-sign",
+      "name": "Wheat field sign",
+      "transform": {
+        "position": [-3.65, -3.55, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/wheat-sign.sprite.json",
+          "lit": false
+        }
+      }
+    },
+    {
       "id": "fence-13",
       "name": "Open wheat gate",
       "transform": {
@@ -678,6 +696,7 @@
         "position": [-12, 1.2, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/apple-tree",
           "lit": false
@@ -776,6 +795,7 @@
         "position": [-3.8, 3.4, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/apple-tree",
           "lit": false
@@ -795,6 +815,7 @@
         "scale": [1.1, 1.1, 1]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/oak",
           "lit": false
@@ -813,6 +834,7 @@
         "position": [0.4, 5.4, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/pine",
           "lit": false
@@ -831,6 +853,7 @@
         "position": [2.7, 3.7, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/apple-tree",
           "lit": false
@@ -893,6 +916,7 @@
         "position": [5.7, 4, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/oak",
           "lit": false
@@ -939,7 +963,7 @@
       "id": "cart-1",
       "name": "Cart",
       "transform": {
-        "position": [7.45, 2.6, 0]
+        "position": [7.55, 4.92, 0]
       },
       "components": {
         "sprite": {
@@ -996,6 +1020,7 @@
         "position": [11, 2.6, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/apple-tree",
           "lit": false
@@ -1138,6 +1163,7 @@
         "position": [-10.75, -3.25, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/oak",
           "lit": false
@@ -1267,6 +1293,7 @@
         "position": [8.5, -4, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/apple-tree",
           "lit": false
@@ -1363,6 +1390,7 @@
         "position": [-11, 5.8, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/pine",
           "lit": false
@@ -1381,6 +1409,7 @@
         "position": [-8.8, 6.2, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/oak",
           "lit": false
@@ -1399,6 +1428,7 @@
         "position": [-6.6, 6.1, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/pine",
           "lit": false
@@ -1417,6 +1447,7 @@
         "position": [-5.1, 6.75, 0]
       },
       "components": {
+        "tags": ["cover"],
         "sprite": {
           "image": "builtin:kit/rich/top/oak",
           "lit": false

@@ -63,6 +63,10 @@ Standing clip in the editor:
   looks ahead of the run; \`turnAction\` turns the view in \`turnStep\` steps;
   buildings and props with collision that hide the hero are drawn
   see-through (\`fadeBlockers\`, \`fadedOpacity\`).
+  To keep the view inside a level, set \`useBounds: true\` and give
+  \`minX\`, \`maxX\`, \`minZ\` and \`maxZ\` in world meters.
+  Bounds yield to keep the target in view. They assume level ground and are
+  approximate in perspective. Check the corners after a turn or resize.
   ThirdPersonCharacter moves along it (up is up on screen). An orthographic
   camera (\`projection: "orthographic"\`) suits the pixel look (environment
   \`pixels\`): it is snapped to the art-pixel grid, so edges never crawl.

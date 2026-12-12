@@ -479,6 +479,16 @@ export const scenarios = [
         await new Promise((r) => setTimeout(r, 100))
       }
 
+      const added = readFileSync(sceneFile, 'utf8')
+      const box = JSON.parse(added).entities.find(e => e.name === 'Claude Box')
+      await app.click('[data-testid=reply-review-open]', 30_000)
+      const review = '[data-testid=reply-review]'
+      await app.waitFor(`document.querySelector('${review}')?.innerText.includes('Claude’s reply') &&
+        document.querySelector('${review} [data-review-part]')?.innerText.includes('Claude Box')`, "Claude's 3D object in the review")
+      await app.click({ text: 'Show in World', selector: review + ' [data-review-part] button' })
+      await app.waitFor(`!document.querySelector('${review}') && ${S}.scene.getState().selection.includes(${JSON.stringify(box.id)})`, 'the reviewed box selected in World')
+      expect(readFileSync(sceneFile, 'utf8') === added, 'Reviewing the box changed the scene on disk.')
+
       // Undo it the way a user does: the button under the reply, then confirm.
       await app.click({ text: 'Undo Claude’s changes', selector: 'button' }, 30_000)
       await app.waitFor(`document.querySelector('section[aria-label="Undo Claude’s changes"]')`, 'the undo confirmation')
@@ -486,6 +496,7 @@ export const scenarios = [
       await app.waitFor(`!(${hasBox})`, "the box to be gone from the editor", 30_000)
       await app.waitFor(`document.body.innerText.includes('Claude’s changes from this reply were undone')`, 'the reply to say it was undone')
       expect(readFileSync(sceneFile, 'utf8') === before, 'The scene file is not back to exactly how it was before the reply.')
+      expect(await app.eval(`!document.querySelector('[data-testid=reply-review-open]')`), 'An undone reply still offers review.')
     },
   },
   {

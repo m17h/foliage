@@ -14,7 +14,7 @@
  * (with sample values).
  */
 import { evalCondition, fillTemplate, hasBindings, parseCondition, parseNumberSource, parsePath, parseTemplate, readNumber, type BindPath, type BindReader, type Condition, type TemplatePart } from '@shared/ui-doc/bind'
-import { actionList, CONTAINER_TYPES, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
+import { actionList, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import type { HelpControl, HudLook } from '../gameplay/ui'
 import { fontEmOf, placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
 import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, pillBoxCss, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
@@ -831,9 +831,9 @@ export class UiDocView {
         .map((n) => {
           const key = n.trim().replace(/\s+/g, '_')
           const count = Number(ctx.read(path(`inventory.${key}`)) ?? 0)
-          const total = ctx.read(path(`inventory.${key}.total`))
+          const total = node.totals === false ? null : ctx.read(path(`inventory.${key}.total`))
           const icon = String(ctx.read(path(`inventory.${key}.icon`)) || 'coin')
-          return counterPillHtml(t, this.look, iconArtHtml(t, icon, this.host.url), count, typeof total === 'number' ? total : null, ctx.u)
+          return counterPillHtml(t, this.look, iconArtHtml(t, icon, this.host.url), count, typeof total === 'number' ? total : null, ctx.u, node.showNames ? n : undefined)
         })
         .join('')
       if (html !== last) e.innerHTML = last = html

@@ -210,6 +210,10 @@ export interface UiNode {
   perHeart?: number
   /** Counters: which ("coins", "keys"), or "*" for every one the player has. */
   counters?: string[]
+  /** Counters: show the total when known (default true). */
+  totals?: boolean
+  /** Counters: label each amount with its name (default false). */
+  showNames?: boolean
   /** Widget: the name game code registered (`game.screens.widget(name, render)`). */
   widget?: string
   props?: Record<string, string | number | boolean>
@@ -237,7 +241,7 @@ export const NODE_FIELDS: Readonly<Record<UiNodeType, readonly (keyof UiNode)[]>
   keys: ['key', 'text'],
   controls: ['text'],
   hearts: ['value', 'max', 'health', 'perHeart'],
-  counters: ['counters'],
+  counters: ['counters', 'totals', 'showNames'],
   bossBar: ['text', 'value', 'max'],
   status: [],
   widget: ['widget', 'props', 'text'],
@@ -284,6 +288,8 @@ export const UiNodeSchema: z.ZodType<UiNode> = z.lazy(() =>
     health: z.enum(['hearts', 'bar']).optional(),
     perHeart: z.number().min(0.01).max(1000).optional(),
     counters: z.array(z.string().min(1).max(60)).max(12).optional(),
+    totals: z.boolean().optional(),
+    showNames: z.boolean().optional(),
     widget: z.string().min(1).max(60).optional(),
     props: z.record(z.string(), z.union([z.string().max(500), z.number(), z.boolean()])).optional(),
   }),

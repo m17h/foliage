@@ -184,7 +184,13 @@ function hudDoc(inputs: OwnInputs): UiDoc {
   const counters = str(h, 'counters', 'coins, keys').split(',').map((c) => c.trim()).filter(Boolean)
   const children: UiNode[] = []
   if (health === 'hearts' || health === 'bar') children.push({ id: 'health', type: 'hearts', health, ...(health === 'hearts' && num(h, 'perHeart', 1) !== 1 ? { perHeart: num(h, 'perHeart', 1) } : {}) })
-  if (counters.length) children.push({ id: 'counters', type: 'counters', counters })
+  if (counters.length) children.push({
+    id: 'counters',
+    type: 'counters',
+    counters,
+    ...(bool(h, 'totals', true) ? {} : { totals: false }),
+    ...(bool(h, 'showNames', false) ? { showNames: true } : {}),
+  })
   const right = place.at.endsWith('right')
   return {
     format: UI_DOC_FORMAT,

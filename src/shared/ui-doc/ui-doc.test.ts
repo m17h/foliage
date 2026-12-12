@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { evalCondition, fillTemplate, formatValue, parseCondition, parsePath, parseTemplate, type BindPath } from './bind'
-import { checkUiDoc, parseUiDoc, readUiDoc, serializeUiDoc, UI_ACTIONS, upgradeUiDoc, type UiDoc } from './format'
+import { checkUiDoc, findNode, parseUiDoc, readUiDoc, serializeUiDoc, UI_ACTIONS, upgradeUiDoc, type UiDoc } from './format'
 import { applySets, describeRefused, DOC_KEY, freeId, handDropped } from './edit'
 import { OWN_SCREENS, ownScreen } from './own'
 import { newScreenPath, UI_TEMPLATES, uiTemplate } from './templates'
@@ -97,6 +97,20 @@ describe('UI document format', () => {
     expect(again.ok && again.doc).toEqual(first.doc)
     expect(first.doc.nodes[0]!.children!.map((n) => n.id)).toEqual(['title', 'gold', 'hp', 'buy', 'music', 'close'])
     expect(first.doc.hand).toEqual({ buy: ['text', 'place'] })
+  })
+
+  it('accepts boolean totals and showNames on counters only', () => {
+    const doc = ownScreen('hud', { rules: null, hud: null, style: null, projectName: '' })
+    expect(findNode(doc, 'counters')).toEqual({ id: 'counters', type: 'counters', counters: ['coins', 'keys'] })
+    const edit = applySets(doc, [{ node: 'counters', totals: false, showNames: true }])
+    expect(edit.changed).toEqual(['counters.totals', 'counters.showNames'])
+    const result = parseUiDoc(serializeUiDoc(edit.doc))
+    expect(result.ok && result.warnings).toEqual([])
+    expect(result.ok && findNode(result.doc, 'counters')).toMatchObject({ totals: false, showNames: true })
+    for (const field of ['totals', 'showNames']) {
+      expect(applySets(doc, [{ node: 'counters', [field]: 'false' }]).errors.join(' ')).toContain(field)
+      expect(readUiDoc({ nodes: [{ id: 'note', type: 'text', text: 'Bag', [field]: false }] })).toMatchObject({ warnings: [expect.stringContaining("doesn't use " + field)] })
+    }
   })
 
   it('validates actions and says what is allowed', () => {

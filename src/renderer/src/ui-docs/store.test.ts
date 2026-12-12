@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createEmptyScene, serializeScene } from '@shared/scene'
 import { addEntity, createEntity } from '@shared/scene-ops'
-import { parseUiDoc, serializeUiDoc, type UiDoc } from '@shared/ui-doc/format'
+import { findNode, parseUiDoc, serializeUiDoc, type UiDoc } from '@shared/ui-doc/format'
 
 const invoke = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const disk = new Map<string, string>()
@@ -159,6 +159,26 @@ describe('changes from outside', () => {
 })
 
 describe('Make this screen my own', () => {
+  it('keeps names and hidden totals on conversion and makes a later change one undoable hand edit', async () => {
+    const hud = createEntity('empty', { name: 'Bag', components: { behaviors: { Hud: { counters: 'letters', totals: false, showNames: true } } } as never })
+    scene.getState().commit('Add HUD', (d) => addEntity(d, hud))
+    const { makeScreenOwn } = await import('./own-actions')
+    const made = await makeScreenOwn('hud', { part: 'hud' })
+    const path = made!.path
+    const savedCounters = () => {
+      const result = parseUiDoc(disk.get(path)!)
+      return result.ok && findNode(result.doc, 'counters')
+    }
+    expect(savedCounters()).toMatchObject({ counters: ['letters'], totals: false, showNames: true })
+    store.applyUiDoc(path, [{ node: 'counters', totals: true }], { label: 'Show totals' })
+    await store.flushUiDocs()
+    expect(savedCounters()).toMatchObject({ totals: true })
+    expect(store.getUiDoc(path)?.hand?.counters).toEqual(['totals'])
+    terrain.worldUndoTarget().undo()
+    await store.flushUiDocs()
+    expect(savedCounters()).toMatchObject({ totals: false, showNames: true })
+  })
+
   it('writes the document, points GameRules at it in one undo step, and finds the piece that was selected', async () => {
     const rules = createEntity('empty', { name: 'Game', components: { behaviors: { GameRules: { startText: 'Go!' } } } as never })
     scene.getState().commit('Add rules', (d) => addEntity(d, rules))

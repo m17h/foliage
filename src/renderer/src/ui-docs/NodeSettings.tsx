@@ -7,12 +7,12 @@
  * change is a hand edit of the document (one undo step, marked in `hand`
  * so Claude keeps it).
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, RotateCcw } from 'lucide-react'
 import { parseCondition, parseTemplate } from '@shared/ui-doc/bind'
 import type { NodeSet } from '@shared/ui-doc/edit'
 import { FOCUSABLE_TYPES, NODE_FIELDS, UI_DOC_ANCHORS, UI_DOC_BORDERS, UI_DOC_FONTS, UI_DOC_ROUNDINGS, UI_DOC_SHADOWS, actionList, findNode, isUiDocPath, walkNodes, type UiAction, type UiDoc, type UiNode, type UiStyle } from '@shared/ui-doc/format'
-import { Button, ColorField, Field, IconButton, Input, More, NumberField, Popover, PopoverContent, PopoverTrigger, Select, Slider, Tooltip } from '@/components/ui'
+import { Button, Checkbox, ColorField, Field, IconButton, Input, More, NumberField, Popover, PopoverContent, PopoverTrigger, Select, Slider, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { projectPaths } from './add'
@@ -281,6 +281,8 @@ export function NodeSettings({ path, id }: { path: string; id: string }) {
 }
 
 function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNode }) {
+  const totalsId = useId()
+  const namesId = useId()
   const fields = new Set<string>(NODE_FIELDS[node.type])
   const top = doc.nodes.some((n) => n.id === node.id)
   const name = nodeLabel(node)
@@ -318,6 +320,16 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
         </Field>
       ) : null}
       {fields.has('action') ? <DoesField node={node} set={set} /> : null}
+      {fields.has('totals') ? (
+        <Field label="Show totals" htmlFor={totalsId} hint="Show the amount held out of the level total when known (3 / 10). Turn off to show just the amount held (3).">
+          <Checkbox id={totalsId} checked={node.totals ?? true} onCheckedChange={(totals) => set({ totals }, totals ? 'Show totals' : 'Hide totals')} />
+        </Field>
+      ) : null}
+      {fields.has('showNames') ? (
+        <Field label="Show names" htmlFor={namesId} hint="Label each amount with its counter name, such as Letters or Delivered.">
+          <Checkbox id={namesId} checked={node.showNames ?? false} onCheckedChange={(showNames) => set({ showNames }, showNames ? 'Show names' : 'Hide names')} />
+        </Field>
+      ) : null}
       <ShowsField node={node} set={set} />
 
       <span className="mt-2 text-2xs font-medium tracking-wide text-fg-faint uppercase">Look</span>

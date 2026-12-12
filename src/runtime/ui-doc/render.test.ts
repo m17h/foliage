@@ -11,7 +11,7 @@ import { UI_DOC_ANCHORS, UI_DOC_BORDERS, UI_DOC_FONTS, UI_DOC_ROUNDINGS, UI_DOC_
 import { ownScreen, OWN_SCREENS, type OwnInputs } from '@shared/ui-doc/own'
 import { UI_TEMPLATES, uiTemplate } from '@shared/ui-doc/templates'
 import { dump, installFakeDom, FakeElement } from '../gameplay/ui-fake-dom'
-import { previewScreenSpec } from '../gameplay/ui-preview'
+import { previewHudSettings, previewScreenSpec } from '../gameplay/ui-preview'
 import { DEFAULT_UI_STYLE, UI_ANCHORS, UI_BORDERS, UI_FONTS, UI_ROUNDINGS, UI_SHADOWS } from '../gameplay/ui-style'
 import type { HudLook } from '../gameplay/ui'
 import { sampleReader } from './read'
@@ -224,6 +224,34 @@ describe('"make this screen my own" equals the built-in screen', () => {
     const doc = ownScreen('title', { ...RULES, style: { cardAt: 'left', cardX: 4, cardY: -2, cardSize: 120, cardWidth: 40 } })
     expect(doc.nodes[0]!.place).toEqual({ at: 'left', x: 4, y: -2, size: 1.2 })
     expect(doc.nodes[0]!.width).toBe('40%')
+  })
+
+  it.each([{}, { totals: true, showNames: true }, { totals: false }, { totals: false, showNames: true }])('matches the built-in counter preview for %j', (options) => {
+    const inputs = { ...RULES, hud: { counters: 'coins', ...options } }
+    const doc = ownScreen('hud', inputs)
+    const expected = previewHudSettings({ ...inputs, sceneMode: '2d' })
+    const { root } = draw(doc, 'clean')
+    const html = all(root).find((e) => e.dataset.uiNode === 'counters')!.innerHTML
+    expect(html).toContain('<span>3')
+    expect(html.includes(' / 10')).toBe(expected.totals)
+    expect(html.includes('Coins')).toBe(expected.showNames)
+  })
+
+  it('shows just the amount held as inventory changes, even for wildcard counters with known totals', () => {
+    const doc = ownScreen('hud', { ...RULES, hud: { counters: '*', totals: false, showNames: true } })
+    const values = {
+      'inventory.items': [{ name: 'letters', count: 3 }],
+      'inventory.letters': 3,
+      'inventory.letters.total': 6,
+    }
+    const { root, view } = draw(doc, 'pixel', 960, 540, values)
+    const counters = all(root).find((e) => e.dataset.uiNode === 'counters')!
+    expect(counters.innerHTML).toContain('Letters')
+    expect(counters.innerHTML).toContain('<span>3</span>')
+    values['inventory.letters'] = 2
+    view.update()
+    expect(counters.innerHTML).toContain('<span>2</span>')
+    expect(counters.innerHTML).not.toContain(' / 6')
   })
 
   it('the HUD: hearts and counters in its corner', () => {

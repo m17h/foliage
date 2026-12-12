@@ -52,8 +52,10 @@ writing the file (the file check answers mistakes, and lost hand-set values).
   toggles/sliders/choices write their value path (settings, save, sliders, data, inventory) unless
   they have an action. keys: the player's key for an action ("jump", "move"; or the menus' pick|back|choose), follows
   rebinding. controls: the how-to-play row. hearts {value, max (default player.health/maxHealth),
-  health: hearts|bar, perHeart}; counters {counters: ["coins"] or ["*"]}; bossBar; status (lives,
-  time). list {items: "inventory.items" or "data.<key>" (an array), template (a node using item.<field>
+  health: hearts|bar, perHeart}; counters {counters: ["coins"] or ["*"], totals: true by default
+  (false for the amount held alone), showNames: false by default (true to label each amount,
+  e.g. Letters and Delivered)}; bossBar; status (lives, time).
+  list {items: "inventory.items" or "data.<key>" (an array), template (a node using item.<field>
   and index), empty}. widget {widget: a name game code registered}.
 - Text with values: "Coins: {inventory.coins}", "{rules.time|clock}"; formats ${FORMATS.join(', ')}, 0.0.
   Paths (read only, never code): ${BIND_ROOTS.map((r) => BIND_ROOT_HELP[r]).join('; ')}.

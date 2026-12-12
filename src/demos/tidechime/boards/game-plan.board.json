@@ -1,0 +1,51 @@
+{
+  "format": "foliage.board",
+  "version": 1,
+  "title": "Call the ferry home",
+  "description": "A keeper gathers three notes around the bay before the last sailing.",
+  "cards": [
+    {
+      "id": "cross",
+      "title": "Explore the islands",
+      "text": "Each bridge leads to one bell. Visit in any order and try a different route on replay.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The fixed camera keeps north at the top. Change its angle or the keeper’s speed to adjust the walk.",
+      "links": ["entity:player", "entity:main-camera", "behavior:ThirdPersonCharacter"]
+    },
+    {
+      "id": "listen",
+      "title": "Make a song",
+      "text": "Ring each bell at least once. The first visit adds its note to the song and saves that landing.",
+      "kind": "system",
+      "status": "built",
+      "note": "The three bells play the same bronze sound at different pitches. Edit it in Assets or choose another Bell note on The ferry song.",
+      "links": ["entity:sun", "entity:moon", "entity:wave", "behavior:FerrySong"]
+    },
+    {
+      "id": "echo",
+      "title": "Echo the melody",
+      "text": "Play the three drums on the south pier in the order you heard the bells. A wrong note starts the song again.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Each drum has the same emblem as its bell. Both the order and the next note appear on the HUD.",
+      "links": ["entity:sun-drum", "entity:moon-drum", "entity:wave-drum", "behavior:UiScreen"]
+    },
+    {
+      "id": "sail",
+      "title": "Guide the ferry into port",
+      "text": "After the last note the boat answers with the same song as it comes in.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Adjust Ferry crossing on The ferry song to change how long the boat takes to reach the pier.",
+      "links": ["entity:ferry", "entity:game", "behavior:GameRules"]
+    },
+    {
+      "id": "crossing",
+      "title": "A night crossing",
+      "text": "Could the keeper sail with the ferry to relight the tower beyond Moon island?",
+      "kind": "quest",
+      "status": "idea"
+    }
+  ]
+}

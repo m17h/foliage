@@ -1,0 +1,23 @@
+{
+  "name": "Keep the Sun bell after crossing the west bridge",
+  "steps": [
+    { "kind": "wait", "ms": 750 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 550 },
+    { "kind": "object", "id": "sun-star", "enabled": false },
+    { "kind": "keys", "keys": ["KeyW"], "ms": 740 },
+    { "kind": "wait", "ms": 220 },
+    { "kind": "keys", "keys": ["KeyA"], "ms": 3000 },
+    { "kind": "wait", "ms": 220 },
+    { "kind": "keys", "keys": ["KeyE"], "ms": 150 },
+    { "kind": "event", "name": "bell-rung" },
+    { "kind": "object", "id": "sun-star", "enabled": true },
+    { "kind": "saved", "present": true },
+    { "kind": "reopen" },
+    { "kind": "wait", "ms": 800 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 950 },
+    { "kind": "object", "id": "sun-star", "enabled": true },
+    { "kind": "object", "id": "wave-star", "enabled": false }
+  ]
+}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ENGINE_BEHAVIORS } from '../../shared/animator/rpc'
+import { GUIDE_FILE, parseGuide } from '@shared/art-guide'
 import { parsePalette } from '@shared/kit2d/palette'
 import { loadTilemapData } from '@shared/tilemap/chunks'
 import { parseTilemapDoc } from '@shared/tilemap/format'
@@ -86,6 +87,16 @@ describe('demos', () => {
     }
     for (const id of ['main-camera', 'sun', 'ground', 'cube']) expect(scene.doc.entities.some((e) => e.id === id)).toBe(true)
     expect(files.has('assets/.gitkeep')).toBe(true)
+  })
+
+  it('ships distinct, editable guides without forcing a default style on legacy art', () => {
+    const farm = parseGuide(buildDemoFiles('Farm', 'honeybell-farm').get(GUIDE_FILE) as string)
+    const islands = parseGuide(buildDemoFiles('Mail', 'kitepost').get(GUIDE_FILE) as string)
+    expect(farm.architecture).toContain('farmhouse')
+    expect(farm.style).toBeUndefined()
+    expect(islands.style).toBe('bright-platformer')
+    expect(islands.environment).toContain('jump')
+    expect(buildTemplateFiles('Blank', '2d').has(GUIDE_FILE)).toBe(false)
   })
 
   it('honeybell-farm copies an editable palette and the whole island, including the market across the chunk boundary', async () => {

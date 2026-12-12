@@ -1,0 +1,12 @@
+{
+  "format": "foliage.artdirection",
+  "version": 1,
+  "proportions": "Use a three-quarter view. Match the straw-hatted farmer and draw a pie at 32 pixels per world unit.",
+  "lighting": "Warm sun from the upper left. Ground each standing prop with a soft shadow at its feet.",
+  "outlines": "Use dark browns on timber, deep greens under leaves and thin edges around crops.",
+  "texture": "Cluster leaves and grass. Leave open patches of warm soil around the planting rows.",
+  "architecture": "Use cream plaster, timber beams and low slate roofs. Repeat the farmhouse's terracotta gable on new buildings.",
+  "environment": "Keep the farm paths clear. Draw the eye from the well through the crops to the red-striped market awning.",
+  "interface": "Keep the order on the upper left and the basket on the right, in matching rounded labels.",
+  "animation": "Let stalks sway slowly. Give blossoms and ripe fruit a small, readable pop."
+}

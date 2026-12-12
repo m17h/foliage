@@ -1,0 +1,12 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Harbor bronze",
+  "volume": 0.64,
+  "length": 2.5,
+  "variation": { "pitch": 0, "volume": 0, "variants": 1 },
+  "layers": [
+    { "source": { "type": "modal", "material": "bell", "pitch": 392, "ring": 1.2, "hardness": 0.55, "spread": 0 }, "gain": 0.8 },
+    { "source": { "type": "tone", "wave": "sine", "pitch": 392 }, "gain": 0.3, "envelope": { "attack": 0.01, "decay": 1.4 } }
+  ]
+}

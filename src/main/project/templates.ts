@@ -25,18 +25,18 @@ import { isUiDocPath, parseUiDoc, serializeUiDoc } from '@shared/ui-doc/format'
 import scene3dSource from '../../templates/3d/scenes/main.scene.json?raw'
 import scene2dSource from '../../templates/2d/scenes/main.scene.json?raw'
 
-/** Every demo's project files: code, scenes, boards, UI documents and sheets as text, images as data URLs (written out as bytes). */
+/** Every demo's project files: text documents and data URLs for images and models (written out as bytes). */
 const DEMOS_ROOT = '../../demos/'
 const demoText = import.meta.glob<string>(
   [
     '../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json',
-    '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json', '../../demos/*/art/palette.json',
+    '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json', '../../demos/*/art/palette.json', '../../demos/*/art/game.artdirection.json',
     '../../demos/*/tests/*.playcheck.json',
     '../../demos/*/tilemaps/**/*.json', '../../demos/*/tilemaps/**/*.chunk',
   ],
   { query: '?raw', import: 'default', eager: true },
 )
-const demoImages = import.meta.glob<string>('../../demos/*/assets/**/*.png', { query: '?inline', import: 'default', eager: true })
+const demoAssets = import.meta.glob<string>('../../demos/*/assets/**/*.{png,glb}', { query: '?url&inline', import: 'default', eager: true })
 
 export type ProjectFiles = Map<string, string | Uint8Array>
 
@@ -141,7 +141,7 @@ export function buildDemoFiles(name: string, demo: DemoId): ProjectFiles {
             : text,
     ])
   }
-  for (const [key, url] of Object.entries(demoImages)) if (key.startsWith(prefix)) content.push([key.slice(prefix.length), dataUrlBytes(url)])
+  for (const [key, url] of Object.entries(demoAssets)) if (key.startsWith(prefix)) content.push([key.slice(prefix.length), dataUrlBytes(url)])
   if (!content.some(([path]) => path === MAIN_SCENE)) throw new Error(`The ${demo} demo has no ${MAIN_SCENE}.`)
   if (!content.some(([path]) => path.startsWith('assets/'))) content.push(['assets/.gitkeep', ''])
   return assembleProject(name, content.sort(([a], [b]) => a.localeCompare(b)))

@@ -1,0 +1,30 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Tide song",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "task",
+      "name": "Next landmark",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-left", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "goal", "type": "text", "text": "{data.task}" }
+      ]
+    },
+    {
+      "id": "song",
+      "name": "Bells in order",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-right", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "notes", "type": "text", "text": "{data.notes}" }
+      ]
+    }
+  ],
+  "sample": { "data.task": "Wave bell · East  →", "data.notes": "Sun · Moon" }
+}

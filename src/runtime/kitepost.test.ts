@@ -1,9 +1,9 @@
 /** Play the shipped mail route with real controls, sprites and physics. */
 import { afterEach, expect, it } from 'vitest'
-import { readFile } from 'node:fs/promises'
 import PostRoute from '../demos/kitepost/behaviors/PostRoute'
 import scene from '../demos/kitepost/scenes/main.scene.json'
 import check from '../demos/kitepost/tests/orchard.playcheck.json'
+import hudDoc from '../demos/kitepost/ui/hud.ui.json?raw'
 import { parsePlayCheck } from '@shared/play-checks'
 import { checkpointOf } from './gameplay'
 import { createTestGame, type TestGame } from './testing'
@@ -15,17 +15,19 @@ function close() {
   active = null
 }
 afterEach(close)
-const gameFile = (path: string) => readFile(new URL('../demos/kitepost/' + path, import.meta.url))
+const sheets = import.meta.glob<string>('../demos/kitepost/assets/*.sprite.json', { query: '?raw', import: 'default', eager: true })
+const pictures = import.meta.glob<string>('../demos/kitepost/assets/*.png', { query: '?url&inline', import: 'default', eager: true })
 const hud = 'ui/hud.ui.json'
 async function open(save?: string | null) {
   t = await createTestGame(scene, [{ path: 'behaviors/PostRoute.ts', exports: { default: PostRoute } }], {
-    files: new Map([[hud, await gameFile(hud)]]),
+    files: new Map([[hud, new TextEncoder().encode(hudDoc)]]),
     save,
     spriteIO: {
-      async fetchText(path) { return (await gameFile(path)).toString() },
+      async fetchText(path) { return sheets['../demos/kitepost/' + path]! },
       async loadImage(path) {
-        const png = await gameFile(path)
-        return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+        const url = pictures['../demos/kitepost/' + path]!
+        const png = new DataView(Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), c => c.charCodeAt(0)).buffer)
+        return { width: png.getUint32(16), height: png.getUint32(20) }
       },
     },
   })

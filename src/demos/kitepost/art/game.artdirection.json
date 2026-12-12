@@ -1,0 +1,13 @@
+{
+  "format": "foliage.artdirection",
+  "version": 1,
+  "style": "bright-platformer",
+  "proportions": "Match Pip in assets/pip.sprite.json. Use 32 × 32 character frames at 16 pixels per world unit.",
+  "lighting": "Peach sunrise over blue sky. Keep far islands hazy and the landing edges bright yellow-green.",
+  "outlines": "Use dark violet on near silhouettes and warm plum on distant stone. Keep the skyline soft.",
+  "texture": "Break up the cliff faces with vertical slabs and hanging vines. Keep the top grass edge continuous.",
+  "architecture": "Use green tiled roofs, cream walls and scarlet accents. Echo the striped post office awning at delivery stops.",
+  "environment": "Frame each jump with open sky. Use stamps to trace the arc and a waving pennant to mark the landing.",
+  "interface": "Use short rounded labels in the upper corners for the route and stamps. Keep the sky behind each jump clear.",
+  "animation": "Follow Pip's quick eight-frame run at 14 fps. Make flags ripple and distant balloons drift gently."
+}

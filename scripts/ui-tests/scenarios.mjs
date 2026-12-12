@@ -3687,3 +3687,6 @@ scenarios.push({
     expect((await read({ since: 'expired' })).refreshed, 'An expired revision must get a fresh overview')
   },
 })
+
+import { explorationScenario } from './exploration.mjs'
+scenarios.push(explorationScenario)

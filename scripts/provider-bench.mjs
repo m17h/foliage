@@ -107,9 +107,12 @@ try {
       if (i === providers.length - 1) previous = readFileSync(scene, 'utf8')
       const report = launch(i, threadId)
       threadId = report.threadId
-      const turn = turnNumbers(report.__engine[0]?.result)
+      const result = report.__engine[0]?.result
+      const turn = turnNumbers(result)
       const { outcome, model, wallMs, toolCalls, toolErrors, inputTokens, outputTokens } = turn
-      console.log({ provider, outcome, model, wallMs, toolCalls, toolErrors, inputTokens, outputTokens })
+      const { cacheReadInputTokens, cacheCreationInputTokens } = result?.usage ?? {}
+      console.log({ provider, outcome, model, wallMs, toolCalls, toolErrors, inputTokens, outputTokens,
+        modelRequests: turn.modelRequests, cacheReadInputTokens, cacheCreationInputTokens })
       if (outcome !== 'completed' || !turn.byTool.some(([name]) => name.endsWith('create_entity'))) throw Error('No completed editor action.')
       const saved = readFileSync(scene, 'utf8')
       const names = JSON.parse(saved).entities.map(e => e.name)

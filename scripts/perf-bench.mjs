@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
+ * npm run bench:perf -- --startup-memory --demo "Honeybell Farm"
  * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
  * npm run bench:perf -- --memory-control idle   (or play, switch, mixed)
@@ -9,7 +10,7 @@
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { cpus, platform, arch, tmpdir, totalmem } from 'node:os'
+import { availableParallelism, cpus, platform, arch, tmpdir, totalmem } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
@@ -20,7 +21,7 @@ import { measureTilemap } from './perf/tilemap.mjs'
 import { measureEffects } from './perf/effects.mjs'
 import { measureTerrain } from './perf/terrain.mjs'
 import { measureChat } from './perf/chat.mjs'
-import { measureMemory, memoryPlan } from './perf/memory.mjs'
+import { footprint, measureMemory, memoryPlan } from './perf/memory.mjs'
 import { measureExperiments } from './perf/experiments.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -28,6 +29,7 @@ const { values } = parseArgs({ options: {
   demo: { type: 'string' },
   stress: { type: 'boolean' },
   memory: { type: 'boolean' },
+  'startup-memory': { type: 'boolean' },
   'memory-smoke': { type: 'boolean' },
   'memory-control': { type: 'string' },
   cycles: { type: 'string' },
@@ -36,6 +38,8 @@ const { values } = parseArgs({ options: {
   restarts: { type: 'string', default: '3' },
 } })
 const memory = memoryPlan(values)
+const startup = !!values['startup-memory']
+if (startup && (memory || values.trace || values.stress)) throw Error('Run --startup-memory on its own.')
 const demos = ['Lantern Hollow', 'Ring Runner', 'Honeybell Farm']
 if (values.demo !== undefined && !demos.includes(values.demo)) throw new Error('--demo must be one of ' + demos.join(', '))
 const restarts = Number(values.restarts)
@@ -46,8 +50,8 @@ mkdirSync(out, { recursive: true })
 const run = mkdtempSync(join(out, 'run-'))
 const report = {
   version: 2, timestamp: new Date().toISOString(), build: basename(build),
-  system: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, ramGiB: Math.round(totalmem() / 2 ** 30) },
-  options: memory ? { memory } : { stress: !!values.stress, trace: !!values.trace, restarts }, demos: [],
+  system: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, availableParallelism: availableParallelism(), ramGiB: Math.round(totalmem() / 2 ** 30) },
+  options: memory ? { memory } : { stress: !!values.stress, trace: !!values.trace, startup, restarts }, demos: [],
 }
 const play = 'window.__foliage.play.getState()'
 const selector = '[role=group][aria-label="Play controls"] button'
@@ -127,6 +131,54 @@ async function stress(app) {
   return results
 }
 
+// Keep process sampling out of ordinary latency runs. At most one probe is
+// outstanding at a time. The figures are sampled peaks, not high-water marks.
+async function monitored(app, samples, phase, action) {
+  if (!samples) return action()
+  const began = performance.now()
+  const sample = async () => {
+    const { processes, editorPid } = await app.call('dev:memory', {})
+    const editor = processes.find(p => p.pid === editorPid)?.privateKiB
+    samples.push({ phase, ms: Math.round(performance.now() - began),
+      editorPrivateMiB: editor == null ? null : editor / 1024, ...footprint(processes) })
+  }
+  await sample()
+  let running = true
+  const poll = async () => {
+    while (running) {
+      await sleep(50)
+      if (running) await sample()
+    }
+  }
+  const measured = action().finally(() => { running = false })
+  const [result] = await Promise.all([measured, poll()])
+  await sample()
+  return result
+}
+
+// Measure through a real state change. The gap includes the driver's time to
+// notice the first drawing and arrange input, so preserve both intervals.
+async function firstAction(app, name) {
+  const move = name === 'Ring Runner'
+  await app.gameEval(`(() => {
+    const g = window.__game
+    const x = g.world.getEntity('player')?.position.x
+    const begin = performance.now()
+    function frame() {
+      const t = performance.now()
+      if (${move ? "g.world.getEntity('player').position.x > x + 0.01" : "g.world.getEntity('game').get('GameRules').state === 'playing'"}) {
+        window.__response = { probeToStateMs: Math.round(t - begin),
+          drawToStateMs: Math.round(performance.timeOrigin + t - g.firstFrameAt) }
+      } else if (t - begin < 15000) requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })()`)
+  if (move) await app.call('game.input', { steps: [{ keys: ['KeyD'], ms: 200 }] })
+  else await enterGameplay(app, name)
+  const times = await app.waitForGame('window.__response', 'the first action to change the game')
+  return { action: move ? 'move' : 'start', ...times }
+}
+
 async function measure(name) {
   const dir = mkdtempSync(join(tmpdir(), 'foliage-perf-'))
   const app = new App({ mainScript, userData: join(dir, 'settings'), projectsDir: join(dir, 'projects'),
@@ -140,10 +192,13 @@ async function measure(name) {
     await app.start()
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
     const welcomeMs = Math.round(performance.now() - t0)
-    const opened = performance.now()
-    await app.click({ text: 'Play the ' + name + ' demo' })
-    await app.waitFor(`window.__foliage.scene.getState().doc && ${viewport}?.renderCount && !document.querySelector('[data-testid=project-loading]')`, 'the demo', 60_000)
-    const openMs = Math.round(performance.now() - opened)
+    const samples = startup ? [] : undefined
+    const openMs = await monitored(app, samples, 'open', async () => {
+      const opened = performance.now()
+      await app.click({ text: 'Play the ' + name + ' demo' })
+      await app.waitFor(`window.__foliage.scene.getState().doc && ${viewport}?.renderCount && !document.querySelector('[data-testid=project-loading]')`, 'the demo', 60_000)
+      return Math.round(performance.now() - opened)
+    })
     const display = await app.eval(`(() => {
       const gl = ${viewport}.backend.renderer.getContext()
       const ext = gl.getExtension('WEBGL_debug_renderer_info')
@@ -165,13 +220,16 @@ async function measure(name) {
       }
     }
     const starts = []
-    let gameplay, edit, boxes, characters, tilemap, effects, terrain
+    let gameplay, edit, boxes, characters, tilemap, effects, terrain, interaction
     for (let i = 0; i <= restarts; i++) {
       starts.push(i === 0 || i === restarts
-        ? await traced(i === 0 ? 'first' : 'repeat', () => start(app, selector))
+        ? await traced(i === 0 ? 'first' : 'repeat', () => monitored(app, i === 0 ? samples : undefined, 'firstPlay', () => start(app, selector)))
         : await start(app, selector))
       if (i === 0) {
-        await enterGameplay(app, name)
+        if (startup) {
+          interaction = await firstAction(app, name)
+          interaction.clickToStateMs = interaction.drawToStateMs + starts[0].playMs
+        } else await enterGameplay(app, name)
         gameplay = await sample(app)
       }
       if (i === restarts) edit = await traced('edit', () => editBehavior(app, dir, name))
@@ -220,7 +278,7 @@ async function measure(name) {
     if (chat) console.log(`  ${chat.rows} chat rows  mount ${chat.mountMs} ms  update median ${chat.medianMs} ms  p95 ${chat.p95Ms} ms`)
     const experiments = chat ? await measureExperiments(app) : undefined
     if (experiments) console.log(`  ${experiments.peak} concurrent experiments  ${experiments.elapsedMs} ms  hidden editor MB ${experiments.hostMemoryMB.join(', ')}`)
-    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, terrain, idleDraws, pan, chat, experiments }
+    return { name, display, welcomeMs, openMs, samples, interaction, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, terrain, idleDraws, pan, chat, experiments }
   } catch (error) {
     await app.shot('failure').catch(() => {})
     throw error

@@ -53,6 +53,27 @@ peer and cannot fall through to a subscription turn.
   first discovers configured servers, then disables each in a second process.
   The editor does not use the terminal profile.
 
+### Live subscription checks
+
+Run `node scripts/provider-bench.mjs` for a dry run. Each live command requires
+`FOLIAGE_LIVE_AGENT=1` and `--yes`. The developer build makes a disposable 3D
+project with temporary settings and conversation history. For Codex it uses
+Foliage's existing sign-in, never the terminal profile. Browser sign-in remains
+in Settings → AI accounts. No automatic login or fallback is attempted.
+
+- `node scripts/provider-bench.mjs --yes --check-only` reports account readiness
+  without submitting a prompt.
+- Add `--claude-only` instead of `--check-only` to run two real Claude turns,
+  separated by a hand edit and application restarts.
+- With `--yes` alone the test sends three real turns, Claude → Codex → Claude,
+  staging the recent conversation with each switch. It checks the provider and
+  conversation after restart, reads the saved scene after each edit and undoes
+  the last reply after one more restart. The previous bytes must match exactly.
+
+The test prints counts and timings. It discards local test files. Each provider
+may retain its own session history. Normal scripted UI runs cannot select the
+live Codex profile. Use scenario 50 to check the visible handoff dialog.
+
 ### Testing the installed client without a subscription turn
 
 Set `FOLIAGE_CODEX_LOCAL=1` for

@@ -69,7 +69,9 @@ export const PROMPTS = [
 
 const only = option('only', '').split(',').filter(Boolean)
 const prompts = PROMPTS.filter((p) => (only.length ? only.includes(p.id) : PROMPTS.indexOf(p) < 6))
-const minutes = Number(option('minutes', '35')) || 35
+if (only.some(id => !prompts.some(p => p.id === id))) throw Error('Unknown prompt in --only.')
+const minutes = Number(option('minutes', '35'))
+if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 180) throw Error('--minutes must be positive and at most 180.')
 const label = option('label', 'run').replace(/[^a-z0-9_-]/gi, '_')
 const keep = args.includes('--keep')
 const out = join(root, '.shots', 'quality-bench', label)
@@ -104,13 +106,17 @@ function runShot(calls, project, template, name) {
   })
 }
 
+if (process.env.FOLIAGE_SCRIPTED_ONLY === '1') throw Error('Scripted runs cannot spend a subscription turn.')
+if (existsSync(work)) throw Error('A previous run kept projects here. Use a fresh --label.')
+mkdirSync(work, { recursive: true })
 mkdirSync(out, { recursive: true })
 const summary = [`# Quality bench "${label}" (${new Date().toISOString()})`, '']
+let failures = 0
 for (const [i, prompt] of prompts.entries()) {
   const project = join(work, prompt.id)
   const dir = join(out, prompt.id)
-  rmSync(project, { recursive: true, force: true }); rmSync(dir, { recursive: true, force: true })
-  mkdirSync(dir, { recursive: true }); mkdirSync(join(work), { recursive: true })
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
   console.log(`[${i + 1}/${prompts.length}] ${prompt.id}: building (up to ${minutes} min)...`)
   const calls = [
     ['dev:chat', { text: prompt.text, timeoutMs: minutes * 60_000 }],
@@ -142,6 +148,7 @@ for (const [i, prompt] of prompts.entries()) {
   for (const f of [start, moved, attack, idle, further].flatMap((e) => e?.images ?? [])) rmSync(f, { force: true })
   rmSync(join(root, '.shots', `${name}.png`), { force: true })
   const turn = build?.result ?? null
+  if (proc.code !== 0 || turn?.outcome !== 'completed' || !pictures.length) failures++
   const record = {
     id: prompt.id, view: prompt.view, prompt: prompt.text, minutes: +((Date.now() - started) / 60_000).toFixed(1),
     turn: turn ? turnNumbers(turn) : { error: build?.error ?? `no result (exit ${proc.code}): ${proc.log.slice(-500)}` },
@@ -160,4 +167,8 @@ for (const [i, prompt] of prompts.entries()) {
   console.log(`[${i + 1}/${prompts.length}] ${prompt.id}: done in ${record.minutes} min (${pictures.length} pictures)`)
 }
 if (!keep) removeTree(work)
+if (failures) {
+  console.error(`${failures} incomplete build(s). Check the individual reports.`)
+  process.exitCode = 1
+}
 console.log(`Report: ${join(out, 'report.md')}${keep ? `; projects kept in ${work}` : ''}`)

@@ -5,6 +5,7 @@ import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { playUsage } from '../game/play-usage'
+import { DEV_SEAMS } from '../dev-seams'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { readGuideContext } from './art-guide'
@@ -39,18 +40,24 @@ function conversationsOf(projectDir: string): ConversationStore {
 }
 /** A project folder's restore points (the game's, or an experiment copy's). */
 export const checkpointStore = (projectDir: string) => checkpoints().for(projectDir)
+// A live provider benchmark uses disposable editor settings and games but
+// must check the same sign-in as Foliage. Never copy the CLI's credentials.
+const accountRoot = () => DEV_SEAMS && !app.isPackaged && process.env.FOLIAGE_SHOT &&
+  !process.env.FOLIAGE_AUTOMATION && process.env.FOLIAGE_SCRIPTED_ONLY !== '1' &&
+  process.env.FOLIAGE_LIVE_AGENT === '1' && process.env.FOLIAGE_LIVE_CODEX_PROFILE === '1'
+  ? join(app.getPath('appData'), 'Foliage') : app.getPath('userData')
 // Conversations belong to the open game, also while one of its experiments is in view (main/experiments).
 const agents = new AgentHost({ readGuideContext, emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
   experiments: agentExperiments,
   async codexClient(project, threadId) {
     const file = await findCodex()
     if (!file) throw Error('Codex not installed')
-    return profileClient(app.getPath('userData'), file, project, threadId)
+    return profileClient(accountRoot(), file, project, threadId)
   },
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 /** The game, or for a conversation of an experiment, its copy. */
 const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
-const profile = (file: string) => profileClient(app.getPath('userData'), file)
+const profile = (file: string) => profileClient(accountRoot(), file)
 const accountPeer = (file: string) => profile(file).peer
 const codex = new CodexDiscovery(accountPeer)
 const codexTools = new CodexToolCheck(profile)

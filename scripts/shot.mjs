@@ -57,10 +57,14 @@ const userData = join(shotsDir, 'user-data', name)
 
 function run(command, commandArgs, env = {}) {
   return new Promise((resolvePromise, reject) => {
+    // Electron-based terminals can leave this set on their child processes.
+    // We need the desktop app here, including its browser process.
+    const childEnv = { ...process.env, ...env }
+    delete childEnv.ELECTRON_RUN_AS_NODE
     const child = spawn(command, commandArgs, {
       cwd: root,
       stdio: 'inherit',
-      env: { ...process.env, ...env },
+      env: childEnv,
       shell: false,
     })
     // Stopped (Ctrl+C): end the app too, so its files can be removed.

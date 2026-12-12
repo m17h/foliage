@@ -75,10 +75,12 @@ and **Continue**. This measures the game’s audio signal before system volume.
 
 On 2026-12-12, all 18 combinations passed on Windows with Chrome
 159.0.8154.58, Edge 159.0.4402.55 and Playwright Firefox 157.0.
-Honeybell Farm contained 15 files (8.02 MB unpacked), Kitepost 49 (8.04 MB)
-and Tidechime 38 (14.39 MB). Across those builds the longest path was 53
-characters and the largest file was under 7.89 MB. Recheck these figures
-for a new release. Game code and assets can change them.
+A second pass against the actual web ZIPs kept by the
+[Windows relaunch test](../src/main/export/README.md#windows-save-and-relaunch-test)
+passed the same 18 combinations after the gameplay changes. Honeybell Farm
+contained 15 files (8,026,571 bytes unpacked), Kitepost 49 (8,048,689 bytes)
+and Tidechime 38 (14,399,641 bytes). The longest path was 53 characters and
+the largest file was 7,890,444 bytes. Recheck the archives for each release.
 
 ## Still check on the intended host
 

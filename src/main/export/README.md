@@ -126,6 +126,12 @@ $env:FOLIAGE_EXPORT_E2E = Join-Path $env:TEMP ("foliage-proof-" + [guid]::NewGui
 npx vitest run --maxWorkers=1 src/main/export/export.e2e.test.ts
 ```
 
+To retain the exact ZIPs for a playtest, also set
+`$env:FOLIAGE_KEEP_TESTED_ZIPS = '1'` before the Windows test. Each demo that
+passes the relaunch check leaves its two original ZIPs under the output
+folder for that game. Use a fresh output folder on every run. Share only
+the ZIPs you chose. The nearby QA files include local paths and player data.
+
 The test drives the extracted executable with keyboard input. It closes
 the game normally, waits for the process to exit, relaunches with the same
 profile, then tries a second blank profile. Each demo's `relaunch` folder

@@ -10,12 +10,13 @@
  * On Windows, unzip the sendable archives into a clean location and start that copy.
  * Add FOLIAGE_WINDOWS_E2E=<absolute path to Playwright> to play, close and
  * relaunch the five demos from their actual extracted executables.
+ * FOLIAGE_KEEP_TESTED_ZIPS=1 retains those Windows and web ZIPs after success.
  * Runs on the system it is on (Windows, macOS or Linux).
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { DEMO_IDS, demoInfo } from '@shared/demos'
 import { parseScene } from '@shared/scene'
@@ -168,6 +169,12 @@ describe.skipIf(!out)('exported games run on their own', () => {
         execFileSync(process.execPath, [join(repo, 'scripts', 'check-windows-zip.mjs'), which, program, checkDir], {
           stdio: 'inherit', timeout: 150_000,
         })
+        // Only the two original archives go to the playtester. Never include
+        // the network probe, a player profile, screenshots or the QA reports.
+        if (process.env.FOLIAGE_KEEP_TESTED_ZIPS === '1') {
+          if (!s.zipPath || !s.webZipPath) throw new Error('Missing tested archives')
+          for (const file of [s.zipPath, s.webZipPath]) copyFileSync(file, join(checkDir, basename(file)))
+        }
       }
     }
   }, 300_000)

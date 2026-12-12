@@ -47,17 +47,27 @@ describe('saved Play checks', () => {
     expect(invoke).not.toHaveBeenCalled()
     const changed = { ...check, name: 'Check the stall' }
     expect(await saveCheck(project.path, changed, [path], original)).toMatchObject({ check: changed, path })
-    expect(invoke).toHaveBeenCalledWith('project:writeFile', path, JSON.stringify(changed, null, 2) + '\n')
+    expect(invoke).toHaveBeenCalledWith('project:writeFile', path, JSON.stringify(changed, null, 2) + '\n', undefined, { projectPath: project.path, text })
+    expect(read).toHaveBeenCalledTimes(1)
   })
 
   it('keeps external edits, removed files, and files in other projects untouched', async () => {
     const changed = { ...check, name: 'Market order again' }
     for (const external of [text + ' ', null]) {
       read.mockResolvedValueOnce(external)
-      expect(await saveCheck(project.path, changed, [path], original)).toBe('conflict')
+      expect(await saveCheck(project.path, check, [path], original)).toBe('conflict')
     }
     await expect(saveCheck('/other', changed, [path], original)).rejects.toThrow('project changed')
     expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('offers a copy when a staged edit conflicted and reports unrelated failures', async () => {
+    const changed = { ...check, name: 'Market order again' }
+    invoke.mockResolvedValueOnce({ ok: false, conflict: true, error: 'Changed' })
+      .mockResolvedValueOnce({ ok: false, error: 'Disk is full.' })
+    expect(await saveCheck(project.path, changed, [path], original)).toBe('conflict')
+    await expect(saveCheck(project.path, changed, [path], original)).rejects.toThrow('Disk is full.')
+    expect(read).not.toHaveBeenCalled()
   })
 
   it('reports broken files, invalid edits and write failures', async () => {

@@ -127,3 +127,11 @@ export interface MadeFiles {
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+
+/** An existing text file as it was when the editor opened it. */
+export interface FileVersion {
+  projectPath: string
+  text: string
+}
+
+export type FileWriteResult = Result<null> & { conflict?: true }

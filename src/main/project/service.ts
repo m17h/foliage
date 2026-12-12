@@ -22,6 +22,8 @@ import {
   type CreateProjectOptions,
   type FileChangeEvent,
   type FileNode,
+  type FileVersion,
+  type FileWriteResult,
   type ProjectInfo,
   type RecentProject,
   type Result,
@@ -539,9 +541,13 @@ export async function readScene(relativePath: string): Promise<SceneReadResult> 
 }
 
 /** `origin`: the reply and action of Claude's that asked for this write (an engine call), for "Undo Claude's changes". */
-export async function writeProjectFile(relativePath: string, text: string, origin: unknown = null): Promise<Result<null>> {
+export async function writeProjectFile(relativePath: string, text: string, origin: unknown = null, expected?: FileVersion): Promise<FileWriteResult> {
   if (typeof text !== 'string') return fail('File content must be text.')
-  return writeProjectData(relativePath, text, editOrigin(origin))
+  if (expected !== undefined) {
+    if (typeof expected?.text !== 'string' || typeof expected.projectPath !== 'string') return fail('Invalid file version.')
+    if (expected.projectPath !== getCurrentProject()?.path) return fail('The project changed. Open the file again.')
+  }
+  return writeProjectData(relativePath, text, editOrigin(origin), expected)
 }
 
 /** Writes binary content given as base64 (images made in the editor, e.g. layered character parts). */
@@ -550,19 +556,48 @@ export async function writeProjectBytes(relativePath: string, base64: string, or
   return writeProjectData(relativePath, Buffer.from(base64, 'base64'), editOrigin(origin))
 }
 
-async function writeProjectData(relativePath: string, text: string | Buffer, origin: EditOrigin | null = null): Promise<Result<null>> {
+// A second save to this path must see what the first one actually wrote.
+const writing = new Map<string, Promise<void>>()
+const changedFile = new Error('The file changed or was removed. Save a copy to keep both versions.')
+
+async function writeProjectData(relativePath: string, text: string | Buffer, origin: EditOrigin | null = null, expected?: FileVersion): Promise<FileWriteResult> {
   const project = getCurrentProject()
   const target = resolveInProject(relativePath)
   if (!target) return fail('No project is open, or the path is outside it.')
+  const checkPath = () => {
+    if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
+  }
   // Write to a sibling temp file and rename so readers never see a partial file.
   const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`
+  const key = process.platform === 'darwin' ? target.toLowerCase() : pathKey(target)
+  const previous = writing.get(key)
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  writing.set(key, pending)
   try {
-    await mkdir(dirname(target), { recursive: true })
-    if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
+    if (previous) {
+      await previous
+      checkPath()
+    }
+    if (!expected) {
+      await mkdir(dirname(target), { recursive: true })
+      checkPath()
+    }
     await writeFile(temp, text, typeof text === 'string' ? { encoding: 'utf8', flag: 'wx' } : { flag: 'wx' })
     for (let attempt = 0; ; attempt++) {
       try {
-        if (getCurrentProject() !== project || resolveInProject(relativePath) !== target) throw new Error('Project or path changed during write.')
+        checkPath()
+        if (expected) {
+          // Compare after staging and on every retry. External programs do not share
+          // this queue, so the last read and rename are still separate OS operations.
+          const info = lstatSync(target)
+          if (!info.isFile() || info.size !== Buffer.byteLength(expected.text)) throw changedFile
+          if (!(await readFile(target)).equals(Buffer.from(expected.text))) throw changedFile
+          checkPath()
+          // The read may have held the old inode while another editor replaced it.
+          const now = lstatSync(target)
+          if (now.ino !== info.ino || now.ctimeMs !== info.ctimeMs || now.mtimeMs !== info.mtimeMs || now.size !== info.size) throw changedFile
+        }
         await rename(temp, target)
         break
       } catch (err) {
@@ -577,7 +612,13 @@ async function writeProjectData(relativePath: string, text: string | Buffer, ori
     return { ok: true, value: null }
   } catch (err) {
     await rm(temp, { force: true }).catch(() => undefined)
+    if (expected && (err === changedFile || (err as NodeJS.ErrnoException).code === 'ENOENT')) {
+      return { ok: false, conflict: true, error: changedFile.message }
+    }
     return fail(`Could not write ${relativePath}: ${message(err)}`)
+  } finally {
+    release()
+    if (writing.get(key) === pending) writing.delete(key)
   }
 }
 

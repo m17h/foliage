@@ -31,6 +31,8 @@ import type {
   CreateProjectOptions,
   FileChangeEvent,
   FileNode,
+  FileVersion,
+  FileWriteResult,
   ImportResult,
   MadeFiles,
   NewProjectFile,
@@ -111,8 +113,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:readScene': { args: [relativePath: string]; result: SceneReadResult }
   /** Text of one of the engine's own JSON files in the project's `.foliage` folder (`name` like "art.json"), or null. */
   'project:readDataFile': { args: [name: string]; result: string | null }
-  /** Writes exact text to a project-relative path, creating folders. */
-  'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null]; result: Result<null> }
+  /** With an expected version, replace only an existing file that still matches. */
+  'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null, expected?: FileVersion]; result: FileWriteResult }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
   'project:writeBytes': { args: [relativePath: string, base64: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */

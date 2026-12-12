@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import type { Stats } from 'node:fs'
+import { writeFileSync, type Stats } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
@@ -95,6 +95,57 @@ describe('project path confinement', () => {
 })
 
 describe('atomic writes', () => {
+  const file = 'tests/market.playcheck.json'
+  const before = '{"name":"Early"}'
+  const other = '{"name":"Later"}'
+  const save = (text: string) => writeProjectFile(file, text, null, { projectPath: root, text: before })
+
+  it('compares the exact file after staging and leaves a concurrent same-size hand edit intact', async () => {
+    await writeProjectFile(file, before)
+    const pending = save('replacement')
+    writeFileSync(join(root, file), other)
+    expect(await pending).toMatchObject({ ok: false, conflict: true })
+    expect(await readFile(join(root, file), 'utf8')).toBe(other)
+    expect(await readdir(join(root, 'tests'))).toEqual(['market.playcheck.json'])
+  })
+
+  it('allows only one of two competing saves based on the same version', async () => {
+    await writeProjectFile(file, before)
+    const [first, second] = await Promise.all([save(other), save('replacement')])
+    expect(first.ok).toBe(true)
+    expect(second).toMatchObject({ ok: false, conflict: true })
+    expect(await readFile(join(root, file), 'utf8')).toBe(other)
+    expect((await writeProjectFile(file, 'fresh', null, { projectPath: root, text: other })).ok).toBe(true)
+  })
+
+  it('also waits for earlier unguarded editor writes to this path', async () => {
+    await writeProjectFile(file, before)
+    const [first, second] = await Promise.all([writeProjectFile('./' + file, other), save('replacement')])
+    expect(first.ok).toBe(true)
+    expect(second).toMatchObject({ ok: false, conflict: true })
+    expect(await readFile(join(root, file), 'utf8')).toBe(other)
+  })
+
+  it('refuses a missing file, a stale project and invalid guards', async () => {
+    expect(await save('replacement')).toMatchObject({ ok: false, conflict: true })
+    expect(await readdir(root)).not.toContain('tests')
+    await writeProjectFile(file, before)
+    expect((await writeProjectFile(file, other, null, { projectPath: workspace, text: before })).ok).toBe(false)
+    expect((await writeProjectFile(file, other, null, null as never)).ok).toBe(false)
+    expect(await readFile(join(root, file), 'utf8')).toBe(before)
+  })
+
+  it.runIf(process.platform === 'win32')('rechecks the file before retrying a locked rename', async () => {
+    await writeProjectFile(file, before)
+    vi.mocked(rename).mockImplementationOnce(async () => {
+      await writeFile(join(root, file), other)
+      throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+    })
+    expect(await save('replacement')).toMatchObject({ ok: false, conflict: true })
+    expect(await readFile(join(root, file), 'utf8')).toBe(other)
+    expect(await readdir(join(root, 'tests'))).toEqual(['market.playcheck.json'])
+  })
+
   it('writes exact text and leaves no temporary files', async () => {
     expect((await writeProjectFile('main.scene.json', '{"name":"new"}')).ok).toBe(true)
     expect(await readFile(join(root, 'main.scene.json'), 'utf8')).toBe('{"name":"new"}')

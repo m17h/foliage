@@ -74,7 +74,7 @@ export function registerProjectIpc(): void {
   handle('project:listFiles', () => listFiles())
   handle('project:readScene', (relativePath) => readScene(relativePath))
   handle('project:readDataFile', (name) => readProjectDataFile(name))
-  handle('project:writeFile', (relativePath, text, origin) => writeProjectFile(relativePath, text, origin))
+  handle('project:writeFile', (relativePath, text, origin, expected) => writeProjectFile(relativePath, text, origin, expected))
   handle('project:writeBytes', (relativePath, base64, origin) => writeProjectBytes(relativePath, base64, origin))
   handle('project:reveal', (relativePath) => reveal(relativePath))
   handle('project:openInEditor', (relativePath, line) =>

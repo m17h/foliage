@@ -48,12 +48,19 @@ export async function saveCheck(
   const path = original?.path ?? newCheckPath(parsed.check.name, paths)
   if (!checkFile(path)) throw new Error('Choose a .playcheck.json file in the tests folder.')
   const text = JSON.stringify(parsed.check, null, 2) + '\n'
-  if (original && await readProjectText(path) !== original.text) return 'conflict'
+  // Run also uses this path when the form is unchanged. Verify that case here
+  // without rewriting the file. Actual writes compare in main after staging.
+  const unchanged = original !== null && JSON.stringify(original.check) === JSON.stringify(parsed.check)
+  if (unchanged && await readProjectText(path) !== original.text) return 'conflict'
   if (projectStore.getState().project?.path !== projectPath) throw new Error('The project changed. Open the check again.')
-  if (original && JSON.stringify(original.check) === JSON.stringify(parsed.check)) return original
-  const result = original
-    ? await bridge.invoke('project:writeFile', path, text)
-    : await bridge.invoke('project:makeFiles', [{ path, text }])
-  if (!result.ok) throw new Error(result.error)
+  if (unchanged) return original
+  if (original) {
+    const result = await bridge.invoke('project:writeFile', path, text, undefined, { projectPath, text: original.text })
+    if (!result.ok && result.conflict) return 'conflict'
+    if (!result.ok) throw new Error(result.error)
+  } else {
+    const result = await bridge.invoke('project:makeFiles', [{ path, text }])
+    if (!result.ok) throw new Error(result.error)
+  }
   return { path, text, check: parsed.check }
 }

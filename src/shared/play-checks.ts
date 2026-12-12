@@ -19,7 +19,7 @@ const step = z.discriminatedUnion('kind', [
     kind: z.literal('keys'),
     keys: z.array(z.string().regex(KEY_CODE_PATTERN)).min(1).max(CHECK_LIMITS.maxKeys)
       .refine((keys) => new Set(keys).size === keys.length, 'Choose each key only once.'),
-    ms: ms.min(CHECK_LIMITS.minKeyMs),
+    ms,
     join: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal('wait'), ms }),
@@ -51,6 +51,7 @@ const check = z.strictObject({
   name: z.string().trim().min(1).max(CHECK_LIMITS.name),
   /** Saved keyboard replays share a seed in the disposable check frame. */
   seed: z.number().int().min(0).max(0xffffffff).optional(),
+  clock: z.literal('fixed').optional(),
   speed: z.union([z.literal(1), z.literal(1.5), z.literal(2)]).optional(),
   steps: z.array(step).min(1).max(CHECK_LIMITS.steps),
 })
@@ -84,6 +85,11 @@ export function parsePlayCheck(input: unknown): { ok: true; check: PlayCheck } |
     }
     return { ok: false, error: 'Expected a check with a name and steps.' }
   }
+  const fixed = result.data.clock === 'fixed'
+  if (fixed && result.data.seed === undefined) return { ok: false, error: 'A fixed-clock recording needs a replay seed.' }
+  const min = fixed ? 16 : CHECK_LIMITS.minKeyMs
+  const short = result.data.steps.findIndex(s => s.kind === 'keys' && s.ms < min)
+  if (short !== -1) return { ok: false, error: `Step ${short + 1}: Hold keys for at least ${min} ms.` }
   const total = result.data.steps.reduce((n, s) => n + ('ms' in s ? s.ms : 0), 0)
   if (total > CHECK_LIMITS.maxTotalMs) return { ok: false, error: 'Keep the combined waits and key presses within one minute.' }
   return { ok: true, check: result.data }

@@ -385,6 +385,7 @@ export type GameMessage =
   /** About twice a second while playing. */
   | { type: 'stats'; stats: GameStats }
   | { type: 'snapshot'; requestId: number; snapshot: GameSnapshot }
+  | { type: 'replay-advanced'; requestId: number }
   | { type: 'pointer-lock'; locked: boolean }
   | { type: 'quality-comparison'; requestId: number; result: QualityComparison | null }
   /** Answer to `capture`: the game's canvas (no HTML over it), or null when it could not be read. */
@@ -460,6 +461,8 @@ export type HostMessage =
   /** The project's controls changed in the editor while playing; replaces the bindings in effect. */
   | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
+  /** Private fixed-clock recording only. Zero waits for the initial frame. */
+  | { type: 'replay-advance'; requestId: number; ticks: number }
   /** A nonempty watch list restricts the snapshot to matching ids or names, before the entity cap. */
   | { type: 'snapshot'; requestId: number; watch?: string[]; reading?: SnapshotReading }
   /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */

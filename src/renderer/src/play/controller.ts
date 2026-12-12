@@ -71,6 +71,9 @@ interface PlaySession {
   hash: string | null
   scene: string
   replayScene?: string
+  fixedReplay?: boolean
+  replaySeed?: number
+  advance?: { id: number; finish: (ok: boolean) => void }
   sentKitPreview?: boolean
   answeredAtlas?: boolean
   started: boolean
@@ -524,6 +527,9 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
     case 'stats':
       if (current.stats.take(t)) playStore.setState({ stats: message.stats })
       break
+    case 'replay-advanced':
+      if (current.advance?.id === message.requestId) current.advance.finish(true)
+      break
     case 'snapshot': {
       const waiting = snapshots.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -667,6 +673,7 @@ function teardown(target: PlaySession): void {
   }
   setPlayFrame(null, { lingerMs: hung || !target.started ? 0 : 400 })
   if (hung) endHungFrame(target.frame)
+  target.advance?.finish(false)
   for (const [id, waiting] of snapshots) {
     if (waiting.session !== target) continue
     snapshots.delete(id)
@@ -702,7 +709,7 @@ function markPlay(phase: string): void {
   performance.mark(name)
 }
 
-async function doStart(checkSave: string | null, replaySeed?: number): Promise<PlayStartResult> {
+async function doStart(checkSave: string | null, replaySeed?: number, fixedReplay?: boolean): Promise<PlayStartResult> {
   markPlay('request')
   const myToken = ++token
   const project = projectStore.getState().project
@@ -759,7 +766,7 @@ async function doStart(checkSave: string | null, replaySeed?: number): Promise<P
   await released
   if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
   markPlay('frame')
-  const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath, replaySeed }), 'play')
+  const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath, replaySeed, fixedReplay }), 'play')
   const current: PlaySession = {
     token: myToken,
     owner: playSaveOwner(),
@@ -768,6 +775,8 @@ async function doStart(checkSave: string | null, replaySeed?: number): Promise<P
     buildId: result.id,
     hash: info.hash,
     scene: scenePath,
+    fixedReplay,
+    replaySeed,
     replayScene: replaySeed !== undefined && saved.savedText ? sceneRevision(saved.savedText) : undefined,
     started: false,
     lastMessageAt: now(),
@@ -794,14 +803,14 @@ async function doStart(checkSave: string | null, replaySeed?: number): Promise<P
 }
 
 /** `by`: who starts it (the person's Play, or Claude's play test: each has its own saved progress). */
-function start(by: PlaySaveOwner = 'player', checkSave: string | null = null, replaySeed?: number): Promise<PlayStartResult> {
+function start(by: PlaySaveOwner = 'player', checkSave: string | null = null, replaySeed?: number, fixedReplay?: boolean): Promise<PlayStartResult> {
   if (starting) return starting
   if (session) return Promise.resolve({ ok: true })
   // Play can be clicked just after the opening build started inspection.
   // Retire that frame now. A failed start will resume discovery below.
   cancelInspect()
   setPlaySaveOwner(by)
-  const run = doStart(checkSave, by === 'check' ? replaySeed : undefined).finally(() => {
+  const run = doStart(checkSave, by === 'check' ? replaySeed : undefined, fixedReplay).finally(() => {
     if (starting !== run) return
     starting = null
     inspectIfNeeded()
@@ -849,15 +858,36 @@ export function reopenCheck(expectedToken: number): Promise<PlayStartResult> {
     throw new Error('The open project or scene changed before reopening.')
   }
   stop()
-  return start('check', current.checkSave)
+  return start('check', current.checkSave, current.fixedReplay ? current.replaySeed : undefined, current.fixedReplay)
 }
 
 /** A seeded recording always uses the disposable check save and settings. */
-export function startReplay(seed: number): Promise<PlayStartResult> {
+export function startReplay(seed: number, fixedReplay = false): Promise<PlayStartResult> {
   if (starting || session || playStore.getState().status !== 'stopped') {
     return Promise.resolve({ ok: false, error: 'Stop Play before starting a replay.' })
   }
-  return start('check', null, seed)
+  return start('check', null, seed, fixedReplay)
+}
+
+/** A single outstanding batch. Stop, a stale frame or a slow load cannot
+ * silently drop ticks or let old input advance a replacement game. */
+export function advanceReplay(ticks: number): Promise<void> {
+  const current = running()
+  if (!current?.fixedReplay || current.owner !== 'check' || current.advance || current.closing) {
+    return Promise.reject(new Error('The replay is no longer available.'))
+  }
+  const id = ++snapshotId
+  return new Promise((resolve, reject) => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer)
+      current.advance = undefined
+      if (ok) resolve()
+      else reject(new Error('The game stopped or took too long to advance the replay.'))
+    }
+    const timer = setTimeout(() => finish(false), 10_000)
+    current.advance = { id, finish }
+    post(current, { type: 'replay-advance', requestId: id, ticks })
+  })
 }
 
 // A compact label for the starting scene saved by the editor. The game

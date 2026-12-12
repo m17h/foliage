@@ -13,11 +13,13 @@ import { useSceneStore } from '@/store/scene'
 import { runPlayCheck } from '../checks'
 import { Recorder } from '../checks-ui/Recorder'
 import { saveCheck } from '../checks-ui/files'
-import { recordKeys, type KeyRecorder } from '../checks-ui/record-keys'
+import { playStore } from '@/store/play'
+import { advanceReplay, playRunToken, startReplay } from '../controller'
+import { liveKeys } from './fixed'
 import { codeForQuestion } from './code'
 import { observeReplay } from './observe'
 import { clearSharedMoment, shareMoment } from './share'
-import { chordAt, replayVerdict, describeMoment, nearest, replayCheck, seconds, type Clip, type Moment, type Run } from './timeline'
+import { chordAt, continuationProblem, replayVerdict, describeMoment, nearest, replayCheck, seconds, type Clip, type Moment, type Run } from './timeline'
 
 const clips = new WeakMap<object, Clip>()
 const close = () => shellStore.getState().setReplayOpen(false)
@@ -44,7 +46,7 @@ function Sample({ title, run, point }: { title: string; run: Run; point: Moment 
   )
 }
 
-function Timeline({ clip, index, select, toHere }: { clip: Clip; index: number; select: (index: number) => void; toHere?: () => void }) {
+function Timeline({ clip, index, select, toHere, resume }: { clip: Clip; index: number; select: (index: number) => void; toHere?: () => void; resume?: () => void }) {
   const { original, replay, check } = clip
   const points = original.moments
   const point = points[index]!
@@ -78,6 +80,7 @@ function Timeline({ clip, index, select, toHere }: { clip: Clip; index: number; 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
         <span className="flex items-center gap-2">Input <Badge>{keys.join(' + ') || 'No keys'}</Badge></span>
         <span>{check.steps.length} input steps · Seed {check.seed}</span>
+        <Button size="sm" disabled={!resume} data-testid="replay-resume" title="Replay from the beginning, then try different keys in a private game" onClick={resume}>Play from here</Button>
         <Button size="sm" disabled={!toHere || index === points.length - 1} data-testid="replay-to-here"
           title="Run the recorded keys from the beginning through this moment" onClick={toHere}>Replay to here</Button>
       </div>
@@ -97,7 +100,7 @@ function Timeline({ clip, index, select, toHere }: { clip: Clip; index: number; 
         className={cn('text-sm [overflow-wrap:anywhere]', verdict.level === 'similar' ? 'text-success' : 'text-warning')}>
         {through !== undefined && <strong>Through {seconds(points[through]!.ms)} · </strong>}{verdict.message}
       </p>}
-      <p className="text-xs text-fg-subtle">Drag through recorded moments. Replay starts from the beginning. Timers, loading and custom randomness can change the result.</p>
+      <p className="text-xs text-fg-subtle">Play from here tries new keys after the recorded samples match. Your recording stays intact. Custom timers and randomness can still change the result.</p>
     </div>
   )
 }
@@ -107,14 +110,13 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
   const scene = useSceneStore((s) => s.path)
   const [clip, setClip] = useState(() => clips.get(project))
   const [index, select] = useState(() => clip ? clip.original.moments.length - 1 : 0)
-  const [recorder, setRecorder] = useState<KeyRecorder | null>(null)
-  const [ready, setReady] = useState(false)
-  const [playing, setPlaying] = useState(false)
+  const [recorder, setRecorder] = useState<ReturnType<typeof liveKeys> | null>(null)
+  const [playing, setPlaying] = useState<'record' | 'replay' | 'trial' | null>(null)
   const [saving, setSaving] = useState(false)
   const [drafting, setDrafting] = useState(false)
   const [message, setMessage] = useState('')
   const operation = useRef<AbortController | null>(null)
-  const busy = saving || drafting || playing || !!recorder
+  const busy = saving || drafting || !!playing || !!recorder
   useEffect(() => guardProjectLeave({ pending: () => busy, confirm: () => Promise.resolve(false) }), [busy])
   useEffect(() => () => operation.current?.abort(), [])
 
@@ -129,48 +131,69 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
   const record = async () => {
     if (busy || !scene) return
     setMessage('')
-    setReady(false)
+    if (playStore.getState().status !== 'stopped') return setMessage('Stop Play before recording.')
+    setPlaying('record')
     const controller = new AbortController()
     operation.current = controller
     const observer = observeReplay(scene)
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!
+    const opening = startReplay(seed, true)
+    const token = playRunToken()
+    const stop = () => {
+      if (token === playRunToken() && playStore.getState().status !== 'stopped') playStore.getState().stop()
+    }
+    controller.signal.addEventListener('abort', stop, { once: true })
     try {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0]!
-      const capture = recordKeys([], () => {
-        observer.onReady()
-        setReady(true)
-      }, { seed, beforeStop: observer.beforeStop })
-      controller.signal.addEventListener('abort', capture.cancel, { once: true })
+      const start = await opening
+      if (!start.ok || token !== playRunToken()) throw new Error(start.error ?? 'Recording was interrupted.')
+      await advanceReplay(0)
+      if (token !== playRunToken()) throw new Error('Recording was interrupted.')
+      observer.onReady()
+      await observer.sample(0)
+      if (token !== playRunToken()) throw new Error('Recording was interrupted.')
+      const capture = liveKeys(controller.signal, observer.sample)
       setRecorder(capture)
       const { steps, note } = await capture.outcome
       if (controller.signal.aborted) return
       if (steps.length && observer.run.moments.length) {
-        remember({ original: observer.run, check: { name: 'Gameplay replay', seed, steps } })
+        remember({ original: observer.run, check: { name: 'Gameplay replay', seed, clock: 'fixed', steps } })
         select(observer.run.moments.length - 1)
       } else if (steps.length) setMessage('No pictures or readings arrived. Try recording a longer run.')
       if (note) setMessage(note)
     } catch (error) {
-      setMessage(problem(error))
+      if (!controller.signal.aborted) setMessage(problem(error))
     } finally {
+      controller.signal.removeEventListener('abort', stop)
+      stop()
+      setPlaying(null)
       observer.dispose()
       operation.current = null
       setRecorder(null)
     }
   }
 
-  const replay = async (through?: number) => {
+  const replay = async (through?: number, trial = false) => {
     if (!clip || busy || scene !== clip.original.scene) return
-    setPlaying(true)
+    setPlaying(trial ? 'trial' : 'replay')
     setMessage('')
     const observer = observeReplay(scene)
     const controller = new AbortController()
     operation.current = controller
     try {
       const result = await runPlayCheck(clip.check, {
-        signal: controller.signal, onReady: observer.onReady, beforeStop: observer.beforeStop,
+        signal: controller.signal, onReady: observer.onReady, sample: observer.sample,
         stopAtMs: through === undefined ? undefined : clip.original.moments[through]!.ms,
-        onDrift: ms => { if (ms > 50) observer.run.partial = true },
+        beforeStop: async () => {
+          if (!trial) return
+          const issue = continuationProblem({ ...clip, replay: observer.run, replayEnd: through })
+          if (issue) throw new Error(issue)
+          const controls = liveKeys(controller.signal)
+          setRecorder(controls)
+          await controls.outcome
+        },
       })
       if (controller.signal.aborted) return
+      if (trial && !result.ok) return setMessage(result.message)
       if (!result.ok) observer.run.error = result.message
       const next = { ...clip, replay: observer.run, replayEnd: through }
       remember(next)
@@ -181,7 +204,8 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
     } finally {
       observer.dispose()
       operation.current = null
-      setPlaying(false)
+      setRecorder(null)
+      setPlaying(null)
     }
   }
 
@@ -228,15 +252,15 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
     requestAnimationFrame(() => { if (projectStore.getState().project === project) draftAgentRequest(draft) })
   }
 
-  if (recorder) return <Recorder recorder={recorder} ready={ready} />
+  if (recorder) return <Recorder recorder={recorder} ready trial={playing === 'trial'} />
   if (playing) return (
     <Modal.Root open onOpenChange={(open) => { if (!open) operation.current?.abort() }}>
       <Modal.Portal>
         <Modal.Content className="fixed inset-0 z-50 flex items-start justify-center pt-10 outline-none">
           <div className="flex items-center gap-3 rounded-lg border border-line-strong bg-overlay px-3 py-2 shadow-dialog">
-            <Spinner /><Modal.Title className="font-medium">Replaying keys</Modal.Title>
+            <Spinner /><Modal.Title className="font-medium">{playing === 'record' ? 'Starting game' : 'Replaying keys'}</Modal.Title>
             <Modal.Description className="text-xs text-fg-muted">Using a private save</Modal.Description>
-            <Button size="sm" onClick={() => operation.current?.abort()}>Cancel replay</Button>
+            <Button size="sm" onClick={() => operation.current?.abort()}>{playing === 'record' ? 'Cancel recording' : 'Cancel replay'}</Button>
           </div>
         </Modal.Content>
       </Modal.Portal>
@@ -258,6 +282,7 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
           </>}
         </>}>
         {clip ? <Timeline clip={clip} index={index} select={select}
+          resume={busy || scene !== clip.original.scene ? undefined : () => void replay(index, true)}
           toHere={busy || scene !== clip.original.scene ? undefined : () => void replay(index)} />
           : <EmptyState icon={Clapperboard} title="Catch a hard-to-repeat problem" description="Play until something goes wrong, then finish recording. Step through the pictures, inspect contacts or share a moment with AI." />}
         {clip && scene !== clip.original.scene && <p className="text-warning">Open {clip.original.scene} to replay this recording.</p>}

@@ -3,7 +3,8 @@ import { parsePlayCheck, type CheckResult, type CheckStep, type PlayCheck } from
 import type { GameSnapshot, SnapshotReading } from '@shared/play'
 import { playStore } from '@/store/play'
 import { playGame, sendGameInput, stopGame } from './agent'
-import { checkHasSave, closeCheckForReopen, currentSession, playRunToken, reopenCheck, setCheckSpeed } from './controller'
+import { advanceReplay, startReplay, checkHasSave, closeCheckForReopen, currentSession, playRunToken, reopenCheck, setCheckSpeed } from './controller'
+import { playFixed, type Sample } from './replay/fixed'
 import { playRecording, type TimedStep } from './replay/keyboard'
 import { useTraceStore } from './trace-store'
 
@@ -13,6 +14,7 @@ type Options = {
   onStep?: (index: number) => void
   /** Optional timeline observer in the replay window, after startup and just before Stop. */
   onReady?: () => void
+  sample?: Sample
   beforeStop?: () => Promise<void>
   /** Preview a prefix of a keyboard recording, never a subset of a saved test. */
   stopAtMs?: number
@@ -64,7 +66,7 @@ function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<str
   }
 }
 
-export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, beforeStop, stopAtMs, onDrift }: Options = {}): Promise<CheckResult> {
+export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, sample, beforeStop, stopAtMs, onDrift }: Options = {}): Promise<CheckResult> {
   const parsed = parsePlayCheck(input)
   let step = -1
   const failed = (message: string): CheckResult => ({ ok: false, step, message })
@@ -74,6 +76,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
   const { steps, speed = 1 } = parsed.check
 
   const recorded = parsed.check.seed !== undefined
+  const fixed = parsed.check.clock === 'fixed'
   if (stopAtMs !== undefined && (!recorded || !beforeStop || !Number.isFinite(stopAtMs) || stopAtMs < 0 ||
       steps.some(s => s.kind !== 'keys' && s.kind !== 'wait'))) return failed('Only a keyboard recording can replay to a moment.')
   const keyboard = new AbortController()
@@ -92,7 +95,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
 
   // Starting the current scene takes ownership synchronously, before saving and building.
   // Cancel a slow startup too. Never stop a later Play, even if it runs the same build.
-  const opening = parsed.check.seed === undefined ? playGame({ waitMs: 250 }, 'check') : playGame({ waitMs: 250 }, 'check', parsed.check.seed)
+  const opening = fixed ? startReplay(parsed.check.seed!, true) : parsed.check.seed === undefined ? playGame({ waitMs: 250 }, 'check') : playGame({ waitMs: 250 }, 'check', parsed.check.seed)
   let token = playRunToken()
   let reopening = false
   let cancel!: (error: Error) => void
@@ -103,7 +106,8 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
     // A manual Stop can happen in the middle of a long key press or startup.
     if (!reopening && status === 'stopped' && playRunToken() !== token) cancel(new Error('Play was stopped or interrupted.'))
   })
-  const timer = setTimeout(() => cancel(new Error('The check took longer than 90 seconds.')), 90_000)
+  const timeout = fixed && beforeStop ? 150 : 90
+  const timer = setTimeout(() => cancel(new Error(`The check took longer than ${timeout} seconds.`)), timeout * 1000)
   const checkRun = () => {
     if (signal?.aborted) throw new Error('Check cancelled.')
     if (playRunToken() !== token || playStore.getState().status !== 'playing') throw new Error('Play was stopped or interrupted.')
@@ -114,8 +118,11 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
     const start = await Promise.race([opening, cancelled])
     if (!start.ok) return failed(start.error ?? 'The game could not start.')
     checkRun()
-    if (speed !== 1) setCheckSpeed(speed)
+    if (fixed) await Promise.race([advanceReplay(0), cancelled])
+    else if (speed !== 1) setCheckSpeed(speed)
+    checkRun()
     onReady?.()
+    if (fixed && sample) await Promise.race([sample(0), cancelled])
     const select = (index: number) => {
       // A hold can outlive cancellation. Ignore its next row in a newer run.
       checkRun()
@@ -140,7 +147,8 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
         const result = await Promise.race([next, cancelled])
         if (!result.ok) return failed(result.error ?? 'The game could not reopen.')
         checkRun()
-        if (speed !== 1) setCheckSpeed(speed)
+        if (fixed) await Promise.race([advanceReplay(0), cancelled])
+        else if (speed !== 1) setCheckSpeed(speed)
       } else if (action.kind === 'keys' || action.kind === 'wait') {
         const first = index
         if (recorded) {
@@ -150,6 +158,12 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
             if (next.kind !== 'keys' && next.kind !== 'wait') break
             group.push(next)
             index++
+          }
+          if (fixed) {
+            const playback = playFixed(group, keyboard.signal, speed, offset => { if (offset) select(first + offset) }, sample, stopAtMs)
+            await Promise.race([playback, cancelled])
+            checkRun()
+            continue
           }
           const playback = playRecording(group, {
             signal: keyboard.signal, speed, stopAtMs,

@@ -227,6 +227,7 @@ const MessageSchema = z.discriminatedUnion('type', [
       after: QualitySampleSchema,
     }).refine((pair) => lowerQuality(pair.before.quality) === pair.after.quality).nullable(),
   }),
+  z.object({ type: z.literal('replay-advanced'), requestId: z.number().int().nonnegative() }),
   z.object({ type: z.literal('snapshot'), requestId: z.number().int().nonnegative(), snapshot: SnapshotSchema }),
   z.object({ type: z.literal('pointer-lock'), locked: z.boolean() }),
   z.object({

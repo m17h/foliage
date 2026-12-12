@@ -40,10 +40,10 @@ describe('replay observation', () => {
     vi.useFakeTimers()
     const observer = observeReplay('level')
     observer.onReady()
-    await vi.advanceTimersByTimeAsync(10)
+    await observer.sample(0)
     fake.count++
     fake.hash = 'rebuild'
-    await observer.beforeStop()
+    await observer.sample(250)
     observer.dispose()
     const { run } = observer
     expect(run.moments[0]?.events[0]?.text).toContain('×2')
@@ -59,11 +59,12 @@ describe('replay observation', () => {
     fake.photo.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     const observer = observeReplay('level')
     observer.onReady()
+    const pending = observer.sample(0)
     await vi.advanceTimersByTimeAsync(3000)
     expect(fake.photo).toHaveBeenCalledTimes(1)
     fake.token++
     finish({ base64: 'stale' })
-    await observer.beforeStop()
+    await pending
     observer.dispose()
     expect(observer.run.moments).toEqual([])
     expect(observer.run.partial).toBe(true)

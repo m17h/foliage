@@ -26,6 +26,7 @@ export interface Run {
   scene: string
   build: { id: number; hash: string | null; revision?: string; sources?: [string, string][] }
   moments: Moment[]
+  samples?: { ms: number; digest: string }[]
   partial: boolean
   error?: string
 }
@@ -108,6 +109,16 @@ export function compareRuns(a: Run, b: Run): Verdict {
   if ((left.score === undefined) !== (right.score === undefined)) return { level: 'unknown', message: 'A score reading was missing from one run.' }
   if (left.score !== right.score) return difference(left.ms, `Score changed from ${left.score ?? 'unknown'} to ${right.score ?? 'unknown'}.`)
   if (a.error) return difference(left.ms, 'The original error was not reported this time.')
+  if (a.samples && b.samples) {
+    const expected = a.samples.filter(s => s.ms <= left.ms)
+    if (expected.length !== b.samples.length || left.ms !== right.ms || expected.some((s, i) => s.ms !== b.samples![i]!.ms)) {
+      return { level: 'unknown', message: 'Replay did not reach the same ticks as the recording.' }
+    }
+    const changed = expected.find((s, i) => s.digest !== b.samples![i]!.digest)
+    if (changed) return difference(changed.ms, `Game state or events differed at ${seconds(changed.ms)}.`)
+    if (a.partial || b.partial || !expected.length) return { level: 'unknown', message: 'Some samples or events were missing. Compare the pictures by hand.' }
+    return { level: 'similar', message: 'All sampled objects, events, scores and game times matched.' }
+  }
   const start = Math.max(a.moments[0]!.ms, b.moments[0]!.ms)
   if (start > Math.min(left.ms, right.ms)) return { level: 'unknown', message: 'The two recordings do not overlap.' }
   const events = (r: Run) => r.moments.flatMap((m) => m.events.map((e) => ({ ...e, ms: m.ms })))
@@ -171,6 +182,23 @@ export function replayVerdict(clip: Clip): Verdict | undefined {
   if (!replay) return undefined
   if (replayEnd === undefined || replayEnd >= original.moments.length - 1) return compareRuns(original, replay)
   return compareRuns({ ...original, moments: original.moments.slice(0, replayEnd + 1), error: undefined }, replay)
+}
+
+/** Replay after edits is useful. Taking control requires stronger evidence
+ * that we reached the selected tick in the same version of the game. */
+export function continuationProblem(clip: Clip): string | undefined {
+  const { original, replay, replayEnd } = clip
+  if (!replay || replayEnd === undefined || !original.samples || !replay.samples) return 'Replay this moment first.'
+  const a = original.build, b = replay.build
+  if (!a.hash || a.hash !== b.hash || !a.revision || a.revision !== b.revision) {
+    return 'The code or starting scene changed. Record again to play from here.'
+  }
+  const target = original.moments[replayEnd]?.ms
+  if (target === undefined || replay.samples.at(-1)?.ms !== target || !original.samples.some(s => s.ms === target)) {
+    return 'Replay did not reach the selected moment.'
+  }
+  const verdict = replayVerdict(clip)
+  if (verdict?.level !== 'similar') return 'Could not resume safely. ' + (verdict?.message ?? 'The replay could not be verified.')
 }
 
 /** The saved check can catch the same regression after the clip is gone. */

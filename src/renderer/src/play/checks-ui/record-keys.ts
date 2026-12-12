@@ -8,7 +8,7 @@ import { playRunToken } from '../controller'
 export type RecordedKeys = { steps: CheckStep[]; note?: string }
 export type KeyRecorder = ReturnType<typeof recordKeys>
 
-export function recordKeys(previous: CheckStep[], ready: () => void, replay?: { seed: number; beforeStop(): Promise<void> }) {
+export function recordKeys(previous: CheckStep[], ready: () => void) {
   const room = CHECK_LIMITS.steps - previous.length
   const budget = CHECK_LIMITS.maxTotalMs - previous.reduce((n, s) => n + ('ms' in s ? s.ms : 0), 0)
   if (room < 1 || budget < CHECK_LIMITS.minKeyMs) throw new Error('Make room for more steps or start a new check.')
@@ -18,7 +18,7 @@ export function recordKeys(previous: CheckStep[], ready: () => void, replay?: { 
   const held = new Set<string>()
   let resolve!: (outcome: RecordedKeys) => void
   const outcome = new Promise<RecordedKeys>((done) => { resolve = done })
-  const opening = replay ? playGame({ waitMs: 250 }, 'check', replay.seed) : playGame({ waitMs: 250 }, 'check')
+  const opening = playGame({ waitMs: 250 }, 'check')
   const token = playRunToken()
   const ours = () => token === playRunToken()
   let finished = false
@@ -39,14 +39,10 @@ export function recordKeys(previous: CheckStep[], ready: () => void, replay?: { 
     unsubscribe()
     const active = () => ours() && playStore.getState().status !== 'stopped'
     if (active()) playStore.getState().sendInput([{ kind: 'release-all' }])
-    const done = () => {
-      if (active()) stopGame()
-      if (keep && !steps.some((s) => s.kind === 'keys')) {
-        resolve({ steps: [], note: 'No keys recorded. Try again and press a game key.' })
-      } else resolve({ steps: keep ? steps : [], note })
-    }
-    if (replay && keep && active()) void replay.beforeStop().then(done, done)
-    else done()
+    if (active()) stopGame()
+    if (keep && !steps.some((s) => s.kind === 'keys')) {
+      resolve({ steps: [], note: 'No keys recorded. Try again and press a game key.' })
+    } else resolve({ steps: keep ? steps : [], note })
   }
 
   void opening.then((start) => {

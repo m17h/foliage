@@ -18,6 +18,7 @@ import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveD
 import type { Registry } from './behaviors'
 import { GameClock } from './clock'
 import { runFrame } from './frame'
+import { ReplayClock } from './replay-clock'
 import { errorParts, type Host } from './host'
 import type { LoadedControls } from './controls'
 import { bindDomInput, InputState, pollGamepads } from './input'
@@ -164,6 +165,7 @@ export interface GameRuntimeOptions {
   editor?: boolean
   /** Isolated replay run, driven only by recorded keyboard input. */
   replay?: boolean
+  fixedReplay?: boolean
   markStartup?(phase: string): void
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
@@ -179,6 +181,7 @@ export class GameRuntime implements Game {
   readonly projectName: string
   readonly clock = new GameClock()
   private checkSpeed = 1
+  private readonly replayClock?: ReplayClock
   readonly input = new InputState()
   readonly events = new EventBus()
   readonly timers = new Timers()
@@ -433,6 +436,7 @@ export class GameRuntime implements Game {
     // Play in the editor: what the game makes keeps the code line that made it (the paused game's "Made while playing").
     this.world.recordSpawnStacks = options.editor === true
     this.world.recordContacts = options.replay === true
+    if (options.editor && options.replay && options.fixedReplay) this.replayClock = new ReplayClock()
     this.view.scene.add(this.world.root)
     effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
     // 2D particles land on what physics knows is solid (tiles and fixed objects).
@@ -533,7 +537,7 @@ export class GameRuntime implements Game {
     // Play in the editor records what happens between objects (the event trace); exported games don't.
     if (options.editor) startTrace(this, () => this.clock.elapsed, { bus: this.events })
     const onVisibility = () => {
-      this.clock.resetFrameTime()
+      if (!this.replayClock) this.clock.resetFrameTime()
       if (document.hidden) {
         this.input.releaseReal()
         this.lostFocus()
@@ -1092,6 +1096,9 @@ export class GameRuntime implements Game {
         // The editor cleared (or replaced) the saved progress: Play menu › Clear saved progress.
         this.saves.replace(typeof message.data === 'string' ? message.data : null)
         break
+      case 'replay-advance':
+        this.replayClock?.request(message.requestId, message.ticks)
+        break
       case 'check-speed':
         if (this.options.editor && [1, 1.5, 2].includes(message.speed)) this.checkSpeed = message.speed
         break
@@ -1419,6 +1426,13 @@ ${error}`)
 
   private runFrame(now: number): void {
     this.schedule()
+    if (this.replayClock) {
+      const requestId = this.replayClock.pump(this.driveFrame, this.isLoading)
+      if (requestId !== undefined) this.host.post({ type: 'replay-advanced', requestId })
+    } else this.driveFrame(now)
+  }
+
+  private readonly driveFrame = (now: number): void => {
     const started = performance.now()
     frameProfile.beginFrame(started)
     try {

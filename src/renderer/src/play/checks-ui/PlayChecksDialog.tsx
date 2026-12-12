@@ -206,7 +206,7 @@ export default function PlayChecksDialog({ projectPath }: { projectPath: string 
                 onValueChange={(value) => edit({ ...check, speed: value === '2' ? 2 : value === '1.5' ? 1.5 : undefined })} />
             </div>
           </div>
-          <Steps steps={check.steps} change={(steps) => edit({ ...check, steps })} active={step}
+          <Steps fixed={check.clock === 'fixed'} steps={check.steps} change={(steps) => edit({ ...check, steps })} active={step}
             failed={result && !result.ok ? result.step : -1} busy={!!busy} />
         </fieldset>
         <Collapse open={!!problem || conflict || !!result}>

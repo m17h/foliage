@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { codeForQuestion, relevantSources } from './code'
 import type { GameSnapshot } from '@shared/play'
 import { parsePlayCheck } from '@shared/play-checks'
-import { appendMoment, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, replayVerdict, type Run } from './timeline'
+import { appendMoment, continuationProblem, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, replayVerdict, type Run } from './timeline'
 
 const scene = 'scenes/main.scene.json'
 const snapshot: GameSnapshot = {
@@ -62,6 +62,27 @@ describe('gameplay replay', () => {
     expect(replayCheck({ ...clip, replayEnd: 1 }).steps).toContainEqual({ kind: 'score', value: 11 })
     expect(original.moments).toHaveLength(3)
     expect(original.error).toBe('later')
+  })
+
+  it('guards takeover using digests from before the picture window, the starting scene and actual tick coverage', () => {
+    const original = run()
+    original.build.revision = 'start'
+    original.samples = [{ ms: 0, digest: 'a' }, { ms: 250, digest: 'b' }, { ms: 500, digest: 'c' }]
+    original.moments.shift()
+    const replay = structuredClone(original)
+    const clip = { original, replay, replayEnd: 0, check: { name: 'Test', steps: [], seed: 1 } }
+    expect(continuationProblem(clip)).toBeUndefined()
+    replay.samples![0]!.digest = 'different'
+    expect(continuationProblem(clip)).toContain('differed at 0.00 s')
+    replay.samples![0]!.digest = 'a'
+    replay.partial = true
+    expect(continuationProblem(clip)).toContain('missing')
+    replay.partial = false
+    replay.build.revision = 'changed'
+    expect(continuationProblem(clip)).toContain('starting scene changed')
+    replay.build.revision = 'start'
+    replay.samples!.pop()
+    expect(continuationProblem(clip)).toContain('selected moment')
   })
 
   it('reports sustained mid-run divergence even when the game returns to the recorded endpoint', () => {

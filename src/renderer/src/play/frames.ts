@@ -12,12 +12,13 @@ export const GAME_SANDBOX = 'allow-scripts allow-same-origin allow-pointer-lock'
 /** Permissions policy delegated to the game page. */
 export const GAME_ALLOW = 'fullscreen; gamepad; autoplay'
 
-export function gameUrl(params: { mode: 'play' | 'inspect'; build: number; scene?: string; replaySeed?: number }): string {
+export function gameUrl(params: { mode: 'play' | 'inspect'; build: number; scene?: string; replaySeed?: number; fixedReplay?: boolean }): string {
   const query = new URLSearchParams({ mode: params.mode })
   if (params.scene) query.set('scene', params.scene)
   // Play in the editor: the editor keeps the saved progress, and losing focus doesn't pause the game.
   if (params.mode === 'play') query.set('editor', '1')
   if (params.mode === 'play' && params.replaySeed !== undefined) query.set('replay', String(params.replaySeed))
+  if (params.mode === 'play' && params.replaySeed !== undefined && params.fixedReplay) query.set('clock', 'fixed')
   query.set('build', String(params.build))
   return `${GAME_ORIGIN}/index.html?${query.toString()}`
 }

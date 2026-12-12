@@ -69,7 +69,8 @@ function DataItemFields({ step, update }: { step: Extract<CheckStep, { kind: 'it
   </div>
 }
 
-function StepFields({ step, update, objects, scenes }: {
+function StepFields({ step, update, objects, scenes, fixed }: {
+  fixed?: boolean
   step: CheckStep
   update: (next: CheckStep) => void
   objects: SelectOption[]
@@ -96,7 +97,7 @@ function StepFields({ step, update, objects, scenes }: {
             onClick={() => update({ ...step, keys: [...step.keys, next] })} />}
         </div>
       )}
-      <NumberField className="w-22" size="md" aria-label="Duration in milliseconds" min={step.kind === 'wait' ? 1 : CHECK_LIMITS.minKeyMs}
+      <NumberField className="w-22" size="md" aria-label="Duration in milliseconds" min={step.kind === 'wait' ? 1 : fixed ? 16 : CHECK_LIMITS.minKeyMs}
         max={CHECK_LIMITS.maxStepMs} step={50} precision={0} value={step.ms} onChange={(ms) => update({ ...step, ms })} />
       <span className="text-xs text-fg-muted">ms</span>
     </>
@@ -128,7 +129,8 @@ function StepFields({ step, update, objects, scenes }: {
   </>
 }
 
-export function Steps({ steps, change, active, failed, busy }: {
+export function Steps({ steps, change, active, failed, busy, fixed }: {
+  fixed?: boolean
   steps: CheckStep[]
   change: (steps: CheckStep[]) => void
   active: number
@@ -203,7 +205,7 @@ export function Steps({ steps, change, active, failed, busy }: {
               <Icon aria-hidden size={15} strokeWidth={1.75} className={'ms' in step ? 'text-fg-subtle' : 'text-accent-hover'} />{label}
             </span>
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <StepFields step={step} objects={objects} scenes={scenes}
+              <StepFields fixed={fixed} step={step} objects={objects} scenes={scenes}
                 update={(next) => change(steps.map((s, j) => i === j ? next : s))} />
             </div>
             <div className="flex items-center">

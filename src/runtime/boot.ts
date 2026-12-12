@@ -109,7 +109,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     mark('construct')
     // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
     const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, replay: seed !== undefined, saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
     window.__game = runtime
     mark('constructed')
     stopEarlyListener()

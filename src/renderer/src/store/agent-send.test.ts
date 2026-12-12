@@ -245,7 +245,8 @@ describe('conversations kept with the project', () => {
     const id = store().activeThreadId
     event({ threadId: id, type: 'session', sessionId: 'session-123', model: 'm' })
     event({ threadId: id, type: 'text-delta', blockId: 'b', text: 'Here is **your** house.' })
-    event({ threadId: id, type: 'turn-finished', turnId: 'turn', outcome: 'completed', error: null, usage: null, totals: { input: 5, output: 1, cost: 0 } })
+    const totals = { input: 5, output: 1, cost: 0, cacheReadInputTokens: 2, cacheCreationInputTokens: 1 }
+    event({ threadId: id, type: 'turn-finished', turnId: 'turn', outcome: 'completed', error: null, usage: null, totals })
     const record = JSON.parse(JSON.stringify(toRecord(threadOf(id)))) as ReturnType<typeof toRecord>
     expect(record).toMatchObject({ title: 'build a house', open: true, preview: 'Here is your house.' })
 
@@ -259,7 +260,7 @@ describe('conversations kept with the project', () => {
     await vi.waitFor(() => expect(threadOf(id).loaded).toBe(true))
     expect(threadOf(id).items.map((i) => i.kind)).toEqual(['user', 'text'])
     await store().send('and a garden')
-    expect(sends().at(-1)).toMatchObject({ threadId: id, title: 'build a house', resume: { sessionId: 'session-123', totals: { input: 5, output: 1, cost: 0 } } })
+    expect(sends().at(-1)).toMatchObject({ threadId: id, title: 'build a house', resume: { sessionId: 'session-123', totals } })
   })
 
   it('comes back stopped but undoable when the app closed while Claude worked; nothing is sent by itself', async () => {

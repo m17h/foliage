@@ -1,7 +1,22 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { inputCache, type AgentUsage } from '@shared/agent'
 import type { ReplyEnd } from '@/store/agent'
 import { formatCost, formatDuration, formatTokens, prettyModel } from './lib/format'
+
+export function ReplyUsage({ usage }: { usage: AgentUsage }) {
+  const { cacheReadInputTokens: read, cacheCreationInputTokens: saved } = inputCache(
+    usage.inputTokens, usage.cacheReadInputTokens, usage.cacheCreationInputTokens)
+  return <>
+    <p>{usage.inputTokens.toLocaleString()} input tokens · {usage.outputTokens.toLocaleString()} output tokens</p>
+    {usage.turns !== undefined && <p>{usage.turns} model {usage.turns === 1 ? 'request' : 'requests'}</p>}
+    <p>Input adds up across requests. Repeated context counts each time, including cached text.</p>
+    {read !== undefined && saved !== undefined && <p>
+      {read.toLocaleString()} reused from cache · {(usage.inputTokens - read).toLocaleString()} new input ({saved.toLocaleString()} saved to cache)
+    </p>}
+    <p>{usage.costUsd == null ? 'No cost reported.' : 'Provider estimate ' + (usage.costUsd ? formatCost(usage.costUsd) : '$0.00') + '. Subscription billing may differ.'}</p>
+  </>
+}
 
 export function ReplyMetrics({ item }: { item: ReplyEnd }) {
   const [open, setOpen] = useState(false)
@@ -20,11 +35,7 @@ export function ReplyMetrics({ item }: { item: ReplyEnd }) {
     {open && <div className="selectable mt-1 space-y-1 rounded-md border border-line bg-panel p-2">
       {typeof model === 'string' && <p className="break-all">{prettyModel(model)}</p>}
       <p>{failures} failed calls · {retried} repeats of a failed tool</p>
-      {usage ? <>
-        <p>{usage.inputTokens.toLocaleString()} input tokens · {usage.outputTokens.toLocaleString()} output tokens</p>
-        {usage.turns !== undefined && <p>{usage.turns} model {usage.turns === 1 ? 'request' : 'requests'}</p>}
-        <p>{usage.costUsd == null ? 'No cost reported.' : 'Provider estimate ' + (usage.costUsd ? formatCost(usage.costUsd) : '$0.00') + '. Subscription billing may differ.'}</p>
-      </> : <p>No usage figures reported for this reply.</p>}
+      {usage ? <ReplyUsage usage={usage} /> : <p>No usage figures reported for this reply.</p>}
     </div>}
   </div>
 }

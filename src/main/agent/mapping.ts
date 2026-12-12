@@ -16,7 +16,8 @@ import { uiToolLabels } from './ui-tools'
 import { editorToolLabels } from './editor-tools'
 import { exportToolLabels } from './export-tools'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentEvent, AgentSendRequest, AgentSteerRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
+import { inputCache } from '../../shared/agent'
+import type { AgentSessionTotals, AgentEvent, AgentSendRequest, AgentSteerRequest, AgentToolKind, AgentUsage } from '../../shared/agent'
 import type { OtherConversation } from './conversations'
 import { connectionToolTitle } from '../connections/titles'
 import { blenderToolTitle } from '../../shared/blender'
@@ -186,25 +187,59 @@ export function mapMessage(previous: MappingState, message: SDKMessage): { state
   return { state, events }
 }
 
-export interface UsageTotals { input: number; output: number; cost: number }
+export type UsageTotals = AgentSessionTotals
+
+// modelUsage includes the main loop, subagents and other query calls. Adding
+// result.usage on top of it would count the main loop twice.
 export function resultTotals(result: SDKResultMessage): UsageTotals {
   const models = Object.values(result.modelUsage)
-  return { input: models.length ? models.reduce((n, m) => n + m.inputTokens + m.cacheReadInputTokens + m.cacheCreationInputTokens, 0) : result.usage.input_tokens + (result.usage.cache_read_input_tokens ?? 0) + (result.usage.cache_creation_input_tokens ?? 0),
-    output: models.length ? models.reduce((n, m) => n + m.outputTokens, 0) : result.usage.output_tokens,
-    cost: result.total_cost_usd }
+  const cost = result.total_cost_usd
+  if (!models.length) {
+    const { input_tokens, output_tokens, cache_read_input_tokens: read, cache_creation_input_tokens: created } = result.usage
+    const input = input_tokens + (read ?? 0) + (created ?? 0)
+    return { input, output: output_tokens, cost, ...inputCache(input, read, created) }
+  }
+  let input = 0, output = 0, read = 0, created = 0
+  for (const m of models) {
+    input += m.inputTokens + (m.cacheReadInputTokens ?? 0) + (m.cacheCreationInputTokens ?? 0)
+    output += m.outputTokens
+    read += m.cacheReadInputTokens
+    created += m.cacheCreationInputTokens
+  }
+  return { input, output, cost, ...inputCache(input, read, created) }
 }
-export function turnUsage(result: SDKResultMessage, previous: UsageTotals): AgentUsage {
-  const total = resultTotals(result)
+
+export function turnUsage(result: SDKResultMessage, previous: UsageTotals, total = resultTotals(result)): AgentUsage {
   // CLI modelUsage and cost may include the resumed transcript's totals.
   const delta = (a: number, b: number) => a >= b ? a - b : a
-  return { inputTokens: delta(total.input, previous.input), outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms, ...(typeof result.num_turns === 'number' ? { turns: result.num_turns } : {}) }
+  const inputTokens = delta(total.input, previous.input)
+  // A legacy transcript only stored total input. Wait for a complete
+  // baseline instead of attributing earlier cache reads to this reply.
+  const change = (now?: number, before?: number) => {
+    if (previous.input === 0 || total.input < previous.input) return now
+    return now !== undefined && before !== undefined ? now - before : undefined
+  }
+  return {
+    inputTokens,
+    ...inputCache(inputTokens, change(total.cacheReadInputTokens, previous.cacheReadInputTokens),
+      change(total.cacheCreationInputTokens, previous.cacheCreationInputTokens)),
+    outputTokens: delta(total.output, previous.output), costUsd: delta(total.cost, previous.cost), durationMs: result.duration_ms,
+    ...(typeof result.num_turns === 'number' ? { turns: result.num_turns } : {}),
+  }
 }
 
 /** Usage of a reply made of several results (a message arrived as Claude finished). */
 export function addUsage(a: AgentUsage | null, b: AgentUsage): AgentUsage {
   if (!a) return b
-  return { inputTokens: a.inputTokens + b.inputTokens, outputTokens: a.outputTokens + b.outputTokens, costUsd: a.costUsd === null ? b.costUsd : a.costUsd + (b.costUsd ?? 0),
-    durationMs: a.durationMs + b.durationMs, ...(a.turns !== undefined || b.turns !== undefined ? { turns: (a.turns ?? 0) + (b.turns ?? 0) } : {}) }
+  const inputTokens = a.inputTokens + b.inputTokens
+  const sum = (x?: number, y?: number) => x !== undefined && y !== undefined ? x + y : undefined
+  return {
+    inputTokens,
+    ...inputCache(inputTokens, sum(a.cacheReadInputTokens, b.cacheReadInputTokens),
+      sum(a.cacheCreationInputTokens, b.cacheCreationInputTokens)),
+    outputTokens: a.outputTokens + b.outputTokens, costUsd: a.costUsd === null ? b.costUsd : a.costUsd + (b.costUsd ?? 0),
+    durationMs: a.durationMs + b.durationMs, ...(a.turns !== undefined || b.turns !== undefined ? { turns: (a.turns ?? 0) + (b.turns ?? 0) } : {}),
+  }
 }
 
 const escapeTags = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')

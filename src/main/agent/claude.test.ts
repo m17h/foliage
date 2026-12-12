@@ -362,6 +362,21 @@ describe('restore points and the file check after commands', () => {
     await h.provider.shutdown()
   })
 
+  it('uses the saved Claude cache baseline across editor restarts', async () => {
+    const h = harness()
+    const totals = { input: 100, output: 4, cost: 0.04, cacheReadInputTokens: 60, cacheCreationInputTokens: 30 }
+    setQuery([init, frame({ ...(result(5) as object), modelUsage: {
+      opus: { inputTokens: 15, outputTokens: 5, cacheReadInputTokens: 130, cacheCreationInputTokens: 35 },
+    } })])
+    await h.provider.send({ ...request, resume: { sessionId: 'abcdef01-2345', totals } })
+    await tick()
+    expect(h.events.at(-1)).toMatchObject({
+      type: 'turn-finished', totals: { input: 180, cacheReadInputTokens: 130, cacheCreationInputTokens: 35 },
+      usage: { inputTokens: 80, outputTokens: 1, cacheReadInputTokens: 70, cacheCreationInputTokens: 5 },
+    })
+    await h.provider.shutdown()
+  })
+
   it('goes on with a conversation kept from an earlier run, and starts fresh when Claude Code no longer has it', async () => {
     const h = harness()
     const q = setQuery([init, result(5)])

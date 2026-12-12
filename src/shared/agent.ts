@@ -192,7 +192,20 @@ export interface AgentResume {
   /** The session's totals when it was last used (its next result counts them again). */
   totals?: AgentSessionTotals | null
 }
-export interface AgentSessionTotals { input: number; output: number; cost: number }
+/** Both counts are already part of input. Older conversations lack this breakdown. */
+interface InputCache {
+  cacheReadInputTokens?: number
+  cacheCreationInputTokens?: number
+}
+export interface AgentSessionTotals extends InputCache { input: number; output: number; cost: number }
+
+/** Only show or carry forward a complete, consistent split. Missing data is not zero usage. */
+export function inputCache(input: number, read: unknown, created: unknown): InputCache {
+  if (typeof read !== 'number' || !Number.isSafeInteger(read) || read < 0 ||
+    typeof created !== 'number' || !Number.isSafeInteger(created) || created < 0 ||
+    !Number.isSafeInteger(input) || read + created > input) return {}
+  return { cacheReadInputTokens: read, cacheCreationInputTokens: created }
+}
 
 /** A message for the reply in progress: Claude reads it at its next step and goes on with it. */
 export interface AgentSteerRequest {
@@ -226,7 +239,8 @@ export interface CodexCompatibility {
   inheritedInstructions: boolean
 }
 
-export interface AgentUsage {
+export interface AgentUsage extends InputCache {
+  /** Total across the reply's requests, including cache reads and cache creation. */
   inputTokens: number
   outputTokens: number
   /** Null when the provider does not report it. */

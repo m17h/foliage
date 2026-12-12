@@ -95,7 +95,14 @@ const requestSchema = z.object({
   title: z.string().max(200).optional(),
   review: z.boolean().optional(),
   experiment: z.string().min(1).max(100).nullable().optional(),
-  resume: z.object({ sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/), totals: z.object({ input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0) }).nullable().optional() }).nullable().optional(),
+  resume: z.object({
+    sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/),
+    totals: z.object({
+      input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0),
+      cacheReadInputTokens: z.number().int().nonnegative().optional(),
+      cacheCreationInputTokens: z.number().int().nonnegative().optional(),
+    }).nullable().optional(),
+  }).nullable().optional(),
   context: contextSchema,
 })
 const steerSchema = z.object({ threadId: z.string().min(1).max(200), id: z.uuid(), text: z.string().min(1), context: contextSchema })
@@ -670,8 +677,8 @@ export class AgentHost implements AgentProvider {
         for (const event of mapped.events) this.emit(event)
         if (message.type === 'result') {
           if (!thread.reopened) thread.session = message.session_id
-          usage = addUsage(usage, turnUsage(message, thread.totals))
           const total = resultTotals(message)
+          usage = addUsage(usage, turnUsage(message, thread.totals, total))
           // A zeroed startup/crash result does not erase the known transcript
           // baseline; doing so would bill the old turns again on the next resume.
           if (!message.is_error || total.input || total.output || total.cost) thread.totals = total

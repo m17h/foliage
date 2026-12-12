@@ -10,7 +10,7 @@
  *
  * Only listed at first: its messages are read when it is shown.
  */
-import type { AgentConversationRecord } from '@shared/agent'
+import { inputCache, type AgentConversationRecord } from '@shared/agent'
 import { bridge } from '@/lib/bridge'
 import type { AgentState, AgentThread, ChatItem, QueuedMessage } from './agent'
 
@@ -125,7 +125,10 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
     queueHeld: queue.length > 0,
     undoNotes: Array.isArray(d.undoNotes) ? (d.undoNotes as AgentThread['undoNotes']) : [],
     sessionId: typeof d.sessionId === 'string' ? d.sessionId : null,
-    sessionTotals: isRecord(d.sessionTotals) ? { input: number(d.sessionTotals.input), output: number(d.sessionTotals.output), cost: number(d.sessionTotals.cost) } : null,
+    sessionTotals: isRecord(d.sessionTotals) ? {
+      input: number(d.sessionTotals.input), output: number(d.sessionTotals.output), cost: number(d.sessionTotals.cost),
+      ...inputCache(number(d.sessionTotals.input), d.sessionTotals.cacheReadInputTokens, d.sessionTotals.cacheCreationInputTokens),
+    } : null,
     activeModel: typeof d.activeModel === 'string' ? d.activeModel : null,
     lastUsage: isRecord(d.lastUsage) ? (d.lastUsage as unknown as AgentThread['lastUsage']) : null,
     totalCostUsd: number(d.totalCostUsd), totalTokens: number(d.totalTokens), updatedAt: record.updatedAt, preview: previewOf(items),

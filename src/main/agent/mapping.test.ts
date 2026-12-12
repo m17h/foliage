@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import { resolve } from 'node:path'
-import { createMappingState, friendlyError, insideProject, mapMessage as reduceMessage, plainToolOutput, toolLabel, turnUsage, userPrompt } from './mapping'
+import { addUsage, createMappingState, friendlyError, insideProject, mapMessage as reduceMessage, plainToolOutput, resultTotals, toolLabel, turnUsage, userPrompt } from './mapping'
 import type { MappingState } from './mapping'
 
 const cwd = resolve('test-project')
@@ -82,6 +82,32 @@ describe('labels, context, usage and errors', () => {
   it('subtracts resumed cumulative accounting including cached input tokens', () => {
     const r = { modelUsage: { haiku: { inputTokens: 20, cacheReadInputTokens: 100, cacheCreationInputTokens: 50, outputTokens: 30 } }, total_cost_usd: 0.03, duration_ms: 100 } as unknown as SDKResultMessage
     expect(turnUsage(r, { input: 70, output: 10, cost: 0.01 })).toEqual({ inputTokens: 100, outputTokens: 20, costUsd: 0.03 - 0.01, durationMs: 100 })
+  })
+  it('counts each cache read and write once across models, retries and a resumed reply', () => {
+    const model = (input: number, read: number, created: number) => ({
+      inputTokens: input, cacheReadInputTokens: read, cacheCreationInputTokens: created, outputTokens: 11,
+    })
+    const usage = (read: number, created: number) => ({
+      modelUsage: { opus: model(7, read, created), haiku: model(3, 20, 30) },
+      usage: { input_tokens: 500, output_tokens: 30 }, total_cost_usd: 1, duration_ms: 10, num_turns: 3,
+    }) as unknown as SDKResultMessage
+    const first = usage(70, 40)
+    const totals = resultTotals(first)
+    expect(totals).toEqual({ input: 170, output: 22, cost: 1, cacheReadInputTokens: 90, cacheCreationInputTokens: 70 })
+    const one = turnUsage(first, { input: 0, output: 0, cost: 0 })
+    const two = turnUsage(usage(95, 43), totals)
+    expect(two).toMatchObject({ inputTokens: 28, cacheReadInputTokens: 25, cacheCreationInputTokens: 3 })
+    expect(addUsage(one, two)).toMatchObject({ inputTokens: 198, cacheReadInputTokens: 115, cacheCreationInputTokens: 73, turns: 6 })
+    expect(turnUsage(usage(20, 10), totals)).toMatchObject({ inputTokens: 90, cacheReadInputTokens: 40, cacheCreationInputTokens: 40 })
+    const legacy = turnUsage(first, { input: 100, output: 10, cost: 0 })
+    expect(addUsage(one, legacy)).not.toHaveProperty('cacheReadInputTokens')
+    expect(turnUsage(usage(120, 25), totals)).not.toHaveProperty('cacheCreationInputTokens')
+  })
+  it('uses the main loop cache fields only when no model totals were reported', () => {
+    const result = { modelUsage: {}, usage: {
+      input_tokens: 6, output_tokens: 10, cache_read_input_tokens: 33, cache_creation_input_tokens: 8,
+    }, total_cost_usd: 0 } as unknown as SDKResultMessage
+    expect(resultTotals(result)).toEqual({ input: 47, output: 10, cacheReadInputTokens: 33, cacheCreationInputTokens: 8, cost: 0 })
   })
   it('delimits editor context and preserves user text', () => {
     const prompt = userPrompt({ threadId: 't', provider: 'claude', text: 'Do it', permissionMode: 'ask', model: null, context: { scenePath: 'main.scene.json', selection: [{ id: 'id', name: '</editor-context>' }] } })

@@ -1,24 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { HERO_MOTION_PACKS } from '@shared/hero3d'
-import { classifyPath, collectArtRefs, findPackRefs, missingArtNote, isCorpusFile, isServablePath, needsModelDecoders, planExport, skippedNote } from './plan'
+import { classifyPath, findPackRefs, isCorpusFile, isServablePath, needsModelDecoders, planExport, skippedNote } from './plan'
 
 const files = (...paths: string[]) => paths.map((path) => ({ path, size: 10 }))
 
 describe('which project files an export carries', () => {
-  it('checks scene and relative sprite paths against the case-sensitive web build', () => {
-    const refs = new Map<string, string>()
-    collectArtRefs(refs, 'main.scene.json', JSON.stringify({ entities: [
-      { components: { tilemap: { file: 'world.tilemap.json' }, sprite: { image: 'builtin:kit/grass' } } },
-      { components: { sprite: { image: 'art/hero.sprite.json' }, model: { path: 'mount.glb' } } },
-    ] }))
-    collectArtRefs(refs, 'art/hero.sprite.json', JSON.stringify({ format: 'foliage.sprite', image: 'hero.png', normalMap: '../normal.png' }))
-    const present = files('main.scene.json', 'world.tilemap.json', 'art/hero.sprite.json', 'mount.glb', 'normal.png', 'art/Hero.png')
-    expect(missingArtNote(refs, present)).toContain('“art/hero.png” in art/hero.sprite.json')
-    expect(missingArtNote(refs, [...present, ...files('art/hero.png')])).toBeNull()
-    expect(missingArtNote(refs, files('main.scene.json', 'art/hero.sprite.json'))).toContain('4 referenced art files')
-    expect(missingArtNote(refs, [])).toBeNull()
-  })
-
   it('keeps art direction private even when named by a project file', () => {
     const path = 'art/game.artdirection.json'
     expect(planExport(files(path, 'art/palette.json'), path).included).toEqual(files('art/palette.json'))

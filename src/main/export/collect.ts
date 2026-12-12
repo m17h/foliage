@@ -67,15 +67,26 @@ export async function collectProjectFiles(projectRoot: string): Promise<{ root: 
   return { root, files, truncated }
 }
 
+export interface CorpusInspector {
+  visit(path: string, text: string): void
+  skip(path: string): void
+}
+
 /** Text of the files that can name other files (JSON and code), for planExport's corpus. */
-export async function readCorpus(files: readonly CollectedFile[], extra: readonly string[] = [], visit?: (path: string, text: string) => void): Promise<string> {
+export async function readCorpus(files: readonly CollectedFile[], extra: readonly string[] = [], inspector?: CorpusInspector): Promise<string> {
   const parts: string[] = [...extra]
   let total = parts.reduce((sum, part) => sum + part.length, 0)
   for (const file of files) {
-    if (!isCorpusFile(file.path) || file.size > MAX_CORPUS_FILE || total + file.size > MAX_CORPUS_TOTAL) continue
-    const text = await readFile(file.absolute, 'utf8').catch(() => '')
-    visit?.(file.path, text)
-    total += text.length
+    if (!isCorpusFile(file.path)) continue
+    const text = file.size > MAX_CORPUS_FILE || total + file.size > MAX_CORPUS_TOTAL
+      ? null
+      : await readFile(file.absolute, 'utf8').catch(() => null)
+    if (text === null) {
+      inspector?.skip(file.path)
+      continue
+    }
+    inspector?.visit(file.path, text)
+    total += file.size
     parts.push(text)
   }
   return parts.join('\n')

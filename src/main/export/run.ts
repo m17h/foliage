@@ -30,7 +30,7 @@ import { buildExportBundle } from './bundle'
 import { collectProjectFiles, readCorpus } from './collect'
 import { ensureGameId } from './game-id'
 import { bundleId, exportIndexHtml, exportReadme, gameSavesProgress, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
-import { collectArtRefs, findPackRefs, missingArtNote, needsModelDecoders, planExport, skippedNote } from './plan'
+import { findPackRefs, needsModelDecoders, planExport, skippedNote } from './plan'
 import { gameExecutableName, keepRuntimeFile, type RuntimeSource } from './runtime-files'
 import { compileShell } from './shell-source'
 import { brandWindowsExe } from './exe-resources'
@@ -164,17 +164,15 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
 
     report('collecting', 'Choosing the files the game needs…', 0.25)
     const collected = await collectProjectFiles(project.path)
-    const refs = new Map<string, string>()
-    const corpus = await readCorpus(collected.files, [], web ? (path, text) => collectArtRefs(refs, path, text) : undefined)
+    const checks = web ? new (await import('./web-checks')).WebChecks(bundle.codeFiles) : undefined
+    const corpus = await readCorpus(collected.files, [], checks)
     const plan = planExport(collected.files, corpus)
     const byPath = new Map(collected.files.map((f) => [f.path, f]))
     const mainScene = project.manifest.mainScene
     if (!plan.included.some((f) => f.path === mainScene)) {
       throw new ExportError(`The game's first scene (${mainScene}) is missing, so there is nothing to start. Open the scene the game starts in and save it, then export again.`)
     }
-    const notes: string[] = []
-    const artNote = web && missingArtNote(refs, plan.included)
-    if (artNote) notes.push(artNote)
+    const notes = checks?.notes(plan.included) ?? []
     const skippedLine = skippedNote(plan.skipped)
     if (skippedLine) notes.push(skippedLine)
     if (collected.truncated) notes.push('The project has a very large number of files; only the first 20,000 were looked at.')

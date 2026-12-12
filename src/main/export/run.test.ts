@@ -12,6 +12,7 @@ import { DEMO_IDS, demoInfo, type DemoId } from '@shared/demos'
 import type { ExportProgress } from '@shared/export'
 import { PROJECT_MANIFEST_FILE, type ProjectInfo } from '@shared/project'
 import { readZip } from '../motion/zip'
+import { PackStore } from '../motion/packs'
 import { buildDemoFiles } from '../project/templates'
 import { repoLayout } from '../game/engine-paths'
 import { collectProjectFiles } from './collect'
@@ -111,6 +112,22 @@ describe('export game', () => {
     expect(readFileSync(join(s.folder, 'README.txt'), 'utf8')).not.toContain('.zip')
   }, 60_000)
 
+  it('checks nested model files and bundled game code without blocking a web export', async () => {
+    const project = demoProject('ring-runner', {
+      'assets/rock.gltf': JSON.stringify({ images: [{ uri: 'stone.png' }] }),
+      'assets/Stone.png': 'placeholder',
+    })
+    const behavior = join(project.path, 'behaviors/ScoreKeeper.ts')
+    writeFileSync(behavior, readFileSync(behavior, 'utf8') + '\nexport function lookup(game, name) { return game.url(name) }\n')
+    const result = await exportGame({ webOnly: true, zip: false }, { ...deps(project), runtime: null })
+    if (!result.ok) throw new Error(result.error)
+    const notes = result.summary.notes.join(' ')
+    expect(notes).toContain('“assets/stone.png” in assets/rock.gltf (use “assets/Stone.png”)')
+    expect(notes).toContain('depend on the running game')
+    expect(notes).toContain('behaviors/ScoreKeeper.ts')
+    expect(existsSync(join(result.summary.webFolder!, 'index.html'))).toBe(true)
+  }, 60_000)
+
   it('stops if saving edits fails before a web build', async () => {
     const d = deps(demoProject('ring-runner'))
     d.flushEditor = async () => { throw new Error('Save failed') }
@@ -122,6 +139,8 @@ describe('export game', () => {
     const project = demoProject(demo)
     const progress: ExportProgress[] = []
     const d = deps(project, progress)
+    const packs = new PackStore(join(d.documentsDir, 'user-packs'), join(repo, 'resources', 'motion-packs'))
+    d.readPackFile = (id, file) => packs.read(id, file)
     const result = await exportGame({ web: true }, d)
     if (!result.ok) throw new Error(result.error)
     const s = result.summary
@@ -168,9 +187,14 @@ describe('export game', () => {
     expect(behaviors.length).toBeGreaterThan(0)
     for (const file of behaviors) expect(js.includes('behaviors/' + file), file).toBe(true)
     expect(s.codeBytes).toBe(Buffer.byteLength(js))
-    if (demo === 'ring-runner') {
-      expect(existsSync(join(project.path, 'tests/first-ring.playcheck.json'))).toBe(true)
-      expect(served.some((f) => f.endsWith('.playcheck.json'))).toBe(false)
+    expect(served.some((f) => f.endsWith('.playcheck.json'))).toBe(false)
+    if (demo === 'ring-runner') expect(existsSync(join(project.path, 'tests/first-ring.playcheck.json'))).toBe(true)
+    if (demo === 'kitepost') expect(served).toContain('project/assets/pip.png')
+    if (demo === 'tidechime') {
+      expect(served).toContain('project/assets/ferry.glb')
+      expect(readFileSync(join(game, 'project/assets/ferry.glb')).toString('ascii', 0, 4)).toBe('glTF')
+      expect(served).toContain('project/assets/bronze.sound.json')
+      expect(served).toContain('engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')
     }
     if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
     if (demo === 'honeybell-farm') {

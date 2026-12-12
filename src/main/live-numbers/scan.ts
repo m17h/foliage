@@ -261,7 +261,7 @@ interface VectorPart {
 }
 
 /** Parse options for a file by its extension (TypeScript and JSX where they can appear). */
-function pluginsFor(file: string): ParserPlugin[] {
+export function pluginsFor(file: string): ParserPlugin[] {
   const lower = file.toLowerCase()
   if (lower.endsWith('.tsx')) return ['typescript', 'jsx']
   if (/\.[cm]?ts$/.test(lower)) return ['typescript']

@@ -12,7 +12,7 @@
  * (`replaceDoc(path, doc)`); what shows is drawn again at once.
  */
 import { fillTemplate, parsePath, parseTemplate, type BindReader } from '@shared/ui-doc/bind'
-import { actionList, findNode, isUiDocPath, readUiDoc, UI_DOC_SUFFIX, type UiAction, type UiDoc, type UiNode } from '@shared/ui-doc/format'
+import { actionList, findNode, isUiDocPath, readUiDoc, screenPath, type UiAction, type UiDoc, type UiNode } from '@shared/ui-doc/format'
 import type { Game } from '../api'
 import { currentOwner } from '../scope'
 import { controlsHint, hasAction } from '../gameplay/help'
@@ -63,14 +63,7 @@ export interface ScreensOptions {
 
 const impls = new WeakMap<object, ScreensImpl>()
 
-/** "shop" or "ui/shop" or "./ui\\shop.ui.json" → "ui/shop.ui.json". */
-export function screenPath(file: string): string {
-  let p = String(file ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '')
-  if (!p) return p
-  if (!isUiDocPath(p) && !p.toLowerCase().endsWith('.json')) p += UI_DOC_SUFFIX
-  if (!p.includes('/')) p = `ui/${p}`
-  return p
-}
+export { screenPath }
 
 export class ScreensImpl implements Screens {
   private readonly cache = new Map<string, UiDoc>()

@@ -36,6 +36,15 @@ export const MAX_UI_NODES = 300
 
 export const isUiDocPath = (path: string): boolean => path.toLowerCase().endsWith(UI_DOC_SUFFIX)
 
+/** "shop" or "ui/shop" or "./ui\\shop.ui.json" → "ui/shop.ui.json". */
+export function screenPath(file: string): string {
+  let p = String(file ?? '').trim().replaceAll('\\', '/').replace(/^\.\//, '')
+  if (!p) return p
+  if (!isUiDocPath(p) && !p.toLowerCase().endsWith('.json')) p += UI_DOC_SUFFIX
+  if (!p.includes('/')) p = `ui/${p}`
+  return p
+}
+
 // --- the theme's words (the same as ScreenStyle's; runtime/gameplay/ui-style.ts) --------------------
 
 export const UI_DOC_ANCHORS = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'] as const

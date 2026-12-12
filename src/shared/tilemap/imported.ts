@@ -156,6 +156,12 @@ function flatNormals(width: number, height: number): Uint8ClampedArray {
   return out
 }
 
+/** A bare or dot-prefixed name is relative to the tileset. Other paths start at the project root. */
+export function tilesetImagePath(path: string, image: string): string {
+  if (image.includes('/') && !image.startsWith('.')) return image
+  return path.slice(0, path.lastIndexOf('/') + 1) + image.replace(/^\.\//, '')
+}
+
 /** The sheets a map uses (from its imported terrains and explicit tiles). */
 export function sheetsOf(terrains: readonly { source?: string; id: string }[], tiles: readonly string[]): string[] {
   const out = new Set<string>()

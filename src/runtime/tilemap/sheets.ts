@@ -6,7 +6,7 @@
 import { decodePng } from '@shared/pixel/png'
 import { builtinAtlas, type TileAtlas } from '@shared/tilemap/art/atlas'
 import { MapResolver, type AtlasSource } from '@shared/tilemap/autotile'
-import { importedAtlas, sheetsOf, TilesetFileSchema, type TilesetFile } from '@shared/tilemap/imported'
+import { importedAtlas, sheetsOf, tilesetImagePath, TilesetFileSchema, type TilesetFile } from '@shared/tilemap/imported'
 import { requestBuiltinAtlas } from './atlas-cache'
 import { tilePixels, type TilemapDoc } from '@shared/tilemap/format'
 
@@ -34,7 +34,7 @@ export function loadSheet(path: string, doc: Pick<TilemapDoc, 'look' | 'view'>, 
           const parsed = TilesetFileSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)))
           if (!parsed.success) return null
           file = parsed.data
-          image = file.image.includes('/') && !file.image.startsWith('.') ? file.image : dirOf(path) + file.image.replace(/^\.\//, '')
+          image = tilesetImagePath(path, file.image)
         }
         const png = await read(image)
         if (!png) return null

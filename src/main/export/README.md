@@ -26,8 +26,21 @@ Use **Web only** (`webOnly: true`) to build directly into `web/` without finding
 or signing a desktop runtime. This defaults to a separate `<Game Name> (Web)` folder.
 **Both** (`web: true`) uses the same bundle for both targets. The agent can set
 `zip: false` to omit both archives. Web results include unpacked and compressed bytes.
-Warnings cover direct scene sprite, model and tilemap paths plus sprite sheet images
-and normal maps in the scanned project text. Code can still construct paths at runtime.
+
+**Web checks** (`web-checks.ts`) compare references with the exact, case-sensitive file
+list that goes into the web folder. The export dialog and `export_game` report missing
+files and suggest matching names, flag paths outside the project, and suggest trimming
+individual files of 16 MiB or more. The size threshold is advisory.
+
+Checks cover scenes and linked objects, sprite sheets and rigs, tilesets, terrain,
+materials, effects, sounds, UI, animation libraries and external buffers and images in
+text glTF models. For bundled scripts the checker parses direct `game.url`,
+`game.loadScene`, `game.screens.open` and selected sound and music calls. It never
+executes the code or fetches a reference. It flags dynamic paths it recognizes and
+reports incomplete checks when a file cannot be parsed or exceeds the scan budget
+(8 MiB per text file, 96 MiB total, 50,000 references and the editor's script scan
+limit). Use the preview to try each level, menu and sound, especially for names built
+at runtime, custom game data, indirect calls or binary models.
 
 **Preview web game** opens the last exported web folder under a nested URL in a sandboxed
 in-memory Chromium session. The session intercepts requests locally. No server or publishing

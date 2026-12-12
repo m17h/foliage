@@ -6,7 +6,7 @@ import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
-import { ClaudeProvider } from './claude'
+import { AgentHost } from './host'
 import { CodexDiscovery } from './codex-discovery'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
@@ -36,7 +36,7 @@ function conversationsOf(projectDir: string): ConversationStore {
 /** A project folder's restore points (the game's, or an experiment copy's). */
 export const checkpointStore = (projectDir: string) => checkpoints().for(projectDir)
 // Conversations belong to the open game, also while one of its experiments is in view (main/experiments).
-const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
+const agents = new AgentHost({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
   experiments: agentExperiments,
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 /** The game, or for a conversation of an experiment, its copy. */
@@ -93,14 +93,14 @@ export function registerAgentIpc(): void {
   registered = true
   // Each reply's actions are kept next to the project's restore points (they outlive a restart).
   replyLedger.configure((projectDir) => join(checkpoints().for(projectDir).dir, 'replies'))
-  registerExperimentsIpc({ checkpoints: checkpointStore, working: (dir) => claude.working(dir), busy: (dir) => claude.busy(dir) })
+  registerExperimentsIpc({ checkpoints: checkpointStore, working: (dir) => agents.working(dir), busy: (dir) => agents.busy(dir) })
   let home = currentHome()
   onCurrentProjectChanged(() => {
     // Going between the game and its experiments keeps every conversation; another game stops them.
     const next = currentHome()
     if (next === home || (next && home && samePath(next, home))) return
     home = next
-    projectReset = projectReset.then(() => claude.shutdown()).catch(() => undefined)
+    projectReset = projectReset.then(() => agents.shutdown()).catch(() => undefined)
     // Old refused versions of scenes go (the newest few and the last week's stay).
     const project = getCurrentProject()
     if (project) {
@@ -109,19 +109,19 @@ export function registerAgentIpc(): void {
     }
   })
   handle('agent:getStatus', (refresh, checkCodex) => Promise.all([
-    claude.status(refresh === true), codex.status(checkCodex === true),
+    agents.status(refresh === true), codex.status(checkCodex === true),
   ]))
   handle('agent:send', async (request) => {
     try {
       await projectReset
       await restoring
-      return request?.provider === 'claude' ? await claude.send(request) : { ok: false, error: 'Codex support is coming later.' }
+      return await agents.send(request)
     } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
   })
   handle('agent:steer', async (request) => {
-    try { return await claude.steer(request) } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
+    try { return await agents.steer(request) } catch { return { ok: false, error: 'The agent host could not accept this message.' } }
   })
-  handle('agent:userEdits', (threadId, lines) => { if (typeof threadId === 'string') claude.userEdits(threadId, lines) })
+  handle('agent:userEdits', (threadId, lines) => { if (typeof threadId === 'string') agents.userEdits(threadId, lines) })
   handle('agent:prepareReview', async (checkpoint, files) => {
     const project = currentHome()
     if (!project || typeof checkpoint !== 'string' || !paths(files, 100)) return null
@@ -141,16 +141,16 @@ export function registerAgentIpc(): void {
   handle('agent:deleteConversation', async (project, id) => {
     if (typeof project === 'string' && project && typeof id === 'string') await conversationsOf(project).delete(id)
   })
-  handle('agent:interrupt', async (id) => { await claude.interrupt(id).catch(() => undefined) })
-  handle('agent:respondPermission', (response) => { claude.respondPermission(response) })
-  handle('agent:disposeThread', async (id) => { await claude.disposeThread(id).catch(() => undefined) })
+  handle('agent:interrupt', async (id) => { await agents.interrupt(id).catch(() => undefined) })
+  handle('agent:respondPermission', (response) => { agents.respondPermission(response) })
+  handle('agent:disposeThread', async (id) => { await agents.disposeThread(id).catch(() => undefined) })
   // "Undo Claude's changes": the renderer saves a checkpoint after each reply (once its own edits are written),
   // asks what a restore would change, then restores. Never while Claude works: files would change under it.
   // With the reply's report (what the editor changed for Claude, and for the user by hand), `changed` counts Claude's files.
   handle('agent:saveCheckpoint', async (since, rawReport) => {
     const report = replyReport(rawReport)
     try {
-      return await withCheckpoints((report && claude.cwdOfTurn(report.turnId)) ?? currentHome(), async (store) => {
+      return await withCheckpoints((report && agents.cwdOfTurn(report.turnId)) ?? currentHome(), async (store) => {
         const seq = editorWriteSeq()
         const saved = await store.create('after-reply')
         if (report) replyLedger.finish(report.turnId, seq, report.ai ? { ai: report.ai, user: report.user, others: report.others, actions: report.actions } : null)
@@ -164,14 +164,14 @@ export function registerAgentIpc(): void {
         return { id: saved.id, changed }
       })
     } finally {
-      // The reply is settled: files may be restored again (claude.ts `busy`).
-      if (report) claude.replyFinished(report.turnId)
+      // The reply is settled: files may be restored again (host.ts `busy`).
+      if (report) agents.replyFinished(report.turnId)
     }
   })
-  handle('agent:replyFinished', (turnId) => { if (typeof turnId === 'string') claude.replyFinished(turnId) })
+  handle('agent:replyFinished', (turnId) => { if (typeof turnId === 'string') agents.replyFinished(turnId) })
   handle('agent:replyActions', async (replyId) => {
     if (typeof replyId !== 'string') return { ok: false, error: 'Invalid reply.' }
-    const project = claude.cwdOfTurn(replyId) ?? currentHome()
+    const project = agents.cwdOfTurn(replyId) ?? currentHome()
     if (!project) return { ok: false, error: 'Open a project first.' }
     await replyLedger.load(project, replyId)
     return { ok: true, value: replyLedger.actions(replyId) }
@@ -185,7 +185,7 @@ export function registerAgentIpc(): void {
   handle('agent:restore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
     const project = projectOf(request.experiment)
-    if (claude.busy(project ?? undefined)) return { ok: false, error: 'Claude is still working. Wait for it to finish, or press Stop, then try again.' }
+    if (agents.busy(project ?? undefined)) return { ok: false, error: 'A reply is still in progress. Wait for it to finish, or press Stop, then try again.' }
     if (project && request.reply) await replyLedger.load(project, request.reply)
     const result = withCheckpoints(project, async (store) => {
       const outcome = await store.restore(request, scopeOf(request))
@@ -200,7 +200,7 @@ export function registerAgentIpc(): void {
 
 export async function shutdownAgents(): Promise<void> {
   await projectReset
-  await Promise.all([claude.shutdown(), codex.shutdown()])
+  await Promise.all([agents.shutdown(), codex.shutdown()])
   await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }
@@ -246,7 +246,7 @@ function collectTurn(threadId: string, answerAsks = true): { report: LiveTurnRep
       }
     } else if (event.type === 'permission-request') {
       report.permissionRequests++
-      if (answerAsks) claude.respondPermission({ requestId: event.requestId, decision: 'deny', message: 'Benchmark run: no outside services.' })
+      if (answerAsks) agents.respondPermission({ requestId: event.requestId, decision: 'deny', message: 'Benchmark run: no outside services.' })
     } else if (event.type === 'turn-finished') {
       report.outcome = event.outcome
       report.error = event.error
@@ -278,17 +278,17 @@ export async function devAgentTurn(text: string, options: { timeoutMs?: number; 
   const { report, finished, stop } = collectTurn(threadId)
   try {
     await projectReset
-    const accepted = await claude.send({ threadId, provider: 'claude', text, permissionMode: 'auto', model: options.model ?? null,
+    const accepted = await agents.send({ threadId, provider: 'claude', text, permissionMode: 'auto', model: options.model ?? null,
       context: { scenePath: options.scenePath ?? 'scenes/main.scene.json', selection: [] } })
     if (!accepted.ok) return { ...report, outcome: 'refused', error: accepted.error, wallMs: Date.now() - started }
     if (!(await finishedWithin(finished, options.timeoutMs ?? 1_200_000))) {
-      await claude.interrupt(threadId).catch(() => undefined)
+      await agents.interrupt(threadId).catch(() => undefined)
       report.outcome = 'timeout'
     }
     return { ...report, wallMs: Date.now() - started }
   } finally {
     stop()
-    await claude.disposeThread(threadId).catch(() => undefined)
+    await agents.disposeThread(threadId).catch(() => undefined)
   }
 }
 
@@ -309,25 +309,30 @@ export interface DevPage { executeJavaScript(code: string, userGesture?: boolean
  * reply path: restore points, stamps, the reply ledger, the editor's report. `results`: each call's.
  */
 export async function devScriptedChatTurn(page: DevPage, text: string, calls: [string, unknown][]): Promise<LiveTurnReport & { threadId: string | null; results: unknown[] }> {
-  claude.scriptResults = []
-  claude.scriptNextTurn(calls)
+  agents.scriptResults = []
+  agents.scriptNextTurn(calls)
   try {
     const report = await devChatTurn(page, text, { answerAsks: false })
-    return { ...report, results: claude.scriptResults }
+    return { ...report, results: agents.scriptResults }
   } finally {
     // A message the panel refused must not leave its script for a later, real turn.
-    claude.clearScripts()
+    agents.clearScripts()
   }
 }
 
-/** Development only: the next reply (sent however the panel sends it) runs these engine calls instead of Claude. */
+/** Development only: replay app-server calls without starting a model. */
+export async function devScriptCodexTurn(calls: [string, unknown][]): Promise<void> {
+  const { ScriptedCodex } = await import('./scripted-codex')
+  agents.scriptCodexTurn(() => new ScriptedCodex(calls))
+}
+
 export function devScriptNextTurn(calls: [string, unknown][]): void {
-  claude.scriptNextTurn(calls)
+  agents.scriptNextTurn(calls)
 }
 
 /** Development only: what the calls of the last scripted reply returned. */
 export function devScriptResults(): unknown[] {
-  return claude.scriptResults
+  return agents.scriptResults
 }
 
 export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null; answerAsks?: boolean } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
@@ -352,7 +357,7 @@ export async function devChatTurn(page: DevPage, text: string, options: { timeou
       return { ...report, outcome: 'refused', error: typeof notice === 'string' ? notice : 'The chat panel did not send the message.', wallMs: Date.now() - started, threadId }
     }
     if (!(await finishedWithin(finished, options.timeoutMs ?? 1_200_000))) {
-      await claude.interrupt(threadId).catch(() => undefined)
+      await agents.interrupt(threadId).catch(() => undefined)
       report.outcome = 'timeout'
       await finishedWithin(finished, 30_000)
       report.outcome = 'timeout'

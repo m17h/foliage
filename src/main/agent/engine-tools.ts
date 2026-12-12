@@ -322,7 +322,12 @@ function ignoredNote(fields: string[], why: string): string {
 export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefinition<any>[] = []) {
   // alwaysLoad: Claude Code defers MCP tools behind ToolSearch by default; the engine's are in the
   // prompt from the first turn, so the model never concludes one is missing (session-options.ts).
-  return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', alwaysLoad: true, tools: [
+  return slimToolListing(createSdkMcpServer({ name: 'engine', version: '1.0.0', alwaysLoad: true, tools: [...engineTools(invoke), ...extra] }))
+}
+
+/** The same handlers and validation shapes back Claude MCP and Codex dynamic calls. */
+export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] {
+  return [
     tool('describe_scene', 'Describe the live open scene: path, environment, 2D layers, compact entities (with behavior names, at most 150; "more" counts the rest: narrow with find) and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : {}))),
     tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
       const { entities, ...one } = p
@@ -364,6 +369,5 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
     ...uiTools(invoke),
     ...exportTools(invoke),
     ...editorTools(invoke),
-    ...extra,
-  ] }))
+  ]
 }

@@ -17,7 +17,7 @@ vi.mock('./discovery', async (original) => ({
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({
   ...await original<typeof import('@anthropic-ai/claude-agent-sdk')>(), query: mock.query,
 }))
-import { ClaudeProvider } from './claude'
+import { AgentHost } from './host'
 
 const cwd = process.cwd()
 const status: AgentProviderStatus = { id: 'claude', label: 'Claude Code', supported: true, installed: true, executablePath: resolve('claude.exe'), version: '2.1.322', authenticated: true, problem: null, models: [] }
@@ -31,7 +31,7 @@ function harness() {
   const events: AgentEvent[] = []
   let project: string | null = cwd
   const invoke = vi.fn().mockResolvedValue({}) as unknown as EngineInvoker
-  const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: invoke, getProjectDir: () => project })
+  const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: invoke, getProjectDir: () => project })
   return { provider, events, setProject: (path: string | null) => { project = path } }
 }
 function setQuery(messages: SDKMessage[] = [init, result()]) {
@@ -235,7 +235,7 @@ describe('restore points and the file check after commands', () => {
     const order: string[] = []
     const events: AgentEvent[] = []
     const create = vi.fn(async () => { order.push('checkpoint'); return 'cp-1' })
-    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create } })
+    const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create } })
     setQuery()
     const impl = mock.query.getMockImplementation()!
     mock.query.mockImplementation((args) => { order.push('query'); return impl(args) })
@@ -374,7 +374,7 @@ describe('restore points and the file check after commands', () => {
 
   it('is busy (nothing may be restored) until the restore point after a reply is saved, without holding anyone', async () => {
     const events: AgentEvent[] = []
-    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create: async () => 'cp' } })
+    const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => cwd, checkpoints: { create: async () => 'cp' } })
     setQuery()
     await provider.send({ ...request, threadId: 'a' })
     await vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn-finished'))
@@ -438,7 +438,7 @@ describe('restore points and the file check after commands', () => {
       // A folder where a scene should be: reading it fails (not "missing").
       await mkdir(join(dir, 'scenes', 'odd.scene.json'), { recursive: true })
       const events: AgentEvent[] = []
-      const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir, checkpoints: { create: async () => 'cp' } })
+      const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir, checkpoints: { create: async () => 'cp' } })
       const q = setQuery()
       await provider.send(request)
       await tick()
@@ -469,7 +469,7 @@ describe('restore points and the file check after commands', () => {
     const dir = await mkdtemp(join(tmpdir(), 'foliage-claude-shell-'))
     try {
       await mkdir(join(dir, 'scenes'))
-      const provider = new ClaudeProvider({ emit: () => undefined, invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir })
+      const provider = new AgentHost({ emit: () => undefined, invokeEngine: vi.fn() as unknown as EngineInvoker, getProjectDir: () => dir })
       const q = setQuery()
       await provider.send(request)
       await tick()

@@ -1,0 +1,176 @@
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AgentEvent, AgentSendRequest } from '../../shared/agent'
+import { AgentHost } from './host'
+import { ScriptedCodex } from './scripted-codex'
+import type { EngineInvoker } from './types'
+
+const request: AgentSendRequest = {
+  provider: 'codex', threadId: 'local-chat', text: 'Add a crate', permissionMode: 'ask',
+  model: null, context: { scenePath: 'main.scene.json', selection: [{ id: 'a', name: 'Tree' }] },
+}
+const home = process.cwd()
+const copy = join(home, 'test-copy')
+const hosts: AgentHost[] = []
+afterEach(async () => {
+  await Promise.all(hosts.splice(0).map(h => h.shutdown()))
+  vi.restoreAllMocks()
+})
+
+function harness(peer = new ScriptedCodex()) {
+  const events: AgentEvent[] = []
+  const invoke = vi.fn().mockResolvedValue({ id: 'crate' })
+  const prepare = vi.fn()
+  const create = vi.fn(async () => 'before')
+  const host = new AgentHost({
+    emit: e => events.push(e), invokeEngine: invoke as EngineInvoker, getProjectDir: () => home, checkpoints: { create },
+    experiments: { dirOf: id => id === 'exp' ? copy : null, active: dir => dir === home || dir === copy, note: () => null, prepare },
+  })
+  hosts.push(host)
+  host.scriptCodexTurn(() => peer)
+  const started = async () => vi.waitFor(() => expect(peer.requests.at(-1)?.method).toBe('turn/start'))
+  const finished = async () => vi.waitFor(() => expect(events.at(-1)?.type).toBe('turn-finished'))
+  return { host, peer, events, invoke, prepare, create, started, finished }
+}
+
+describe('Codex turns through the shared editor host', () => {
+  it('settles in-flight editor work before ending a stopped reply', async () => {
+    const { host, peer, events, invoke, started } = harness()
+    let settle!: () => void
+    invoke.mockImplementation(() => new Promise(resolve => { settle = () => resolve({}) }))
+    await host.send(request)
+    await started()
+    const tool = peer.onRequest!('item/tool/call', {
+      threadId: peer.threadId, turnId: peer.turnId, callId: 'running', tool: 'describe_scene', arguments: {},
+    })
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce())
+    const interrupted = host.interrupt(request.threadId)
+    expect(invoke.mock.calls[0]![2].signal.aborted).toBe(true)
+    await new Promise(resolve => setImmediate(resolve))
+    expect(events.some(e => e.type === 'turn-finished')).toBe(false)
+    settle()
+    await Promise.all([tool, interrupted])
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'interrupted' })
+  })
+
+  it('reports a dropped server without leaking its private error', async () => {
+    const { host, peer, events, started, finished } = harness()
+    await host.send(request)
+    await started()
+    peer.close()
+    await finished()
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'error', error: expect.stringContaining('Codex stopped') })
+  })
+
+  it('blocks a provider switch while the previous reply is saving', async () => {
+    const { host, events, finished } = harness(new ScriptedCodex([]))
+    await host.send(request)
+    await finished()
+    const end = events.at(-1)!
+    if (end.type !== 'turn-finished') throw Error('No reply')
+    const next = { ...request, provider: 'claude' as const, resume: { sessionId: 'codex-session' } }
+    host.scriptNextTurn([])
+    expect(await host.send(next)).toMatchObject({ ok: false, error: expect.stringContaining('saving') })
+    host.replyFinished(end.turnId)
+    expect(await host.send(next)).toMatchObject({ ok: true })
+    await vi.waitFor(() => expect(events.filter(e => e.type === 'turn-finished')).toHaveLength(2))
+    expect(events.at(-1)).toMatchObject({ outcome: 'completed' })
+  })
+
+  it('routes only the original experiment, validates inputs, rejects stale and duplicate calls and waits for the checkpoint', async () => {
+    const { host, peer, events, invoke, prepare, create, started, finished } = harness()
+    expect((await host.send({ ...request, experiment: 'exp' })).ok).toBe(true)
+    await started()
+    expect(prepare).toHaveBeenCalledWith(copy)
+    expect(create).toHaveBeenCalledWith(copy)
+    const local = events[0]!
+    if (local.type !== 'turn-started') throw Error('Missing start')
+    expect(local.turnId).not.toBe(peer.turnId)
+    expect(host.cwdOfTurn(local.turnId)).toBe(copy)
+    expect(host.working(copy)).toBe(true)
+    expect(host.busy(home)).toBe(false)
+    expect(JSON.stringify(peer.requests.at(-1)?.params.input)).toContain('Tree')
+    const ids = { threadId: peer.threadId, turnId: peer.turnId }
+    const call = { ...ids, callId: 'crate', namespace: null, tool: 'create_entity', arguments: { preset: 'box' } }
+    const send = (patch = {}) => peer.onRequest!('item/tool/call', { ...call, ...patch })
+    await expect(send({ turnId: 'old' })).resolves.toMatchObject({ success: false })
+    await expect(send({ threadId: 'other' })).resolves.toMatchObject({ success: false })
+    await expect(send({ tool: 'unknown' })).resolves.toMatchObject({ success: false })
+    await expect(send({ callId: 'bad', arguments: { preset: 'invalid' } })).resolves.toMatchObject({ success: false })
+    await expect(peer.onRequest!('item/commandExecution/requestApproval', {})).rejects.toThrow()
+    expect(invoke).not.toHaveBeenCalled()
+    await expect(send()).resolves.toMatchObject({ success: true })
+    await expect(send()).resolves.toMatchObject({ success: false })
+    expect(invoke).toHaveBeenCalledOnce()
+    expect(invoke).toHaveBeenCalledWith('scene.createEntity', { preset: 'box' }, expect.objectContaining({
+      project: copy, turn: local.turnId, action: expect.any(String), signal: expect.any(AbortSignal),
+    }))
+    peer.onEvent!('turn/completed', { threadId: peer.threadId, turn: { id: peer.turnId, status: 'completed' } })
+    await finished()
+    expect(host.working(copy)).toBe(false)
+    expect(host.busy(copy)).toBe(true)
+    host.replyFinished(local.turnId)
+    expect(host.busy(copy)).toBe(false)
+    await expect(send({ callId: 'late' })).resolves.toMatchObject({ success: false })
+    expect(invoke).toHaveBeenCalledOnce()
+  })
+
+  it('steers only the active reply, interrupts once, and never falls through to another provider', async () => {
+    const { host, peer, events, started } = harness()
+    expect((await host.send(request)).ok).toBe(true)
+    await started()
+    expect((await host.send({ ...request, provider: 'claude' })).ok).toBe(false)
+    const id = randomUUID()
+    expect((await host.steer({ id, threadId: request.threadId, text: 'Make it blue', context: null })).ok).toBe(true)
+    expect(peer.requests.at(-1)).toMatchObject({ method: 'turn/steer', params: { threadId: peer.threadId, expectedTurnId: peer.turnId } })
+    expect(events.at(-1)).toMatchObject({ type: 'steer', state: 'read', id })
+    await host.interrupt(request.threadId)
+    expect(peer.requests.at(-1)).toMatchObject({ method: 'turn/interrupt', params: { threadId: peer.threadId, turnId: peer.turnId } })
+    peer.onEvent!('item/agentMessage/delta', { threadId: peer.threadId, turnId: peer.turnId, itemId: 'late', delta: 'late' })
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'interrupted' })
+    expect(events.filter(e => e.type === 'turn-finished')).toHaveLength(1)
+    expect((await host.send(request)).ok).toBe(false)
+  })
+
+  it('isolates sessions, ignores foreign text and counts each streamed item once', async () => {
+    const { host, peer, events, started, finished } = harness()
+    await host.send({ ...request, resume: { sessionId: 'claude-session' } })
+    await started()
+    expect(JSON.stringify(peer.requests)).not.toContain('claude-session')
+    const ids = { threadId: peer.threadId, turnId: peer.turnId }
+    peer.onEvent!('item/agentMessage/delta', { ...ids, turnId: 'other', itemId: 'm', delta: 'wrong' })
+    peer.onEvent!('item/agentMessage/delta', { ...ids, itemId: 'm', delta: 'Hello' })
+    peer.onEvent!('item/completed', { ...ids, item: { type: 'agentMessage', id: 'm', text: 'Hello' } })
+    peer.onEvent!('item/completed', { ...ids, item: { type: 'agentMessage', id: 'n', text: 'Done' } })
+    peer.onEvent!('turn/completed', { ...ids, turn: { id: peer.turnId, status: 'completed' } })
+    await finished()
+    expect(events.filter(e => e.type === 'text-delta').map(e => e.text)).toEqual(['Hello', 'Done'])
+    const next = new ScriptedCodex([])
+    host.scriptCodexTurn(() => next)
+    await host.send(request)
+    await vi.waitFor(() => expect(events.filter(e => e.type === 'turn-finished')).toHaveLength(2))
+    expect(next.requests).toContainEqual(expect.objectContaining({ method: 'thread/resume', params: expect.objectContaining({ threadId: peer.threadId }) }))
+  })
+
+  it.each(['apiKey', 'signedOut', 'otherProject', 'wrongSandbox', 'otherProvider'])('sends no prompt on %s', async problem => {
+    const { host, peer, events, finished } = harness()
+    const original = peer.request.bind(peer)
+    const methods: string[] = []
+    peer.request = async (method, params) => {
+      methods.push(method)
+      const value = await original(method, params)
+      if (method === 'account/read' && problem === 'apiKey') value.account = { type: 'apiKey', key: 'never-log' }
+      if (method === 'account/read' && problem === 'signedOut') value.account = null
+      if (method === 'thread/start' && problem === 'otherProject') value.cwd = copy
+      if (method === 'thread/start' && problem === 'wrongSandbox') value.sandbox = { type: 'workspaceWrite' }
+      if (method === 'thread/start' && problem === 'otherProvider') value.modelProvider = 'other'
+      return value
+    }
+    await host.send(request)
+    await finished()
+    expect(methods).not.toContain('turn/start')
+    expect(events.at(-1)).toMatchObject({ outcome: 'error' })
+    expect(JSON.stringify(events)).not.toContain('never-log')
+  })
+})

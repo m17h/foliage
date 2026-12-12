@@ -271,5 +271,5 @@ export class ReplyLedger {
   }
 }
 
-/** The app's ledger (claude.ts records, agent/index.ts reads). */
+/** The app's ledger (host.ts records, agent/index.ts reads). */
 export const replyLedger = new ReplyLedger()

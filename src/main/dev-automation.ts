@@ -343,9 +343,11 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
     // "dev:scriptNext" {calls: [[method, params]...]}: the next reply sent from the panel (by a real click) runs these
     // engine calls instead of Claude's; repeated, the replies after it too.
     if ((method as string) === 'dev:scriptNext') {
-      const { devScriptNextTurn } = await import('./agent')
-      const p = (params ?? {}) as { calls?: [string, unknown][] }
-      devScriptNextTurn(Array.isArray(p.calls) ? p.calls : [])
+      const { devScriptNextTurn, devScriptCodexTurn } = await import('./agent')
+      const p = (params ?? {}) as { provider?: string; calls?: [string, unknown][] }
+      const calls = Array.isArray(p.calls) ? p.calls : []
+      if (p.provider === 'codex') await devScriptCodexTurn(calls)
+      else devScriptNextTurn(calls)
       return { method, ms: 0, result: true }
     }
     // "dev:scriptResults": what the calls of the last scripted reply returned (one sent with dev:scriptNext and a real click).

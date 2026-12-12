@@ -17,7 +17,7 @@ vi.mock('./engine-tools', async (original) => ({
   ...await original<typeof import('./engine-tools')>(),
   createEngineServer: (invoke: (method: string, params: unknown) => Promise<unknown>) => { mock.invoker = invoke; return { type: 'sdk', name: 'engine', instance: {} } },
 }))
-import { ClaudeProvider } from './claude'
+import { AgentHost } from './host'
 import { replyLedger } from './reply-ledger'
 
 const status: AgentProviderStatus = { id: 'claude', label: 'Claude Code', supported: true, installed: true, executablePath: resolve('claude.exe'), version: '2', authenticated: true, problem: null, models: [] }
@@ -47,7 +47,7 @@ describe('every action Claude takes carries an id', () => {
       })
       const events: AgentEvent[] = []
       const invokeEngine = vi.fn().mockResolvedValue({ ok: true })
-      const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine, getProjectDir: () => dir, checkpoints: { create: async () => 'cp' } })
+      const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine, getProjectDir: () => dir, checkpoints: { create: async () => 'cp' } })
       await provider.send(request)
       await tick()
       const turnId = (events.find((e) => e.type === 'turn-started') as { turnId: string }).turnId

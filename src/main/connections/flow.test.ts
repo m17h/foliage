@@ -25,7 +25,7 @@ vi.mock('../agent/discovery', async (original) => ({
 }))
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => ({ ...await original<typeof import('@anthropic-ai/claude-agent-sdk')>(), query: mock.query }))
 
-import { ClaudeProvider } from '../agent/claude'
+import { AgentHost } from '../agent/host'
 import { setCurrentProject } from '../project/state'
 import { startFakePixelLab, type FakePixelLab } from './fake/pixellab-fake'
 import { createPixelLabAdapter } from './pixellab/adapter'
@@ -124,7 +124,7 @@ describe('PixelLab end to end (local fake)', () => {
   it('wires the session, asks before spending, lands the result and never leaks the token', async () => {
     await service.setToken('pixellab', TOKEN)
     const events: AgentEvent[] = []
-    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
+    const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
     const q = scriptedQuery()
     const request: AgentSendRequest = { threadId: 't', provider: 'claude', text: 'make me a knight', permissionMode: 'accept-edits', model: 'haiku', context: null }
     expect(await provider.send(request)).toEqual({ ok: true, value: null })
@@ -221,7 +221,7 @@ describe('PixelLab end to end (local fake)', () => {
   it('in full access, spending still asks unless the user allowed it', async () => {
     await service.setToken('pixellab', TOKEN)
     const events: AgentEvent[] = []
-    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
+    const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
     let q = scriptedQuery()
     await provider.send({ threadId: 'a', provider: 'claude', text: 'go', permissionMode: 'auto', model: null, context: null })
     await vi.waitFor(() => expect(q.setMcpServers).toHaveBeenCalledOnce())
@@ -251,7 +251,7 @@ describe('PixelLab end to end (local fake)', () => {
     expect((await service.remove('pixellab')).connections[0]).toMatchObject({ connected: false, hint: null })
     expect(await readFile(join(userData, CONNECTIONS_FILE), 'utf8')).not.toMatch(/"token"/)
     const events: AgentEvent[] = []
-    const provider = new ClaudeProvider({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
+    const provider = new AgentHost({ emit: (e) => events.push(e), invokeEngine: vi.fn() as never, getProjectDir: () => project, connections: service })
     const q = scriptedQuery()
     await provider.send({ threadId: 'r', provider: 'claude', text: 'go', permissionMode: 'auto', model: null, context: null })
     q.release([])

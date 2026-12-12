@@ -1,12 +1,9 @@
-import { spawn } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import type { AgentProviderStatus } from '../../shared/agent'
-import { childEnvironment } from './discovery'
-
-declare const __APP_VERSION__: string
+import { initialize, openCodex } from './codex-rpc'
 
 // Launch the native program directly. Windows .cmd shims require a shell and
 // an npm wrapper could leave its app-server child running after a timeout.
@@ -61,7 +58,7 @@ const failed: Result = {
   authenticated: null, version: null, problem: 'Could not check Codex. Update the Codex CLI and try again.',
 }
 
-function account(result: unknown): Result {
+export function codexAccount(result: unknown): Result {
   if (!result || typeof result !== 'object' || !('account' in result)) return failed
   const info = result.account
   if (info === null) return { ...failed, authenticated: false, problem: 'Run codex login in a terminal and choose ChatGPT.' }
@@ -76,61 +73,24 @@ function account(result: unknown): Result {
 
 // One short-lived stdio session, no project or turn. Never forward raw CLI
 // output, errors, email, plan details or account identifiers to the editor.
-export function readCodexAccount(file: string, signal: AbortSignal): Promise<Result> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve(failed)
-    const env = childEnvironment()
-    for (const key of Object.keys(env)) if (key.startsWith('FOLIAGE_')) delete env[key]
-    const child = spawn(file, ['app-server', '--listen', 'stdio://'], {
-      cwd: homedir(), windowsHide: true, env, stdio: ['pipe', 'pipe', 'ignore'],
-    })
-    let version: string | null = null
-    let answer: Result | undefined
-    let initialized = false
-    let buffer = ''
-    const stop = () => {
-      if (!child.killed && child.exitCode == null) child.kill('SIGKILL')
-    }
-    const timer = setTimeout(stop, 8000)
-    signal.addEventListener('abort', stop, { once: true })
-    child.once('error', stop)
-    child.stdin.on('error', stop)
-    child.stdout.on('error', stop)
-    child.once('close', () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', stop)
-      resolve(answer ?? failed)
-    })
-    const send = (request: object) => child.stdin.write(JSON.stringify(request) + '\n')
-    child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      if (answer) return
-      buffer += chunk
-      if (buffer.length > 512 * 1024) return stop()
-      let newline: number
-      while ((newline = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, newline).trim()
-        buffer = buffer.slice(newline + 1)
-        if (!line) continue
-        try {
-          const msg = JSON.parse(line)
-          if (msg.id === 1 && !initialized) {
-            if (typeof msg.result?.userAgent !== 'string') return stop()
-            version = msg.result.userAgent.match(/\/(\d+\.\d+\.\d+)\b/)?.[1] ?? null
-            initialized = true
-            send({ method: 'initialized' })
-            send({ id: 2, method: 'account/read', params: { refreshToken: false } })
-          } else if (msg.id === 2 && initialized) {
-            answer = { ...account(msg.result), version }
-            child.stdin.end()
-            return
-          }
-        } catch { return stop() }
-      }
-    })
-    const versionId = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev'
-    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'foliage', title: 'Foliage', version: versionId } } })
-  })
+export async function readCodexAccount(file: string, signal: AbortSignal): Promise<Result> {
+  if (signal.aborted) return failed
+  const peer = openCodex(file)
+  const stop = () => peer.close(true)
+  const timer = setTimeout(stop, 8000)
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    const version = await initialize(peer)
+    const result = await peer.request('account/read', { refreshToken: false })
+    return { ...codexAccount(result), version }
+  } catch {
+    return failed
+  } finally {
+    peer.close()
+    await peer.closed
+    clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
+  }
 }
 
 export class CodexDiscovery {

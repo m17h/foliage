@@ -1,6 +1,6 @@
 /**
  * What a game session inherits from the user's own Claude Code, decided in
- * one place (used by `claude.ts` and by the probe that checks what a session
+ * one place (used by `host.ts` and by the probe that checks what a session
  * is given).
  *
  * Kept: the user's settings files (`settingSources` 'user', 'project',

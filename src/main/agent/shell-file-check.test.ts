@@ -226,7 +226,7 @@ describe('locks against shell commands', () => {
     expect(message).toContain('was put back exactly as it was')
     const kept = /kept in (\.foliage\/refused\/\S+\.scene\.json)/.exec(message ?? '')?.[1]
     expect(kept).toBeTruthy()
-    // Said to the user too (claude.ts shows it in the chat).
+    // Said to the user too (host.ts shows it in the chat).
     expect(keptAside).toEqual([kept])
     expect(await readFile(join(dir, kept!), 'utf8')).toBe('{ "entities": [ ')
     expect(await readFile(join(dir, PATH), 'utf8')).toBe(original)

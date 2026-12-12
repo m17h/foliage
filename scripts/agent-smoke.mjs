@@ -11,10 +11,10 @@ import assert from 'node:assert/strict'
 const outDir = resolve('.shots/build/agent-smoke-core')
 await build({ configFile: false, logLevel: 'warn', build: {
   outDir, emptyOutDir: false, target: 'node22', minify: false,
-  lib: { entry: resolve('src/main/agent/claude.ts'), formats: ['es'], fileName: () => 'provider.mjs' },
+  lib: { entry: resolve('src/main/agent/host.ts'), formats: ['es'], fileName: () => 'provider.mjs' },
   rolldownOptions: { external: (id) => id.startsWith('node:') || id === 'zod' || id.startsWith('@anthropic-ai/') },
 } })
-const { ClaudeProvider } = await import(pathToFileURL(join(outDir, 'provider.mjs')).href)
+const { AgentHost } = await import(pathToFileURL(join(outDir, 'provider.mjs')).href)
 if (!process.argv.includes('--live')) {
   console.log('Provider built and imported. Add --live to run five tiny real-subscription turns.')
   process.exit(0)
@@ -27,7 +27,7 @@ const calls = []
 let pendingTurn
 let permissionCount = 0
 let interruptOnText = false
-const provider = new ClaudeProvider({
+const provider = new AgentHost({
   getProjectDir: () => cwd,
   invokeEngine: async (method, params) => {
     calls.push({ method, params })

@@ -3,7 +3,9 @@ import { spawn, execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { AGENT_EFFORTS } from '../../shared/agent'
+import { AGENT_EFFORTS, AGENT_PROVIDERS } from '../../shared/agent'
+import { CodexTurn } from './codex-turn'
+import type { CodexPeer } from './codex-rpc'
 import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { buildAgentSystemGuide } from '../../shared/agent-guide'
@@ -84,7 +86,7 @@ const contextSchema = z.object({
 }).nullable()
 const requestSchema = z.object({
   threadId: z.string().min(1).max(200),
-  provider: z.literal('claude'),
+  provider: z.enum(AGENT_PROVIDERS),
   text: z.string().min(1),
   permissionMode: z.enum(['ask', 'accept-edits', 'auto']),
   model: z.string().min(1).nullable(),
@@ -134,6 +136,7 @@ const SYSTEM_GUIDE = buildAgentSystemGuide()
 
 interface Turn {
   id: string
+  codex?: CodexTurn
   abort: AbortController
   query?: Query
   child?: ChildProcess
@@ -150,6 +153,7 @@ interface Turn {
 }
 interface Thread {
   cwd: string
+  provider: AgentSendRequest['provider']
   session?: string
   /** The session was kept from an earlier run of the app and has not answered yet. */
   reopened: boolean
@@ -165,8 +169,9 @@ async function exitedWithin(exited: Promise<void>, ms: number): Promise<boolean>
   } finally { clearTimeout(timer) }
 }
 
-export class ClaudeProvider implements AgentProvider {
+export class AgentHost implements AgentProvider {
   private readonly threads = new Map<string, Thread>()
+  private readonly approvals = new Map<string, ThreadPermissions>()
   private readonly discovery = new ClaudeDiscovery()
   private closing = false
   /** What each conversation is doing, told to the others; and the editor and the game shared between them. */
@@ -191,7 +196,10 @@ export class ClaudeProvider implements AgentProvider {
     return this.host.experiments ? this.host.experiments.active(dir) : this.host.getProjectDir() === dir
   }
   /** Replies whose end the editor is still saving and checkpointing (turn id): nothing is restored meanwhile. */
-  private readonly finishing = new Map<string, { threadId: string; timer: ReturnType<typeof setTimeout> }>()
+  private readonly finishing = new Map<string, { threadId: string; cwd: string; timer: ReturnType<typeof setTimeout> }>()
+  /** A development-only scripted app server. Normal editor sessions have no Codex chat driver yet. */
+  private codexScript?: () => CodexPeer
+  scriptCodexTurn(create: () => CodexPeer): void { this.codexScript = create }
   /**
    * Development only (dev-automation `dev:scriptedChat`, never in a packaged app): engine calls
    * the next turn makes instead of Claude, through the same stamped path as Claude's own calls,
@@ -206,9 +214,14 @@ export class ClaudeProvider implements AgentProvider {
   }
   clearScripts(): void {
     this.scripted.length = 0
+    this.codexScript = undefined
   }
   status(refresh = false) { return this.discovery.status(refresh) }
   private emit(event: AgentEvent): void {
+    if (event.type === 'permission-request') {
+      const owner = this.threads.get(event.threadId)
+      if (owner?.turn && !owner.turn.finished) this.approvals.set(event.requestId, owner.permissions)
+    } else if (event.type === 'permission-resolved') this.approvals.delete(event.requestId)
     this.conversations.follow(event)
     // Renderer teardown must never break the SDK or leave a permission parked.
     // Connection tokens never leave the main process, even if a tool echoed one.
@@ -217,8 +230,9 @@ export class ClaudeProvider implements AgentProvider {
   async send(request: AgentSendRequest): Promise<Result<null>> {
     try {
       const parsed = requestSchema.safeParse(request)
-      if (!parsed.success) return { ok: false, error: 'Invalid Claude Code message request.' }
+      if (!parsed.success) return { ok: false, error: 'Invalid agent message request.' }
       request = parsed.data
+      if (request.provider === 'codex' && !this.codexScript) return { ok: false, error: 'Codex chat is not available yet. Choose Claude Code to send a message.' }
       if (this.closing) return { ok: false, error: 'The agent host is stopping. Try again shortly.' }
       const home = this.host.getProjectDir()
       if (!home) return { ok: false, error: 'Open a project before sending a message.' }
@@ -234,11 +248,22 @@ export class ClaudeProvider implements AgentProvider {
       if (thread && thread.cwd !== cwd) return { ok: false, error: 'This thread belongs to another project. Start a new thread.' }
       // Its last reply is over and only its process is still closing (a queued message follows right away).
       if (thread?.turn?.finished) await thread.turn.done
+      if (thread && this.threads.get(request.threadId) !== thread) return { ok: false, error: 'This conversation has changed. Try again.' }
       if (thread?.turn || thread?.disposed) return { ok: false, error: 'This thread is still running or stopping. Interrupt it or wait for it to finish.' }
+      if (thread && thread.provider !== request.provider) {
+        if ([...this.finishing.values()].some(entry => entry.threadId === request.threadId)) {
+          return { ok: false, error: 'Wait for the previous reply to finish saving.' }
+        }
+        // A switch starts fresh. Never give the new provider another one's
+        // session, accounting baseline or remembered permission grants.
+        thread = undefined
+        request = { ...request, resume: null }
+      }
+      if (request.provider === 'codex') request = { ...request, resume: null }
       // Several conversations work at once (conversations.ts keeps them out of each other's way).
       if ([...this.threads.values()].filter((t) => t.turn && !t.turn.finished).length >= MAX_WORKING) return { ok: false, error: `${MAX_WORKING} conversations are working already. Wait for one to finish, or stop one, then send again.` }
       if (!thread) {
-        thread = { cwd, ...(request.resume ? { session: request.resume.sessionId } : {}), reopened: !!request.resume,
+        thread = { cwd, provider: request.provider, ...(request.resume ? { session: request.resume.sessionId } : {}), reopened: !!request.resume,
           totals: request.resume?.totals ?? { input: 0, output: 0, cost: 0 }, disposed: false,
           permissions: new ThreadPermissions(request.threadId, cwd, (e) => this.emit(e)) }
         this.threads.set(request.threadId, thread)
@@ -261,8 +286,16 @@ export class ClaudeProvider implements AgentProvider {
     const parsed = steerSchema.safeParse(request)
     if (!parsed.success) return { ok: false, error: 'Invalid message.' }
     const { threadId, id, text } = parsed.data
-    const turn = this.threads.get(threadId)?.turn
+    const thread = this.threads.get(threadId)
+    const turn = thread?.turn
     if (!turn || turn.finished || turn.abort.signal.aborted) return { ok: false, error: 'The reply is already over.' }
+    if (thread.provider === 'codex') {
+      const accepted = await turn.codex?.steer(userPrompt(parsed.data, { steer: true }))
+      if (!accepted) return { ok: false, error: 'Codex could not take this message. Try sending it again.' }
+      this.conversations.steered(threadId, text)
+      this.emit({ threadId, type: 'steer', id, state: 'read' })
+      return { ok: true, value: null }
+    }
     turn.unread.add(id)
     turn.inbox.push({ type: 'user', message: { role: 'user', content: userPrompt(parsed.data, { steer: true }) }, parent_tool_use_id: null, priority: 'next', uuid: id as SDKUserMessage['uuid'] })
     this.conversations.steered(threadId, text)
@@ -275,6 +308,7 @@ export class ClaudeProvider implements AgentProvider {
   }
   /** Another conversation's message into this one's reply in progress; false when that reply is over. */
   private relay(from: string, to: string, text: string): boolean {
+    if (this.threads.get(to)?.provider !== 'claude') return false
     const turn = this.threads.get(to)?.turn
     if (!turn || turn.finished || turn.abort.signal.aborted) return false
     const id = randomUUID()
@@ -303,9 +337,11 @@ export class ClaudeProvider implements AgentProvider {
       clearTimeout(this.finishing.get(turn.id)?.timer)
       const timer = setTimeout(() => this.finishing.delete(turn.id), FINISHING_MS)
       ;(timer as { unref?: () => void }).unref?.()
-      this.finishing.set(turn.id, { threadId, timer })
+      this.finishing.set(turn.id, { threadId, cwd: this.threads.get(threadId)!.cwd, timer })
     }
-    this.emit({ threadId, type: 'turn-finished', turnId: turn.id, outcome, error, usage, totals: this.threads.get(threadId)?.totals })
+    const owner = this.threads.get(threadId)
+    this.emit({ threadId, type: 'turn-finished', turnId: turn.id, outcome, error, usage,
+      totals: owner?.provider === 'claude' ? owner.totals : undefined })
   }
   /** The editor saved its edits and the restore point after the reply (or gave up). */
   replyFinished(turnId: string): void {
@@ -327,15 +363,15 @@ export class ClaudeProvider implements AgentProvider {
     this.notice(threadId, "Claude Code no longer has this older conversation, so Claude doesn't remember what was said above.", 'info')
     return true
   }
+  private prompt(request: AgentSendRequest) {
+    const left = this.conversations.leftover(request.threadId)
+    if (left.length && request.context) request = { ...request, context: { ...request.context, handEdits: [...left, ...(request.context.handEdits ?? [])].slice(-25) } }
+    return userPrompt(request, { others: this.conversations.brief(request.threadId) })
+  }
+
   private async run(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
-    let state = createMappingState(request.threadId, turn.id, thread.cwd)
-    // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
-    // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
-    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange, (path, since) => this.conversations.changedByOther(request.threadId, path, since))
-    const writesBefore = new WriteBefore()
-    const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
-    let releaseInput!: () => void
-    const inputDone = new Promise<void>((r) => { releaseInput = r })
+    const openPeer = thread.provider === 'codex' ? this.codexScript : undefined
+    if (openPeer) this.codexScript = undefined
     try {
       // A restore point of the project before Claude works on it ("Undo Claude's changes").
       // The renderer wrote its unsaved edits before sending. A failure is said, never blocks the turn.
@@ -348,6 +384,27 @@ export class ClaudeProvider implements AgentProvider {
         this.emit({ threadId: request.threadId, type: 'checkpoint', turnId: turn.id, checkpointId, error: checkpointError })
       }
       if (turn.abort.signal.aborted) return
+      if (thread.provider === 'codex') {
+        if (!openPeer) throw Error('Codex unavailable')
+        const note = this.host.experiments?.note(thread.cwd)
+        turn.codex = new CodexTurn(openPeer(), {
+          cwd: thread.cwd, request, session: thread.session, signal: turn.abort.signal,
+          prompt: this.prompt(request),
+          extra: [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message))],
+          news: () => this.conversations.news(request.threadId),
+          cancelTools: () => turn.abort.abort(),
+          instructions: [SYSTEM_GUIDE, note].filter(Boolean).join('\n\n'),
+          invoke: this.engineInvoker(request.threadId, thread, turn),
+          emit: event => {
+            if (turn.finished || turn.abort.signal.aborted) return
+            if (event.type === 'session') thread.session = event.sessionId
+            this.emit(event)
+          },
+        })
+        const result = await turn.codex.run()
+        this.finish(request.threadId, turn, result.outcome, result.error, result.usage)
+        return
+      }
       const script = this.scripted.shift()
       if (script) {
         await this.runScript(request.threadId, turn, script.calls, request.permissionMode)
@@ -357,6 +414,26 @@ export class ClaudeProvider implements AgentProvider {
       if (process.env.FOLIAGE_AUTOMATION && process.env.FOLIAGE_SCRIPTED_ONLY === '1') {
         throw new Error('No scripted reply left. Live model calls are disabled for this run.')
       }
+      await this.runClaude(thread, turn, request)
+    } catch (error) {
+      const message = thread.provider === 'codex' ? 'Codex could not start. Check AI accounts and try again.' : friendlyError(error)
+      this.finish(request.threadId, turn, turn.interrupted ? 'interrupted' : 'error', turn.interrupted ? null : message)
+    } finally {
+      thread.permissions.denyPending()
+      if (thread.turn === turn) thread.turn = undefined
+    }
+  }
+
+  private async runClaude(thread: Thread, turn: Turn, request: AgentSendRequest): Promise<void> {
+    let state = createMappingState(request.threadId, turn.id, thread.cwd)
+    // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
+    // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
+    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange, (path, since) => this.conversations.changedByOther(request.threadId, path, since))
+    const writesBefore = new WriteBefore()
+    const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
+    let releaseInput!: () => void
+    const inputDone = new Promise<void>((r) => { releaseInput = r })
+    try {
       const status = await this.discovery.status()
       if (turn.abort.signal.aborted) return
       if (!status.installed || !status.executablePath || status.authenticated === false) throw new Error(status.problem ?? 'Claude Code is not installed.')
@@ -520,9 +597,7 @@ export class ClaudeProvider implements AgentProvider {
       // One query per turn + explicit resume preserves the on-disk conversation
       // without keeping idle subprocesses alive. Streaming input stays open until
       // result so MCP and permission control requests retain their transport.
-      const left = this.conversations.leftover(request.threadId)
-      if (left.length && request.context) request = { ...request, context: { ...request.context, handEdits: [...left, ...(request.context.handEdits ?? [])].slice(-25) } }
-      const prompt = userPrompt(request, { others: this.conversations.brief(request.threadId) })
+      const prompt = this.prompt(request)
       let releasePrompt!: () => void
       const promptReady = new Promise<void>((r) => { releasePrompt = r })
       async function* input(): AsyncGenerator<SDKUserMessage> {
@@ -585,7 +660,7 @@ export class ClaudeProvider implements AgentProvider {
           if (error && this.lostSession(request.threadId, thread, turn, error)) {
             releaseInput()
             turn.query.close()
-            await this.run(thread, turn, request)
+            await this.runClaude(thread, turn, request)
             return
           }
           if (error || message.is_error) this.discovery.invalidate()
@@ -598,7 +673,7 @@ export class ClaudeProvider implements AgentProvider {
     } catch (error) {
       if (this.lostSession(request.threadId, thread, turn, String(error))) {
         releaseInput()
-        await this.run(thread, turn, request)
+        await this.runClaude(thread, turn, request)
         return
       }
       this.discovery.invalidate()
@@ -610,7 +685,6 @@ export class ClaudeProvider implements AgentProvider {
       sceneWrites.dispose()
       try { turn.query?.close() } catch { /* still reap our child */ }
       await this.reap(turn)
-      if (thread.turn === turn) thread.turn = undefined
     }
   }
   /** A file Claude's own tools wrote: recorded for the reply's undo, and for the other conversations. */
@@ -627,7 +701,7 @@ export class ClaudeProvider implements AgentProvider {
   private engineInvoker(threadId: string, thread: Thread, turn: Turn): EngineInvoker {
     const { signal } = turn.abort
     return async (method, params) => {
-      const active = () => { if (signal.aborted || !this.dirActive(thread.cwd)) throw new Error('The project or turn is no longer active.') }
+      const active = () => { if (turn.finished || signal.aborted || !this.dirActive(thread.cwd)) throw new Error('The project or turn is no longer active.') }
       active()
       const call = () => {
         active()
@@ -742,7 +816,7 @@ export class ClaudeProvider implements AgentProvider {
   busy(dir?: string): boolean {
     for (const thread of this.threads.values()) if (thread.turn && (dir === undefined || thread.cwd === dir)) return true
     if (dir === undefined) return this.finishing.size > 0
-    for (const { threadId } of this.finishing.values()) if (this.threads.get(threadId)?.cwd === dir) return true
+    for (const entry of this.finishing.values()) if (entry.cwd === dir) return true
     return false
   }
   /** The folder a reply worked in (recent replies of this run). */
@@ -764,6 +838,8 @@ export class ClaudeProvider implements AgentProvider {
     // Abort closes the transport/process even while startup or a permission is
     // blocked. A new turn resumes the transcript, including interrupted history.
     turn.abort.abort()
+    // Codex waits for in-flight editor calls to settle before checkpointing.
+    if (turn.codex) return turn.done
     // Let permission callbacks publish their denied resolution before the
     // terminal event. No streamed content is emitted after abort is signaled.
     await Promise.resolve()
@@ -773,7 +849,9 @@ export class ClaudeProvider implements AgentProvider {
   respondPermission(response: AgentPermissionResponse): void {
     const p = object(response)
     if (typeof p.requestId !== 'string' || !['allow', 'allow-always', 'deny'].includes(String(p.decision)) || (p.message !== undefined && typeof p.message !== 'string')) return
-    for (const thread of this.threads.values()) thread.permissions.respond(response)
+    const owner = this.approvals.get(response.requestId)
+    this.approvals.delete(response.requestId)
+    owner?.respond(response)
   }
   async disposeThread(threadId: string): Promise<void> {
     const thread = this.threads.get(threadId)
@@ -787,6 +865,8 @@ export class ClaudeProvider implements AgentProvider {
   }
   async shutdown(): Promise<void> {
     this.closing = true
+    this.clearScripts()
+    this.approvals.clear()
     for (const { timer } of this.finishing.values()) clearTimeout(timer)
     this.finishing.clear()
     try { await Promise.all([...this.threads.keys()].map((id) => this.disposeThread(id))) }

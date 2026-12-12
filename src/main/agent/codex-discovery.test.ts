@@ -10,6 +10,7 @@ vi.mock('node:fs/promises', () => ({
 }))
 vi.mock('node:child_process', () => ({ spawn: mock.spawn }))
 import { CodexDiscovery, findCodex, readCodexAccount } from './codex-discovery'
+import { openCodex } from './codex-rpc'
 
 const dir = resolve('Tools with spaces')
 const file = join(dir, process.platform === 'win32' ? 'codex.exe' : 'codex')
@@ -24,8 +25,10 @@ function server() {
   const answer = (account: unknown) => {
     child.stdout.write('{"id":1,"result":{"userAgent":"codex/0.177.1 private-path"}}\n{"method":"notice"}\n')
     const result = JSON.stringify({ id: 2, result: { account, requiresOpenaiAuth: true } })
-    child.stdout.write(result.slice(0, 20))
-    child.stdout.write(result.slice(20) + '\n')
+    setImmediate(() => {
+      child.stdout.write(result.slice(0, 20))
+      child.stdout.write(result.slice(20) + '\n')
+    })
   }
   return { child, requests, answer }
 }
@@ -39,6 +42,37 @@ afterEach(() => {
   vi.useRealTimers()
   mock.files.clear()
   mock.spawn.mockReset()
+})
+
+describe('Codex app-server transport', () => {
+  it('keeps server calls separate from pending client requests even with the same id', async () => {
+    const { child, requests } = server()
+    const peer = openCodex(file)
+    const events: unknown[] = []
+    peer.onEvent = (method, params) => events.push({ method, params })
+    peer.onRequest = async (_method, params) => ({ success: params.tool === 'describe_scene' })
+    const first = peer.request('first', {})
+    const second = peer.request('second', {})
+    child.stdout.write('{"id":1,"method":"item/tool/call","params":{"tool":"describe_scene"}}\n')
+    child.stdout.write('{"method":"progress","params":{"step":2}}\n{"id":2,"result":{"n":2}}\n{"id":1,"result":{"n":1}}\n')
+    expect(await Promise.all([first, second])).toEqual([{ n: 1 }, { n: 2 }])
+    expect(requests.at(-1)).toEqual({ id: 1, result: { success: true } })
+    expect(events).toEqual([{ method: 'progress', params: { step: 2 } }])
+    peer.close()
+    await peer.closed
+  })
+
+  it('sanitizes server errors and rejects outstanding requests on disconnect', async () => {
+    const { child } = server()
+    const peer = openCodex(file)
+    const rejected = peer.request('test', {})
+    child.stdout.write('{"id":1,"error":{"message":"private account data"}}\n')
+    await expect(rejected).rejects.toThrow(/^Codex rejected 1$/)
+    const pending = peer.request('another', {})
+    child.emit('close', 1)
+    await expect(pending).rejects.toThrow('Codex closed')
+    await expect(peer.request('late', {})).rejects.toThrow('Codex closed')
+  })
 })
 
 describe('Codex account discovery', () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createEngineServer } from './engine-tools'
 import { entityLine, frameStrip, FRAME_SIZE, pickWatched, playTest } from './play-test'
 import type { EngineInvoker } from './types'
@@ -119,14 +119,18 @@ describe('testing a game in one call', () => {
     expect(JSON.parse(plain.content[0]!.text!)).toMatchObject({ ok: true, status: 'playing' })
   })
 
-  it('frames: a strip of pictures over time right after the input, each saying when it was taken', async () => {
+  it('frames: a strip of pictures over time right after the input, each saying when it was taken', async ({ onTestFinished }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
     const { invoke, calls } = fake()
-    const r = await playTest(invoke, {}, { steps: [{ actions: { primary: true }, ms: 100 }], frames: { count: 3, every: 20 }, stop: true })
+    const pending = playTest(invoke, {}, { steps: [{ actions: { primary: true }, ms: 100 }], frames: { count: 3, every: 20 }, stop: true })
+    await vi.advanceTimersByTimeAsync(40)
+    const r = await pending
     expect(calls.map(([m]) => m)).toEqual(['game.play', 'game.input', 'game.capture', 'game.capture', 'game.capture', 'game.stop'])
     // Small pictures: several go back at once.
     expect(calls.find(([m]) => m === 'game.capture')![1]).toEqual({ maxSize: FRAME_SIZE })
     const text = (r.content[0] as { text: string }).text
-    expect(text).toMatch(/frames: 3 pictures at 0, \d+, \d+ ms after the last input/)
+    expect(text).toContain('frames: 3 pictures at 0, 20, 40 ms after the last input')
     expect(r.content.filter((c) => c.type === 'image')).toHaveLength(3)
     expect(r.content[1]).toMatchObject({ type: 'text', text: 'frame 1: 0 ms' })
   })

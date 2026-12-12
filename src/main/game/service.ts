@@ -2,6 +2,8 @@
  * Game build service: one build queue per open project, the bundles kept in
  * memory for the game origin, and stack mapping for the console.
  */
+import { dirname } from 'node:path'
+import { PlayRuntimeCache } from './play-cache'
 import type { BuildResult } from '@shared/play'
 import type { GameBuildInfo, MappedStack } from '@shared/ipc'
 import type { ProjectInfo } from '@shared/project'
@@ -32,6 +34,7 @@ interface Session {
   latest: GameBuildInfo | null
 }
 
+const runtimeCache = new PlayRuntimeCache()
 let nextBuildId = 1
 let session: Session | null = null
 const builtListeners = new Set<(info: GameBuildInfo) => void>()
@@ -76,7 +79,7 @@ function openSession(project: ProjectInfo): void {
     projectName: project.name,
     mainScene: project.manifest.mainScene,
     engine,
-  })
+  }, runtimeCache)
   current.queue = new BuildQueue(runner, {
     nextId: () => nextBuildId++,
     onStart: () => {
@@ -154,7 +157,7 @@ function mapperFor(current: Session, buildId: number): StackMapper | null {
       const hit = current.runtimeMappers.get(name)
       if (hit) return hit
       const index = new SourceMapIndex(JSON.parse(new TextDecoder().decode(file.map)))
-      const mapped = new StackMapper(index, { projectRoot: current.project.path, engineFolders: engineFolderLabels(engine) })
+      const mapped = new StackMapper(index, { projectRoot: dirname(engine.nodeModulesDir), engineFolders: engineFolderLabels(engine) })
       current.runtimeMappers.set(name, mapped)
       return mapped
     },
@@ -185,10 +188,12 @@ export function startGameService(): () => void {
     unsubscribeProject()
     unsubscribeFiles()
     closeSession()
+    runtimeCache.clear()
   }
 }
 
 export function stopGameService(): Promise<void> {
+  runtimeCache.clear()
   const previous = session
   session = null
   return previous?.queue?.dispose() ?? Promise.resolve()

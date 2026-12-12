@@ -1,5 +1,5 @@
 /**
- * Play builds keep the engine in memory for the lifetime of one project.
+ * Play builds can share the compiled engine across open projects.
  * The compiler sees only the project on subsequent edits. Every new frame
  * still evaluates its own copy of the runtime, including the live table.
  *
@@ -12,11 +12,12 @@
  * hashes only the small game.js, which already names its dependencies by
  * content. Exports use the independent shipping bundler.
  */
-import { basename } from 'node:path'
+import { basename, dirname } from 'node:path'
+import type { EnginePaths } from './engine-paths'
 import type { Plugin } from 'esbuild'
 import type { BuildMessage } from '@shared/play'
 import { EDIT_HOST_SPECIFIER, ENTRY_SPECIFIER, LIVE_TABLE_SPECIFIER, RUNTIME_BOOT_SPECIFIER } from './entry'
-import { gamePlugin, gameTsconfig, isEnginePackage, type ResolveContext } from './resolve'
+import { gamePlugin, gameTsconfig, isEnginePackage } from './resolve'
 import { toBuildMessages } from './messages'
 
 export interface RuntimeFile {
@@ -31,8 +32,10 @@ export interface PlayRuntime {
   fallback: boolean
 }
 
-export async function compilePlayRuntime(options: ResolveContext, engineFolders: Record<string, string>): Promise<PlayRuntime> {
-  const { engine, projectRoot } = options
+/** Use the engine's root for all its resolution and map paths. A project
+ * never contributes inputs to these files, even on the first compilation. */
+export async function compilePlayRuntime(engine: EnginePaths, engineFolders: Record<string, string>): Promise<() => PlayRuntime> {
+  const projectRoot = dirname(engine.nodeModulesDir)
   const { build } = await import('esbuild')
   const loaders = new Map([
     [RUNTIME_BOOT_SPECIFIER, '__loadBoot'],
@@ -68,7 +71,7 @@ export async function compilePlayRuntime(options: ResolveContext, engineFolders:
         builder.onResolve({ filter: /^foliage:three$/ }, () => ({ path: 'three', namespace: 'three-entry' }))
         builder.onLoad({ filter: /.*/, namespace: 'three-entry' }, () => ({ contents: 'export * from "three"', resolveDir: projectRoot }))
       },
-    }, gamePlugin({ ...options, entrySource })],
+    }, gamePlugin({ engine, projectRoot, entrySource })],
   })
 
   const files = new Map<string, RuntimeFile>()
@@ -94,9 +97,16 @@ export async function compilePlayRuntime(options: ResolveContext, engineFolders:
     if (name.startsWith('play-three-')) facades.set('three', `export { ${names.join(',')} } from ${url}`)
   }
   if (!facades.has('engine') || !facades.has('three')) throw new Error('Play runtime is missing its public entry modules.')
+  const warnings = toBuildMessages(result.warnings, { projectRoot, engineFolders })
+  return () => createBindings(files, facades, warnings)
+}
+
+// Only immutable files and export names are reusable. A project's add-ons may
+// require a combined build. Its fallback flag must not affect other projects.
+function createBindings(files: ReadonlyMap<string, RuntimeFile>, facades: ReadonlyMap<string, string>, warnings: BuildMessage[]): PlayRuntime {
   const runtime: PlayRuntime = {
     files,
-    warnings: toBuildMessages(result.warnings, { projectRoot, engineFolders }),
+    warnings: [...warnings],
     fallback: false,
     plugin: {
       name: 'foliage-play-runtime',

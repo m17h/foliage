@@ -19,6 +19,7 @@ import { scanDataFiles, scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, gameTsconfig, isInside } from './resolve'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
+import type { PlayRuntimeCache } from './play-cache'
 import { compilePlayRuntime, type PlayRuntime, type RuntimeFile } from './play-runtime'
 import { createLivePlugin } from '../live-numbers/transform'
 
@@ -78,9 +79,9 @@ function isBuildFailure(error: unknown): error is BuildFailure {
   return !!error && typeof error === 'object' && Array.isArray((error as BuildFailure).errors)
 }
 
-/** One engine compilation per open project. Keep the single graph as a
- * fallback for projects which need a different set of runtime packages. */
-export function createPlayRunner(options: RunnerOptions): BuildRunner {
+/** Each project has its own compiler, with optional reuse of engine files.
+ * Keep the single graph as a fallback for incompatible runtime packages. */
+export function createPlayRunner(options: RunnerOptions, cache?: PlayRuntimeCache): BuildRunner {
   if (options.liveNumbers === false) return createEsbuildRunner(options)
   let disposed = false
   let runner: BuildRunner | null = null
@@ -89,7 +90,9 @@ export function createPlayRunner(options: RunnerOptions): BuildRunner {
     async run() {
       if (disposed) throw new Error('The build was cancelled because the project closed.')
       if (!runner) {
-        runtime = await compilePlayRuntime(options, engineFolderLabels(options.engine)).catch(() => null)
+        const compile = () => compilePlayRuntime(options.engine, engineFolderLabels(options.engine))
+        const factory = await (cache ? cache.get(options.engine, compile) : compile()).catch(() => null)
+        runtime = factory?.() ?? null
         if (disposed) throw new Error('The build was cancelled because the project closed.')
         runner = createEsbuildRunner({ ...options, runtime: runtime ?? undefined })
       }

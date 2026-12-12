@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BuildResult } from '@shared/play'
 import { BuildQueue, createEsbuildRunner, createPlayRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
+import { PlayRuntimeCache } from './play-cache'
 import type { EnginePaths } from './engine-paths'
 import { classifyImporter, gamePlugin, isEnginePackage, isInside, packageName } from './resolve'
 
@@ -117,6 +118,42 @@ describe('Play runtime reuse', () => {
       expect(JSON.parse(stdout)).toEqual([9, true, 'ready'])
     } finally {
       await runner.dispose()
+    }
+  })
+
+  it.runIf(process.platform === 'win32' || process.platform === 'darwin')('shares only engine files across projects and invalidates after engine edits', async () => {
+    const paths = engine()
+    writeFileSync(join(paths.runtimeDir, 'live.ts'), 'export {}')
+    const cache = new PlayRuntimeCache()
+    const open = (code: string) => createPlayRunner({
+      projectRoot: dir({ 'game.ts': code }), projectName: 'Test', mainScene: 'main', engine: paths,
+    }, cache)
+    const first = open('console.log("only-player-one")')
+    const second = open('console.log("only-player-two")')
+    const fallback = open("import {OrbitControls} from 'three/addons/controls/OrbitControls.js'; console.log(OrbitControls)")
+    const fresh = open('console.log("third")')
+    try {
+      const [a, b] = await Promise.all([first.run(), second.run()])
+      expect(a.runtime).toBeDefined()
+      expect(a.runtime).toBe(b.runtime)
+      const source = new TextDecoder().decode(b.js!)
+      expect(source).toContain('only-player-two')
+      expect(source).not.toContain('only-player-one')
+      for (const file of b.runtime!.values()) {
+        expect(await file.js.text()).not.toContain('only-player-')
+        expect(new TextDecoder().decode(file.map)).not.toContain('only-player-')
+      }
+      expect((await fallback.run()).runtime).toBeUndefined()
+      expect((await second.run()).runtime).toBe(a.runtime)
+      writeFileSync(join(paths.runtimeDir, 'index.ts'), 'export const updatedRuntime = 7')
+      await vi.waitFor(() => expect(cache.active).toBe(false))
+      const updated = await fresh.run()
+      expect(updated.runtime).toBeDefined()
+      expect(updated.runtime).not.toBe(a.runtime)
+      expect((await Promise.all([...updated.runtime!.values()].map(f => f.js.text()))).join('')).toContain('updatedRuntime')
+    } finally {
+      cache.clear()
+      await Promise.all([first, second, fallback, fresh].map(r => r.dispose()))
     }
   })
 

@@ -1,3 +1,4 @@
+import { CodexAccessError } from './codex-errors'
 import { codexAccount } from './codex-discovery'
 import { initialize, type CodexPeer, type Params } from './codex-rpc'
 import type { codexTools } from './codex-tools'
@@ -85,7 +86,10 @@ export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
   }
   if (session) {
     // A saved conversation cannot redirect a resume to another game's session.
-    const previous = await peer.request('thread/read', { threadId: session, includeTurns: false }).catch(() => null)
+    const previous = await peer.request('thread/read', { threadId: session, includeTurns: false }).catch(error => {
+      if (error instanceof CodexAccessError) throw error
+      return null
+    })
     if (!previous || object(previous.thread).cwd !== cwd || object(previous.thread).id !== session) {
       throw new CodexSetupError('This Codex session is unavailable or the game moved. Start a new conversation to continue.')
     }

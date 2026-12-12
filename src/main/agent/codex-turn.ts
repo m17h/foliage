@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentSendRequest, AgentUsage } from '../../shared/agent'
+import { CodexAccessError, codexAccessError } from './codex-errors'
 import { CodexSetupError, prepareCodexSession } from './codex-session'
 import type { CodexPeer, Params } from './codex-rpc'
 import { codexTools, refused, type ToolAnswer } from './codex-tools'
@@ -43,10 +44,7 @@ function counts(value: unknown): Counts | null {
 }
 
 function turnError(turn: Params): Outcome {
-  const info = object(turn.error).codexErrorInfo
-  if (info === 'usageLimitExceeded') return failure('Codex usage is currently limited. Check your ChatGPT usage before trying again.')
-  if (info === 'unauthorized') return failure('Codex sign-in expired. Sign in with ChatGPT and check AI accounts again.')
-  return failure('Codex could not finish this reply. Check your connection and try again.')
+  return failure(codexAccessError(turn.error)?.message ?? 'Codex could not finish this reply. Check your connection and try again.')
 }
 
 // An app-server session belongs to one local turn. Its opaque thread and turn
@@ -101,7 +99,7 @@ export class CodexTurn {
     try {
       if (signal.aborted) cancel()
       else void this.start().catch(error => {
-        this.finish(error instanceof CodexSetupError ? failure(error.message) : disconnected)
+        this.finish(error instanceof CodexSetupError || error instanceof CodexAccessError ? failure(error.message) : disconnected)
       }).finally(() => clearTimeout(timer))
       const result = await this.done
       if (this.active.size) {

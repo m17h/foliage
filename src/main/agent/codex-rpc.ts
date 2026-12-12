@@ -1,3 +1,4 @@
+import { codexAccessError } from './codex-errors'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { childEnvironment } from './discovery'
@@ -98,7 +99,7 @@ export function openCodex(file: string, cwd = homedir(), overrides: string[] = [
           const call = pending.get(id)
           if (!call) continue
           pending.delete(id)
-          if (error || !result || typeof result !== 'object') call.reject(Error('Codex rejected ' + id))
+          if (error || !result || typeof result !== 'object') call.reject(codexAccessError(error) ?? Error('Codex rejected ' + id))
           else call.resolve(result)
         }
       } catch { return stop() }

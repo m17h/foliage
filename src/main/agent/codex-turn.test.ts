@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, AgentSendRequest } from '../../shared/agent'
 import { AgentHost } from './host'
+import { codexAccessError } from './codex-errors'
 import type { Params } from './codex-rpc'
 import { ScriptedCodex } from './scripted-codex'
 import type { AgentConnections } from '../connections/agent-types'
@@ -100,6 +101,31 @@ describe('Codex turns through the shared editor host', () => {
     settle()
     await Promise.all([tool, interrupted])
     expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'interrupted' })
+  })
+
+  it.each([
+    ['thread/start', { data: { code: 'workspace_deactivated' } }, 'workspace access'],
+    ['turn/start', { data: { codexErrorInfo: 'unauthorized' } }, 'sign in with ChatGPT'],
+    ['turn/start', { data: { codexErrorInfo: 'usageLimitExceeded' } }, 'limit to reset'],
+    ['turn/completed', { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } }, 'too many requests'],
+    ['turn/completed', { codexErrorInfo: 'other', message: 'Codex is not enabled for your workspace' }, 'workspace access'],
+    ['turn/completed', { codexErrorInfo: 'other', message: 'unknown failure' }, 'could not finish'],
+  ] as const)('gives safe recovery advice for %s %j', async (stage, details, advice) => {
+    const { host, peer, events, started, finished } = harness()
+    const error = { ...details, message: ('message' in details ? details.message : '') + ' private-identifier' }
+    const original = peer.request.bind(peer)
+    peer.request = async (method, params) => {
+      if (method === stage) throw codexAccessError(error) ?? new Error('private-identifier')
+      return original(method, params)
+    }
+    await host.send(request)
+    if (stage === 'turn/completed') {
+      await started()
+      peer.onEvent?.('turn/completed', { threadId: peer.threadId, turn: { id: peer.turnId, status: 'failed', error } })
+    }
+    await finished()
+    expect(events.at(-1)).toMatchObject({ outcome: 'error', error: expect.stringContaining(advice) })
+    expect(JSON.stringify(events)).not.toContain('private-identifier')
   })
 
   it('reports a dropped server without leaking its private error', async () => {

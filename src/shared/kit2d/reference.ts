@@ -12,7 +12,7 @@ import { camera, screenBounds, type Bounds } from './render'
 /** Folder (project-relative) where the editor writes contact sheets of the kit. */
 export const KIT2D_SHEETS_DIR = '.foliage/kit2d'
 /** Bumped when items change, so contact sheets are written again. */
-export const KIT2D_VERSION = 5
+export const KIT2D_VERSION = 6
 
 /** About how big an item is in a view (meters, from its model's bounds; within ~20%). */
 export function approxSize(def: KitItemDef, view: 'top' | 'side'): [number, number] {

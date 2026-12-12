@@ -139,7 +139,7 @@ async function changeExposure(app, exposure, first) {
 // automatic restart. A newer build alone doesn't prove its code ran.
 export async function editBehavior(app, dir, name) {
   const project = await app.eval('window.__foliage.project.getState().project.path')
-  const behavior = name === 'Lantern Hollow' ? 'GemCounter.ts' : 'ScoreKeeper.ts'
+  const behavior = { 'Lantern Hollow': 'GemCounter.ts', 'Ring Runner': 'ScoreKeeper.ts', 'Honeybell Farm': 'FarmDay.ts' }[name]
   const file = realpathSync(join(project, 'behaviors', behavior))
   const rel = relative(realpathSync(join(dir, 'projects')), file)
   if (isAbsolute(rel) || rel.split(sep)[0] === '..') throw new Error('Expected a disposable demo copy')

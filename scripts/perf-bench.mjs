@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * npm run bench:perf [-- --stress --trace --restarts 3]
+ * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -20,10 +20,13 @@ import { measureExperiments } from './perf/experiments.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
+  demo: { type: 'string' },
   stress: { type: 'boolean' },
   trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })
+const demos = ['Lantern Hollow', 'Ring Runner', 'Honeybell Farm']
+if (values.demo !== undefined && !demos.includes(values.demo)) throw new Error('--demo must be one of ' + demos.join(', '))
 const restarts = Number(values.restarts)
 if (!Number.isInteger(restarts) || restarts < 1 || restarts > 100) throw new Error('--restarts must be 1 to 100')
 const out = join(root, '.shots', 'perf')
@@ -45,7 +48,7 @@ function median(numbers) {
 }
 
 async function enterGameplay(app, name) {
-  if (name !== 'Lantern Hollow') return
+  if (name === 'Ring Runner') return
   const rules = "window.__game.world.getEntity('game').get('GameRules').state"
   await app.waitForGame(`${rules} === 'title'`, 'the title card')
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -168,7 +171,7 @@ async function measure(name) {
     console.log(`${name}  build ${buildMs} ms  first Play ${starts[0].playMs} ms  repeat ${restartMs} ms  ${gameplay.fps} fps  ${gameplay.hitches} hitches  ${idleDraws} idle draws`)
     console.log(`  edit to first frame ${edit.editMs} ms  rebuild ${edit.buildMs} ms`)
     // Keep synthetic loads out of normal gameplay, restart and editor samples.
-    if (values.stress) {
+    if (values.stress && name !== 'Honeybell Farm') {
       const workload = async (measure) => {
         await start(app, selector)
         await enterGameplay(app, name)
@@ -211,7 +214,7 @@ async function measure(name) {
 }
 
 console.log('Performance results and logs in', run)
-for (const name of ['Lantern Hollow', 'Ring Runner']) {
+for (const name of values.demo ? [values.demo] : demos) {
   report.demos.push(await measure(name))
   writeFileSync(join(run, 'results.json'), JSON.stringify(report, null, 2) + '\n')
 }

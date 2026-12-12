@@ -36,7 +36,7 @@ Other scripts:
 | --- | --- |
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
-| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
+| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in all three demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -62,7 +62,8 @@ src/templates  The bare project templates (3D game, 2D game): a main scene
                with a camera and a light, nothing else
 src/demos      Finished demo games, opened as copies: Ring Runner (a
                third-person ring hunt), Lantern Hollow (a lit pixel-art
-               platformer); each folder is a project plus its card picture
+               platformer), Honeybell Farm (a top-down island harvest). Each
+               folder is a project plus its card picture
 ```
 
 - **Projects are plain folders.** A project is identified by
@@ -1124,6 +1125,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
 Run `npm run bench:perf -- --stress` with other builds and tests stopped. The benchmark
 opens one Windows or macOS editor window at a time with temporary settings and fresh demo
 copies. It uses no AI credits. Keep the same display and power settings between runs.
+Use `--demo "Honeybell Farm"` to measure just the top-down game, or give the title of either other
+demo. The farm measures normal play with the 2D kit, a custom palette and a painted island.
+Synthetic stress workloads run in Lantern Hollow and Ring Runner.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.

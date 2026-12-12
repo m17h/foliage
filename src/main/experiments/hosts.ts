@@ -46,7 +46,9 @@ export interface HostDependencies {
 
 class HostProcess {
   dir: string | null = null
-  /** Engine calls in progress (it is never idle meanwhile). */
+  /** Claimed synchronously, before the process starts or an old folder closes. */
+  reserved: string | null = null
+  /** Engine calls and opens in progress (it is never idle meanwhile). */
   calls = 0
   lastUsed = Date.now()
   readonly started: Promise<void>
@@ -154,6 +156,9 @@ class HostProcess {
     return this.serial(async () => {
       await this.started
       if (this.dir && samePath(this.dir, dir)) return
+      // Reassignment is one queued operation. Do not open a second folder
+      // if saving and closing the previous one failed.
+      if (this.dir) await this.request({ type: 'close' }, OPEN_MS)
       this.dir = dir
       try { await this.request({ type: 'open', path: dir }, OPEN_MS) } catch (error) {
         this.dir = null
@@ -217,7 +222,10 @@ export class EditorHosts {
   constructor(private readonly deps: HostDependencies) {}
 
   private hostOf(dir: string): HostProcess | undefined {
-    return this.hosts.find((h) => h.alive && h.dir && samePath(h.dir, dir))
+    return this.hosts.find((h) => {
+      const folder = h.reserved ?? h.dir
+      return h.alive && folder && samePath(folder, dir)
+    })
   }
 
   private isMoving(dir: string): boolean {
@@ -235,43 +243,41 @@ export class EditorHosts {
       while (this.moving && this.isMoving(dir)) await this.moving.done
       const now = this.deps.shownDir()
       if (now && samePath(now, dir)) return ROUTED_TO_WINDOW
-      const host = await this.ensure(dir)
-      host.calls++
-      host.lastUsed = Date.now()
-      try { return await send(host) } finally {
-        host.calls--
-        host.lastUsed = Date.now()
-      }
+      return this.withHost(dir, send)
     })()
   }
 
-  /** Starts (or finds) the host of `dir` and opens it there. */
-  async ensure(dir: string): Promise<HostProcess> {
+  /** Calls for the same folder share its opening editor. A different folder
+   * cannot reuse that editor until every waiting call has finished. */
+  private async withHost(dir: string, send?: (host: HostProcess) => Promise<unknown>): Promise<unknown> {
     const known = this.hostOf(dir)
-    if (known) {
-      await known.open(dir)
-      return known
-    }
-    const free = this.hosts.find((h) => h.alive && !h.dir && h.calls === 0)
+    let host = known ?? this.hosts.find((h) => h.alive && !h.dir && h.calls === 0)
       ?? this.hosts.filter((h) => h.alive && h.calls === 0 && h.dir && !this.deps.working(h.dir)).sort((a, b) => a.lastUsed - b.lastUsed)[0]
-    let host = free
     if (!host) {
       if (this.hosts.filter((h) => h.alive).length >= MAX_HOSTS) throw new Error(`${MAX_HOSTS} experiments are being worked on already. Wait for one to finish, then try again.`)
       host = new HostProcess(this.nextIndex++, this.deps, (gone) => this.forget(gone))
       this.hosts.push(host)
-      this.deps.changed()
       this.tick()
-    } else if (host.dir && !samePath(host.dir, dir)) await host.close()
-    await host.open(dir)
-    this.deps.changed()
-    return host
+    }
+    host.reserved = dir
+    host.calls++
+    try {
+      const opened = host.open(dir)
+      if (!known) this.deps.changed()
+      await opened
+      if (!known) this.deps.changed()
+      return await send?.(host)
+    } finally {
+      if (--host.calls === 0) host.reserved = null
+      host.lastUsed = Date.now()
+    }
   }
 
   /** A reply starts in `dir`: its host gets ready while Claude thinks. */
   prepare(dir: string): void {
     const shown = this.deps.shownDir()
     if (shown && samePath(shown, dir)) return
-    void this.ensure(dir).catch(() => undefined)
+    void this.withHost(dir).catch(() => undefined)
   }
 
   /**

@@ -10,6 +10,10 @@ import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
 import { App, sleep } from './ui-tests/driver.mjs'
+import { editBehavior, start, tune } from './perf/startup.mjs'
+import { measureCharacters } from './perf/characters.mjs'
+import { measureTilemap } from './perf/tilemap.mjs'
+import { measureEffects } from './perf/effects.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
@@ -23,7 +27,7 @@ const { mainScript, dir: build } = await appBuild(root, { keep: [out], logLevel:
 mkdirSync(out, { recursive: true })
 const run = mkdtempSync(join(out, 'run-'))
 const report = {
-  version: 1, timestamp: new Date().toISOString(), build: basename(build),
+  version: 2, timestamp: new Date().toISOString(), build: basename(build),
   system: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, ramGiB: Math.round(totalmem() / 2 ** 30) },
   options: { stress: !!values.stress, restarts }, demos: [],
 }
@@ -36,23 +40,22 @@ function median(numbers) {
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2
 }
 
-async function start(app) {
-  // Use a common epoch across the editor and the new game frame. Do not count
-  // the test driver's wait for a stable click target or its polling interval.
-  await app.eval(`window.addEventListener('click', () => {
-    window.__perfClick = { at: performance.timeOrigin + performance.now(), buildStatus: ${play}.buildStatus }
-  }, { capture: true, once: true })`)
-  await app.click({ text: 'Play', selector })
-  await app.waitFor(`${play}.status === 'playing'`, 'Play to start', 60_000)
-  const click = await app.eval('window.__perfClick')
-  const frame = await app.waitForGame(`window.__game?.firstFrameAt >= ${click.at} && ({
-    at: window.__game.firstFrameAt, origin: performance.timeOrigin, load: window.__game.lastLoad
-  })`, 'the first frame of this run')
-  return {
-    playMs: Math.round(frame.at - click.at), buildAtClick: click.buildStatus,
-    beforeGameMs: Math.round(frame.origin - click.at), gameMs: Math.round(frame.at - frame.origin),
-    buildMs: await app.eval(play + '.build.durationMs'), load: frame.load,
+async function enterGameplay(app, name) {
+  if (name !== 'Lantern Hollow') return
+  const rules = "window.__game.world.getEntity('game').get('GameRules').state"
+  await app.waitForGame(`${rules} === 'title'`, 'the title card')
+  for (let attempt = 0; attempt < 6; attempt++) {
+    await app.call('game.input', { steps: [{ keys: ['Enter'], ms: 150 }, { ms: 50 }] })
+    if (await app.gameEval(`${rules} === 'playing'`)) break
   }
+  await app.waitForGame(`${rules} === 'playing'`, 'active gameplay')
+}
+
+async function stop(app, name) {
+  if (await app.eval(`${play}.errorCount`)) throw new Error(name + ' logged an error during Play')
+  await app.click({ text: 'Stop', selector })
+  await app.waitFor(`${play}.status === 'stopped'`, 'Stop')
+  await sleep(500)
 }
 
 // Collect consecutive half-second profiler summaries. Skip a partial window
@@ -130,26 +133,15 @@ async function measure(name) {
         width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, pixelRatio: devicePixelRatio }
     })()`)
     const starts = []
-    let gameplay, boxes
+    let gameplay, edit, boxes, characters, tilemap, effects
     for (let i = 0; i <= restarts; i++) {
-      starts.push(await start(app))
+      starts.push(await start(app, selector))
       if (i === 0) {
-        if (name === 'Lantern Hollow') {
-          const rules = "window.__game.world.getEntity('game').get('GameRules').state"
-          await app.waitForGame(`${rules} === 'title'`, 'the title card')
-          for (let attempt = 0; attempt < 6; attempt++) {
-            await app.call('game.input', { steps: [{ keys: ['Enter'], ms: 150 }, { ms: 50 }] })
-            if (await app.gameEval(`${rules} === 'playing'`)) break
-          }
-          await app.waitForGame(`${rules} === 'playing'`, 'active gameplay')
-        }
+        await enterGameplay(app, name)
         gameplay = await sample(app)
-        if (values.stress && name === 'Ring Runner') boxes = await stress(app)
       }
-      if (await app.eval(`${play}.errorCount`)) throw new Error(name + ' logged an error during Play')
-      await app.click({ text: 'Stop', selector })
-      await app.waitFor(`${play}.status === 'stopped'`, 'Stop')
-      await sleep(500)
+      if (i === restarts) edit = await editBehavior(app, dir, name)
+      await stop(app, name)
     }
     const idle = await app.eval(viewport + '.renderCount')
     await sleep(1000)
@@ -159,8 +151,34 @@ async function measure(name) {
     const buildMs = starts[0].buildMs
     const restartMs = median(starts.slice(1).map((s) => s.playMs))
     console.log(`${name}  build ${buildMs} ms  first Play ${starts[0].playMs} ms  repeat ${restartMs} ms  ${gameplay.fps} fps  ${gameplay.hitches} hitches  ${idleDraws} idle draws`)
-    for (const b of boxes ?? []) console.log(`  +${b.boxes} boxes  ${b.fps} fps  worst window p95 ${b.worstWindowP95Ms} ms  ${b.hitches} hitches`)
-    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, gameplay, boxes, idleDraws, pan }
+    console.log(`  edit to first frame ${edit.editMs} ms  rebuild ${edit.buildMs} ms`)
+    // Keep synthetic loads out of normal gameplay, restart and editor samples.
+    if (values.stress) {
+      const workload = async (measure) => {
+        await start(app, selector)
+        await enterGameplay(app, name)
+        const result = await measure(app, sample)
+        await stop(app, name)
+        return result
+      }
+      if (name === 'Lantern Hollow') {
+        characters = await workload(measureCharacters)
+        tilemap = await workload(measureTilemap)
+      } else {
+        boxes = await workload(stress)
+        effects = await workload(measureEffects)
+        console.log(`  ${effects.fires} fires  ${effects.particles} particles  ${effects.lights} lights  ${effects.fps} fps  ${effects.hitches} hitches`)
+      }
+      for (const s of boxes ?? [characters, tilemap]) {
+        const label = s.boxes ? `+${s.boxes} boxes` : s.characters ? `${s.characters} runners` : `${s.size.join('x')} scrolling map`
+        console.log(`  ${label}  ${s.fps} fps  worst window p95 ${s.worstWindowP95Ms} ms  ${s.hitches} hitches`)
+      }
+    }
+    await start(app, selector)
+    const tuning = await tune(app)
+    await stop(app, name)
+    console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs} ms`)
+    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, idleDraws, pan }
   } catch (error) {
     await app.shot('failure').catch(() => {})
     throw error

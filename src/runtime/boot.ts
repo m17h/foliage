@@ -34,6 +34,11 @@ export async function boot(options: GameBootOptions): Promise<void> {
   const mode: GameMode = query.get('mode') === 'inspect' ? 'inspect' : 'play'
   // Play in the editor (the editor sets it on the page URL; a web export inside an itch.io frame has none).
   const editor = query.get('editor') === '1' && host.connected
+  // The editor benchmark reads these from the new game frame's own timeline.
+  const mark = (phase: string) => {
+    if (editor && mode === 'play') performance.mark(`foliage:${phase}`)
+  }
+  mark('boot')
 
   const registry = buildRegistry([...(options.modules ?? []), ...BUILTIN_MODULES])
   for (const problem of registry.problems) {
@@ -86,13 +91,17 @@ export async function boot(options: GameBootOptions): Promise<void> {
     const container = document.body
     container.style.position = 'relative'
     // Rapier's WebAssembly must be ready before the physics world exists.
+    mark('physics')
     await initPhysics()
+    mark('physicsReady')
     const saves = editor ? hostBackend(await savedText, (data) => host.post({ type: 'save', data })) : undefined
     const settings = editor ? hostBackend(early.settings ?? null, (data) => host.post({ type: 'settings', data })) : undefined
+    mark('construct')
     // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
     const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
     runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, mainScene: options.mainScene, editor, saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
     window.__game = runtime
+    mark('constructed')
     stopEarlyListener()
     if (early.controls !== undefined) runtime.applyHostControls(early.controls)
     window.addEventListener('error', (event) => {
@@ -125,13 +134,16 @@ export async function boot(options: GameBootOptions): Promise<void> {
   for (const change of early.data) runtime.data.fromHost(change.path, change.doc)
   // Reusable objects first: game.ts and behaviors may spawn them right away.
   await runtime.objects.load(options.objectFiles ?? [])
+  mark('projectReady')
   await runtime.runEntry(options.entry)
   const scene = query.get('scene') || options.mainScene
   try {
+    mark('scene')
     await runtime.loadScene(scene)
   } catch {
     // Already reported as fatal by loadScene.
     return
   }
+  mark('start')
   runtime.start()
 }

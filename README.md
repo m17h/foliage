@@ -22,7 +22,7 @@ Other scripts:
 | --- | --- |
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
-| `npm run bench:perf` | Measures opening, Play, Stop and replay in both demos. Add `-- --stress` for 100, 1,000 and 10,000 extra boxes in Ring Runner |
+| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, scrolling terrain, meshes and effects |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -1112,15 +1112,30 @@ Run `npm run bench:perf -- --stress` with other builds and tests stopped. The be
 opens one Windows or macOS editor window at a time with temporary settings and fresh demo
 copies. It uses no AI credits. Keep the same display and power settings between runs.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
-it skips the extra boxes. Each run prints the location of its logs and `results.json` in
+it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
 
 The first Play click happens as soon as the editor opens. The build starts in the background
 while the project opens, so part of it can overlap the wait for the first frame. Each restart
 is another Stop and Play with no edits. The driver records the actual click and first frame
 timestamps, six profiler windows after warm-up, idle viewport draws and a separate pan and
-zoom test that waits for the GPU. The grid measures static meshes without physics. See
-[the performance plan](docs/design/2026-12-11-finish-and-share.md) for remaining workloads.
+zoom test that waits for the GPU. In report version 2, each start includes time in the
+editor (save checks, waiting for a build and frame setup), navigation through module loading,
+physics, runtime creation, project files, scene load and the first draw. `load` breaks down the
+scene interval. Use the named fields. Some work overlaps, and rounding affects short intervals.
+
+After the last unchanged restart the driver edits a behavior **in the temporary copy**, then
+waits for a new build and a frame that ran the changed code. `edit.editMs` includes file watching
+and automatic restart. In a separate Play, `tuning.commandToDrawMs` measures a Tuning tool
+command through the first render with the new exposure, including local command dispatch.
+Both measurements end in the game frame, independent of how often the driver polls it.
+
+With `--stress`, each workload starts in a new Play. Lantern Hollow draws 256 animated runners
+and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and
+10,000 static boxes without physics in stages, then tests 48 seeded campfires sharing the
+effect light pool. Spawning and warm-up are outside the measured windows. Tilemap chunk and
+quad counts describe the retained map at the end of the run. Particle counts are a final sample.
+See [the performance plan](docs/design/2026-12-11-finish-and-share.md) for remaining workloads.
 
 ## The name
 

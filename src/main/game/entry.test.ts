@@ -84,6 +84,13 @@ describe('generated entry', () => {
     const exported = generateEntrySource({ projectName: 'P', mainScene: 'm.scene.json', behaviorFiles: [], entryFile: null, gameId: 'g-1' })
     expect(exported).not.toContain('loadEditHost')
     expect(exported).not.toContain(EDIT_HOST_SPECIFIER)
+    expect(exported).not.toContain('performance.mark')
+    const order: string[] = []
+    new Function('require', 'window', 'performance', play)((id: string) => {
+      order.push(id)
+      return { boot: () => {} }
+    }, {}, { mark: (name: string) => order.push(name) })
+    expect(order).toEqual(['foliage:entry', RUNTIME_BOOT_SPECIFIER, 'foliage:engine'])
   })
 
   it('reports a runtime that fails to load, or a boot that rejects, as fatal', async () => {

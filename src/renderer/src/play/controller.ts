@@ -14,6 +14,7 @@ import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
 import { looksLikeJoint } from '@shared/joint/format'
 import { bridge } from '@/lib/bridge'
+import { DEV_HOOKS } from '@/lib/dev-hooks'
 import { controlsStore } from '@/store/controls'
 import { noteFight, noteGameValue, slidersStore } from '@/sliders/store'
 import { noteHudBoxes } from '@/sliders/hud'
@@ -616,7 +617,16 @@ function fail(myToken: number, error: string): PlayStartResult {
   return { ok: false, error }
 }
 
+// Keep one set of editor timings even during long automated Play/Stop runs.
+function markPlay(phase: string): void {
+  if (!DEV_HOOKS) return
+  const name = 'foliage:play:' + phase
+  performance.clearMarks(name)
+  performance.mark(name)
+}
+
 async function doStart(): Promise<PlayStartResult> {
+  markPlay('request')
   const myToken = ++token
   const project = projectStore.getState().project
   const scene = sceneStore.getState()
@@ -653,7 +663,9 @@ async function doStart(): Promise<PlayStartResult> {
 
   let info: GameBuildInfo | null
   try {
+    markPlay('saved')
     info = await bridge.invoke('game:build')
+    markPlay('built')
   } catch (err) {
     return fail(myToken, `The game code could not be built: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -669,6 +681,7 @@ async function doStart(): Promise<PlayStartResult> {
 
   await released
   if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
+  markPlay('frame')
   const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath }), 'play')
   const current: PlaySession = {
     token: myToken,

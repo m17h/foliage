@@ -48,6 +48,8 @@ import { playSettingChanged } from './shaking'
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
 const SNAPSHOT_TIMEOUT_MS = 2_000
+/** Canvas fallback can wait for a scene reload (e.g. Continue) before the game can draw again. */
+const CANVAS_CAPTURE_TIMEOUT_MS = 8_000
 /** The placement lint may wait up to 4 s for a map's own tilesets to arrive (runtime/game.ts). */
 const PLACEMENT_TIMEOUT_MS = 6_000
 /** Control messages (not console output) accepted from one frame per second (bursts up to twice that). */
@@ -1000,7 +1002,7 @@ export function captureGameCanvas(maxSize: number): Promise<CanvasImage> {
     const timer = setTimeout(() => {
       captures.delete(requestId)
       resolve(null)
-    }, SNAPSHOT_TIMEOUT_MS)
+    }, CANVAS_CAPTURE_TIMEOUT_MS)
     captures.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'capture', requestId, maxSize })
   })

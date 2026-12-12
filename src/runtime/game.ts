@@ -280,6 +280,7 @@ export class GameRuntime implements Game {
   private timerFrames = false
   private running = false
   private loading = false
+  private readonly loadingCaptures: Extract<HostMessage, { type: 'capture' }>[] = []
   private stepRequested = false
   private needsRender = true
   private loadChain: Promise<void> = Promise.resolve()
@@ -1234,7 +1235,10 @@ export class GameRuntime implements Game {
         }
         break
       case 'capture':
-        this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
+        // Continue and other scene changes suspend drawing. Reading the WebGL buffer
+        // now gives a cleared frame. Wait for the new scene's first animated frame.
+        if (this.running && this.loading) this.loadingCaptures.push(message)
+        else this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
         break
       case 'placement': {
         const requestId = message.requestId
@@ -1633,15 +1637,32 @@ ${error}`)
       }
       this.navOverlay?.render(this.view.renderer, camera)
       this.editHost?.afterRender(camera)
+      if (this.loadingCaptures.length && this.loadedFrameReady()) {
+        for (const { requestId, maxSize } of this.loadingCaptures) {
+          this.host.post({ type: 'capture', requestId, image: this.captureCanvas(maxSize, false) })
+        }
+        this.loadingCaptures.length = 0
+      }
     } catch (error) {
       this.report(error, { hook: 'render' })
     }
   }
 
+  /** Only for requests that arrived during a load. The first tick has zero delta,
+   * then characters blend out of their bind pose under the scene-change cover.
+   * Allow up to a quarter second of that blend, never wait on a paused clock. */
+  private loadedFrameReady(): boolean {
+    if (this.loading) return false
+    const clock = this.clock
+    return !!this.replayClock || clock.paused || clock.held || !clock.scale ||
+      (clock.elapsed > 0 && (!this.transitions.player.covering || clock.elapsed >= 0.25))
+  }
+
   /** Renders a frame and reads the canvas in the same task (the drawing buffer is intact until it is shown), scaled to maxSize, as JPEG. */
   private captureCanvas(maxSize: number, redraw = true): { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null {
     try {
-      if (redraw && this.running && !this.loading) this.render()
+      if (!this.running || this.loading) return null
+      if (redraw) this.render()
       const source = this.view.canvas
       if (!source.width || !source.height) return null
       const scale = Math.min(1, Math.max(16, Math.min(4096, Math.floor(maxSize) || 1280)) / Math.max(source.width, source.height))
@@ -1661,6 +1682,7 @@ ${error}`)
   /** Stops the game for good, keeping everything as it is: no frames, timers or sound from now on. */
   freeze(): void {
     this.frozen = true
+    this.loadingCaptures.length = 0
     this.editHost?.dispose()
     this.editHost = null
     this.editCamera = null

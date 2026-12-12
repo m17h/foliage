@@ -38,9 +38,13 @@ const { initPhysics } = await import('./physics/world')
 const { buildRegistry } = await import('./behaviors')
 
 function fakeDom() {
-  const element = () => ({ dataset: {}, style: {}, appendChild() {}, remove() {}, append() {} })
-  vi.stubGlobal('document', { createElement: element, addEventListener() {}, removeEventListener() {}, hidden: false })
+  const drawImage = vi.fn()
+  const element = (tag: string) => tag === 'canvas'
+    ? { getContext: () => ({ drawImage }), toDataURL: () => 'data:image/jpeg;base64,AAAA' }
+    : { dataset: {}, style: {}, appendChild() {}, remove() {}, append() {} }
+  vi.stubGlobal('document', { baseURI: 'https://game.test/', createElement: element, addEventListener() {}, removeEventListener() {}, hidden: false })
   vi.stubGlobal('cancelAnimationFrame', () => {})
+  return drawImage
 }
 
 afterEach(() => {
@@ -48,6 +52,58 @@ afterEach(() => {
 })
 
 describe('GameRuntime', () => {
+  it('waits for a scene change before reading the canvas, and never reads a stopped game', async () => {
+    await initPhysics()
+    const drawImage = fakeDom()
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    vi.stubGlobal('fetch', async () => Response.json({
+      format: 'foliage.scene', version: 1, name: 'Cave', mode: '2d', gravity: [0, 0, 0], entities: [],
+    }))
+    const post = vi.fn()
+    const listeners = new Set<Parameters<Host['listen']>[0]>()
+    const host = {
+      post, error: vi.fn(),
+      listen(handler: Parameters<Host['listen']>[0]) {
+        listeners.add(handler)
+        return () => listeners.delete(handler)
+      },
+    } as unknown as Host
+    const runtime = new GameRuntime({ projectName: 'Demo', registry: buildRegistry([]), host, container: { appendChild() {} } as never, printError: () => {} })
+    const capture = (requestId: number) => {
+      for (const receive of listeners) receive({ type: 'capture', requestId, maxSize: 400 })
+    }
+    Object.assign(runtime.view.canvas, { width: 800, height: 400 })
+    const render = vi.spyOn(runtime.view, 'render')
+    runtime.start()
+    try {
+      const load = runtime.loadScene('scenes/cave.scene.json')
+      capture(1)
+      expect(drawImage).not.toHaveBeenCalled()
+      await load
+      expect(drawImage).not.toHaveBeenCalled()
+      const cover = vi.spyOn(runtime.transitions.player, 'covering', 'get').mockReturnValue(true)
+      runtime.tick(0)
+      expect(drawImage).not.toHaveBeenCalled()
+      runtime.tick(17)
+      expect(drawImage).not.toHaveBeenCalled()
+      cover.mockReturnValue(false)
+      runtime.tick(34)
+      expect(render).toHaveBeenCalledBefore(drawImage)
+      expect(post).toHaveBeenCalledWith({ type: 'capture', requestId: 1, image: { mimeType: 'image/jpeg', base64: 'AAAA', width: 400, height: 200 } })
+      // A title screen can deliberately hold the game at zero time.
+      runtime.clock.reset()
+      runtime.clock.scale = 0
+      capture(2)
+      expect(post).toHaveBeenCalledWith({ type: 'capture', requestId: 2, image: expect.any(Object) })
+      runtime.freeze()
+      capture(3)
+      expect(post).toHaveBeenCalledWith({ type: 'capture', requestId: 3, image: null })
+      expect(drawImage).toHaveBeenCalledTimes(2)
+    } finally {
+      runtime.dispose()
+    }
+  })
+
   it('constructs (the renderer sizes itself before the runtime has it) and fits cameras', async () => {
     await initPhysics()
     fakeDom()

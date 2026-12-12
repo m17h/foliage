@@ -599,12 +599,15 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c landed locally. Read [the implementation brief](docs/design/2026-12-11-finish-and-share.md)
-and [Windows measurements](#windows-baseline--2026-12-11) before continuing. Next, extend
-`scripts/perf-bench.mjs` (P0d) with a deterministic scrolling map and animated-character workload.
-Then measure Play after a behavior edit and isolate game-frame initialization (P1a). Keep hardware
-and long-run cases listed separately so they can be run when available. Use the reference games
-to guide P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
+**Handoff · 2026-12-11.** P0a–c are in place. P0d and P1a are underway. Read
+[the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
+and [the benchmark guide](README.md#measuring-performance). Next, profile the time from game
+frame navigation to the first line of the bundle. Compare serving and parsing the bundle with
+running the engine separately. Check the simultaneous inspection and Play loads after a code
+edit. Try one change at a time and verify source maps, project isolation, paused editing, real
+exports and time to first interaction. Also add a large 3D terrain workload to P0d using a fresh
+Ring Runner Play. Keep the remaining long-run and hardware cases separate. Use the reference
+games to guide P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
 Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
 
 ### P0 · Protect work and make performance reproducible
@@ -614,16 +617,26 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
 - [x] **P0b** (2026-12-11, d66f26e) Query watched objects directly in play tests. Cover the 200-object boundary and large worlds.
 - [x] **P0c** (2026-12-11, 5184383, tested on Windows) Check in a Windows/macOS benchmark for both demos, first and repeated Play, editor idle,
   frame timing and increasing object counts. Publish commands and a local baseline.
-- [ ] **P0d** Extend the benchmark to large maps, animation, terrain, effects, conversations, simultaneous
-  experiments and hour-long memory tests. Compare on integrated graphics, a modest laptop and macOS.
+- [ ] **P0d** Broaden performance coverage.
+  - [x] 2026-12-11, b43fbe7. Scroll 524,288 tiles, animate 256 lit sprites and render 48 seeded
+    campfires with pooled lighting. Verify draws and activity. Isolate each workload from ordinary Play.
+  - [ ] Add large 3D terrain, long synthetic conversations, simultaneous experiments and hour-long
+    memory tests. Compare on integrated graphics, a modest laptop and macOS.
 
 ### P1 · Make iteration fast and check the game
 
 - [ ] **P1a** Profile builds, load less at startup and speed up Play. Track cold/warm times independently.
   - [x] 2026-12-11, cf85acc. Share engine module lookups within each build. Keep project resolution
     independent and clear the cache on rebuild. Test import vs require and freshness.
-  - [ ] Measure the cost of runtime evaluation, physics startup and asset loading separately. Recheck
-    the 11 ineffective dynamic imports in the production build. Targets remain 500 ms first and 150 ms repeat.
+  - [x] 2026-12-11, b8432e0. Use native esbuild paths for shared modules in Play and exports.
+    Retain engine-only access and package checks. Verify matching output on both demos.
+  - [x] 2026-12-11, b43fbe7. Separate save checks, build wait, navigation, module evaluation, physics,
+    runtime, project files, scene loading and first draw. Time automatic code restarts and live Tuning.
+  - [x] 2026-12-11, 2950dc0. Pack rig sheets once, yield between clips by elapsed work, and fetch
+    sprite colors and normals together. Test output parity and missing normals.
+  - [ ] Reduce navigation and initialization time. Rechecked the production build on 2026-12-11.
+    All 11 ineffective dynamic imports remain. Split one optional screen and check its first use.
+    Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Reduce AI round trips and context. Measure cost, time, tool calls and hand-edit survival.
 - [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
   games below and use their real production problems to prioritize fixes.
@@ -666,6 +679,42 @@ in the short active samples. Ring Runner plus 100 / 1,000 / 10,000 static boxes 
 240 / 240 / 165 fps, worst half-second p95 intervals 4.4 / 4.3 / 6.5 ms. No >50 ms intervals
 in the measured windows. Warm-up and spawning excluded. A separate run with other activity
 reached 142 fps at 10,000. Repeat measurements before setting budgets. Still need weaker hardware.
+
+#### Follow-up with native shared imports and single-pass rig packing
+
+Same PC and command. Isolated Node builds compared the resolver before and after b8432e0 with
+source held fixed, two fresh builds and two rebuilds per demo per version. Median milliseconds
+fell from 894 to 435 for Lantern Hollow and 884 to 425 for Ring Runner. JavaScript hashes matched
+for each demo. These timings exclude Electron. A small sample of unchanged Lantern Hollow restarts
+before and after 2950dc0 put median scene asset preload at 109 and 104 ms. Total repeat Play
+was 432 and 435 ms in those runs. Treat the preload difference as tentative.
+
+A full Windows stress run after both changes gave the following times in milliseconds. Both builds
+were ready at the click. Opening and building overlap. Do not add the build column to Play or
+compare click latency alone against a run where a build was still pending.
+
+| Demo | Open project | Build | First Play | Repeat median (3) | Code edit to draw | Rebuild within edit |
+|---|---:|---:|---:|---:|---:|---:|
+| Lantern Hollow | 2515 | 1625 | 639 | 424 | 1563 | 664 |
+| Ring Runner | 1099 | 1054 | 488 | 215 | 1245 | 583 |
+
+In the median repeat, navigation through bundle entry took 87 / 71 ms respectively, engine
+module evaluation 29 / 28 ms, physics 16 / 11 ms, runtime creation 70 / 57 ms and scene loading
+164 / 27 ms. Lantern Hollow spent 98 ms within scene loading on assets and 43 ms warming effects
+and starting sound preload. On automatic restart after the edit, navigation through bundle entry
+took 248 / 226 ms. Save checks took 2 ms each. Preserve save checks.
+
+Both demos, the crowd and the scrolling map reached 240 fps. The camera moved from column 96
+to 351. Ring Runner with 10,000 static boxes reached 160.5 fps. The campfires reached 134.9 fps
+with 5,965 particles at the final check and four pooled lights. No measured hitches or idle draws.
+The first Tuning tool change took 39 / 349 ms. The driver now records three more changes to
+distinguish the cost of the first update. These times include local tool dispatch and drawing.
+
+The next full run (34220f9) measured Tuning at 33, 12, 13, 9 ms for Lantern Hollow and 16, 13, 14, 8 ms
+for Ring Runner. The 349 ms first update did not recur. Check for occasional slow first updates over
+more launches. Repeat Play medians were 401 / 213 ms and edit to draw was 1,525 / 1,240 ms. First Play
+took 623 ms with Lantern Hollow ready and 843 ms with Ring Runner still building at the click.
+The latter included 174 ms before navigation and 306 ms from navigation to entry.
 
 ---
 
@@ -1411,3 +1460,12 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows checks: typecheck, lint, production build, 4,571 tests passed (33 skipped), then 28
   focused passes including the added experiment-disconnect case. UI scenarios 3, 13, 27, 36 and
   37 passed. Simulated write failures. No live Claude calls, full UI suite or Mac run this pass.
+- 2026-12-11 — §4l P0d and P1a continued in b8432e0, 2950dc0, b43fbe7 and 34220f9. Play and
+  export resolve shared modules natively. Rig clips share one sheet assembly. Sprite maps load in
+  parallel. Benchmark v2 measures startup phases, code edits, live Tuning, scrolling, animated
+  characters and particles with lighting. See the Windows baseline in §4l for timings and variance.
+  Windows checks passed with typecheck, lint, production build (11 ineffective dynamic imports),
+  4,575 unit tests (33 skipped), UI scenarios 3, 13, 15 and 40 and both full stress runs. The final
+  script-only change added repeated Tuning samples and passed lint and the second stress run.
+  No live Claude calls, full UI suite, packaged installer, weaker GPU or macOS run. The first and
+  repeat Play targets remain open. Use the §4l handoff to continue.

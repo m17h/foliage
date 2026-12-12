@@ -30,7 +30,19 @@ npm install
 npm run dev        # start the editor with hot reload
 ```
 
-Other scripts:
+### Try Honeybell Farm
+
+Choose **Honeybell Farm** on Welcome or in **File → Open demo**. Foliage opens your own
+editable copy. Press **Play**, then **Start**. Walk with WASD or the arrow keys. Use **E**
+at the well, then beside each yellow blossom. Pick the pumpkins when they turn orange
+and take all three to the striped stall on the right. On a controller, use the left stick
+and the Xbox X button or its equivalent.
+
+To change the order, duplicate a pumpkin plant and move it to a free spot. The basket
+count follows the number of plants. Select **Market day** to change **Time to ripen**,
+or open the plan board to find the objects and behaviors behind each step.
+
+### Other scripts
 
 | Script | What it does |
 | --- | --- |

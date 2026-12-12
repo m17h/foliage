@@ -618,18 +618,27 @@ workspace restrictions, usage limits and experiment-specific model conversion.
 Continue P1a and P1c while live verification is pending.
 
 **Next for performance.** See [tracing and build memory](#tracing-and-build-memory).
-Try building the immutable engine once per project separately from the small project rebuild.
+For Honeybell Farm, separate atlas generation from shader setup in the [first Play measurements](#honeybell-farm-and-2d-kit-startup).
+The rich top-down atlas takes 64 MiB before metadata. Measure a cold-cache miss separately
+from a restart before moving those pixels. Trace the 6–7 s from opening the demo to the
+editor's first view too. For code edits, try building the immutable engine once per project
+separately from the small project rebuild.
 Splitting output in a single compiler pass still reprocessed the engine. Compare the complete
 edit to first draw and time to first interaction. Reject a change that harms initial opening,
 project isolation, live values, stack mapping, paused editing or exports. Check the first slow
 Ring Runner Tuning frame again with `--trace` and `tuning.frames`.
 
-**Next for art.** Begin the top-down reference game. Use the village in scenario 52
-to check rooflines and the view past each doorstep. In the seed 7 close-up, barrels
-partly cover the cottage window. Keep entrances and paths clear. Vary clusters by building
-and available space. Check hand placement, populated maps, undo and previously saved scenes.
-Use `viewFrom` for 2D review pictures. `frameAround` only works in 3D. Check how new maps
-frame the player start in the editor. The four unfinished live art prompts remain separate.
+**Next for art.** Open Honeybell Farm from Welcome. Use a fresh copy after any demo
+changes, since a returning user can choose an existing copy. Scenario 53 plays the
+whole order with movement and interaction keys, including Stop, Continue and replay.
+Try a second market order using the wheat field and farmhouse (see the game's plan
+board). Check the new route at narrow and wide sizes, including when the player
+approaches from behind. Review tree cover, the cart at market and shoreline details.
+In scenario 52 the brick house now has a clear step but grass between it and the
+nearest road. Check how paths meet doors on every side of a street. Use that scenario
+for village plots and undo. Keep improving how new maps frame the
+player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
+only works in 3D. The four unfinished live art prompts remain separate.
 
 For P0d, keep the hour-long memory test and hardware coverage separate from the short
 stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
@@ -685,6 +694,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     adjusting a speed without restarting, paused editing, undo and export.
   - [x] 2026-12-11, dfb9f01. Record draw, lighting and program counts on each Tuning
     change. Verify the report during a combined trace and stress run.
+  - [x] 2026-12-11, 393b655 and 36c2c9b. Benchmark Honeybell Farm and reuse rendered
+    2D kit sheets on Play when art version and palette match. Cut the measured first click
+    to first frame from 7,944 to 2,551 ms. Repeat median went from 317 to 339 ms.
   - [ ] Measure startup and first use on hardware. Ten ineffective dynamic imports remain.
     Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
@@ -741,8 +753,11 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, 8330475. Pick from the actual fitting buildings, keep residential plots
     for homes and respect explicit landmarks. Skip doorstep props if placement fails.
     Check 64 seeds and real Populate with undo and redo. Existing objects stay in place.
-  - [ ] Distinguish the buildings themselves. Keep doors visible, test props near paths
-    and walls and review the first and subsequent views of the top-down reference game.
+  - [x] 2026-12-11, c4b3d78 and bdbb74b. Add a cross-gabled farmhouse and pumpkin
+    blossom and fruit to the kit. Keep storage beside the corner of a house where space
+    allows. Check the opening and harvest views, then walk the full path to the stall.
+  - [ ] Review paths beside walls, signs and occlusion in the next order. Compare the
+    first view of a generated farm with the hand-placed reference and test imported art.
 - [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
 
 ### P2 · Give creators better decisions and an easier release
@@ -761,6 +776,12 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
 
 - [ ] Finish a top-down farming/adventure game, a side-view platformer and a small 3D exploration game.
   Use the release checklist in the brief for each. Repeat section 8 with the current engine.
+  - [x] 2026-12-11, bdbb74b. Honeybell Farm is the first playable top-down reference.
+    One short order with title, pause, sound, checkpoints, an editable HUD and replay.
+    Windows and web exports created. Windows executable launched locally.
+  - [ ] Test a hosted web copy and have another person play through the Windows ZIP on
+    a clean machine. Record any confusion, especially the first action and how to return
+    to a watered plant. A passing editor test only covers the route it walks.
 - [ ] Ship a complete single-player game before reconsidering multiplayer, framework rewrites or new
   large editing systems. Refactor shared responsibilities incrementally during the work above.
 
@@ -887,6 +908,33 @@ for 495 ms, with just 1.1 ms of V8 code compilation recorded. The trace did not 
 the slow rendering stage. After dfb9f01, `npm run bench:perf -- --trace --stress --restarts 1`
 reported first commands of 41 / 17 ms and rendering time of 1.2 / 1.3 ms. Neither first
 updated frame changed the program count. Keep measuring before changing how Tuning draws.
+
+#### Honeybell Farm and 2D kit startup
+
+Windows, same PC. Run `npm run bench:perf -- --demo "Honeybell Farm"` with a new
+settings folder and project copy per run. Each row is one cold start and three restarts
+on an 805 × 884 drawing buffer, with the active game sampled after the title. Times in ms.
+
+| How Play gets kit sheets | Open demo | First Play | Scene preload | Precompile interval | Repeat median | Edit to draw |
+|---|---:|---:|---:|---:|---:|---:|
+| Build again in Play | 6,654 | 7,944 | 5,723 | 1,812 | 317 | 1,245 |
+| Clone rendered sheets | 7,494 | 2,474 | 21 | 1,965 | 393 | 1,251 |
+| Transfer pixel copies (36c2c9b) | 6,834 | 2,551 | 23 | 2,080 | 339 | 1,241 |
+
+Play and the editor have separate storage. The editor sends ready built-in sheets from
+the opening scene once per Play session (24 MiB pixel budget). The runtime checks art
+version and palette after loading its own project. Imported images, misses and exports
+keep their normal loaders. The editor retains the original buffers. The last trial
+reduced the time waiting for the save message on repeat from 55–66 ms with ordinary
+cloning to 19–20 ms. The original restarts ranged from 302 to 352 ms. Repeat before
+drawing conclusions about small differences. All three samples reached 240 fps with
+no recorded hitches, and all had 11 draws in the idle second with animated water.
+The 500 ms first and 150 ms repeat goals remain open.
+
+The precompile interval includes time waiting for the event loop. The tilemap view
+requests the atlas on scene creation and can build it during that interval. Isolate
+this cost before attributing the full two seconds to shaders. Rich top-down pixels
+and normals measured 4,096 × 2,048 × 8 bytes. Avoid adding that copy on every Play.
 
 #### Long conversations and simultaneous experiments
 
@@ -1732,3 +1780,20 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   UI scenarios 3, 7, 13, 15, 18, 19, 28, 51 and 52 passed. Full UI, long-duration
   stress, macOS, lower-end hardware and actual WebGL context loss remain unchecked.
   No live model calls. See the §4l handoff for the next art and performance work.
+- 2026-12-11 — §4l P1c and P1a. c4b3d78 added the farmhouse and two pumpkin stages.
+  Scenario 52 populated five homes of four styles with undo and redo. Reviewed the
+  cottage windows and the barrel beside the brick house. bdbb74b added Honeybell
+  Farm and its editable map, palette, HUD, behavior and board. Scenario 53 walked
+  from well to market with real keys, continued from one picked plant and replayed
+  from zero. A fourth plant in a disposable copy changed the order to four. Checked
+  pause and the game code report. ff0aab4 checks each game's actual behavior files
+  and distinguishes a running title screen from advancing simulation. The four
+  opt-in export checks passed on Windows. Verified a separate editor export with
+  85 objects, both map chunks and the optional pack. Matched the 12 web files to
+  the Windows game and verified a manually assembled web ZIP. No web hosting or
+  clean-machine test. 393b655 added the farm benchmark and refreshed the AI contact
+  sheets. 36c2c9b reused the editor's built-in sprite pixels on Play. See the
+  [results and limits](#honeybell-farm-and-2d-kit-startup). Windows typecheck,
+  lint and production build passed with 10 ineffective dynamic import warnings.
+  Final default Vitest run passed 4,668 with 36 skipped. UI scenarios 1, 3, 7,
+  13, 18, 19, 52 and 53 passed. No live model calls or macOS checks.

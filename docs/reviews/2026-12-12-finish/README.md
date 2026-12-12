@@ -74,6 +74,27 @@ in Blender with a different sign and counter stock for each. These are
 targeted model checks. Fresh generated games still need to demonstrate
 consistent use of the new choices.
 
+### Why the castle paving sparkled
+
+The four torches are children of braziers. A looping effect can start with
+some particles already in the air. The engine simulated those particles
+before attaching the torch to the brazier. World-space sparks stayed near
+the origin until they burned out. The runtime now links the whole hierarchy
+and applies spawn positions before starting effects.
+
+We replayed three copies with ordinary sparks, no sparks and cyan sparks
+on each build, taking eight pictures per copy. Compare the bright dots
+above the well [before](sparks-before.jpg) with the sparks beside the
+braziers [after](sparks-after.jpg). For the cyan variant, a patch above
+the well contained 30, 25 and 6 cyan pixels in the first three frames,
+then zero. After the fix it contained zero in all eight frames. Both
+controls were clear there. At 805 × 884, we counted pixels with x from
+258 to 546 and y from 0 to 254, green above 165, blue above 137 and blue
+more than 20 above red. The [regression test](../../../src/runtime/effects/placement.test.ts)
+checks simulated positions before the first draw, independent of picture
+timing. This explains the stray startup sparks in the replay. The original
+image alone cannot identify every bright pixel.
+
 ## Resume on the original Windows machine
 
 Under `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-12-finish`, keep

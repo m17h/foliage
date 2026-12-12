@@ -664,6 +664,10 @@ export class SceneWorld {
     }
     const createdSet = new Set(created)
     for (const entity of created) {
+      // A cached looping effect simulates its first particles immediately.
+      // World-space particles need the entire parent chain and spawn overrides.
+      const effect = (entity.components as Components).effect
+      if (effect) this.addEffect(entity, effect)
       if (!entity.parentEntity || !createdSet.has(entity.parentEntity)) this.updateActiveTree(entity)
     }
     this.root.updateMatrixWorld(true)
@@ -736,7 +740,6 @@ export class SceneWorld {
       object.add(entity.tilemap.object)
       this.tilemapEntities.add(entity)
     }
-    if (c.effect) this.addEffect(entity, c.effect)
     if ((c as { water?: unknown }).water) syncWaterArea(object, (c as { water?: unknown }).water, entity.id)
     if ((c as { sound?: unknown }).sound && this.services.sound) entity.soundPlayer = this.services.sound.entitySound(entity)
     const path = pathOf(components)

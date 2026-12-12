@@ -81,6 +81,43 @@ function deps(project: ProjectInfo, progress: ExportProgress[] = []): ExportDeps
 }
 
 describe('export game', () => {
+  it('builds a web ZIP directly without desktop files, keeping the desktop export intact', async () => {
+    const project = demoProject('honeybell-farm')
+    const progress: ExportProgress[] = []
+    const d = { ...deps(project, progress), runtime: null }
+    const desktop = join(d.documentsDir, 'Foliage Exports', project.name)
+    writeFiles(desktop, { [EXPORT_MARKER]: 'old export', 'game.exe': 'keep me' })
+    const result = await exportGame({ webOnly: true }, d)
+    if (!result.ok) throw new Error(result.error)
+    const s = result.summary
+    expect(s).toMatchObject({ program: null, appPath: null, appBytes: 0, zipPath: null, zipBytes: null })
+    expect(s.folder).toBe(desktop + ' (Web)')
+    expect(s.webFolder).toBe(join(s.folder, 'web'))
+    expect(s.webZipPath).toBe(join(s.folder, project.name + ' (Web).zip'))
+    expect(readdirSync(s.folder).sort()).toEqual([EXPORT_MARKER, project.name + ' (Web).zip', 'README.txt', 'web'].sort())
+    const zip = readFileSync(s.webZipPath!)
+    expect(s.webZipBytes).toBe(zip.byteLength)
+    const names = readZip(new Uint8Array(zip)).map((entry) => entry.name)
+    expect(names).toEqual(expect.arrayContaining(['index.html', 'game.js', 'project/tilemaps/farm.tilemap/0-0.chunk']))
+    expect(names.some((name) => /^(\/|web\/)|\.exe$|README\.txt/.test(name))).toBe(false)
+    expect(s.webBytes).toBeGreaterThan(s.codeBytes)
+    expect(readFileSync(join(s.folder, 'README.txt'), 'utf8')).not.toMatch(/\.exe|Windows/)
+    expect(progress.some((step) => step.message.includes('program'))).toBe(false)
+    expect(readFileSync(join(desktop, 'game.exe'), 'utf8')).toBe('keep me')
+    const again = await exportGame({ webOnly: true, zip: false }, d)
+    if (!again.ok) throw new Error(again.error)
+    expect(again.summary.webZipPath).toBeNull()
+    expect(existsSync(s.webZipPath!)).toBe(false)
+    expect(readFileSync(join(s.folder, 'README.txt'), 'utf8')).not.toContain('.zip')
+  }, 60_000)
+
+  it('stops if saving edits fails before a web build', async () => {
+    const d = deps(demoProject('ring-runner'))
+    d.flushEditor = async () => { throw new Error('Save failed') }
+    expect(await exportGame({ webOnly: true }, d)).toMatchObject({ ok: false, error: expect.stringContaining('Save failed') })
+    expect(readdirSync(d.documentsDir)).toEqual([])
+  })
+
   it.each(DEMO_IDS)('exports the %s demo as a Windows program with only the game files', async (demo) => {
     const project = demoProject(demo)
     const progress: ExportProgress[] = []
@@ -88,6 +125,7 @@ describe('export game', () => {
     const result = await exportGame({ web: true }, d)
     if (!result.ok) throw new Error(result.error)
     const s = result.summary
+    if (!s.program) throw new Error('Missing desktop program')
     expect(s.folder).toBe(join(d.documentsDir, 'Foliage Exports', project.name))
     expect(s.program).toBe(join(s.folder, project.name, `${project.name}.exe`))
     if (existsSync(standInExe)) {
@@ -150,6 +188,7 @@ describe('export game', () => {
     expect(s.zipPath).toBe(join(s.folder, `${project.name} (Windows).zip`))
     const names = readZip(new Uint8Array(readFileSync(s.zipPath!))).map((e) => e.name)
     expect(names).toContain(`${project.name}/${project.name}.exe`)
+    expect(readZip(new Uint8Array(readFileSync(s.webZipPath!))).map((entry) => entry.name)).toContain('index.html')
     expect(names).toContain(`${project.name}/resources/app/game/game.js`)
     expect(readFileSync(join(s.folder, 'web', 'index.html'), 'utf8')).toContain('src="game.js"')
     expect(existsSync(join(s.folder, EXPORT_MARKER))).toBe(true)
@@ -206,6 +245,7 @@ describe('export game', () => {
     d.packExtras = async () => ['LICENSE.txt']
     const result = await exportGame({ zip: false }, d)
     if (!result.ok) throw new Error(result.error)
+    if (!result.summary.appPath || !result.summary.program) throw new Error('Missing desktop program')
     const app = join(result.summary.appPath, 'resources', 'app')
     const served: string[] = JSON.parse(readFileSync(join(app, 'files.json'), 'utf8'))
     expect(served).toContain('engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')
@@ -228,6 +268,7 @@ describe('export game', () => {
     const result = await exportGame({ zip: false }, d)
     if (!result.ok) throw new Error(result.error)
     expect(asked).toEqual([join(project.path, 'icon.png')])
+    if (!result.summary.appPath || !result.summary.program) throw new Error('Missing desktop program')
     const app = join(result.summary.appPath, 'resources', 'app')
     expect(readFileSync(join(app, 'icon.png')).equals(red(256))).toBe(true)
     expect(JSON.parse(readFileSync(join(app, 'game.json'), 'utf8')).icon).toBe('icon.png')

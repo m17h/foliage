@@ -80,10 +80,12 @@ export async function boot(options: GameBootOptions): Promise<void> {
   })
 
   forwardConsole(host)
+  const loading = document.getElementById('foliage-loading')
   let fatalReported = false
   const fatal = (error: unknown) => {
     if (fatalReported) return
     fatalReported = true
+    if (loading) loading.textContent = 'This game could not start. Reload the page or contact the creator.'
     const { message, stack } = errorParts(error)
     printError(`[game] ${message}`)
     host.error(message, stack, undefined, true)
@@ -146,9 +148,11 @@ export async function boot(options: GameBootOptions): Promise<void> {
     mark('scene')
     await runtime.loadScene(scene)
   } catch {
+    if (loading) loading.textContent = 'The first scene could not load. Check that all game files were uploaded together.'
     // Already reported as fatal by loadScene.
     return
   }
   mark('start')
   runtime.start()
+  loading?.remove()
 }

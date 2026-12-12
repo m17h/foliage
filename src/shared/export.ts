@@ -4,8 +4,7 @@
  *
  * The desktop build is for the operating system Foliage runs on: a folder with
  * `<Game Name>.exe` on Windows, `<Game Name>.app` on macOS, `<Game Name>` on
- * Linux, each also offered as a .zip. Optionally a web version: a folder any
- * static web host can serve.
+ * Linux, each also offered as a .zip. A web build can be made alone or alongside desktop.
  */
 
 /** Folder (inside Documents) where exports go by default. */
@@ -18,10 +17,16 @@ export interface ExportOptions {
   name?: string
   /** Absolute folder the export is written to (created; its old contents are replaced). Defaults to `<Documents>/Foliage Exports/<name>`. */
   folder?: string
-  /** Also make a .zip of the desktop build (default true). */
+  /** Make a separate .zip for each selected build (default true). */
   zip?: boolean
   /** Also make a web version: a folder to put on a web host (default false). */
   web?: boolean
+  /** Build only the web version, skipping desktop packaging. Takes precedence over web. */
+  webOnly?: boolean
+}
+
+export function exportFolderName(name: string, webOnly: boolean): string {
+  return webOnly ? `${name} (Web)` : name
 }
 
 export type ExportStep = 'saving' | 'checking' | 'building' | 'collecting' | 'copying' | 'zipping' | 'web' | 'done'
@@ -42,11 +47,14 @@ export interface ExportSummary {
   /** Folder that holds everything the export made. */
   folder: string
   /** The program to double-click (the .exe, the .app, or the Linux executable). */
-  program: string
+  program: string | null
   /** The desktop build's folder (or the .app). */
-  appPath: string
+  appPath: string | null
   zipPath: string | null
   webFolder: string | null
+  webBytes: number | null
+  webZipPath: string | null
+  webZipBytes: number | null
   /** Bytes of the desktop build on disk, and of the .zip. */
   appBytes: number
   zipBytes: number | null

@@ -14,6 +14,7 @@ import { isInside } from '../game/resolve'
 import { packStore } from '../motion'
 import { getCurrentProject } from '../project/state'
 import { defaultExportFolder, defaultGameName, exportGame } from './run'
+import { previewWebGame, type WebBuild } from './preview'
 import { findRuntimeSource } from './runtime-files'
 import type { SizedPng } from './icons'
 
@@ -22,6 +23,7 @@ const platform = (process.platform === 'win32' || process.platform === 'darwin' 
 let running: Promise<ExportResult> | null = null
 /** Folders of exports made in this session: the only ones "Show in folder" opens. */
 const made = new Set<string>()
+let preview: WebBuild | null = null
 
 let nextFlushId = 1
 const flushWaiters = new Map<number, (error: string | null) => void>()
@@ -35,14 +37,14 @@ function flushEditor(): Promise<string | null> {
   return new Promise<string | null>((resolve) => {
     const timer = setTimeout(() => {
       flushWaiters.delete(id)
-      resolve(null)
+      resolve("The editor did not finish saving. Try exporting again when it is ready.")
     }, 10_000)
     flushWaiters.set(id, (error) => {
       clearTimeout(timer)
       flushWaiters.delete(id)
       resolve(error)
     })
-    if (!emit('export:flushRequest', { id })) flushWaiters.get(id)?.(null)
+    if (!emit('export:flushRequest', { id })) flushWaiters.get(id)?.('The editor could not be reached to save your changes.')
   })
 }
 
@@ -69,7 +71,7 @@ export function runExport(options: ExportOptions, flush: boolean): Promise<Expor
   const project = getCurrentProject()
   if (!project) return Promise.resolve({ ok: false, error: 'Open a project to export its game.' })
   const engine = getEnginePaths()
-  const runtime = findRuntimeSource({
+  const runtime = options.webOnly === true ? null : findRuntimeSource({
     platform,
     resourcesPath: app.isPackaged ? process.resourcesPath : null,
     nodeModulesDir: engine?.nodeModulesDir ?? null,
@@ -86,6 +88,7 @@ export function runExport(options: ExportOptions, flush: boolean): Promise<Expor
     readPackFile: (id, file) => store.read(id, file),
     packExtras: async (id) => ((await store.info(id))?.manifest.files ?? []).filter((file) => /^license/i.test(file)),
     iconPngs,
+    onWebBuilt: (folder, files) => { preview = { folder, files: new Set(files) } },
     onProgress: (progress) => emit('export:progress', progress),
   }).then((result) => {
     if (result.ok) made.add(result.summary.folder)
@@ -101,6 +104,11 @@ export function registerExport(): void {
   handle('export:defaults', () => defaults())
   // The dialog writes the editor's edits itself before asking.
   handle('export:run', (options) => runExport(options && typeof options === 'object' ? options : {}, false))
+  handle('export:preview', async (folder) => {
+    const parent = getMainWindow()
+    if (!parent || !preview || preview.folder !== folder) return 'Export this game again before opening a preview.'
+    return previewWebGame(parent, preview).then(() => null, () => 'Could not open the preview. Check that the web folder is still in place.')
+  })
   handle('export:reveal', (path) => {
     if (typeof path !== 'string' || ![...made].some((folder) => isInside(folder, path))) return
     shell.showItemInFolder(path)

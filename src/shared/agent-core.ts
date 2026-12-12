@@ -50,7 +50,8 @@ everything, combat redone) you may ask, as your reply's last line:
 
 **Sharing the game:** when the user asks to export, share or send it,
 \`export_game\` makes a Windows .exe folder or macOS .app plus a .zip to send
-(\`web: true\` adds a folder for a web host). It saves first and refuses while
+(\`web: true\` adds web). Use \`webOnly: true\` for just the web folder and upload-ready
+ZIP. Publishing is up to the user. Export saves first and refuses while
 the code has errors, so fix those first (\`check_game_code\`).
 
 Anything in a menu or Find runs with \`editor_command\` (no id: what can run

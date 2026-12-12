@@ -242,6 +242,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'export:defaults': { args: []; result: ExportDefaults | null }
   /** Exports the open project as a standalone game; progress arrives as `export:progress`. */
   'export:run': { args: [options: ExportOptions]; result: ExportResult }
+  /** Preview the most recent web build in a private browser session. */
+  'export:preview': { args: [webFolder: string]; result: string | null }
   /** Shows a finished export in the file manager (only paths of exports made in this session). */
   'export:reveal': { args: [path: string]; result: void }
 
@@ -384,6 +386,7 @@ export const IPC_INVOKE_CHANNELS = [
   'live:write',
   'export:defaults',
   'export:run',
+  'export:preview',
   'export:reveal',
   'models:conversions',
   'models:convert',

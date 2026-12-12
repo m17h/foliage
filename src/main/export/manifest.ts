@@ -24,9 +24,20 @@ export function exportIndexHtml(title: string): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>${escapeHtml(title)}</title>
-<style>html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000 }</style>
+<style>html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #11151a }
+#foliage-loading { position: absolute; inset: 0; z-index: 2147483647; display: grid; align-content: center; justify-items: center; gap: 1rem; text-align: center; color: white; background: #11151a; font: 16px system-ui, sans-serif }
+#foliage-loading progress { accent-color: #91c78d }
+#foliage-loading small { visibility: hidden; animation: help 0s 15s forwards; max-width: 32em; padding: 0 1rem; line-height: 1.5 }
+@keyframes help { to { visibility: visible } }
+</style>
 </head>
 <body>
+<div id="foliage-loading" role="status">
+  <strong>${escapeHtml(title)}</strong>
+  <progress aria-label="Loading"></progress>
+  Loading…
+  <small>Still waiting? Check that the game files are together. For the web version, use a site or Foliage’s web preview instead of opening this file directly.</small>
+</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>
@@ -106,46 +117,48 @@ export function savesFolder(name: string, platform: ExportPlatform): string {
 }
 
 /** Plain-language instructions that travel with the game. `saves`: the game keeps progress (gameSavesProgress). */
-export function exportReadme(name: string, platform: ExportPlatform, options: { web?: boolean; saves?: boolean } = {}): string {
+export function exportReadme(name: string, platform: ExportPlatform, options: { web?: boolean; webOnly?: boolean; zip?: boolean; saves?: boolean } = {}): string {
   const lines = [`${name}`, '='.repeat(Math.min(60, name.length)), '', 'Made with Foliage.', '']
-  if (platform === 'win32') {
-    lines.push(
-      'How to play',
-      `  Open the "${name}" folder and double-click "${name}.exe".`,
-      '  If Windows says "Windows protected your PC", click "More info", then "Run anyway".',
-      '  (Windows shows this for programs it has not seen before.)',
-    )
-  } else if (platform === 'darwin') {
-    lines.push(
-      'How to play',
-      `  Double-click "${name}.app". You can drag it to your Applications folder first.`,
-      '  The first time, macOS may say it cannot check the app for malicious software.',
-      `  Then right-click (or Control-click) "${name}.app", choose Open, and click Open again.`,
-      '  On newer macOS: open System Settings > Privacy & Security and click "Open Anyway".',
-    )
-  } else {
-    lines.push('How to play', `  Run "${name}" in the "${name}" folder (you may need to mark it as executable).`)
-  }
-  lines.push(
-    '',
-    'Controls',
-    '  Press F11 (or Alt+Enter) to switch full screen on and off.',
-  )
-  if (options.saves) {
+  if (!options.webOnly) {
+    if (platform === 'win32') {
+      lines.push(
+        'How to play',
+        `  Open the "${name}" folder and double-click "${name}.exe".`,
+        '  If Windows says "Windows protected your PC", click "More info", then "Run anyway".',
+        '  (Windows shows this for programs it has not seen before.)',
+      )
+    } else if (platform === 'darwin') {
+      lines.push(
+        'How to play',
+        `  Double-click "${name}.app". You can drag it to your Applications folder first.`,
+        '  The first time, macOS may say it cannot check the app for malicious software.',
+        `  Then right-click (or Control-click) "${name}.app", choose Open, and click Open again.`,
+        '  On newer macOS: open System Settings > Privacy & Security and click "Open Anyway".',
+      )
+    } else {
+      lines.push('How to play', `  Run "${name}" in the "${name}" folder (you may need to mark it as executable).`)
+    }
     lines.push(
       '',
-      'Saved progress',
-      '  The game remembers how far you got (Continue on its title screen). It is kept on this',
-      `  computer for your user only, in ${savesFolder(name, platform)}. Deleting that folder starts over.`,
+      'Controls',
+      '  Press F11 (or Alt+Enter) to switch full screen on and off.',
     )
+    if (options.saves) {
+      lines.push(
+        '',
+        'Saved progress',
+        '  The game remembers how far you got (Continue on its title screen). It is kept on this',
+        `  computer for your user only, in ${savesFolder(name, platform)}. Deleting that folder starts over.`,
+      )
+    }
+    lines.push('', 'The game does not use the internet.')
   }
-  lines.push('', 'The game does not use the internet.')
-  if (options.web) {
+  if (options.web || options.webOnly) {
     lines.push(
       '',
       'Web version',
-      '  The "web" folder is the same game for a web browser. Upload everything in it to a',
-      '  web host (for example itch.io as an HTML game, or GitHub Pages) and open index.html there.',
+      ...(options.zip === false ? [] : [`  For itch.io, upload "${name} (Web).zip" as an HTML game. Leave it zipped.`]),
+      '  For a static web host, upload the contents of "web" together and open index.html there.',
       '  It does not work by double-clicking index.html: browsers only run it from a web address.',
       ...(options.saves ? ['  There, the browser keeps the saved progress for that site; clearing the site’s data starts over.'] : []),
     )

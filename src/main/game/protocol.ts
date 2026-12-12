@@ -226,10 +226,15 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
   if (!project) return text(404, 'No project is open.')
   const target = resolveInProject(relativePath)
   if (!target) return text(404, 'Not found.')
+  return serveGameFile(project.path, target, request, true)
+}
+
+/** Stream a game file within its root, including range requests for audio and video. */
+export async function serveGameFile(root: string, target: string, request: Request, editor = false): Promise<Response> {
   let size: number
   try {
-    // Links inside the project must not lead outside it.
-    if (!isInside(project.path, await realpath(target))) return text(404, 'Not found.')
+    target = await realpath(target)
+    if (!isInside(root, target)) return text(404, 'Not found.')
     const info = await stat(target)
     if (!info.isFile()) return text(404, 'Not found.')
     size = info.size
@@ -237,7 +242,7 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
     return text(404, 'Not found.')
   }
   // Project files are also read by the editor (textures, sprite sheets), which is another origin.
-  const headers = { ...baseHeaders(mimeType(target)), 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' }
+  const headers = { ...baseHeaders(mimeType(target)), 'Accept-Ranges': 'bytes', ...(editor ? { 'Access-Control-Allow-Origin': '*' } : {}) }
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers: { ...headers, 'Content-Length': String(size) } })
   const range = parseRange(request.headers.get('range'), size)
   if (range === 'unsatisfiable') {

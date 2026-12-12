@@ -18,8 +18,21 @@ agent's `export_game` tool (engine method `game.export`).
         README.txt
       <Game Name>.app                macOS instead (game in Contents/Resources/app)
       <Game Name> (Windows).zip      the same, to send
-      web/                           optional: the game folder for a web host
+      web/                           optional game folder for a static host
+      <Game Name> (Web).zip          web files with index.html at the root
       README.txt, .foliage-export    marker: only folders with it are ever replaced
+
+Use **Web only** (`webOnly: true`) to build directly into `web/` without finding, copying
+or signing a desktop runtime. This defaults to a separate `<Game Name> (Web)` folder.
+**Both** (`web: true`) uses the same bundle for both targets. The agent can set
+`zip: false` to omit both archives. Web results include unpacked and compressed bytes.
+Warnings cover direct scene sprite, model and tilemap paths plus sprite sheet images
+and normal maps in the scanned project text. Code can still construct paths at runtime.
+
+**Preview web game** opens the last exported web folder under a nested URL in a sandboxed
+in-memory Chromium session. The session intercepts requests locally. No server or publishing
+is involved. Only the files included in the build can load. Saves survive reloads in that
+window and are discarded on close. UI scenario 54 checks this with Honeybell Farm.
 
 The game boots exactly as in Play mode (the runtime reads `controls.json`,
 `sliders.json`, scenes and object files from `project/`; with no editor
@@ -77,7 +90,7 @@ exports all demos (and one whose code tries the network) and runs them that way.
 
 ## Limits
 
-- Builds for the system Foliage runs on only.
+- Desktop programs target the system Foliage runs on. Test web builds on the intended browser and host.
 - Windows: not code-signed, so SmartScreen may warn (README says how).
 - macOS (untested here): Info.plist gets the game's name; the app is signed ad hoc
   with `codesign`, zipped with `ditto`. Not notarized, so Gatekeeper asks the

@@ -14,6 +14,7 @@
  *             settings, art-program files, notes, build folders): left out
  *             unless a scene, another game file or the game's code names them
  */
+import { posix } from 'node:path'
 import { HERO_MODEL, HERO_MOTION_PACKS } from '@shared/hero3d'
 import { BOARD_SUFFIX, BOARDS_DIR } from '@shared/board'
 import { PROJECT_MANIFEST_FILES } from '@shared/project'
@@ -104,6 +105,48 @@ export function planExport(files: readonly ProjectFile[], corpus: string, option
 export function isCorpusFile(path: string): boolean {
   const lower = path.toLowerCase()
   return lower.endsWith('.json') || lower.endsWith('.gltf') || CODE_EXTENSIONS.some((ext) => ext !== '.map' && ext !== '.py' && lower.endsWith(ext))
+}
+
+/** Direct art references only. Never guess paths from code or arbitrary behavior parameters. */
+export function collectArtRefs(refs: Map<string, string>, path: string, text: string): void {
+  if (!/\.(scene|object|sprite)\.json$/i.test(path)) return
+  const add = (value: unknown, relative = false) => {
+    if (typeof value !== 'string' || !value || /^(builtin|pack|data|blob):/.test(value)) return
+    const file = value.replaceAll('\\', '/')
+    const ref = posix.normalize(relative && !file.startsWith('/') ? posix.join(posix.dirname(path), file) : file.replace(/^\/+/, ''))
+    if (!refs.has(ref)) refs.set(ref, path)
+  }
+  let doc: {
+    format?: string
+    image?: unknown
+    normalMap?: unknown
+    entities?: { components?: { sprite?: { image?: unknown }; model?: { path?: unknown }; tilemap?: { file?: unknown } } }[]
+  }
+  try {
+    doc = JSON.parse(text)
+  } catch {
+    return
+  }
+  if (doc?.format === 'foliage.sprite') {
+    add(doc.image, true)
+    add(doc.normalMap, true)
+  } else if (Array.isArray(doc?.entities)) {
+    for (const entity of doc.entities) {
+      const components = entity?.components
+      add(components?.sprite?.image)
+      add(components?.model?.path)
+      add(components?.tilemap?.file)
+    }
+  }
+}
+
+/** A case mismatch can work on the creator's computer and fail on the host. */
+export function missingArtNote(refs: ReadonlyMap<string, string>, included: readonly ProjectFile[]): string | null {
+  const files = new Set(included.map((file) => file.path))
+  const missing = [...refs].filter(([ref, owner]) => files.has(owner) && !files.has(ref))
+  if (!missing.length) return null
+  const examples = missing.slice(0, 3).map(([file, owner]) => `“${file.slice(0, 150)}” in ${owner.slice(0, 150)}`)
+  return `Check before sharing. The export is missing ${missing.length} referenced art file${missing.length === 1 ? '' : 's'}. Check ${examples.join(', ')}. Verify the spelling and capitalization.`
 }
 
 const PACK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/

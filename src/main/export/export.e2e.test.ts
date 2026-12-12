@@ -88,6 +88,7 @@ describe.skipIf(!out)('exported games run on their own', () => {
     })
     if (!result.ok) throw new Error(result.error)
     const s = result.summary
+    if (!s.program) throw new Error('Missing desktop program')
     const checkDir = join(out!, which)
     rmSync(checkDir, { recursive: true, force: true })
     const code = await runGame(s.program, checkDir, 16_000)

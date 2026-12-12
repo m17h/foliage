@@ -6,7 +6,8 @@
  *     <Name>/                 Windows/Linux: Electron + resources/app (the game), README.txt
  *     <Name>.app              macOS
  *     <Name> (Windows).zip    the same, zipped, to send to a friend
- *     web/                    optional: the game for a web host
+ *     web/                    also available on its own, without the desktop files
+ *     <Name> (Web).zip        web/ contents with index.html at the root
  *     README.txt
  *
  * The game itself is `resources/app/game/`: index.html, game.js,
@@ -19,7 +20,7 @@ import { randomBytes } from 'node:crypto'
 import { copyFile, cp, lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { gameNameProblem, platformLabel, type ExportOptions, type ExportPlatform, type ExportProgress, type ExportResult, type ExportStep } from '@shared/export'
+import { exportFolderName, gameNameProblem, platformLabel, type ExportOptions, type ExportPlatform, type ExportProgress, type ExportResult, type ExportStep } from '@shared/export'
 import type { BuildMessage } from '@shared/play'
 import type { ProjectInfo } from '@shared/project'
 import type { EnginePaths } from '../game/engine-paths'
@@ -29,7 +30,7 @@ import { buildExportBundle } from './bundle'
 import { collectProjectFiles, readCorpus } from './collect'
 import { ensureGameId } from './game-id'
 import { bundleId, exportIndexHtml, exportReadme, gameSavesProgress, patchInfoPlist, servedFileList, shellConfig, shellPackageJson } from './manifest'
-import { findPackRefs, needsModelDecoders, planExport, skippedNote } from './plan'
+import { collectArtRefs, findPackRefs, missingArtNote, needsModelDecoders, planExport, skippedNote } from './plan'
 import { gameExecutableName, keepRuntimeFile, type RuntimeSource } from './runtime-files'
 import { compileShell } from './shell-source'
 import { brandWindowsExe } from './exe-resources'
@@ -55,6 +56,8 @@ export interface ExportDeps {
   packExtras?: (id: string) => Promise<string[]>
   /** A project image as square PNGs of the given sizes, or null when it is not an image. */
   iconPngs?: (absolutePath: string, sizes: readonly number[]) => SizedPng[] | null
+  /** The local preview may only read these exact game files. */
+  onWebBuilt?: (folder: string, files: readonly string[]) => void
   onProgress?: (progress: ExportProgress) => void
   now?: () => number
 }
@@ -121,13 +124,20 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
   const name = (options.name ?? '').trim() || defaultGameName(project.name)
   const nameProblem = gameNameProblem(name)
   if (nameProblem) return { ok: false, error: nameProblem }
-  const chosen = options.folder?.trim() || defaultExportFolder(deps.documentsDir, name)
+  const webOnly = options.webOnly === true
+  const web = webOnly || options.web === true
+  const zip = options.zip !== false
+  if (!webOnly && web && platform !== 'darwin' && name.toLowerCase() === 'web') {
+    return { ok: false, error: 'The web version uses a folder called "web". Choose another game name or export each version separately.' }
+  }
+  const chosen = options.folder?.trim() || defaultExportFolder(deps.documentsDir, exportFolderName(name, webOnly))
   if (!/^(?:[a-zA-Z]:[\\/]|[\\/])/.test(chosen)) return { ok: false, error: 'Choose a full folder path to export to.' }
   const folder = resolve(chosen)
   if (isInside(project.path, folder)) return { ok: false, error: 'Choose a folder outside the project: an export inside the project would end up in the next export.' }
   if (dirname(folder) === folder) return { ok: false, error: 'Choose a folder, not the top of a drive.' }
+  if (isInside(folder, project.path)) return { ok: false, error: 'Choose a folder that does not contain the project.' }
   if (!deps.engine) return { ok: false, error: 'The engine files were not found, so the game cannot be built. Reinstalling Foliage should fix this.' }
-  if (!deps.runtime) return { ok: false, error: `The program files for ${label} were not found, so the game cannot be packaged.` }
+  if (!webOnly && !deps.runtime) return { ok: false, error: `The program files for ${label} were not found, so the game cannot be packaged.` }
 
   // Never replace a folder this feature did not make.
   const existing = await readdir(folder).catch(() => null)
@@ -138,7 +148,7 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
   const staging = join(dirname(folder), `.${basename(folder)}.exporting-${randomBytes(4).toString('hex')}`)
   try {
     report('saving', 'Saving your latest changes…', 0.01)
-    const unsaved = await deps.flushEditor?.().catch(() => null)
+    const unsaved = await deps.flushEditor?.()
     // The game must not be exported without what the user sees.
     if (unsaved) throw new ExportError(unsaved)
 
@@ -154,7 +164,8 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
 
     report('collecting', 'Choosing the files the game needs…', 0.25)
     const collected = await collectProjectFiles(project.path)
-    const corpus = await readCorpus(collected.files)
+    const refs = new Map<string, string>()
+    const corpus = await readCorpus(collected.files, [], web ? (path, text) => collectArtRefs(refs, path, text) : undefined)
     const plan = planExport(collected.files, corpus)
     const byPath = new Map(collected.files.map((f) => [f.path, f]))
     const mainScene = project.manifest.mainScene
@@ -162,6 +173,8 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       throw new ExportError(`The game's first scene (${mainScene}) is missing, so there is nothing to start. Open the scene the game starts in and save it, then export again.`)
     }
     const notes: string[] = []
+    const artNote = web && missingArtNote(refs, plan.included)
+    if (artNote) notes.push(artNote)
     const skippedLine = skippedNote(plan.skipped)
     if (skippedLine) notes.push(skippedLine)
     if (collected.truncated) notes.push('The project has a very large number of files; only the first 20,000 were looked at.')
@@ -171,7 +184,8 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     const exe = gameExecutableName(name, platform)
     const appRoot = join(staging, platform === 'darwin' ? exe : name)
     const appDir = platform === 'darwin' ? join(appRoot, 'Contents', 'Resources', 'app') : join(appRoot, 'resources', 'app')
-    const gameDir = join(appDir, 'game')
+    const webDir = join(staging, 'web')
+    const gameDir = webOnly ? webDir : join(appDir, 'game')
     const served: string[] = []
     const put = async (rel: string, data: string | Uint8Array) => {
       const target = join(gameDir, ...rel.split('/'))
@@ -181,10 +195,12 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     }
 
     await mkdir(dirname(folder), { recursive: true })
-    report('copying', `Copying the ${label} program files…`, 0.3)
-    const runtimeBytes = await folderSize(deps.runtime.dir).catch(() => 1)
-    await copyRuntime(deps.runtime, appRoot, platform, (bytes) => report('copying', `Copying the ${label} program files…`, 0.3 + 0.35 * Math.min(1, bytes / runtimeBytes)))
-    if (platform !== 'darwin' && deps.runtime.executable !== exe) await rename(join(appRoot, deps.runtime.executable), join(appRoot, exe))
+    if (!webOnly && deps.runtime) {
+      report('copying', `Copying the ${label} program files…`, 0.3)
+      const runtimeBytes = await folderSize(deps.runtime.dir).catch(() => 1)
+      await copyRuntime(deps.runtime, appRoot, platform, (bytes) => report('copying', `Copying the ${label} program files…`, 0.3 + 0.35 * Math.min(1, bytes / runtimeBytes)))
+      if (platform !== 'darwin' && deps.runtime.executable !== exe) await rename(join(appRoot, deps.runtime.executable), join(appRoot, exe))
+    }
 
     report('copying', 'Copying the game’s files…', 0.66)
     await put('index.html', exportIndexHtml(name))
@@ -228,53 +244,68 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     }
     if (missingPacks.length) notes.push(`Some animations come from motion packs that are not installed here (${missingPacks.slice(0, 3).join(', ')}${missingPacks.length > 3 ? ', …' : ''}); characters that use them keep their own moves.`)
 
-    // --- the program around the game
-    // The project's icon (or the neutral one) for the window, the program file and the macOS app.
-    report('copying', 'Setting the program’s icon and name…', 0.67)
-    let images: SizedPng[] | null = null
-    for (const candidate of ICON_CANDIDATES) {
-      const file = byPath.get(candidate)
-      images = file ? deps.iconPngs?.(file.absolute, ICON_SIZES) ?? null : null
-      if (images && ICON_SIZES.every((size) => images!.some((image) => image.size === size))) break
-      images = null
-    }
-    if (!images) images = defaultIconPngs(ICON_SIZES)
-    const pick = (sizes: readonly number[]) => images!.filter((image) => sizes.includes(image.size))
-    await writeFile(join(appDir, 'icon.png'), pick([256])[0]!.png)
-    const icon = 'icon.png'
-    if (platform === 'win32') {
-      await brandWindowsExe(join(appRoot, exe), { name, ico: buildIco(pick(ICO_SIZES)) })
-        .catch(() => notes.push('The program file keeps the standard icon: its icon and name could not be changed.'))
-    } else if (platform === 'darwin') {
-      await writeFile(join(appRoot, 'Contents', 'Resources', 'icon.icns'), buildIcns(pick(ICNS_SIZES)))
-    }
-    await writeFile(join(appDir, 'main.js'), await compileShell())
-    await writeFile(join(appDir, 'package.json'), shellPackageJson(name))
-    await writeFile(join(appDir, 'game.json'), `${JSON.stringify(shellConfig(name, icon), null, 2)}\n`)
-    await writeFile(join(appDir, 'files.json'), servedFileList(served))
-    const readme = exportReadme(name, platform, { web: options.web === true, saves: gameSavesProgress(corpus) })
-    if (platform === 'darwin') {
-      const plistPath = join(appRoot, 'Contents', 'Info.plist')
-      await writeFile(plistPath, patchInfoPlist(await readFile(plistPath, 'utf8'), { name, bundleId: bundleId(name), iconFile: 'icon.icns' }))
-      // Changing Info.plist breaks Electron's signature; sign again for this Mac (ad hoc).
-      await run('codesign', ['--force', '--deep', '--sign', '-', appRoot]).catch(() => notes.push('The app could not be signed for this Mac; macOS may refuse to open it.'))
-    } else {
-      await writeFile(join(appRoot, 'README.txt'), readme)
+    const saves = gameSavesProgress(corpus)
+    const readme = exportReadme(name, platform, { web, webOnly, zip, saves })
+    if (!webOnly) {
+      // --- the program around the game
+      // The project's icon (or the neutral one) for the window, the program file and the macOS app.
+      report('copying', 'Setting the program’s icon and name…', 0.67)
+      let images: SizedPng[] | null = null
+      for (const candidate of ICON_CANDIDATES) {
+        const file = byPath.get(candidate)
+        images = file ? deps.iconPngs?.(file.absolute, ICON_SIZES) ?? null : null
+        if (images && ICON_SIZES.every((size) => images!.some((image) => image.size === size))) break
+        images = null
+      }
+      if (!images) images = defaultIconPngs(ICON_SIZES)
+      const pick = (sizes: readonly number[]) => images!.filter((image) => sizes.includes(image.size))
+      await writeFile(join(appDir, 'icon.png'), pick([256])[0]!.png)
+      const icon = 'icon.png'
+      if (platform === 'win32') {
+        await brandWindowsExe(join(appRoot, exe), { name, ico: buildIco(pick(ICO_SIZES)) })
+          .catch(() => notes.push('The program file keeps the standard icon: its icon and name could not be changed.'))
+      } else if (platform === 'darwin') {
+        await writeFile(join(appRoot, 'Contents', 'Resources', 'icon.icns'), buildIcns(pick(ICNS_SIZES)))
+      }
+      await writeFile(join(appDir, 'main.js'), await compileShell())
+      await writeFile(join(appDir, 'package.json'), shellPackageJson(name))
+      await writeFile(join(appDir, 'game.json'), `${JSON.stringify(shellConfig(name, icon), null, 2)}\n`)
+      await writeFile(join(appDir, 'files.json'), servedFileList(served))
+      if (platform === 'darwin') {
+        const plistPath = join(appRoot, 'Contents', 'Info.plist')
+        await writeFile(plistPath, patchInfoPlist(await readFile(plistPath, 'utf8'), { name, bundleId: bundleId(name), iconFile: 'icon.icns' }))
+        // Changing Info.plist breaks Electron's signature; sign again for this Mac (ad hoc).
+        await run('codesign', ['--force', '--deep', '--sign', '-', appRoot]).catch(() => notes.push('The app could not be signed for this Mac; macOS may refuse to open it.'))
+      } else {
+        await writeFile(join(appRoot, 'README.txt'), exportReadme(name, platform, { saves }))
+      }
     }
     await writeFile(join(staging, 'README.txt'), readme)
     await writeFile(join(staging, EXPORT_MARKER), `Made by Foliage's Export game. Exporting again replaces this folder.\n`)
 
-    let webFolder: string | null = null
-    if (options.web) {
-      report('web', 'Making the web version…', 0.68)
-      await cp(gameDir, join(staging, 'web'), { recursive: true })
-      webFolder = join(folder, 'web')
+    const webFolder = web ? join(folder, 'web') : null
+    let webBytes: number | null = null
+    let webZipPath: string | null = null
+    let webZipBytes: number | null = null
+    if (web) {
+      report('web', 'Preparing the web version…', 0.68)
+      if (!webOnly) await cp(gameDir, webDir, { recursive: true })
+      webBytes = await folderSize(webDir)
+      if (zip) {
+        const zipName = `${name} (Web).zip`
+        const stagedZip = join(staging, zipName)
+        const total = Math.max(1, webBytes)
+        await writeZip(stagedZip, await listForZip(webDir, ''), (bytes) =>
+          report('zipping', 'Making the web ZIP for upload…', 0.68 + (webOnly ? 0.3 : 0.02) * Math.min(1, bytes / total)))
+        webZipBytes = (await stat(stagedZip)).size
+        webZipPath = join(folder, zipName)
+      }
     }
 
     let zipPath: string | null = null
     let zipBytes: number | null = null
-    const appBytes = await folderSize(appRoot)
-    if (options.zip !== false) {
+    const appBytes = webOnly ? 0 : await folderSize(appRoot)
+    if (!webOnly && zip) {
       const zipName = `${name} (${label}).zip`
       const stagedZip = join(staging, zipName)
       report('zipping', 'Making the .zip to send…', 0.7)
@@ -297,10 +328,13 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       platform,
       platformLabel: label,
       folder,
-      program: platform === 'darwin' ? finalApp : join(finalApp, exe),
-      appPath: finalApp,
+      program: webOnly ? null : platform === 'darwin' ? finalApp : join(finalApp, exe),
+      appPath: webOnly ? null : finalApp,
       zipPath,
       webFolder,
+      webBytes,
+      webZipPath,
+      webZipBytes,
       appBytes,
       zipBytes,
       projectFiles: plan.included.length,
@@ -309,6 +343,7 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       notes,
       durationMs: Math.max(0, Math.round(now() - started)),
     }
+    if (webFolder) deps.onWebBuilt?.(webFolder, served)
     report('done', 'Done.', 1)
     return { ok: true, summary }
   } catch (error) {

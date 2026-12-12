@@ -710,13 +710,13 @@ export const scenarios = [
       // Save into this test's folder, never the real Documents.
       const target = join(t.dir, 'exports', 'Moss Dash')
       await app.fill(`#export-game-form input.font-mono`, target)
-      await app.click({ text: 'Also make a web version', selector: '#export-game-form [role=checkbox], #export-game-form label, #export-game-form button' })
-      await app.waitFor(`document.querySelector('#export-game-form [role=checkbox]')?.getAttribute('aria-checked') === 'true' || document.querySelector('#export-game-form [role=checkbox][data-state=checked]')`, 'the web version box to be ticked')
+      await app.click({ text: 'Both', selector: '#export-game-form button' })
       await app.click({ text: 'Export', selector: '[role=dialog] button[type=submit]' })
-      await app.waitFor(`document.querySelector('[role=dialog]')?.textContent.includes('Web version (upload')`, 'the export to finish', 150_000)
+      await app.waitFor(`document.querySelector('[role=dialog]')?.textContent.includes('Web ZIP')`, 'the export to finish', 150_000)
 
       const exe = process.platform === 'win32' ? join(target, 'Moss Dash', 'Moss Dash.exe') : process.platform === 'darwin' ? join(target, 'Moss Dash.app') : join(target, 'Moss Dash', 'Moss Dash')
       expect(existsSync(exe), `No game program at ${exe}.`)
+      expect(existsSync(join(target, 'Moss Dash (Web).zip')), 'No standalone web ZIP in the combined export.')
       const web = join(target, 'web')
       expect(existsSync(join(web, 'index.html')), 'The web version has no index.html.')
       const webFiles = readdirSync(web, { recursive: true }).map(String)
@@ -3175,5 +3175,66 @@ scenarios.push({
     expect(await app.gameEval(cut + ' === 0 && !' + carrying), 'Replay kept wheat or the pie from the previous day.')
     const errors = await app.eval(S + ".play.getState().console.filter(l => l.level === 'error')")
     expect(!errors.length, 'Farm errors: ' + JSON.stringify(errors))
+  },
+})
+
+scenarios.push({
+  name: 'Web only exports Honeybell Farm, previews the nested site, plays audio and continues after reload',
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Honeybell Farm demo' })
+    await waitForEditor(t, 60_000)
+    await app.click({ text: 'File', selector: 'button' })
+    await app.click({ text: 'Export game', selector: '[role=menuitem]' })
+    await app.click({ text: 'Web only', selector: '#export-game-form button' })
+    await app.waitFor("document.querySelector('#export-game-form input.font-mono').value.endsWith(' (Web)')", 'a separate web destination')
+    const folder = join(t.dir, 'Farm')
+    await app.fill('#export-game-form input.font-mono', folder)
+    await app.shot('form')
+    await app.click({ text: 'Export', selector: '[role=dialog] button[type=submit]' })
+    await app.waitFor("document.querySelector('[data-testid=export-done]')?.textContent.includes('Web ZIP')", 'the web ZIP')
+    await app.shot('done')
+    const files = readdirSync(folder)
+    expect(files.length === 4 && files.some((f) => f.endsWith(' (Web).zip')) && existsSync(join(folder, 'web', 'index.html')), 'Unexpected files: ' + files)
+    writeFileSync(join(folder, 'web', 'extra.txt'), 'not in the export')
+    await app.click({ text: 'Preview web game', selector: '[role=dialog] button' })
+    const preview = (action, params = {}) => app.call('dev:webPreview', { action, ...params })
+    const read = async (code) => (await preview('eval', { code })).value
+    const wait = async (code, what) => {
+      const end = Date.now() + 30_000
+      while (Date.now() < end) {
+        if (await read(code).catch(() => false)) return
+        await app.call('dev:wait', { ms: 100 })
+      }
+      throw new Error('Preview timed out waiting for ' + what + ': ' + await read('document.body.innerText').catch(() => 'no page'))
+    }
+    const text = (line) => wait('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
+    const startPreview = async () => {
+      await wait("!document.getElementById('foliage-loading') && window.__game?.world.getEntity('game')?.get('GameRules').state === 'title'", 'the title screen')
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await preview('key', { key: 'Enter' })
+        if (await read("window.__game.world.getEntity('game').get('GameRules').state === 'playing'")) return
+      }
+      throw new Error('Could not start from the title screen: ' + await read('[document.hasFocus(), document.body.innerText].join(" ")'))
+    }
+    await text('Start')
+    await wait("!document.getElementById('foliage-loading')", 'the loading screen to clear')
+    expect(await read("location.pathname === '/games/preview/index.html' && !window.bridge && !window.require"), 'Unexpected preview environment: ' + await read("[location.pathname, typeof window.bridge, typeof window.require].join(' ')"))
+    expect(await read("fetch('extra.txt').then(r => r.status === 404)"), 'An extra file was served.')
+    await startPreview()
+    await text('Fill watering can')
+    await preview('key', { key: 'E' })
+    await text('Water the yellow blossoms')
+    await wait("window.__game.soundSystem.stats()?.state === 'running'", 'audio playback')
+    await preview('shot', { code: 'playing' })
+    await preview('reload')
+    await text('Continue')
+    await startPreview()
+    await text('Water the yellow blossoms')
+    await preview('close')
+    await app.click({ text: 'Done', selector: '[role=dialog] button' })
+    const agent = await app.call('tool:export_game', { folder: join(t.dir, 'agent'), webOnly: true })
+    expect(!agent.isError && agent.text.includes(' (Web).zip') && !agent.text.includes('Program:'), 'Agent web export failed: ' + agent.text)
   },
 })

@@ -27,6 +27,8 @@ describe('the game page and the shell settings', () => {
     expect(html).toContain('<title>Rings &amp; &lt;Things&gt;</title>')
     expect(html).toContain('<script type="module" src="game.js"></script>')
     expect(html).toContain(`content="${GAME_PAGE_CSP.replaceAll("'", '&#39;')}"`)
+    expect(html).toContain('id="foliage-loading" role="status"')
+    expect(html).toContain('Still waiting?')
     expect(html).not.toMatch(/https?:/)
   })
 

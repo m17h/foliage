@@ -4,7 +4,7 @@
  * export the AI started (`export:flushRequest`: write the edits, then say so).
  */
 import { create } from 'zustand'
-import type { ExportDefaults, ExportProgress, ExportResult } from '@shared/export'
+import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from '@shared/export'
 import { bridge } from '@/lib/bridge'
 import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
 import { sceneStore } from '@/store/scene'
@@ -51,12 +51,12 @@ export async function saveEverything(): Promise<string | null> {
   return `${describeUnsaved(report)} The game wasn't exported, so it won't miss your latest changes. Fix that, then export again.`
 }
 
-export async function startExport(options: { name: string; folder: string; web: boolean }): Promise<ExportResult> {
+export async function startExport(options: ExportOptions): Promise<ExportResult> {
   useExportStore.setState({ phase: 'running', progress: { step: 'saving', message: 'Saving your latest changes…', fraction: 0 }, result: null })
   let result: ExportResult
   try {
     const unsaved = await saveEverything()
-    result = unsaved ? { ok: false, error: unsaved } : await bridge.invoke('export:run', { name: options.name, folder: options.folder, web: options.web, zip: true })
+    result = unsaved ? { ok: false, error: unsaved } : await bridge.invoke('export:run', { ...options, zip: true })
   } catch (error) {
     result = { ok: false, error: `The export could not be finished: ${error instanceof Error ? error.message : String(error)}` }
   }

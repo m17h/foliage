@@ -29,16 +29,16 @@ export function dosDateTime(date: Date): { time: number; date: number } {
   }
 }
 
-/** Every file and folder under `dir`, named `prefix/...` in the archive, folders first. */
+/** Every file and folder under `dir`, named `prefix/...` (empty prefix for a flat root) in the archive, folders first. */
 export async function listForZip(dir: string, prefix: string): Promise<ZipSource[]> {
   const out: ZipSource[] = []
   const walk = async (abs: string, name: string): Promise<void> => {
     const info = await lstat(abs)
     if (info.isSymbolicLink()) throw new Error(`"${name}" is a link, which this archive writer does not store.`)
     if (info.isDirectory()) {
-      out.push({ name: `${name}/`, path: null, mode: info.mode })
+      if (name) out.push({ name: `${name}/`, path: null, mode: info.mode })
       const entries = (await readdir(abs)).sort()
-      for (const entry of entries) await walk(join(abs, entry), `${name}/${entry}`)
+      for (const entry of entries) await walk(join(abs, entry), name ? `${name}/${entry}` : entry)
     } else if (info.isFile()) out.push({ name, path: abs, mode: info.mode })
   }
   await walk(dir, prefix)

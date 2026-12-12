@@ -99,6 +99,19 @@ function liveGameFrames(window: BrowserWindow, inspectToo = false): Electron.Web
 async function windowStep(window: BrowserWindow, step: string, params: { ms?: number; code?: string; on?: boolean } | undefined): Promise<unknown> {
   const settle = () => sleep(params?.ms ?? 300)
   switch (step) {
+    case 'webPreview': {
+      const preview = BrowserWindow.getAllWindows().find((win) => win.getParentWindow() === window && win.webContents.getURL().startsWith('https://preview.invalid/'))
+      if (!preview) throw new Error('No web preview is open.')
+      const { action } = params as { action?: string }
+      if (action === 'reload') { preview.reload(); return }
+      if (action === 'close') { preview.close(); return }
+      if (action !== 'eval' && action !== 'key' && action !== 'shot') throw new Error('Unknown preview action.')
+      if (action === 'key') {
+        preview.focus()
+        preview.webContents.focus()
+      }
+      return windowStep(preview, action, params)
+    }
     case 'minimize': window.minimize(); await settle(); break
     case 'restore': window.restore(); window.show(); await settle(); break
     case 'hide': window.hide(); await settle(); break

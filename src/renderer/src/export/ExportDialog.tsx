@@ -5,8 +5,8 @@
  */
 import { useEffect, useId, useRef, useState } from 'react'
 import { CircleAlert, CircleCheck, FolderOpen, Package } from 'lucide-react'
-import { Button, Checkbox, Dialog, DialogContent, Input } from '@/components/ui'
-import { gameNameProblem, type ExportDefaults, type ExportSummary } from '@shared/export'
+import { Button, Dialog, DialogContent, Input, SegmentedControl } from '@/components/ui'
+import { exportFolderName, gameNameProblem, type ExportDefaults, type ExportSummary } from '@shared/export'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
 import { fileManagerName, useAppInfo } from '@/shell/platform'
@@ -30,9 +30,13 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
   const platform = useAppInfo((s) => s.platform)
   const windows = platform === 'win32'
   const [name, setName] = useState(defaults.name)
-  const [folder, setFolder] = useState(defaults.folder)
-  const [folderTouched, setFolderTouched] = useState(false)
-  const [web, setWeb] = useState(false)
+  const [target, setTarget] = useState<'desktop' | 'web' | 'both'>('desktop')
+  const webOnly = target === 'web'
+  const [folders, setFolders] = useState<Partial<Record<'desktop' | 'web', string>>>({})
+  const key = webOnly ? 'web' : 'desktop'
+  const folderName = exportFolderName(gameNameProblem(name) ? defaults.name : name.trim(), webOnly)
+  const folder = folders[key] ?? joinPath(defaults.exportsRoot, folderName, windows)
+  const setFolder = (path: string) => setFolders((current) => ({ ...current, [key]: path }))
   const [touched, setTouched] = useState(false)
   const nameId = useId()
   const folderId = useId()
@@ -49,10 +53,7 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
 
   const browse = async () => {
     const dir = await bridge.invoke('project:pickDirectory', { title: 'Choose where to save the exported game' })
-    if (dir) {
-      setFolder(joinPath(dir, name.trim() || defaults.name, windows))
-      setFolderTouched(true)
-    }
+    if (dir) setFolder(joinPath(dir, folderName, windows))
   }
 
   return (
@@ -63,9 +64,21 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
         event.preventDefault()
         setTouched(true)
         if (nameError || folderError) return
-        void startExport({ name: name.trim(), folder: folder.trim(), web })
+        void startExport({ name: name.trim(), folder: folder.trim(), web: target === 'both', webOnly })
       }}
     >
+      <SegmentedControl
+        aria-label="Export format"
+        size="md"
+        fullWidth
+        value={target}
+        onValueChange={setTarget}
+        options={[
+          { value: 'desktop', label: defaults.platformLabel },
+          { value: 'web', label: 'Web only' },
+          { value: 'both', label: 'Both' },
+        ]}
+      />
       <div className="flex flex-col gap-1.5">
         <label htmlFor={nameId} className="text-sm font-medium text-fg-muted">
           Game name
@@ -82,10 +95,9 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
             const next = event.target.value
             setName(next)
             setTouched(true)
-            if (!folderTouched && !gameNameProblem(next)) setFolder(joinPath(defaults.exportsRoot, next.trim(), windows))
           }}
         />
-        {touched && nameError ? <p className="text-xs text-danger">{nameError}</p> : <p className="text-xs text-fg-faint">Shown as the window title and the program’s name.</p>}
+        {touched && nameError ? <p className="text-xs text-danger">{nameError}</p> : <p className="text-xs text-fg-faint">{webOnly ? 'Shown in the browser tab.' : 'Shown as the window title and the program’s name.'}</p>}
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -101,10 +113,7 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
             spellCheck={false}
             className="flex-1"
             invalid={touched && Boolean(folderError)}
-            onChange={(event) => {
-              setFolder(event.target.value)
-              setFolderTouched(true)
-            }}
+            onChange={(event) => setFolder(event.target.value)}
           />
           <Button size="lg" icon={FolderOpen} onClick={() => void browse()}>
             Browse…
@@ -114,19 +123,14 @@ function ExportForm({ defaults }: { defaults: ExportDefaults }) {
       </div>
 
       <div className="rounded-md border border-line bg-panel px-3 py-2">
-        <p className="text-2xs font-medium tracking-wide text-fg-faint uppercase">For {defaults.platformLabel}</p>
-        <p className="mt-0.5 text-xs text-fg-muted">{whatYouGet(defaults, name)} Your friends don’t need Foliage to play it.</p>
+        {!webOnly && <p className="text-xs text-fg-muted">{whatYouGet(defaults, name)}</p>}
+        {target !== 'desktop' && (
+          <p className={cn('text-xs text-fg-muted', !webOnly && 'mt-2')}>
+            Upload the web ZIP to itch.io as an HTML game, or put the contents of the web folder on your own site.
+            Nothing is published automatically.
+          </p>
+        )}
       </div>
-
-      <Checkbox
-        checked={web}
-        onCheckedChange={setWeb}
-        label={
-          <span>
-            Also make a web version <span className="text-fg-faint">— a folder you can upload to a website such as itch.io</span>
-          </span>
-        }
-      />
     </form>
   )
 }
@@ -140,7 +144,7 @@ function Progress() {
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-app" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction * 100)}>
         <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${Math.round(fraction * 100)}%` }} />
       </div>
-      <p className="text-xs text-fg-faint">This takes a little while: the game is packed together with the program that runs it. You can keep working; closing this window does not stop the export.</p>
+      <p className="text-xs text-fg-faint">You can hide this window and keep working while the export finishes.</p>
     </div>
   )
 }
@@ -157,7 +161,13 @@ function PathRow({ label, path }: { label: string; path: string }) {
 }
 
 function Success({ summary }: { summary: ExportSummary }) {
-  const program = summary.program.split(/[\\/]/).pop() ?? summary.program
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const preview = async () => {
+    if (!summary.webFolder) return
+    setPreviewError(await bridge.invoke('export:preview', summary.webFolder).catch(() => 'Could not open the preview.'))
+  }
+  const program = summary.program?.split(/[\\/]/).pop() ?? summary.program
+  const webZip = summary.webZipPath?.split(/[\\/]/).pop()
   const zip = summary.zipPath?.split(/[\\/]/).pop() ?? null
   return (
     <div className="flex flex-col gap-3" data-testid="export-done">
@@ -165,21 +175,36 @@ function Success({ summary }: { summary: ExportSummary }) {
         <CircleCheck size={16} strokeWidth={1.75} aria-hidden className="mt-0.5 shrink-0 text-success" />
         <div className="min-w-0">
           <p className="text-sm font-medium text-fg">“{summary.name}” is ready.</p>
-          <p className="mt-0.5 text-xs text-fg-muted">
-            {zip
-              ? `To share it, send “${zip}” (${mb(summary.zipBytes ?? 0)}). Your friend unzips it and double-clicks “${program}”.`
-              : `To play, double-click “${program}”.`}
-          </p>
+          {program && (
+            <p className="mt-0.5 text-xs text-fg-muted">
+              {zip
+                ? `Send “${zip}” (${mb(summary.zipBytes ?? 0)}). Your friend unzips it and double-clicks “${program}”.`
+                : `To play, double-click “${program}”.`}
+            </p>
+          )}
+          {webZip && (
+            <p className="mt-0.5 text-xs text-fg-muted">
+              Upload “{webZip}” ({mb(summary.webZipBytes ?? 0)}) as an HTML game on itch.io. Leave it zipped.
+            </p>
+          )}
         </div>
       </div>
       <div className="flex flex-col gap-2 rounded-md border border-line bg-panel px-3 py-2">
-        <PathRow label="Program" path={summary.program} />
+        {summary.program && <PathRow label="Program" path={summary.program} />}
         {summary.zipPath ? <PathRow label="To send" path={summary.zipPath} /> : null}
-        {summary.webFolder ? <PathRow label="Web version (upload this folder’s contents)" path={summary.webFolder} /> : null}
+        {summary.webZipPath && <PathRow label="Web ZIP" path={summary.webZipPath} />}
+        {summary.webFolder && <PathRow label={`Web folder (${mb(summary.webBytes ?? 0)} unpacked)`} path={summary.webFolder} />}
       </div>
       <p className="text-xs text-fg-faint">
-        {summary.projectFiles} game file{summary.projectFiles === 1 ? '' : 's'} ({mb(summary.projectBytes)}), made for {summary.platformLabel}. The folder also has a README with how to start the game.
+        {summary.projectFiles} game file{summary.projectFiles === 1 ? '' : 's'} ({mb(summary.projectBytes)}). See the README for instructions.
       </p>
+      {summary.webFolder && (
+        <div className="flex items-center gap-2">
+          <Button onClick={() => void preview()}>Preview web game</Button>
+          <span className="text-xs text-fg-faint">Preview saves last until you close the preview.</span>
+        </div>
+      )}
+      {previewError && <p role="alert" className="text-xs text-danger">{previewError}</p>}
       {summary.notes.map((note) => (
         <p key={note} className="text-xs text-fg-muted">
           {note}
@@ -221,7 +246,7 @@ export function ExportDialog() {
       </Button>
     ) : phase === 'done' && result?.ok ? (
       <>
-        <Button variant="ghost" onClick={() => void bridge.invoke('export:reveal', result.summary.zipPath ?? result.summary.program)}>
+        <Button variant="ghost" onClick={() => void bridge.invoke('export:reveal', result.summary.zipPath ?? result.summary.webZipPath ?? result.summary.program ?? result.summary.folder)}>
           Show in {fileManagerName(platform)}
         </Button>
         <Button variant="primary" onClick={closeExportDialog}>

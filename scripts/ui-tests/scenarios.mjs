@@ -3090,8 +3090,8 @@ scenarios.push({
 })
 
 scenarios.push({
-  name: 'Honeybell Farm plays from well to market, continues a harvest after Stop and starts fresh on replay',
-  timeoutMs: 120_000,
+  name: 'Honeybell Farm sells pumpkins and pie, continues both orders after Stop and starts fresh on replay',
+  timeoutMs: 150_000,
   async run(t) {
     const { app } = t
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
@@ -3100,6 +3100,9 @@ scenarios.push({
     const play = '[role=group][aria-label="Play controls"] button'
     const rules = "window.__game.world.getEntity('game').get('GameRules').state"
     const x = "window.__game.world.getEntity('player').position.x"
+    const y = "window.__game.world.getEntity('player').position.y"
+    const cut = "window.__game.world.findByTag('wheat').filter(w => !w.enabled).length"
+    const carrying = "window.__game.world.getEntity('pie').enabled"
     const text = (line) => app.waitForGame('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
     const start = async (resume) => {
       await app.click({ text: 'Play', selector: play })
@@ -3107,15 +3110,21 @@ scenarios.push({
       await text(resume ? 'Continue' : 'Start')
       await startFromTitle(app, rules, resume ? 'Continue' : 'Start')
     }
+    const resume = async () => {
+      await app.click({ text: 'Stop', selector: play })
+      await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop')
+      await start(true)
+    }
     const use = async (prompt) => {
       await text(prompt)
       await pressInGame(app, 'KeyE')
     }
     // Walk the path with actual movement input, including the stretch across the map chunk boundary.
-    const walkTo = async (goal) => {
-      const from = await app.gameEval(x)
-      await app.call('game.input', { steps: [{ keys: ['KeyD'], ms: Math.round((goal - from) * 250) }, { ms: 200 }] })
-      await app.waitForGame('Math.abs(' + x + ' - ' + goal + ') < 0.65', 'the farmer to reach x ' + goal)
+    const walkTo = async (goal, axis = x) => {
+      const delta = goal - await app.gameEval(axis)
+      const key = axis === x ? (delta > 0 ? 'KeyD' : 'KeyA') : (delta > 0 ? 'KeyW' : 'KeyS')
+      await app.call('game.input', { steps: [{ keys: [key], ms: Math.round(Math.abs(delta) * 250) }, { ms: 200 }] })
+      await app.waitForGame('Math.abs(' + axis + ' - ' + goal + ') < 0.65', 'the farmer to reach ' + axis.slice(-1) + ' ' + goal)
     }
     const pick = async (n) => {
       await use('Water blossom')
@@ -3128,9 +3137,7 @@ scenarios.push({
     await use('Fill watering can')
     await walkTo(-1.5)
     await pick(1)
-    await app.click({ text: 'Stop', selector: play })
-    await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop')
-    await start(true)
+    await resume()
     await text('1 / 3')
     await app.waitForGame("!window.__game.world.getEntity('vine-1').enabled && Math.abs(" + x + " + 1.5) < 0.65", 'the picked bed and checkpoint to be restored')
     await walkTo(1.5)
@@ -3139,12 +3146,33 @@ scenarios.push({
     await pick(3)
     await walkTo(9)
     await use('Sell harvest')
+    await text('Cut wheat south of the vines')
+    await walkTo(-2)
+    await walkTo(-4.5, y)
+    await use('Cut wheat')
+    await text('1 / 3')
+    await resume()
+    await text('1 / 3')
+    await app.waitForGame(cut + ' === 1 && Math.abs(' + y + ' + 4.5) < 0.65', 'the cut wheat and field checkpoint to be restored')
+    await use('Cut wheat')
+    await text('2 / 3')
+    await use('Cut wheat')
+    await text('Bake at the farmhouse door')
+    await walkTo(-0.8, y)
+    await walkTo(-8.5)
+    await walkTo(0.15, y)
+    await use('Bake pumpkin pie')
+    await app.waitForGame(carrying, 'the farmer to carry a pie')
+    await walkTo(-0.8, y)
+    await walkTo(9)
+    await use('Sell pumpkin pie')
     await app.waitForGame(rules + " === 'won'", 'the sale to win the game')
     await text('Play again')
     await startFromTitle(app, rules, 'Play again')
     await text('0 / 3')
     await text('Fill watering can')
     expect(await app.gameEval("window.__game.world.getEntity('vine-1').enabled"), 'The first blossom did not come back.')
+    expect(await app.gameEval(cut + ' === 0 && !' + carrying), 'Replay kept wheat or the pie from the previous day.')
     const errors = await app.eval(S + ".play.getState().console.filter(l => l.level === 'error')")
     expect(!errors.length, 'Farm errors: ' + JSON.stringify(errors))
   },

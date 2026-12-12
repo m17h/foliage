@@ -2,7 +2,7 @@
   "format": "foliage.board",
   "version": 1,
   "title": "Market day",
-  "description": "Bring the island's first pumpkin harvest to market. Try changing the farm or adding another order.",
+  "description": "Bring the island's pumpkin harvest to market, then bake a pie for the stall.",
   "cards": [
     {
       "id": "fill",
@@ -28,13 +28,31 @@
       "text": "Follow the path east to the striped stall with a full basket.",
       "kind": "quest",
       "status": "built",
-      "note": "The sale ends the day. Game Rules handles the title, saves and replay.",
+      "note": "The stall orders a pie. Set Wheat for pie to zero on Market day to end the day at this sale.",
       "links": ["entity:stall", "behavior:GameRules"]
     },
     {
       "id": "pie",
-      "title": "Bake a pie",
-      "text": "Let the farmer harvest wheat south of the path and bake a pumpkin pie at home for a second market order.",
+      "title": "Cut wheat for the pie",
+      "text": "Walk west to the pumpkin beds, then south through the open gate. Cut three bundles of wheat.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Change Wheat for pie on Market day. Duplicate a wheat plant or move the gate to reshape the field.",
+      "links": ["entity:game", "entity:crop-wheat-1", "entity:fence-13", "behavior:FarmDay"]
+    },
+    {
+      "id": "bake",
+      "title": "Bake and sell a pie",
+      "text": "Bake at the farmhouse door. Carry the pie east to the striped stall to finish market day.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The farmer carries the pie as a child object. Game Rules handles the ending and replay.",
+      "links": ["entity:home", "entity:pie", "entity:stall", "behavior:GameRules"]
+    },
+    {
+      "id": "bread",
+      "title": "Fresh bread for the neighbors",
+      "text": "Can the farmer use the remaining wheat to bake bread and deliver it to another house?",
       "kind": "quest",
       "status": "idea"
     }

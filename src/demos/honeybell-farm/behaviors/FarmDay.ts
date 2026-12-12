@@ -2,33 +2,49 @@ import { defineBehavior, gameplayUI, remember, remembered, setCheckpoint, type E
 
 type Stage = 'dry' | 'growing' | 'ripe' | 'picked'
 type Vine = { plant: Entity; stage: Stage; elapsed: number; size: number }
+type Phase = 'empty' | 'filled' | 'wheat' | 'pie'
 
 /** Duplicate any vine in the editor to grow the order. Progress belongs to each plant by id. */
 export default defineBehavior({
   name: 'FarmDay',
-  description: 'One watering can, a row of pumpkins and a market order for the whole harvest.',
+  description: 'Sell the pumpkins, then gather wheat and bake a pie for the stall.',
   params: {
     well: { type: 'entity', label: 'Well' },
     stall: { type: 'entity', label: 'Market stall' },
     seconds: { type: 'number', default: 2, min: 0.5, max: 30, step: 0.5, label: 'Time to ripen', unit: 's' },
+    bundles: { type: 'number', default: 3, min: 0, max: 12, step: 1, label: 'Wheat for pie' },
+    home: { type: 'entity', label: 'Farmhouse' },
+    pie: { type: 'entity', label: 'Carried pie' },
   },
 
   setup({ game, entity, params }) {
     let player: Entity | null
-    let full = false
+    let phase: Phase = 'empty'
     let vines: Vine[] = []
     let picked = 0
+    let wheat: Entity[] = []
+    let needed = 0
+    let cut = 0
 
     function publish() {
+      if (params.pie) params.pie.enabled = phase === 'pie'
+      if (phase === 'wheat' || phase === 'pie') {
+        const task = phase === 'pie' ? 'Take the pie east to market'
+          : cut >= needed ? 'Bake at the farmhouse door'
+          : 'Cut wheat south of the vines'
+        game.screens.data.set('task', task)
+        game.screens.data.set('basket', phase === 'pie' ? 'Pumpkin pie' : 'Wheat   ' + cut + ' / ' + needed)
+        return
+      }
       const dry = vines.filter((v) => v.stage === 'dry').length
       const ripe = vines.some((v) => v.stage === 'ripe')
-      const task = !full ? 'Fill the can at the well'
+      const task = phase === 'empty' ? 'Fill the can at the well'
         : dry && ripe ? 'Pick pumpkins or water blossoms'
         : dry ? 'Water the yellow blossoms'
         : picked === vines.length ? 'Take the path east to market'
         : ripe ? 'Pick the orange pumpkins' : 'Watch the pumpkins grow'
       game.screens.data.set('task', task)
-      game.screens.data.set('basket', picked + ' / ' + vines.length)
+      game.screens.data.set('basket', 'Pumpkins   ' + picked + ' / ' + vines.length)
     }
 
     function show(v: Vine) {
@@ -42,7 +58,22 @@ export default defineBehavior({
     // A farmer can work from either side of a bed. Offer only the nearest available action.
     function nearby(by: Entity) {
       const distance = (target: Entity) => by.position.distanceTo(target.position)
-      if (!full) return params.well && distance(params.well) < 2.2 ? 'fill' : null
+      if (phase === 'empty') return params.well && distance(params.well) < 2.2 ? 'fill' : null
+      if (phase === 'pie') return params.stall && distance(params.stall) < 2.3 ? 'deliver' : null
+      if (phase === 'wheat') {
+        if (cut >= needed) return params.home && distance(params.home) < 2.2 ? 'bake' : null
+        let closest: Entity | null = null
+        let reach = 1.65
+        for (const plant of wheat) {
+          if (!plant.enabled) continue
+          const d = distance(plant)
+          if (d < reach) {
+            reach = d
+            closest = plant
+          }
+        }
+        return closest ? { wheat: closest } : null
+      }
       if (picked === vines.length) return params.stall && distance(params.stall) < 2.3 ? 'sell' : null
       let nearest: Vine | null = null
       let reach = 2.35
@@ -61,14 +92,26 @@ export default defineBehavior({
       if (!player || event.entity !== player) return
       const target = nearby(player)
       if (!target) return
-      if (target === 'sell') {
+      if (target === 'deliver' || (target === 'sell' && !needed)) {
+        if (params.pie) params.pie.enabled = false
         game.events.emit('sold')
         return
       }
       if (target === 'fill') {
-        full = true
-        remember(game, entity, 'filled')
+        phase = 'filled'
         game.sound.play('builtin:splash')
+      } else if (target === 'sell') {
+        phase = 'wheat'
+        game.sound.play('builtin:coin')
+        gameplayUI(game).message('Sold! “Could you bake us a pumpkin pie?”', 4)
+      } else if (target === 'bake') {
+        phase = 'pie'
+        game.sound.play('builtin:power-up')
+      } else if ('wheat' in target) {
+        target.wheat.enabled = false
+        remember(game, target.wheat, 'cut')
+        cut++
+        game.sound.play('builtin:pickup')
       } else {
         const water = target.stage === 'dry'
         target.stage = water ? 'growing' : 'picked'
@@ -77,6 +120,7 @@ export default defineBehavior({
         show(target)
         game.sound.play(water ? 'builtin:footstep-water' : 'builtin:gem')
       }
+      remember(game, entity, phase)
       publish()
       setCheckpoint(game, player.position)
     })
@@ -84,7 +128,16 @@ export default defineBehavior({
     return {
       start() {
         player = game.findByTag('player')[0] ?? null
-        full = remembered(game, entity) === 'filled'
+        wheat = game.findByTag('wheat').filter((plant) => plant.enabled)
+        needed = params.home ? Math.min(wheat.length, Math.round(params.bundles)) : 0
+        for (const plant of wheat) {
+          if (remembered(game, plant) !== 'cut') continue
+          plant.enabled = false
+          cut++
+        }
+        const saved = remembered(game, entity)
+        phase = saved === 'pie' || saved === 'wheat' || saved === 'filled' ? saved : 'empty'
+        if (phase === 'wheat' && !params.home) phase = 'filled'
         vines = game.findByTag('vine').map((plant) => {
           const saved = remembered(game, plant)
           const stage = saved === 'picked' || saved === 'ripe' || saved === 'growing' ? saved : 'dry'
@@ -112,6 +165,8 @@ export default defineBehavior({
         const target = nearby(player)
         if (!target) return
         const label = target === 'fill' ? 'Fill watering can' : target === 'sell' ? 'Sell harvest'
+          : target === 'bake' ? 'Bake pumpkin pie' : target === 'deliver' ? 'Sell pumpkin pie'
+          : 'wheat' in target ? 'Cut wheat'
           : target.stage === 'dry' ? 'Water blossom' : 'Pick pumpkin'
         gameplayUI(game).prompt(label, 'interact')
       },

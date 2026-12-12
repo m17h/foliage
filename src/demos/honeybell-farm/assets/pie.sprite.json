@@ -1,0 +1,7 @@
+{
+  "format": "foliage.sprite",
+  "version": 1,
+  "image": "pie.png",
+  "pixelsPerUnit": 32,
+  "filter": "pixel"
+}

@@ -22,9 +22,9 @@
       "frame": "pill",
       "place": { "at": "top-right", "x": 0, "y": 0, "size": 1 },
       "children": [
-        { "id": "count", "type": "text", "text": "Pumpkins   {data.basket}" }
+        { "id": "count", "type": "text", "text": "{data.basket}" }
       ]
     }
   ],
-  "sample": { "data.task": "Water the yellow blossoms", "data.basket": "1 / 3" }
+  "sample": { "data.task": "Water the yellow blossoms", "data.basket": "Pumpkins   1 / 3" }
 }

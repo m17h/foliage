@@ -69,8 +69,8 @@
             "goal": "none",
             "title": true,
             "titleText": "Honeybell Farm",
-            "subtitle": "Grow a pumpkin harvest for the island market.",
-            "helpText": "{move} Walk  ·  {interact} Fill, water, pick and sell",
+            "subtitle": "Grow pumpkins and bake a pie for market day.",
+            "helpText": "{move} Walk  ·  {interact} Tend, harvest, bake and sell",
             "winEvent": "sold",
             "winText": "Sold out at Honeybell!",
             "titleColor": "#ffcf68",
@@ -78,7 +78,9 @@
           },
           "FarmDay": {
             "well": "well",
-            "stall": "stall"
+            "stall": "stall",
+            "home": "home",
+            "pie": "pie"
           },
           "UiScreen": {
             "file": "ui/hud.ui.json",
@@ -116,6 +118,22 @@
             "dodge": false,
             "prompts": false
           }
+        }
+      }
+    },
+    {
+      "id": "pie",
+      "name": "Pumpkin pie",
+      "parent": "player",
+      "enabled": false,
+      "transform": {
+        "position": [0, 2.3, 0]
+      },
+      "components": {
+        "sprite": {
+          "image": "assets/pie.sprite.json",
+          "lit": false,
+          "order": 10
         }
       }
     },
@@ -437,37 +455,15 @@
     },
     {
       "id": "fence-13",
-      "name": "Fence",
+      "name": "Open wheat gate",
       "transform": {
-        "position": [-2.5, -3.5, 0]
+        "position": [-2, -3.5, 0],
+        "scale": [2, 1, 1]
       },
       "components": {
         "sprite": {
-          "image": "builtin:kit/rich/top/fence",
+          "image": "builtin:kit/rich/top/fence-gate-open",
           "lit": false
-        },
-        "collider": {
-          "shape": "box",
-          "size": [1, 0.12, 1],
-          "offset": [0.02, 0.53, 0]
-        }
-      }
-    },
-    {
-      "id": "fence-14",
-      "name": "Fence",
-      "transform": {
-        "position": [-1.5, -3.5, 0]
-      },
-      "components": {
-        "sprite": {
-          "image": "builtin:kit/rich/top/fence",
-          "lit": false
-        },
-        "collider": {
-          "shape": "box",
-          "size": [1, 0.12, 1],
-          "offset": [0.02, 0.53, 0]
         }
       }
     },
@@ -517,7 +513,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -530,7 +527,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -543,7 +541,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -556,7 +555,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -569,7 +569,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -582,7 +583,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -595,7 +597,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -608,7 +611,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -621,7 +625,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -634,7 +639,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -647,7 +653,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {
@@ -660,7 +667,8 @@
         "sprite": {
           "image": "builtin:kit/rich/top/crop-wheat",
           "lit": false
-        }
+        },
+        "tags": ["wheat"]
       }
     },
     {

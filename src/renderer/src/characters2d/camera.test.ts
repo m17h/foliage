@@ -35,6 +35,15 @@ describe('the 2D camera starts at the player', () => {
     expect(cam.transform.position[2]).toBe(fresh().entities.find((e) => e.components.camera)!.transform.position[2])
   })
 
+  it('frames the farmyard on a fresh camera and keeps a custom zoom', () => {
+    const farm: TilemapDoc = { ...map(112, 80, [27, 39]), view: 'top', start: 'farm 112x80 seed 7' }
+    const scene = fresh()
+    const camera = () => cameraOf(fitSceneToMap(scene, farm, [-56, 40, 0])).components.camera!
+    expect(camera().orthoSize).toBe(6.5)
+    cameraOf(scene).components.camera!.orthoSize = 3.25
+    expect(camera().orthoSize).toBe(3.25)
+  })
+
   it('a camera that starts following a player is moved to it; one already following and in view stays', () => {
     const made = addPlayableCharacter2D(fresh(), { at: [20, 4] })
     const r = cameraOnPlayer(made.doc, made.player, made.camera, true)

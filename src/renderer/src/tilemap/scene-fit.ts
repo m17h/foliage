@@ -19,6 +19,9 @@ import { tilePixels, type TilemapDoc } from '@shared/tilemap/format'
  */
 export function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [number, number, number], moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }): SceneDoc {
   const [sx, sy] = startPoint(doc, position)
+  // The farmhouse is over six tiles tall. Give its yard the same room as
+  // Honeybell Farm so the first frame includes the well and the gate.
+  const openingSize = doc.view === 'side' ? 6 : doc.start?.startsWith('farm ') ? 6.5 : 4.5
   const gravity: [number, number, number] = doc.view === 'top' ? [0, 0, 0] : Math.abs(d.gravity[1]) > 0.01 ? d.gravity : [0, -9.81, 0]
   const bounds = { useBounds: true, minX: position[0], maxX: position[0] + doc.size[0], minY: position[1] - doc.size[1], maxY: position[1] }
   const sceneCamera = sceneCameraOf(d.entities)?.id
@@ -46,8 +49,8 @@ export function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [
       const b = e.components.behaviors as Record<string, Record<string, unknown>> | undefined
       // A pixel-perfect camera draws the map's tiles at their own pixel size (rich: 32 pixels per meter).
       const cam = e.components.camera
-      // ...and frames about 9 m (top-down) or 12 m (side view) of the world vertically, unless set by hand.
-      if (cam?.projection === 'orthographic' && cam.pixelPerfect && (cam.pixelsPerUnit !== tilePixels(doc.look) || isTemplateFraming(cam.orthoSize))) e = { ...e, components: { ...e.components, camera: { ...cam, pixelsPerUnit: tilePixels(doc.look), orthoSize: isTemplateFraming(cam.orthoSize) ? (doc.view === 'top' ? 4.5 : 6) : cam.orthoSize } } }
+      // Keep a framing chosen by hand.
+      if (cam?.projection === 'orthographic' && cam.pixelPerfect && (cam.pixelsPerUnit !== tilePixels(doc.look) || isTemplateFraming(cam.orthoSize))) e = { ...e, components: { ...e.components, camera: { ...cam, pixelsPerUnit: tilePixels(doc.look), orthoSize: isTemplateFraming(cam.orthoSize) ? openingSize : cam.orthoSize } } }
       if (b?.PlatformerCharacter || b?.TopDownCharacter) {
         moved.player.push(e.name)
         return { ...e, transform: { ...e.transform, position: [sx, sy, e.transform.position[2]] } }

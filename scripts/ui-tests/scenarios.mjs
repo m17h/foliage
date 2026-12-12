@@ -3077,7 +3077,8 @@ scenarios.push({
 })
 
 scenarios.push({
-  name: 'Village plots get homes through Populate, with one undo for the group',
+  name: 'Village plots get homes through Populate, with one undo for the group, and a farm opens by the door with imported tiles',
+  timeoutMs: 150_000,
   async run(t) {
     const { app } = t
     await newProject(t, '2d')
@@ -3098,6 +3099,8 @@ scenarios.push({
     await app.waitFor(entityCount + ' === ' + before, 'one undo to remove the homes and their props')
     await app.key('y', ['control'])
     await app.waitFor(entityCount + ' === ' + (before + names.length), 'redo to restore the group')
+    const { checkGeneratedFarm } = await import('./generated-farm.mjs')
+    await checkGeneratedFarm(t)
   },
 })
 

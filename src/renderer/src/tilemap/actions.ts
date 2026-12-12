@@ -140,10 +140,10 @@ export async function createTilemap(options: CreateTilemapOptions): Promise<{ id
     useEditorStore.getState().setViewMode('2d')
     tileTools.getState().setTool(placed.id, 'paint')
     toast(`${name} is ready`, { description: `${doc.size[0]} x ${doc.size[1]} tiles${dress?.placed.length ? `, ${dress.placed.length} things placed` : ''}. Paint with the brushes at the top left; press Play to walk it.${moved.removed?.length ? ` The starter ground strip was replaced by the map.` : ''}`, duration: 8000 })
-    const start = doc.places.find((p) => p.kind === 'player-start')
-    const cx = position[0] + (start ? start.x + 0.5 : doc.size[0] / 2)
-    const cy = position[1] - (start ? start.y + 0.5 : doc.size[1] / 2)
-    getViewportHandle()?.frameAround([cx, cy, 0], 24)
+    const [x, y] = startPoint(doc, position)
+    // In the flat editor, frame the opening area at paintable scale. Leave
+    // room above the player's feet for roofs and trees.
+    getViewportHandle()?.viewFrom?.([x, y + 1, 0], undefined, 9)
   }
   return { id: placed.id, file, doc, placed: count, dress, start: startPoint(doc, position), moved, settled, rules }
 }

@@ -743,19 +743,45 @@ function farm(g: Gen): void {
   const { W, H } = g
   grassBase(g)
   const road = g.band('ground', 'path', [[-2, Math.round(H * 0.5)], [Math.round(W * 0.5), Math.round(H * 0.52)], [W + 2, Math.round(H * 0.45)]], 3, 0.3)
-  plot(g, Math.round(W * 0.2), Math.round(H * 0.18), 9, 7, ['house'])
-  g.band('ground', 'path', [[Math.round(W * 0.2) + 4, Math.round(H * 0.18) + 8], [Math.round(W * 0.2) + 5, Math.round(H * 0.5)]], 2, 0.6)
-  plot(g, Math.round(W * 0.38), Math.round(H * 0.16), 11, 8, ['barn'])
-  g.blob('ground', 'dirt-light', Math.round(W * 0.38), Math.round(H * 0.16) + 8, 11, Math.round(H * 0.5) - Math.round(H * 0.16) - 8, 0.2, 3)
-  g.place('yard', Math.round(W * 0.38), Math.round(H * 0.16) + 9, { w: 11, h: 5 })
+  // Put the first view at the working end of the farm. A short walk connects
+  // the front step, the east-west road and the two open tiles of the first gate.
+  const door = Math.round(W * 0.2) + 4
+  const street = Math.round(H * 0.51)
+  const step = Math.max(7, street - 4)
+  const gate = Math.max(step + 5, street + 1)
+  plot(g, door - 4, step - 7, 9, 7, ['farmhouse'])
+  const barn = Math.max(door + 9, Math.round(W * 0.38))
+  if (barn + 11 < W && street >= 15) {
+    plot(g, barn, street - 15, 11, 8, ['barn'])
+    g.blob('ground', 'dirt-light', barn, street - 7, 11, 7, 0.2, 3)
+    g.place('yard', barn, street - 6, { w: 11, h: 5 })
+    g.place('prop', barn + 12, street - 4, { tags: ['cart'] })
+  }
+  g.place('prop', door + 4, step + 1, { tags: ['well'] })
+  g.place('tree', door - 4, step + 1, { tags: ['apple-tree'] })
+  g.place('prop', door - 3, step + 2, { tags: ['hay-bale'] })
+  g.place('prop', door - 2, step + 1, { tags: ['flowers-red'] })
+  g.place('prop', door + 2, step + 1, { tags: ['flowers-yellow'] })
+  g.place('tree', door - 6, step - 2, { tags: ['pine'] })
+  g.place('tree', door + 5, step - 2, { tags: ['apple-tree'] })
+  if (door + 8 < W) {
+    g.rect('ground', 'farmland', door + 5, step, 4, 3)
+    for (const [i, crop] of ['pumpkin-vine', 'pumpkin-flower', 'pumpkin-vine'].entries()) {
+      g.place('prop', door + 6 + i, step + 1, { tags: [crop] })
+    }
+  }
   // Fenced fields south of the road.
-  const fields: [number, number, number, number][] = [
-    [Math.round(W * 0.08), Math.round(H * 0.62), 18, 12],
-    [Math.round(W * 0.32), Math.round(H * 0.62), 20, 12],
-    [Math.round(W * 0.58), Math.round(H * 0.6), 16, 14],
-  ]
-  fields.forEach(([x, y, w, h], i) => {
-    if (y + h >= H - 1) return
+  const width = Math.min(18, Math.max(6, Math.floor(W * 0.18)))
+  const left = door - (width >> 1)
+  const middle = Math.max(left + width + 2, Math.round(W * 0.32))
+  const right = Math.round(W * 0.58)
+  const fields = [
+    [left, width], [middle, Math.min(20, right - middle - 2)], [right, Math.min(16, Math.floor(W * 0.88) - right - 8)],
+  ] as const
+  fields.forEach(([x, w], i) => {
+    const y = gate + (i === 1 ? 1 : 0)
+    const h = Math.min(i === 2 ? 14 : 12, H - y - 1)
+    if (w < 6 || h < 5) return
     for (let k = 0; k < w; k++) {
       g.set('walls', x + k, y, k === (w >> 1) || k === (w >> 1) + 1 ? null : 'fence')
       g.set('walls', x + k, y + h - 1, 'fence')
@@ -765,18 +791,30 @@ function farm(g: Gen): void {
       g.set('walls', x + w - 1, y + k, 'fence')
     }
     g.rect('ground', 'farmland', x + 1, y + 1, w - 2, h - 2)
-    if (i !== 2) g.fill('details', 'crops', (_, yy) => (yy - y) % 3 !== 0, x + 2, y + 2, x + w - 2, y + h - 2)
-    g.place('field', x + 1, y + 1, { w: w - 2, h: h - 2 })
+    // Keep the first rows individually editable. The rest are tiles, with
+    // walking aisles. Do not dress a tile of crops with another plant on top.
+    g.place('field', x + 1, y + 1, { w: w - 2, h: 2 })
+    g.fill('details', 'crops', (_, yy) => (yy - y) % 3 !== 0, x + 1, y + 4, x + w - 1, y + h - 1)
   })
   // An orchard north-east.
   for (let y = 6; y < Math.round(H * 0.38); y += 4) for (let x = Math.round(W * 0.66); x < W - 4; x += 4) if (g.free(x, y, ['grass', 'tall-grass', 'dirt'], 1)) g.set('walls', x, y, 'oak')
-  lake(g, W * 0.88, H * 0.8, 5, 4)
+  // A full-size pond on the smallest maps reaches the gate and the porch.
+  lake(g, W * 0.88, H * 0.8, Math.min(5, (W - 12) / 4), Math.min(4, H / 10))
   forest(g, (x, y) => (y < 4 || x < 3 ? 0.8 : 0))
   decorate(g, 0.04, 0.08)
-  g.place('player-start', 3, Math.round(H * 0.5))
-  g.place('prop', Math.round(W * 0.3), Math.round(H * 0.42), { tags: ['well'] })
-  g.place('prop', Math.round(W * 0.47), Math.round(H * 0.42), { tags: ['cart'] })
-  g.place('path', 0, Math.round(H * 0.5), { points: road.filter((_, i) => i % 10 === 0).map(([x, y]) => [Math.round(x), Math.round(y)] as [number, number]).slice(0, 40) })
+  g.rect('walls', null, door - 4, step - 3, 13, 6)
+  g.rect('walls', null, door, step, 2, gate - step + 1)
+  g.rect('details', null, door, step, 2, gate - step + 1)
+  g.rect('ground', 'path', door - 1, step, 3, 3)
+  g.rect('ground', 'path', door, step, 2, gate - step + 1)
+  g.place('player-start', door + 1, step + 2, { facing: 'down' })
+  // Two stretches of roadside dressing. Lamps and rocks along an unbroken
+  // path can block the driveway or even land on the player's start.
+  const verge = road.filter((_, i) => i % 10 === 0).map(([x, y]) => [Math.round(x), Math.round(y)] as [number, number])
+  for (const side of [verge.filter(([x]) => x < door - 5), verge.filter(([x]) => x > door + 8)]) {
+    const start = side[0]
+    if (start && side.length > 1) g.place('path', start[0], start[1], { points: side.slice(0, 40) })
+  }
 }
 
 function interior(g: Gen): void {

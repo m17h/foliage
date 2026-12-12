@@ -286,6 +286,38 @@ describe('starting maps', () => {
     expect(img.width).toBe(256)
   })
 
+  it.each([[112, 80, 7], [56, 40, 19], [80, 60, 31], [224, 160, 81]])(
+    'opens a farm by its well, on a clear walk from the farmhouse to the first field at %ix%i, seed %i',
+    (w, h, seed) => {
+      const { doc, data } = generateMap({ start: 'farm', size: [w, h], seed })
+      const start = doc.places.find(p => p.kind === 'player-start')!
+      const door = doc.places.find(p => p.kind === 'door' && p.tags?.includes('farmhouse'))!
+      const well = doc.places.find(p => p.kind === 'prop' && p.tags?.includes('well'))!
+      const fields = doc.places.filter(p => p.kind === 'field')
+      const walls = doc.layers.findIndex(l => l.id === 'walls')
+      const details = doc.layers.findIndex(l => l.id === 'details')
+      expect(Math.hypot(start.x - door.x, start.y - door.y)).toBeLessThan(3)
+      expect(Math.hypot(start.x - well.x, start.y - well.y)).toBeLessThan(4)
+      expect(data.get(walls, well.x, well.y)).toBe(0)
+      for (const verge of doc.places.filter(p => p.kind === 'path')) {
+        const xs = verge.points!.map(([x]) => x)
+        expect(Math.max(...xs) < door.x - 5 || Math.min(...xs) > door.x + 8).toBe(true)
+      }
+      const gate = fields[0]!.y - 1
+      for (const x of [door.x, door.x + 1]) for (let y = door.y; y <= gate; y++) {
+        expect(doc.terrains[data.get(0, x, y) - 1]?.id).toBe('path')
+        expect(data.get(walls, x, y)).toBe(0)
+      }
+      for (const x of [door.x - 1, door.x + 2]) expect(doc.terrains[data.get(walls, x, gate) - 1]?.id).toBe('fence')
+      // A generated crop should never have another crop painted under it.
+      for (const p of fields) for (let x = p.x; x < p.x + p.w!; x++) for (let y = p.y; y < p.y + p.h!; y++) {
+        expect(doc.terrains[data.get(0, x, y) - 1]?.id).toBe('farmland')
+        expect(data.get(details, x, y)).toBe(0)
+        expect(data.get(walls, x, y)).toBe(0)
+      }
+    },
+  )
+
   it.each([
     [80, 60, 7], // Populate's brick house at (23, 41), across the street from the first lot.
     [150, 150, 7], // Plots on both sides of the north-south road.

@@ -52,6 +52,7 @@ describe('generated entry', () => {
       mainScene: 'scenes/main.scene.json',
       behaviorFiles: ['behaviors/A.ts', 'behaviors/sub/B.ts'],
       entryFile: 'game.ts',
+      editHost: true,
     })
     expect(source).toContain(`require(${JSON.stringify(RUNTIME_BOOT_SPECIFIER)})`)
     expect(source).toContain(`require("./behaviors/A.ts")`)
@@ -63,7 +64,7 @@ describe('generated entry', () => {
   })
 
   it('runs: a module that throws is reported and skipped, the others still reach boot', () => {
-    const source = generateEntrySource({ projectName: 'P', mainScene: 'm.scene.json', behaviorFiles: ['behaviors/Ok.ts', 'behaviors/Bad.ts'], entryFile: null })
+    const source = generateEntrySource({ projectName: 'P', mainScene: 'm.scene.json', behaviorFiles: ['behaviors/Ok.ts', 'behaviors/Bad.ts'], entryFile: null, editHost: true })
     const posted: unknown[] = []
     let booted: unknown = null
     const modules: Record<string, () => unknown> = {
@@ -73,7 +74,7 @@ describe('generated entry', () => {
     }
     const window = { parent: { postMessage: (message: unknown) => posted.push(message) } }
     new Function('require', 'window', source)((id: string) => modules[id]!(), window)
-    expect(booted).toEqual({ projectName: 'P', mainScene: 'm.scene.json', modules: [{ path: 'behaviors/Ok.ts', exports: { default: 'ok' } }], entry: null, objectFiles: [] })
+    expect(booted).toEqual({ projectName: 'P', mainScene: 'm.scene.json', modules: [{ path: 'behaviors/Ok.ts', exports: { default: 'ok' } }], entry: null, objectFiles: [], loadEditHost: expect.any(Function) })
     expect(posted).toHaveLength(1)
     expect(posted[0]).toMatchObject({ channel: 'age-game', message: { type: 'error', message: 'behaviors/Bad.ts failed to load: top-level failure', fatal: false } })
   })
@@ -93,8 +94,22 @@ describe('generated entry', () => {
     expect(order).toEqual(['foliage:entry', RUNTIME_BOOT_SPECIFIER, 'foliage:engine'])
   })
 
-  it('reports a runtime that fails to load, or a boot that rejects, as fatal', async () => {
+  it('shows an export startup failure locally without sending details to the embedding site', () => {
     const source = generateEntrySource({ projectName: 'P', mainScene: 'm', behaviorFiles: [], entryFile: null })
+    const loading = { textContent: 'Loading' }
+    const errors: string[] = []
+    new Function('require', 'document', 'console', source)(
+      () => { throw new Error('missing runtime') },
+      { getElementById: () => loading },
+      { error: (message: string) => errors.push(message) },
+    )
+    expect(source).not.toContain('postMessage')
+    expect(errors).toEqual(['The engine runtime failed to load: missing runtime'])
+    expect(loading.textContent).toContain('could not start')
+  })
+
+  it('reports a runtime that fails to load, or a boot that rejects, as fatal', async () => {
+    const source = generateEntrySource({ projectName: 'P', mainScene: 'm', behaviorFiles: [], entryFile: null, editHost: true })
     const run = (runtime: () => unknown) => {
       const posted: Array<{ message: { type: string; fatal?: boolean; message: string } }> = []
       const window = { parent: { postMessage: (m: never) => posted.push(m) } }

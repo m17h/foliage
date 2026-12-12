@@ -1,6 +1,6 @@
 /**
  * Messaging with the editor that hosts the game page (`window.parent`).
- * Without a parent (a game opened on its own) messages are simply not sent.
+ * Exports have no editor connection, even inside a site's iframe.
  */
 import {
   GAME_CHANNEL,
@@ -21,8 +21,8 @@ export class Host {
   private windowStart = 0
   private sentInWindow = 0
 
-  constructor(private readonly win: Window = window) {
-    this.parent = win.parent && win.parent !== win ? win.parent : null
+  constructor(private readonly win: Window | null) {
+    this.parent = win && win.parent !== win ? win.parent : null
   }
 
   /** True when an editor hosts this page. */
@@ -77,6 +77,8 @@ export class Host {
 
   /** Calls `handler` for each valid message from the hosting editor. */
   listen(handler: (message: HostMessage) => void): () => void {
+    const win = this.win
+    if (!win || !this.parent) return () => {}
     const onMessage = (event: MessageEvent) => {
       if (!this.parent || event.source !== this.parent) return
       const data = event.data as GameEnvelope<HostMessage> | null
@@ -85,8 +87,8 @@ export class Host {
       if (!message || typeof message !== 'object' || typeof (message as { type?: unknown }).type !== 'string') return
       handler(message)
     }
-    this.win.addEventListener('message', onMessage)
-    return () => this.win.removeEventListener('message', onMessage)
+    win.addEventListener('message', onMessage)
+    return () => win.removeEventListener('message', onMessage)
   }
 }
 

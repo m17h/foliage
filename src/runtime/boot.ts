@@ -30,10 +30,12 @@ declare global {
 }
 
 export async function boot(options: GameBootOptions): Promise<void> {
-  const host = new Host(window)
+  // Only the editor's generated entry has loadEditHost. An embedded export
+  // must never treat the surrounding site as the editor, even with ?editor=1.
+  const host = new Host(options.loadEditHost ? window : null)
   const printError = console.error.bind(console)
   const query = new URLSearchParams(location.search)
-  const mode: GameMode = query.get('mode') === 'inspect' ? 'inspect' : 'play'
+  const mode: GameMode = options.loadEditHost && query.get('mode') === 'inspect' ? 'inspect' : 'play'
   // Play in the editor (the editor sets it on the page URL; a web export inside an itch.io frame has none).
   const editor = query.get('editor') === '1' && host.connected
   // The editor benchmark reads these from the new game frame's own timeline.
@@ -82,7 +84,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     return response.ok ? response.text() : null
   })
 
-  forwardConsole(host)
+  if (host.connected) forwardConsole(host)
   const loading = document.getElementById('foliage-loading')
   let fatalReported = false
   const fatal = (error: unknown) => {

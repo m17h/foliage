@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Box, ChevronRight, Code2, FlaskConical, GitMerge, Image as ImageIcon, TriangleAlert, Undo2 } from 'lucide-react'
 import type { MergePart, PartChoice, PartGroup } from '@shared/experiments/merge'
-import { GROUPS, isImage } from '@shared/experiments/merge'
+import { GROUPS, isImage, relatedChoices } from '@shared/experiments/merge'
 import type { ExperimentInfo } from '@shared/experiments/types'
 import { Badge, Button, Checkbox, Collapse, EmptyState, ICON_STROKE, Icon, SegmentedControl, Spinner, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
@@ -44,7 +44,7 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
   const [parts, setParts] = useState<MergePart[]>([])
   const [choices, setChoices] = useState<Record<string, Choice>>({})
   const [phase, setPhase] = useState<Phase>({ step: 'loading' })
-  const [finish, setFinish] = useState<boolean | null>(experiment.fromHistory ? false : null)
+  const [finish, setFinish] = useState<boolean | null>(experiment.fromHistory || experiment.reversedReply ? false : null)
   const [skipped, setSkipped] = useState<string[]>([])
   const [revision, setRevision] = useState('')
   const provider = useAgentStore(s => s.defaultProvider === 'codex' ? 'Codex' : 'Claude')
@@ -62,16 +62,17 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
       setParts(result.value.parts)
       setRevision(result.value.revision)
       setSkipped(result.value.skipped)
-      // Everything is checked; what the user changed too keeps theirs until they pick the experiment's.
-      setChoices(Object.fromEntries(result.value.parts.map((p) => [p.id, p.both ? 'mine' : 'experiment'])))
+      // Undoing individual parts of a reply is opt-in. Keep concurrent edits by default.
+      setChoices(Object.fromEntries(result.value.parts.map((p) => [p.id, p.both ? 'mine' : experiment.reversedReply ? 'out' : 'experiment'])))
       setPhase({ step: 'choose' })
     })()
     return () => { live = false }
-  }, [experiment.id])
+  }, [experiment.id, experiment.reversedReply])
 
   const brought = parts.filter((p) => choices[p.id] === 'experiment').length
   const both = parts.filter((p) => p.both).length
   const finishing = finish ?? needsFinishing(parts, choices)
+  const { include, conflicts } = useMemo(() => relatedChoices(parts, choices), [parts, choices])
   const set = (ids: string[], choice: Choice) => setChoices((c) => ({ ...c, ...Object.fromEntries(ids.map((id) => [id, choice])) }))
 
   const bring = async () => {
@@ -110,9 +111,25 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
           )}
           {experiment.fromHistory && <p className="text-sm text-fg-muted">You’re restoring a saved version. Review removals and include any assets and scripts the restored objects need.</p>}
           <p className="text-sm text-fg-muted">
-            Everything “{experiment.name}” changed is checked. Uncheck what you don’t want.
+            {experiment.reversedReply
+              ? 'Select changes to bring back from the copy made without this reply. A removal deletes the item from your game. Check its uses in code and other objects before continuing.'
+              : <>Everything “{experiment.name}” changed is checked. Uncheck what you don’t want.</>}
             {both ? <> <span className="font-medium text-warning">{both} thing{both === 1 ? '' : 's'} you also changed in your game</span> {both === 1 ? 'is' : 'are'} marked: choose which to keep.</> : null}
           </p>
+          {include.length + conflicts.length > 0 && (
+            <section className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+              <h3 className="font-medium">Related changes left out</h3>
+              <p className="text-fg-muted">Your selection refers to these items. Check that your game has the versions it needs.</p>
+              <ul className="max-h-28 overflow-y-auto">
+                {[...include, ...conflicts].map(p => <li key={p.id} className="break-all">
+                  {p.kind === 'object' ? p.title + ' in ' : ''}{p.file}{p.both && <span className="text-warning"> · Choose a version below</span>}
+                </li>)}
+              </ul>
+              {include.length > 0 && <div><Button size="sm" data-testid="include-related" onClick={() => set(include.map(p => p.id), 'experiment')}>
+                Include {include.length} related {include.length === 1 ? 'change' : 'changes'}
+              </Button></div>}
+            </section>
+          )}
           {GROUPS.map((group) => {
             const shown = parts.filter((p) => p.group === group.id)
             return shown.length ? <Group key={group.id} id={group.id} title={group.title} parts={shown} choices={choices} set={set} experiment={experiment} /> : null

@@ -3,6 +3,7 @@
  * game kept out of sight (docs/design/2026-12-10-experiments.md). Contracts
  * between main (src/main/experiments) and the panel (store/experiments.ts).
  */
+import type { AgentRestoreRequest } from '../agent'
 import type { Result } from '../project'
 import type { MergePart, PartChoice } from './merge'
 
@@ -17,6 +18,8 @@ export interface ExperimentInfo {
   createdAt: number
   /** Created from project history. Restoring files is a local action by default. */
   fromHistory?: boolean
+  /** This copy backs out one reply. Choose the changes to undo explicitly. */
+  reversedReply?: boolean
   /** Its conversations (the first one started it). */
   threads: string[]
   /** The last time parts of it were brought into the game, and how many. */
@@ -43,7 +46,7 @@ export type ExperimentSide = 'base' | 'experiment' | 'mine'
 export interface ExperimentInvokeMap {
   'experiments:list': { args: [home: string]; result: ExperimentInfo[] }
   /** Makes the copy (the editor saved first). */
-  'experiments:create': { args: [request: { home: string; name: string; threads: string[]; fromVersion?: string }]; result: Result<ExperimentInfo> }
+  'experiments:create': { args: [request: { home: string; name: string; threads: string[]; fromVersion?: string; fromReply?: AgentRestoreRequest }]; result: Result<ExperimentInfo> }
   'experiments:update': { args: [id: string, patch: { name?: string; threads?: string[] }]; result: Result<ExperimentInfo> }
   /** Throws it away: the copy goes to the system trash. */
   'experiments:discard': { args: [id: string]; result: Result<null> }

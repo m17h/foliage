@@ -8,6 +8,7 @@
  * starts for it). This store says where each conversation works (`dirOfThread`).
  */
 import { create } from 'zustand'
+import type { AgentRestoreRequest } from '@shared/agent'
 import type { ExperimentInfo } from '@shared/experiments/types'
 import { experimentName } from '@shared/experiments/merge'
 
@@ -102,7 +103,7 @@ export async function refreshExperiments(): Promise<void> {
 }
 
 /** Makes an experiment of the game for these conversations (the editor saves first). */
-export async function makeExperiment(name: string, threads: string[], fromVersion?: string): Promise<ExperimentInfo | null> {
+export async function makeExperiment(name: string, threads: string[], source?: string | AgentRestoreRequest): Promise<ExperimentInfo | null> {
   const home = useExperiments.getState().home
   if (!home) return null
   if (!samePath(shownDir(), home)) {
@@ -116,7 +117,8 @@ export async function makeExperiment(name: string, threads: string[], fromVersio
   }
   useExperiments.setState({ making: name })
   try {
-    const made = await bridge.invoke('experiments:create', { home, name, threads, ...(fromVersion && { fromVersion }) })
+    const origin = typeof source === 'string' ? { fromVersion: source } : source ? { fromReply: source } : {}
+    const made = await bridge.invoke('experiments:create', { home, name, threads, ...origin })
     if (!made.ok) {
       toast.error('Could not make a copy of your game', { description: made.error })
       return null

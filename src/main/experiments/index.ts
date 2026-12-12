@@ -11,13 +11,14 @@ import { emit, handle } from '../context'
 import { setEngineRouter } from '../engine-rpc'
 import { editorWritesSince } from '../project/editor-writes'
 import { getCurrentProject } from '../project/state'
-import type { CheckpointStore } from '../agent/checkpoints'
+import type { CheckpointStore, ReplyCopy } from '../agent/checkpoints'
 import { EditorHosts, hostEngineMessage } from './hosts'
 import { bringIn, experimentChanges, reader } from './merge-files'
 import { ExperimentRegistry, samePath, type StoredExperiment } from './registry'
 
 export interface ExperimentDeps {
   checkpoints(projectDir: string): CheckpointStore
+  replyCopy(home: string, request: unknown): Promise<ReplyCopy>
   /** A reply works in this folder. */
   working(dir: string): boolean
   /** Any reply works or finishes in this folder (bringing in waits then). */
@@ -117,7 +118,12 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
       if (from !== undefined && (typeof from !== 'string' || !from || from.length > 100 || deps!.busy(home))) {
         return { ok: false, error: 'Wait for any replies to finish and choose a saved version again.' }
       }
-      const made = await experiments().create(home, typeof request.name === 'string' ? request.name : 'Experiment', threads, from)
+      let reply: ReplyCopy | undefined
+      if (request.fromReply !== undefined) {
+        if (from || threads.length || deps!.busy(home)) return { ok: false, error: 'Wait for the active replies to finish before comparing changes.' }
+        reply = await deps!.replyCopy(home, request.fromReply)
+      }
+      const made = await experiments().create(home, typeof request.name === 'string' ? request.name : 'Experiment', threads, from, reply)
       emit('experiments:changed', { home })
       return { ok: true, value: info(made) }
     } catch (error) { return failure(error) }

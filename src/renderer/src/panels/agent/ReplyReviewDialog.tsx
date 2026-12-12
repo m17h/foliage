@@ -4,8 +4,9 @@ import { Box, Code2, FileDiff, Image as ImageIcon, LocateFixed, RefreshCw, Trian
 import type { ReplyField, ReplyFile, ReplyPart, ReplyReview } from '@shared/reply-review'
 import { Badge, Button, Checkbox, Dialog, DialogContent, EmptyState, Icon, SearchInput, Section, Spinner } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { useAgentStore } from '@/store/agent'
-import { experimentOfThread, threadInView, useExperiments } from '@/store/experiments'
+import { replyRestoreRequest, useAgentStore } from '@/store/agent'
+import { experimentOfThread, makeExperiment, threadInView, useExperiments } from '@/store/experiments'
+import { openBringIn } from '@/experiments/actions'
 import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { previewChoices } from '@shared/reply-choices'
@@ -264,6 +265,20 @@ export default function ReplyReviewDialog({ threadId, itemId, author, busy, clos
     } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
     finally { setWorking(false) }
   }
+  const canCompare = canLocate && review && !review.omitted && !error && !chosen.size &&
+    review.files.length > 0 && review.files.every(f => !f.conflict && f.later === false)
+  const compareObjects = async () => {
+    const item = useAgentStore.getState().threads.find(t => t.id === threadId)?.items.find(i => i.id === itemId)
+    if (!canCompare || item?.kind !== 'reply-end' || item.redo || !item.after) return
+    setWorking(true)
+    try {
+      const copy = await makeExperiment('Before ' + author + ' reply', [], replyRestoreRequest(item))
+      if (!copy || !live.current) return
+      close()
+      await openBringIn(copy.id)
+    } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
+    finally { setWorking(false) }
+  }
   const locate: ReviewProps['locate'] = (path, id, former) => {
     close()
     requestAnimationFrame(() => {
@@ -281,10 +296,12 @@ export default function ReplyReviewDialog({ threadId, itemId, author, busy, clos
         </> : <>
           <span className="mr-auto text-xs text-fg-muted">{busy ? 'Wait for active replies to finish before refreshing.'
             : chosen.size ? chosen.size + ' selected · Refresh clears your choices.' : 'Refresh to check for newer edits.'}</span>
-          <Button icon={RefreshCw} data-testid="reply-review-refresh" disabled={busy || loading} loading={loading}
+          {canCompare && <Button data-testid="review-in-copy" disabled={busy || loading || working} loading={working}
+            onClick={() => void compareObjects()}>Choose objects and files in a copy</Button>}
+          <Button icon={RefreshCw} data-testid="reply-review-refresh" disabled={busy || loading || working} loading={loading}
             onClick={() => { setChosen(new Set()); setError(''); setLoading(true); setRefresh((n) => n + 1) }}>Refresh</Button>
           {chosen.size > 0 ? <Button variant="primary" data-testid="review-preview" disabled={!enabled} onClick={preview}>Preview changes</Button>
-            : <Button variant="primary" onClick={close}>Done</Button>}
+            : <Button variant="primary" disabled={working} onClick={close}>Done</Button>}
         </>}>
         {error ? <EmptyState icon={TriangleAlert} title="Could not compare this reply" description={error} />
           : confirm ? <div className="max-h-80 overflow-y-auto">

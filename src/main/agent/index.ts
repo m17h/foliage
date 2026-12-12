@@ -105,7 +105,16 @@ export function registerAgentIpc(): void {
   registered = true
   // Each reply's actions are kept next to the project's restore points (they outlive a restart).
   replyLedger.configure((projectDir) => join(checkpoints().for(projectDir).dir, 'replies'))
-  registerExperimentsIpc({ checkpoints: checkpointStore, working: (dir) => agents.working(dir), busy: (dir) => agents.busy(dir) })
+  registerExperimentsIpc({
+    checkpoints: checkpointStore, working: (dir) => agents.working(dir), busy: (dir) => agents.busy(dir),
+    async replyCopy(home, request) {
+      if (!isRestoreRequest(request) || !request.reply || !request.to || request.redo || request.experiment) {
+        throw new Error('Choose a completed reply in your main game.')
+      }
+      await replyLedger.load(home, request.reply)
+      return { from: request.from, to: request.to, scope: scopeOf(request)! }
+    },
+  })
   let home = currentHome()
   onCurrentProjectChanged(() => {
     // Going between the game and its experiments keeps every conversation; another game stops them.

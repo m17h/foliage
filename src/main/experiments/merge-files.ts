@@ -9,6 +9,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { applyEntries, applyScene, filePart, isEntryDoc, isScene, partFileOf, partsOfFile, type MergePart, type PartChoice } from '../../shared/experiments/merge'
 import type { BringInResult, ExperimentChanges } from '../../shared/experiments/types'
 import { scanProject, type CheckpointStore, type FileEntry } from '../agent/checkpoints'
+import { references, referencedPaths } from '../project/references'
 import type { StoredExperiment } from './registry'
 
 /** Larger files are listed as skipped and stay in place. */
@@ -41,7 +42,7 @@ interface Sides {
 }
 
 async function sides(experiment: StoredExperiment, store: CheckpointStore): Promise<Sides> {
-  const [base, exp, mine] = await Promise.all([store.files(experiment.base, true), scan(experiment.dir), scan(experiment.home)])
+  const [base, exp, mine] = await Promise.all([store.files(experiment.base), scan(experiment.dir), scan(experiment.home)])
   return { base, exp, mine }
 }
 
@@ -76,6 +77,44 @@ export function reader(experiment: StoredExperiment, store: CheckpointStore): Re
     return readFile(abs(root, path)).catch(() => null)
   }
   return { base: (path) => store.read(experiment.base, path).catch(() => null), exp: read(experiment.dir), mine: read(experiment.home) }
+}
+
+/** Find direct links in bounded JSON documents. Only group existing choices.
+ * A reference can be optional. Never make an automatic merge decision. */
+async function linkParts(parts: MergePart[], files: Sides['exp'], read: Reader) {
+  const candidates = new Map<string, MergePart>()
+  const groups = new Map<string, MergePart[]>()
+  for (const part of parts) {
+    if (part.change === 'removed') continue
+    if (part.kind === 'file') candidates.set(part.file, part)
+    if (!part.file.endsWith('.json') || (part.kind !== 'object' && part.kind !== 'file')) continue
+    let group = groups.get(part.file)
+    if (!group) groups.set(part.file, group = [])
+    group.push(part)
+  }
+  const paths = new Set(candidates.keys())
+  let budget = 16 * 1024 * 1024
+  for (const [file, group] of groups) {
+    const size = files.get(file)?.size
+    if (!size || size > 2 * 1024 * 1024 || size > budget) continue
+    budget -= size
+    const bytes = await read.exp(file)
+    if (!bytes || sha(bytes) !== files.get(file)?.hash) continue
+    let root
+    try { root = JSON.parse(bytes.toString('utf8')) } catch { continue }
+    const objects = new Map<string, { id: string; parent?: string }>()
+    if (Array.isArray(root?.entities)) {
+      for (const object of root.entities) if (typeof object?.id === 'string') objects.set(object.id, object)
+    }
+    const objectParts = new Map(group.filter(p => p.kind === 'object').map(p => [p.key, p.id]))
+    for (const part of group) {
+      const data = part.kind === 'object' ? objects.get(part.key!) : root
+      const links = [...referencedPaths(file, data, paths)].map(p => candidates.get(p)!.id).filter(id => id !== part.id)
+      const parent = part.kind === 'object' && data?.parent && objectParts.get(data.parent)
+      if (parent && parent !== part.id) links.push(parent)
+      if (links.length) part.related = links
+    }
+  }
 }
 
 /** Everything the experiment changed, as parts (parts of one file come together, in file order). */
@@ -122,6 +161,7 @@ export async function experimentChanges(experiment: StoredExperiment, store: Che
     const part = filePart(file, docBase === null && docExp !== null ? null : base, docExp === null && docBase !== null ? null : exp, mine, extra)
     parts.push(part)
   }
+  await linkParts(parts, s.exp, read)
   return { parts, skipped, sides: s, revision }
 }
 
@@ -143,7 +183,7 @@ async function writeAtomic(target: string, data: string | Uint8Array): Promise<v
  */
 export async function bringIn(experiment: StoredExperiment, store: CheckpointStore, choices: Record<string, PartChoice>, expected: string, checkpoint: () => Promise<string>): Promise<BringInResult & { parts: number }> {
   const before = await checkpoint()
-  const saved = await store.files(before, true)
+  const saved = await store.files(before)
   const { parts, sides: s, revision } = await experimentChanges(experiment, store)
   if (revision !== expected || Object.keys(saved).length !== s.mine.size ||
     [...s.mine].some(([path, entry]) => !Object.hasOwn(saved, path) || (entry.hash && saved[path]!.hash !== entry.hash))) {
@@ -176,18 +216,42 @@ export async function bringIn(experiment: StoredExperiment, store: CheckpointSto
     await apply(path, data, previous)
     written.set(path, next)
   }
+  async function mergedDocument(file: string, fileParts: MergePart[]) {
+    const [base, exp, mine] = await Promise.all([read.base(file), read.exp(file), read.mine(file)])
+    if (!exp || sha(exp) !== s.exp.get(file)?.hash || (mine ? sha(mine) : undefined) !== s.mine.get(file)?.hash ||
+        (base ? sha(base) : undefined) !== s.base[file]?.hash) throw new Error('The document changed during recovery: ' + file)
+    const text = !mine ? decode(exp) : isScene(file)
+      ? applyScene(decode(base) ?? '', decode(exp)!, decode(mine)!, chosen, fileParts)
+      : applyEntries(decode(exp)!, decode(mine)!, chosen, fileParts)
+    if (text === null) throw new Error('Could not merge the selected parts of ' + file)
+    return text
+  }
+
+  const selectedFiles = new Set(picked.map(p => p.file))
+  const removed = new Set(picked.filter(p => p.kind === 'file' && p.change === 'removed').map(p => p.file))
+  // Validate direct references in the resulting documents, not just the
+  // incoming files. A retained scene may use an image selected for removal.
+  // This bounded check cannot infer code-generated paths.
+  if (removed.size) {
+    let budget = 16 * 1024 * 1024
+    for (const file of new Set([...selectedFiles, ...s.mine.keys()])) {
+      if (!file.endsWith('.json') || removed.has(file)) continue
+      const size = Math.max(s.mine.get(file)?.size ?? 0, s.exp.get(file)?.size ?? 0)
+      if (size > 2 * 1024 * 1024 || size > budget) continue
+      budget -= size
+      const incoming = selectedFiles.has(file) && byFile.get(file)
+      const content = incoming && incoming[0]!.kind !== 'file' ? await mergedDocument(file, incoming)
+        : decode(await (incoming ? read.exp(file) : read.mine(file)))
+      for (const path of references(file, content, removed)) {
+        throw new Error(file + ' still refers to ' + path + '. Keep the file or change the reference first.')
+      }
+    }
+  }
   try {
     for (const [file, fileParts] of byFile) {
-      if (!fileParts.some(p => chosen.get(p.id) === 'experiment')) continue
+      if (!selectedFiles.has(file)) continue
       if (fileParts[0]!.kind !== 'file') {
-        const [base, exp, mine] = await Promise.all([read.base(file), read.exp(file), read.mine(file)])
-        if (!exp || sha(exp) !== s.exp.get(file)?.hash || (mine ? sha(mine) : undefined) !== s.mine.get(file)?.hash ||
-            (base ? sha(base) : undefined) !== s.base[file]?.hash) throw new Error('The document changed during recovery: ' + file)
-        const text = !mine ? decode(exp) : isScene(file)
-          ? applyScene(decode(base) ?? '', decode(exp)!, decode(mine)!, chosen, fileParts)
-          : applyEntries(decode(exp)!, decode(mine)!, chosen, fileParts)
-        if (text === null) throw new Error('Could not merge the selected parts of ' + file)
-        await change(file, Buffer.from(text))
+        await change(file, Buffer.from(await mergedDocument(file, fileParts)))
         continue
       }
       // Include only members of the reviewed group, including map chunks.

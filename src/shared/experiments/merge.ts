@@ -37,10 +37,35 @@ export interface MergePart {
   where: string
   /** Files of the part besides `file` (a tile map's data folder). */
   extra?: string[]
+  /** Other selectable parts linked directly from the experiment's JSON. */
+  related?: string[]
 }
 
 /** What the user chose for a part that is brought in: the experiment's version, or (for `both`) keeping theirs. */
 export type PartChoice = 'experiment' | 'mine'
+
+/** Follow selected objects into their related assets. Never preselect a
+ * conflicting change, or follow it into dependencies of the version left out. */
+export function relatedChoices(parts: readonly MergePart[], choices: Record<string, PartChoice | 'out'>) {
+  const byId = new Map(parts.map(p => [p.id, p]))
+  const stack = parts.filter(p => choices[p.id] === 'experiment')
+  const seen = new Set(stack.map(p => p.id))
+  const include: MergePart[] = []
+  const conflicts: MergePart[] = []
+  while (stack.length) {
+    for (const id of stack.pop()!.related ?? []) {
+      const part = byId.get(id)
+      if (!part || part.change === 'removed' || seen.has(id)) continue
+      seen.add(id)
+      if (part.both) conflicts.push(part)
+      else {
+        include.push(part)
+        stack.push(part)
+      }
+    }
+  }
+  return { include, conflicts }
+}
 
 // --- files ---------------------------------------------------------------------------------------
 

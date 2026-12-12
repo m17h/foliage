@@ -1,7 +1,7 @@
 /** Read only the files attributed to this reply, while its checkpoints are pinned
  * by the store queue. Missing content is different from a confirmed deletion. */
 import { createHash } from 'node:crypto'
-import { posix } from 'node:path'
+import { references } from '../project/references'
 import { lstat, open } from 'node:fs/promises'
 import { groupOf, isScene } from '../../shared/experiments/merge'
 import { replyParts } from '../../shared/reply-diff'
@@ -57,28 +57,6 @@ function markFormerLocations(text: string, parts: ReplyPart[]): void {
       item = entities.get(item.parent)
     }
   }
-}
-
-/** Link only exact file paths, never guess dependencies from a substring. */
-function references(source: string, text: string | null, candidates: Set<string>): Set<string> {
-  const result = new Set<string>()
-  if (!text) return result
-  let root: unknown
-  try { root = JSON.parse(text) } catch { return result }
-  // Sheet image and Pixel Studio export paths are local to the document.
-  const sibling = /\.(?:sprite|pixel)\.json$/i.test(source)
-  const stack = [root]
-  while (stack.length) {
-    const value = stack.pop()
-    if (typeof value === 'string') {
-      if (value.length > 2000 || !/\.[a-z0-9]{1,12}$/i.test(value)) continue
-      const path = sibling ? posix.join(posix.dirname(source), value) : value.replace(/^\.\//, '')
-      if (candidates.has(path)) result.add(path)
-    } else if (value && typeof value === 'object') {
-      for (const child of Object.values(value)) stack.push(child)
-    }
-  }
-  return result
 }
 
 export async function buildReplyReview(

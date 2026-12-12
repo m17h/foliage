@@ -119,6 +119,12 @@ export type RestoreResult =
       restored: string[]
     }
 
+export interface ReplyCopy {
+  from: string
+  to: string
+  scope: RestoreScope
+}
+
 /**
  * Which of the files that changed are restored (`claude`), offered to the
  * user (`conflicts`) or left alone and listed (`kept`). `existed`: the file
@@ -485,8 +491,8 @@ export class CheckpointStore {
   }
 
   /** Saves the project's files as they are now. */
-  create(reason: CheckpointReason, protect?: string): Promise<CheckpointInfo> {
-    return this.serial(() => this.createLocked(reason, protect ? new Set([protect]) : new Set()))
+  create(reason: CheckpointReason, protect?: string | string[]): Promise<CheckpointInfo> {
+    return this.serial(() => this.createLocked(reason, new Set(typeof protect === 'string' ? [protect] : protect)))
   }
 
   /** Attach only an editor view of the exact scene version in this checkpoint. */
@@ -526,10 +532,25 @@ export class CheckpointStore {
 
   /** Populate only a fresh experiment. Never silently substitute today's file
    * for a missing, oversized or damaged historical version. */
-  copyVersion(id: string, dir: string): Promise<void> {
+  copyVersion(id: string, dir: string, reply?: ReplyCopy): Promise<void> {
     return this.serial(async () => {
       await this.load()
-      const files = this.manifestOf(id).files
+      const files = { ...this.manifestOf(id).files }
+      if (reply) {
+        // Start with today's project. Revert only files the ledger attributes
+        // exclusively to this reply. Never copy a partially reversed reply.
+        const before = this.manifestOf(reply.from).files
+        const after = this.manifestOf(reply.to).files
+        const { claude: owned, conflicts } = reply.scope(changedPaths(before, after), p => Object.hasOwn(before, p))
+        if (!owned.length || conflicts.length) throw new CheckpointError('The reply shares edits or its ownership is uncertain. Use Project history to inspect an earlier version.')
+        for (const path of owned) {
+          if (!sameEntry(files[path], after[path]) || after[path]?.hash === null) {
+            throw new CheckpointError('A file changed again or is unavailable. Use Project history to compare it without losing work.')
+          }
+          if (before[path]) files[path] = before[path]
+          else delete files[path]
+        }
+      }
       for (const [path, entry] of Object.entries(files)) {
         const target = resolve(dir, path)
         if (!target.startsWith(resolve(dir) + sep) || path.includes('\\') || path.includes(':') ||
@@ -571,12 +592,10 @@ export class CheckpointStore {
   }
 
   /** The files a checkpoint lists (path -> size, time, hash). */
-  files(id: string, requireComplete = false): Promise<Record<string, FileEntry>> {
+  files(id: string): Promise<Record<string, FileEntry>> {
     return this.serial(async () => {
       await this.load()
-      const point = this.manifestOf(id)
-      if (requireComplete && !point.complete) throw new Error('This version is incomplete. Save a complete version before merging changes.')
-      return { ...point.files }
+      return { ...this.manifestOf(id).files }
     })
   }
 
@@ -640,7 +659,7 @@ export class CheckpointStore {
   private manifestOf(id: string): Manifest {
     const manifest = this.manifests!.get(id)
     if (!manifest) throw new CheckpointError('This restore point is no longer kept (only the most recent ones are).')
-    if (!manifest.complete) throw new CheckpointError('This project has too many files for restore points.')
+    if (!manifest.complete) throw new CheckpointError('This restore point is incomplete. Some files could not be read or the project exceeded the scan limits.')
     return manifest
   }
 

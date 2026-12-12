@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { relatedChoices } from '../../shared/experiments/merge'
 import { CheckpointManager } from '../agent/checkpoints'
 import { ExperimentRegistry } from './registry'
 import { bringIn, experimentChanges } from './merge-files'
@@ -168,6 +169,64 @@ describe('experiments', () => {
     })).rejects.toThrow(edited ? /Project history/ : /disk full/)
     expect(existsSync(join(game, 'assets/sun.png'))).toBe(false)
     expect(await readFile(join(game, 'behaviors/enemy.ts'), 'utf8')).toBe(edited ? 'later hand edit' : 'export const speed = 2\n')
+  })
+
+  it('follows a recovered object through its parent and sheet to an image without choosing a conflict', async () => {
+    const store = manager.for(game)
+    const e = await registry.create(game, 'Recovery', [])
+    const doc = JSON.parse(scene([{ id: 'hero', name: 'Hero' }, { id: 'lamp', name: 'Lamp' }, { id: 'tray', name: 'Tray' }, { id: 'sun', name: 'Sun' }]))
+    doc.entities[3].parent = 'tray'
+    doc.entities[3].components.sprite = { image: 'assets/sun.sprite.json' }
+    await put(e.dir, 'scenes/main.scene.json', JSON.stringify(doc))
+    await put(e.dir, 'assets/sun.sprite.json', '{"image":"sun.png"}')
+    await put(e.dir, 'assets/sun.png', 'orange')
+    const { parts } = await experimentChanges(e, store)
+    const sun = parts.find(p => p.title === 'Sun')!
+    const choices = { [sun.id]: 'experiment' as const }
+    const links = relatedChoices(parts, choices)
+    expect(links.include.map(p => p.title).sort()).toEqual(['Tray', 'sun.png', 'sun.sprite.json'])
+    await put(game, 'assets/sun.png', 'blue')
+    const conflict = relatedChoices((await experimentChanges(e, store)).parts, choices)
+    expect(conflict.conflicts.map(p => p.title)).toEqual(['sun.png'])
+    expect(conflict.include.map(p => p.title).sort()).toEqual(['Tray', 'sun.sprite.json'])
+  })
+
+  it('reverses only owned files in a disposable copy and refuses mixed or stale files', async () => {
+    const store = manager.for(game)
+    const from = (await store.create('before-reply')).id
+    await put(game, 'behaviors/enemy.ts', 'reply')
+    await put(game, 'assets/star.png', 'star')
+    await put(game, 'assets/note.txt', 'by hand')
+    const to = (await store.create('after-reply')).id
+    await put(game, 'assets/recent.txt', 'recent')
+    const reply = { from, to, scope: (paths: string[]) => ({ claude: paths.filter(p => !p.endsWith('.txt')), kept: ['assets/note.txt'], conflicts: [] }) }
+    const copy = await registry.create(game, 'Preview', [], undefined, reply)
+    expect(copy.reversedReply).toBe(true)
+    expect(await readFile(join(copy.dir, 'behaviors/enemy.ts'), 'utf8')).toContain('speed = 2')
+    expect(existsSync(join(copy.dir, 'assets/star.png'))).toBe(false)
+    expect(await readFile(join(copy.dir, 'assets/note.txt'), 'utf8')).toBe('by hand')
+    expect(await readFile(join(copy.dir, 'assets/recent.txt'), 'utf8')).toBe('recent')
+    expect(await readFile(join(game, 'behaviors/enemy.ts'), 'utf8')).toBe('reply')
+    await expect(registry.create(game, 'Mixed', [], undefined, { ...reply, scope: () => ({ claude: [], conflicts: [], kept: [] }) })).rejects.toThrow(/ownership/)
+    await put(game, 'behaviors/enemy.ts', 'newer')
+    await expect(registry.create(game, 'Stale', [], undefined, reply)).rejects.toThrow(/changed again/)
+    expect(await registry.list(game)).toHaveLength(1)
+  })
+
+  it('keeps a linked image unless its retained sheet is removed in the same operation', async () => {
+    const store = manager.for(game)
+    const sheet = 'assets/hero.sprite.json'
+    await put(game, sheet, '{"image":"hero.png"}')
+    const e = await registry.create(game, 'Earlier', [])
+    await rm(join(e.dir, sheet))
+    await rm(join(e.dir, 'assets/hero.png'))
+    const { parts, revision } = await experimentChanges(e, store)
+    const png = parts.find(p => p.title === 'hero.png')!
+    const save = async () => (await store.create('experiment')).id
+    await expect(bringIn(e, store, { [png.id]: 'experiment' }, revision, save)).rejects.toThrow(/still refers to/)
+    expect(existsSync(join(game, 'assets/hero.png'))).toBe(true)
+    const all = Object.fromEntries(parts.map(p => [p.id, 'experiment' as const]))
+    expect((await bringIn(e, store, all, revision, save)).written).toHaveLength(2)
   })
 
   it('throws an experiment away: the copy to the trash, its start no longer kept', async () => {

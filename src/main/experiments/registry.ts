@@ -11,7 +11,7 @@ import { constants } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import type { ExperimentInfo } from '../../shared/experiments/types'
-import { projectCheckpointDir, type CheckpointStore } from '../agent/checkpoints'
+import { projectCheckpointDir, type CheckpointStore, type ReplyCopy } from '../agent/checkpoints'
 
 const ID = /^[a-z0-9-]{6,40}$/
 const caseInsensitive = process.platform === 'win32' || process.platform === 'darwin'
@@ -75,6 +75,7 @@ export class ExperimentRegistry {
       const stored: StoredExperiment = {
         version: 1, id, name: raw.name, home, dir, base: raw.base, createdAt: Number(raw.createdAt) || 0,
         ...(raw.fromHistory === true && { fromHistory: true }),
+        ...(raw.reversedReply === true && { reversedReply: true }),
         threads: Array.isArray(raw.threads) ? raw.threads.filter((t): t is string => typeof t === 'string') : [],
         broughtIn: raw.broughtIn && typeof raw.broughtIn === 'object' ? raw.broughtIn : null,
       }
@@ -110,21 +111,22 @@ export class ExperimentRegistry {
    * Makes an experiment of the game at `home` (its editor saved first): a pinned restore point of
    * the game, then its files copied (copy-on-write where the disk can) and checked against it.
    */
-  async create(home: string, name: string, threads: string[], fromVersion?: string): Promise<StoredExperiment> {
+  async create(home: string, name: string, threads: string[], fromVersion?: string, reply?: ReplyCopy): Promise<StoredExperiment> {
     const id = `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`
     const folder = join(this.folderOf(home), id)
     const dir = join(folder, 'game')
     const store = this.checkpoints(home)
-    const point = await store.create('experiment', fromVersion)
+    const point = await store.create('experiment', reply ? [reply.from, reply.to] : fromVersion)
     await store.pin(`experiment:${id}`, point.id)
     try {
       const files = await store.files(point.id)
       await mkdir(dir, { recursive: true })
       // Base the merge on the game today, so choosing changes from an
       // earlier copy also detects edits made after opening that copy.
-      if (fromVersion) await store.copyVersion(fromVersion, dir)
+      if (reply) await store.copyVersion(point.id, dir, reply)
+      else if (fromVersion) await store.copyVersion(fromVersion, dir)
       else await copyAll(home, dir, files, (path) => store.read(point.id, path))
-      const stored: StoredExperiment = { version: 1, id, name: await this.freeName(home, name), home, dir, base: point.id, createdAt: Date.now(), threads, broughtIn: null, ...(fromVersion && { fromHistory: true }) }
+      const stored: StoredExperiment = { version: 1, id, name: await this.freeName(home, name), home, dir, base: point.id, createdAt: Date.now(), threads, broughtIn: null, ...(fromVersion && { fromHistory: true }), ...(reply && { reversedReply: true }) }
       await this.save(stored)
       return stored
     } catch (error) {

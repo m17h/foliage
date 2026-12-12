@@ -3573,7 +3573,33 @@ scenarios.push({
       await app.eval(`${scene}.renameEntity(${JSON.stringify(stall)}, ${JSON.stringify(name)})`)
       return untilFile(at(file), (text) => entityNames(text).includes(name), 'the hand edit ' + name)
     }
+    // Bring back the removed sign without touching the new art, code or hero.
+    const beforeRecovery = readFileSync(at(file), 'utf8')
+    await app.click('[data-testid=reply-review-open]')
+    await app.click('[data-testid=review-in-copy]')
+    await app.waitFor("document.querySelector('[data-testid=bring-in] [data-part]')", 'the separate comparison')
+    const incoming = '[data-testid=bring-in]'
+    expect(await app.eval("document.querySelector('[data-testid=bring-in]').innerText.includes('Nothing chosen')"), 'Reply reversals should start unchecked.')
+    const choosePng = incoming + " button[aria-label='Bring in courier.png']"
+    await app.click(choosePng)
+    await app.click({ text: 'Bring in 1 change', selector: incoming + ' button' })
+    await app.waitFor("document.body.innerText.includes('still refers to art/courier.png')", 'warning about the retained sprite sheet')
+    expect(existsSync(at(art)), 'The linked PNG was removed')
+    await app.click(choosePng)
+    await app.click(incoming + " button[aria-label='Bring in Temporary sign']")
+    await settledShot(app, 'partial')
+    await app.click({ text: 'Bring in 1 change', selector: incoming + ' button' })
+    await app.waitFor("document.querySelector('[data-testid=bring-in]')?.innerText.includes('is in your game')", 'the restored sign')
+    await untilFile(at(file), text => ['Temporary sign', 'Market stall', 'Courier'].every(n => entityNames(text).includes(n)), 'the sign alongside the new courier')
+    for (const [path, bytes] of assets) expect(readFileSync(at(path)).equals(bytes), 'Selective recovery touched ' + path)
+    await app.click({ text: 'Undo', selector: incoming + ' button' })
+    await untilFile(at(file), text => text === beforeRecovery, 'undo of one object')
+    await app.waitFor(scene + ".doc.entities.every(e => e.name !== 'Temporary sign')", 'the same scene back in the editor')
     const first = await rename('Fruit stand')
+    const courierBefore = JSON.parse(beforeRecovery).entities.find(e => e.id === 'courier')
+    const courierAfter = JSON.parse(first).entities.find(e => e.id === 'courier')
+    const { isDeepStrictEqual } = await import('node:util')
+    expect(isDeepStrictEqual(courierBefore, courierAfter), 'Reloading added properties to the unchanged courier.')
     const dialog = '[data-testid=reply-review]'
     const row = (path) => dialog + ' [data-review-file="' + path + '"]'
     const part = (id) => dialog + ' [data-review-part="' + id + '"]'
@@ -3772,3 +3798,50 @@ for (const [name, objective, asset] of [
     },
   })
 }
+
+scenarios.push({
+  name: 'Recover a deleted sprite, its sheet and its art from a saved version, then undo together',
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '2d', 'Recover sunrise')
+    const scene = join(folder, 'scenes', 'main.scene.json')
+    const art = ['sunrise.png', 'sunrise.sprite.json']
+    const source = name => readFileSync(join(t.root, 'src/demos/kitepost/assets', name))
+    const at = name => join(folder, 'assets', name)
+    mkdirSync(join(folder, 'assets'), { recursive: true })
+    for (const file of art) writeFileSync(at(file), source(file))
+    const create = await app.call('tool:create_entity', { preset: 'sprite', id: 'sunrise', name: 'Sunrise', components: { sprite: { image: 'assets/sunrise.sprite.json' } } })
+    expect(!create.isError, create.text)
+    await untilFile(scene, s => s.includes('sunrise.sprite.json'), 'the original sprite')
+    const open = async () => {
+      await app.click({ text: 'File', selector: 'button' })
+      await app.click({ text: 'Project history', selector: '[role=menuitem]' })
+      await app.waitFor("document.querySelector('[data-testid=save-version]')?.disabled === false", 'project history')
+    }
+    await open()
+    await app.click('[data-testid=save-version]')
+    await app.waitFor("document.querySelector('[data-version]')", 'the saved game')
+    await app.click({ text: 'Done', selector: '[data-testid=project-history] button' })
+    const deleted = await app.call('tool:delete_entities', { ids: ['sunrise'] })
+    expect(!deleted.isError, deleted.text)
+    await untilFile(scene, s => !s.includes('sunrise.sprite.json'), 'the recorded removal')
+    for (const file of art) rmSync(at(file))
+    await open()
+    await app.click('[data-testid=branch-version]')
+    await app.waitFor(S + '.experiments.getState().viewing && !' + S + '.experiments.getState().switching', 'the recovered copy')
+    await waitForEditor(t)
+    await app.click('[data-testid=experiment-switch] button[aria-label=Experiments]')
+    await app.click({ text: 'Bring into my game', selector: '[role=menuitem]' })
+    await app.click("[data-testid=bring-in] button[aria-label='All of Art']")
+    await app.waitFor("document.querySelector('[data-testid=include-related]')?.innerText.includes('2 related')", 'the art and sheet')
+    await settledShot(app, 'dependencies')
+    await app.click('[data-testid=include-related]')
+    await app.click({ text: 'Bring in 3 changes', selector: '[data-testid=bring-in] button' })
+    await app.waitFor("document.querySelector('[data-testid=bring-in]')?.innerText.includes('are in your game')", 'the sprite recovery')
+    await untilFile(scene, s => s.includes('sunrise.sprite.json'), 'restored sprite')
+    for (const file of art) expect(readFileSync(at(file)).equals(source(file)), 'Changed restored bytes for ' + file)
+    await app.click({ text: 'Undo', selector: '[data-testid=bring-in] button' })
+    await untilFile(scene, s => !s.includes('sunrise.sprite.json'), 'undo the object')
+    for (const file of art) expect(!existsSync(at(file)), 'Undo left ' + file)
+  },
+})

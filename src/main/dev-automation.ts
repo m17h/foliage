@@ -127,6 +127,7 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     case 'uncover': cover?.destroy(); cover = null; await settle(); break
     case 'wait': await sleep(Math.min(params?.ms ?? 1000, 60_000)); break
     case 'state': break
+    case 'memory': return memorySample(window, !!params?.on)
     // Real input through Chromium (reaches whichever frame has focus, the game's included).
     case 'key': {
       const p = params as { key?: string; modifiers?: string[]; text?: string } | undefined
@@ -244,6 +245,33 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     // moment after Stop) reports that instead of holding up the step.
     gameFrames: await Promise.all(liveGameFrames(window, true).map((f) => frameEval(f, '[document.visibilityState, Math.round(performance.now())].join(" ")', 5000).catch((e: unknown) => e instanceof Error ? e.message : String(e)))),
   }
+}
+
+/** Disposable automation window only. The collection point is always the
+ * idle editor after the game frame retired, never the middle of a frame.
+ * Do not leave the debugger attached between samples. */
+async function memorySample(window: BrowserWindow, collect: boolean) {
+  const contents = window.webContents
+  const playFrames = liveGameFrames(window).length
+  let editor: { heapBytes: number; totalBytes: number; nodes: number; documents: number; listeners: number } | undefined
+  if (collect) {
+    if (playFrames) throw new Error('Stop Play and wait for its frame to leave before collecting.')
+    const dbg = contents.debugger
+    if (dbg.isAttached()) throw new Error('Memory sampling needs an unoccupied automation window.')
+    dbg.attach('1.3')
+    try {
+      await dbg.sendCommand('HeapProfiler.collectGarbage')
+      const { usedSize, totalSize } = await dbg.sendCommand('Runtime.getHeapUsage') as { usedSize: number; totalSize: number }
+      const { nodes, documents, jsEventListeners } = await dbg.sendCommand('Memory.getDOMCounters') as { nodes: number; documents: number; jsEventListeners: number }
+      editor = { heapBytes: usedSize, totalBytes: totalSize, nodes, documents, listeners: jsEventListeners }
+    } finally {
+      if (dbg.isAttached()) dbg.detach()
+    }
+  }
+  const processes = app.getAppMetrics().map(({ pid, creationTime, type, name, memory }) => ({
+    pid, creationTime, type, name, workingSetKiB: memory.workingSetSize, privateKiB: memory.privateBytes ?? null,
+  }))
+  return { processes, playFrames, editorPid: contents.getOSProcessId(), mainHeapBytes: process.memoryUsage().heapUsed, editor }
 }
 
 let cpuRate = 1

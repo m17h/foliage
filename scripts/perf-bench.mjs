@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
  * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
+ * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
+ * npm run bench:perf -- --memory-smoke   (two measured cycles)
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -16,15 +18,19 @@ import { measureTilemap } from './perf/tilemap.mjs'
 import { measureEffects } from './perf/effects.mjs'
 import { measureTerrain } from './perf/terrain.mjs'
 import { measureChat } from './perf/chat.mjs'
+import { measureMemory, memoryPlan } from './perf/memory.mjs'
 import { measureExperiments } from './perf/experiments.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
   demo: { type: 'string' },
   stress: { type: 'boolean' },
+  memory: { type: 'boolean' },
+  'memory-smoke': { type: 'boolean' },
   trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })
+const memory = memoryPlan(values)
 const demos = ['Lantern Hollow', 'Ring Runner', 'Honeybell Farm']
 if (values.demo !== undefined && !demos.includes(values.demo)) throw new Error('--demo must be one of ' + demos.join(', '))
 const restarts = Number(values.restarts)
@@ -36,7 +42,7 @@ const run = mkdtempSync(join(out, 'run-'))
 const report = {
   version: 2, timestamp: new Date().toISOString(), build: basename(build),
   system: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, ramGiB: Math.round(totalmem() / 2 ** 30) },
-  options: { stress: !!values.stress, trace: !!values.trace, restarts }, demos: [],
+  options: memory ? { memory } : { stress: !!values.stress, trace: !!values.trace, restarts }, demos: [],
 }
 const play = 'window.__foliage.play.getState()'
 const selector = '[role=group][aria-label="Play controls"] button'
@@ -139,6 +145,11 @@ async function measure(name) {
       return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
         width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, pixelRatio: devicePixelRatio }
     })()`)
+    if (memory) {
+      const result = await measureMemory(app, { name, plan: memory, run, selector, enterGameplay, stop })
+      console.log(name + ' · ' + result.measuredCycles + ' measured cycles · ' + result.disposalsIncludingWarmup + ' disposals including warm-up')
+      return { name, display, welcomeMs, openMs, memory: result }
+    }
     async function traced(label, measure) {
       if (!values.trace) return measure()
       await app.call('dev:startupTrace', { on: true })
@@ -214,7 +225,7 @@ async function measure(name) {
 }
 
 console.log('Performance results and logs in', run)
-for (const name of values.demo ? [values.demo] : demos) {
+for (const name of values.demo ? [values.demo] : memory ? ['Ring Runner'] : demos) {
   report.demos.push(await measure(name))
   writeFileSync(join(run, 'results.json'), JSON.stringify(report, null, 2) + '\n')
 }

@@ -226,6 +226,19 @@ describe('steering and queueing while Claude works', () => {
 })
 
 describe('conversations kept with the project', () => {
+  it('keeps the provider with its replies and defaults existing untagged projects to Claude', async () => {
+    const { toRecord, fromRecord } = await import('./agent-persist')
+    const thread = threadOf(store().activeThreadId)
+    const record = toRecord({ ...thread, provider: 'codex', sessionId: 'codex-session', items: [{
+      kind: 'reply-end', id: 'r', provider: 'codex', turnId: 't', before: 'before', after: 'after', changed: 1, redo: null,
+    }] })
+    const restored = fromRecord(record, () => thread.settings)
+    expect(restored).toMatchObject({ provider: 'codex', sessionId: 'codex-session', items: [{ provider: 'codex' }] })
+    const legacy = toRecord(thread)
+    delete (legacy.data as Record<string, unknown>).provider
+    expect(fromRecord(legacy, () => thread.settings)?.provider).toBe('claude')
+  })
+
   it('lists them, opens where the user left off, reads messages when shown, and goes on with the session', async () => {
     const { toRecord } = await import('./agent-persist')
     await store().send('build a house')

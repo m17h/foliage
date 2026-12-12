@@ -50,7 +50,7 @@ function trimItem(item: ChatItem): ChatItem {
   return { ...item, input: trimInput(item.input), output: item.output.length > MAX_OUTPUT ? `${item.output.slice(0, MAX_OUTPUT)}…` : item.output }
 }
 
-type Kept = Pick<AgentThread, 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
+type Kept = Pick<AgentThread, 'provider' | 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
 
 /** The conversation as kept. */
 export function toRecord(thread: AgentThread): AgentConversationRecord {
@@ -58,7 +58,7 @@ export function toRecord(thread: AgentThread): AgentConversationRecord {
   return {
     id: thread.id, title, updatedAt: thread.updatedAt, open: thread.open, preview: previewOf(thread.items),
     data: {
-      version: 1, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
+      version: 1, provider: thread.provider, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
       // Set while a reply runs: if the app closes now, its changes can still be undone.
       working: thread.running ? { turnId: thread.turnId, checkpoint: thread.checkpoint } : null,
       items: thread.items.slice(-MAX_ITEMS).map(trimItem),
@@ -96,6 +96,7 @@ function readItem(value: unknown): ChatItem | null {
 export function fromRecord(record: AgentConversationRecord, settings: (value: unknown) => AgentThread['settings']): Kept | null {
   const d = record.data
   if (!isRecord(d) || !Array.isArray(d.items)) return null
+  const provider = d.provider === 'codex' ? 'codex' : 'claude'
   let items = d.items.map(readItem).filter((i) => i !== null)
   const queue = (Array.isArray(d.queue) ? d.queue : []).filter((q): q is QueuedMessage => isRecord(q) && typeof q.id === 'string' && typeof q.text === 'string')
     .map((q) => ({ id: q.id, text: q.text, context: q.context ?? null, limit: q.limit ?? null }))
@@ -104,16 +105,16 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
   items = items.filter((i) => !(i.kind === 'user' && i.steer === 'sending'))
   queue.unshift(...unread.map((i) => ({ id: i.id, text: i.text, context: null, limit: null })))
   if (isRecord(d.working)) {
-    items.push({ kind: 'notice', id: `closed-${record.updatedAt}`, tone: 'info', text: 'Claude was stopped when the project closed.' })
+    items.push({ kind: 'notice', id: `closed-${record.updatedAt}`, tone: 'info', text: (provider === 'codex' ? 'Codex' : 'Claude') + ' was stopped when the project closed.' })
     const { turnId, checkpoint } = d.working as { turnId?: unknown; checkpoint?: { id?: unknown } | null }
     if (typeof turnId === 'string' && typeof checkpoint?.id === 'string') {
       // -1: what it changed is compared with the files as they are.
-      items.push({ kind: 'reply-end', id: `reply-${turnId}`, turnId, before: checkpoint.id, after: null, changed: -1, redo: null })
+      items.push({ kind: 'reply-end', id: `reply-${turnId}`, provider, turnId, before: checkpoint.id, after: null, changed: -1, redo: null })
     }
   }
   const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   return {
-    title: record.title, renamed: d.renamed === true, review: typeof d.review === 'string' ? d.review : null, question: typeof d.question === 'string' ? d.question : null, settings: settings(d.settings), items, queue,
+    provider, title: record.title, renamed: d.renamed === true, review: typeof d.review === 'string' ? d.review : null, question: typeof d.question === 'string' ? d.question : null, settings: settings(d.settings), items, queue,
     // Nothing is sent by itself after a restart.
     queueHeld: queue.length > 0,
     undoNotes: Array.isArray(d.undoNotes) ? (d.undoNotes as AgentThread['undoNotes']) : [],

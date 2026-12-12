@@ -43,6 +43,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
   const [failed, setFailed] = useState<string[]>([])
   const [showFiles, setShowFiles] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const author = item.provider === 'codex' ? 'Codex' : 'Claude'
   const mode = item.redo ? 'redo' : 'undo'
 
   // Saving after the reply failed: no undo point yet; say why and offer to try again.
@@ -94,7 +95,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
     else if ('failed' in result.value) setFailed(result.value.failed)
   }
 
-  const waitHint = busy ? 'Wait for Claude to finish (or press Stop) first' : undefined
+  const waitHint = busy ? `Wait for active replies to finish or press Stop first` : undefined
 
   if (phase.step === 'confirm' || phase.step === 'restoring') {
     const { plan } = phase
@@ -110,13 +111,13 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
     }
     return (
       <section
-        aria-label={mode === 'undo' ? 'Undo Claude’s changes' : 'Bring Claude’s changes back'}
+        aria-label={mode === 'undo' ? `Undo ${author}’s changes` : `Bring ${author}’s changes back`}
         className="agent-rise-in rounded-lg border border-line-strong bg-raised p-3"
       >
         <header className="mb-1.5 flex items-center gap-2">
           <Icon icon={mode === 'undo' ? Undo2 : Redo2} size={14} className="shrink-0 text-fg-muted" />
           <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-fg">
-            {mode === 'undo' ? 'Undo Claude’s changes from this reply?' : 'Bring Claude’s changes back?'}
+            {mode === 'undo' ? `Undo ${author}’s changes from this reply?` : `Bring ${author}’s changes back?`}
           </h3>
         </header>
         {phase.stale ? (
@@ -127,15 +128,15 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
         {empty && !offered.length ? (
           <p className="text-sm text-fg-muted">
             {mode === 'undo'
-              ? 'Nothing to undo: the files Claude changed are already as they were before this reply.'
-              : 'Nothing to bring back: the files already have Claude’s changes.'}
+              ? `Nothing to undo: the files ${author} changed are already as they were before this reply.`
+              : `Nothing to bring back: the files already have ${author}’s changes.`}
           </p>
         ) : (
           <>
             {empty ? (
-              <p className="text-sm text-fg-muted">None of the files only Claude changed need to go back. Choose below which others should.</p>
+              <p className="text-sm text-fg-muted">None of the files only {author} changed need to go back. Choose below which others should.</p>
             ) : (
-              <p className="text-sm text-fg">{restoreSummary(effective, mode)}</p>
+              <p className="text-sm text-fg">{restoreSummary(effective, mode, author)}</p>
             )}
             {mode === 'undo' && !empty ? <p className="mt-0.5 text-xs text-fg-muted">{WHOLE_FILES_NOTE}</p> : null}
             {rows.length ? (
@@ -176,7 +177,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
                   onCheckedChange={(on) => toggle(c.path, on)}
                   label={<span className="truncate font-mono text-xs" title={c.path}>{c.path}</span>}
                 />
-                <span className="pl-5 text-xs text-fg-muted">{conflictReason(c.reason, mode)}</span>
+                <span className="pl-5 text-xs text-fg-muted">{conflictReason(c.reason, mode, author)}</span>
               </div>
             ))}
           </div>
@@ -244,9 +245,9 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
     <div className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
         {item.redo ? (
-          <span className="min-w-0 flex-1 truncate text-xs text-fg-subtle">Claude’s changes from this reply were undone.</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-fg-subtle">{author}’s changes from this reply were undone.</span>
         ) : null}
-        <Tooltip content={waitHint ?? (mode === 'undo' ? 'Put the files Claude changed in this reply back as they were before it (whole files)' : 'Redo Claude’s changes from this reply')}>
+        <Tooltip content={waitHint ?? (mode === 'undo' ? `Put the files ${author} changed in this reply back as they were before it (whole files)` : `Redo ${author}’s changes from this reply`)}>
           <Button
             variant="ghost"
             size="sm"
@@ -256,7 +257,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
             onClick={() => void check()}
             className={cn('w-fit text-fg-subtle', !item.redo && '-ml-1.5')}
           >
-            {mode === 'undo' ? 'Undo Claude’s changes' : 'Bring them back'}
+            {mode === 'undo' ? `Undo ${author}’s changes` : 'Bring them back'}
           </Button>
         </Tooltip>
         {mode === 'undo' && item.changed && item.changed > 0 ? (

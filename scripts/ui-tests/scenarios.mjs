@@ -2919,3 +2919,35 @@ scenarios.push({
     await app.waitFor(cards + '.length === 0', 'the previous suggestion to disappear')
   },
 })
+
+scenarios.push({
+  name: 'Codex scripted reply streams, changes the live scene, saves and undoes its own edit',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '3d', 'Codex edit')
+    const file = join(dir, 'scenes', 'main.scene.json')
+    const before = readFileSync(file, 'utf8')
+    const agent = S + '.agent'
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    await app.call('dev:scriptNext', { provider: 'codex', calls: [
+      ['describe_scene', {}], ['create_entity', { preset: 'box', name: 'Codex crate' }],
+    ] })
+    // Simulate the future provider choice without enabling live turns.
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex' } : x)
+    }))`)
+    expect(await app.eval(agent + ".getState().send('Add a crate')"), 'Scripted Codex turn was refused')
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the reply checkpoint')
+    await app.waitFor("document.body.innerText.includes('Scripted Codex reply complete.')", 'streamed Codex text')
+    expect(entityNames(readFileSync(file, 'utf8')).includes('Codex crate'), 'Missing saved Codex edit')
+    await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
+    const dialog = 'section[aria-label="Undo Codex’s changes"]'
+    await app.waitFor(`document.querySelector('${dialog}')`, 'undo confirmation')
+    await settledShot(app, 'codex-undo')
+    await app.click({ text: 'Undo changes', selector: dialog + ' button' })
+    await app.waitFor("document.body.innerText.includes('Codex’s changes from this reply were undone')", 'the restored scene')
+    expect(readFileSync(file, 'utf8') === before, 'Undo did not restore the original scene exactly.')
+  },
+})

@@ -108,6 +108,8 @@ export type ChatItem =
  * Claude's changes" lives (main/agent/checkpoints.ts).
  */
 export interface ReplyEnd {
+  /** Older records predate provider choice and belong to Claude. */
+  provider?: AgentProviderId
   kind: 'reply-end'
   id: string
   turnId: string
@@ -420,7 +422,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
       }
       // Where "Undo Claude's changes" goes (shown once the reply turns out to have changed files).
       const before = thread.checkpoint?.turnId === event.turnId ? thread.checkpoint.id : null
-      if (before) items = [...items, { kind: 'reply-end', id: localId('reply'), turnId: event.turnId, before, after: null, changed: null, redo: null }]
+      if (before) items = [...items, { kind: 'reply-end', id: localId('reply'), provider: thread.provider, turnId: event.turnId, before, after: null, changed: null, redo: null }]
       const usage = event.usage
       return {
         ...thread,

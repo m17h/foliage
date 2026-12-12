@@ -12,7 +12,7 @@ function sentence(parts: string[]): string {
 }
 
 /** "3 files will go back to how they were, 1 new file will be removed and 1 deleted file will come back." */
-export function restoreSummary(plan: AgentRestorePlan, mode: RestoreMode): string {
+export function restoreSummary(plan: AgentRestorePlan, mode: RestoreMode, author = 'Claude'): string {
   const parts: string[] = []
   const { revert, remove, recreate } = plan
   if (mode === 'undo') {
@@ -20,9 +20,9 @@ export function restoreSummary(plan: AgentRestorePlan, mode: RestoreMode): strin
     if (remove.length) parts.push(`${count(remove.length, 'new file', 'new files')} will be removed`)
     if (recreate.length) parts.push(`${count(recreate.length, 'deleted file', 'deleted files')} will come back`)
   } else {
-    if (revert.length) parts.push(`${count(revert.length, 'file', 'files')} will get Claude’s changes again`)
-    if (recreate.length) parts.push(`${count(recreate.length, 'file', 'files')} Claude made will come back`)
-    if (remove.length) parts.push(`${count(remove.length, 'file', 'files')} Claude deleted will be removed again`)
+    if (revert.length) parts.push(`${count(revert.length, 'file', 'files')} will get ${author}’s changes again`)
+    if (recreate.length) parts.push(`${count(recreate.length, 'file', 'files')} ${author} made will come back`)
+    if (remove.length) parts.push(`${count(remove.length, 'file', 'files')} ${author} deleted will be removed again`)
   }
   return sentence(parts)
 }
@@ -40,11 +40,11 @@ export function restoreRows(plan: AgentRestorePlan, mode: RestoreMode): { path: 
 export const isEmptyPlan = (plan: AgentRestorePlan) => !plan.revert.length && !plan.remove.length && !plan.recreate.length
 
 /** Why a file is offered rather than restored (a conflict), in plain words. */
-export function conflictReason(reason: AgentRestoreConflict['reason'], mode: RestoreMode): string {
+export function conflictReason(reason: AgentRestoreConflict['reason'], mode: RestoreMode, author = 'Claude'): string {
   if (reason === 'both') return mode === 'undo' ? 'You changed it too during the reply. Undoing puts back your edits as well.' : 'You changed it too.'
-  if (reason === 'unknown') return 'Unknown origin: changed during the reply, but nothing shows Claude did it (another program, a background job?).'
+  if (reason === 'unknown') return `Unknown origin: changed during the reply, but nothing shows ${author} did it (another program, a background job?).`
   if (reason === 'conversation') return mode === 'undo' ? 'Another conversation changed it at the same time. Undoing puts back its changes as well.' : 'Another conversation changed it too.'
-  return 'Saved by the editor during the reply; it isn’t known whether by you or for Claude.'
+  return `Saved by the editor during the reply; it isn’t known whether by you or for ${author}.`
 }
 
 /** What restoring the chosen conflicts too does to the counts. */

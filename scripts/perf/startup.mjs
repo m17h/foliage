@@ -83,32 +83,40 @@ export async function start(app, selector) {
 // Measure a real Tuning command through the first draw with the new exposure.
 // The dev RPC round trip to dispatch the command is included, polling is not.
 export async function tune(app) {
-  const made = await app.call('tool:sliders', { make: [{
-    id: 'perfExposure', label: 'Exposure', min: 0.25, max: 3, step: 0.05,
-    targets: [{ on: 'environment', field: 'look.exposure' }],
-  }] })
-  if (made.isError) throw new Error(made.text)
-  const first = await app.gameEval('window.__game.firstFrameAt')
-  const frames = []
-  for (const exposure of [1.75, 0.75, 1.5, 1]) {
-    frames.push(await changeExposure(app, exposure, first))
-  }
-  return { commandToDrawMs: frames.map(f => f.commandToDrawMs), frames }
-}
-
-async function changeExposure(app, exposure, first) {
-  await app.gameEval(`(() => {
-    window.__perfTuned = null
+  // Watch the entire interval, including the frame caused by making the
+  // control. A new look can enable lighting and post before the first move,
+  // keeping the game busy while that move waits for delivery.
+  await app.eval(`(() => {
+    const trace = window.__perfSlider = { published: [] }
+    trace.unsubscribe = window.__foliageSliders.subscribe(({ doc }, prev) => {
+      if (doc === prev.doc) return
+      const slider = doc.sliders.find(s => s.id === 'perfExposure')
+      if (slider && slider.value !== trace.published.at(-1)?.value) {
+        trace.published.push({ value: slider.value, at: performance.timeOrigin + performance.mark('foliage:tuning:published').startTime })
+      }
+    })
+  })()`)
+  const first = await app.gameEval(`(() => {
     const game = window.__game
-    if (game.environment.look.exposure === ${exposure}) throw new Error('Expected a change in exposure')
+    const mark = name => performance.timeOrigin + performance.mark('foliage:tuning:' + name).startTime
+    const trace = window.__perfSlider = { changes: [] }
+    const fromHost = game.sliders.fromHost
     const render = game.view.render
+    trace.restore = () => { game.sliders.fromHost = fromHost; game.view.render = render }
+    game.sliders.fromHost = function (doc, ...args) {
+      const slider = doc.sliders.find(s => s.id === 'perfExposure')
+      if (!slider || slider.value === trace.changes.at(-1)?.value) return fromHost.call(this, doc, ...args)
+      const received = mark('received')
+      const result = fromHost.call(this, doc, ...args)
+      trace.changes.push({ value: slider.value, received, applied: mark('applied') })
+      return result
+    }
     game.view.render = function (...args) {
-      if (game.environment.look.exposure !== ${exposure}) return render.apply(this, args)
-      // Measure only the first updated frame. In a plain 3D game the first
-      // exposure change can also turn on sky lighting and the post stack.
+      const change = trace.changes.at(-1)
+      if (!change || change.frame) return render.apply(this, args)
       const { look, renderer } = this
       const { beginFrame, draw } = look
-      const frame = { exposure: ${exposure}, post: look.usesPost, programsBefore: renderer.info.programs.length }
+      const frame = { exposure: game.environment.look?.exposure, post: look.usesPost, programsBefore: renderer.info.programs.length }
       const timed = (fn, field) => function (...values) {
         const start = performance.now()
         const value = fn.apply(this, values)
@@ -117,26 +125,55 @@ async function changeExposure(app, exposure, first) {
       }
       look.beginFrame = timed(beginFrame, 'lightingMs')
       look.draw = timed(draw, 'drawMs')
-      const start = performance.now()
+      change.start = mark('render')
       try {
         const result = render.apply(this, args)
-        const end = performance.now()
-        window.__perfTuned = { ...frame, at: performance.timeOrigin + end, renderMs: end - start,
-          programsAfter: renderer.info.programs.length }
+        change.drawn = mark('drawn')
+        change.frame = { ...frame, renderMs: change.drawn - change.start, programsAfter: renderer.info.programs.length,
+          postSubmitMs: look.usesPost && !look.flat2d.active ? look.post.lastSubmitMs : null }
         return result
       } finally {
         look.beginFrame = beginFrame
         look.draw = draw
-        game.view.render = render
       }
     }
+    return game.firstFrameAt
   })()`)
-  const at = performance.timeOrigin + performance.now()
-  const result = await app.call('tool:sliders', { values: { perfExposure: exposure } })
-  if (result.isError) throw new Error(result.text)
-  const { at: drawn, ...frame } = await app.waitForGame('window.__perfTuned', 'a frame with the new exposure')
-  if (drawn < at || first !== await app.gameEval('window.__game.firstFrameAt')) throw new Error('Tuning restarted the game')
-  return { ...frame, commandToDrawMs: Math.round(drawn - at) }
+  const now = () => performance.timeOrigin + performance.now()
+  const commands = [now()]
+  const made = await app.call('tool:sliders', { make: [{
+    id: 'perfExposure', label: 'Exposure', min: 0.25, max: 3, step: 0.05,
+    targets: [{ on: 'environment', field: 'look.exposure' }],
+  }] })
+  if (made.isError) throw new Error(made.text)
+  for (const exposure of [1.75, 0.75, 1.5, 1]) {
+    if (await app.gameEval('window.__game.environment.look?.exposure') === exposure) throw new Error('Expected a change in exposure')
+    commands.push(now())
+    const result = await app.call('tool:sliders', { values: { perfExposure: exposure } })
+    if (result.isError) throw new Error(result.text)
+    await app.waitForGame(`window.__perfSlider?.changes.at(-1)?.frame?.exposure === ${exposure}`, 'a frame with the new exposure')
+    if (first !== await app.gameEval('window.__game.firstFrameAt')) throw new Error('Tuning restarted the game')
+  }
+  const published = await app.eval('(window.__perfSlider.unsubscribe(), window.__perfSlider.published)')
+  const changes = await app.gameEval('(window.__perfSlider.restore(), window.__perfSlider.changes)')
+  const [make, ...frames] = commands.map((at, index) => {
+    const change = changes[index]
+    const event = published[index]
+    if (!change || !event || event.value !== change.value) throw new Error('Missing Tuning phase')
+    // If both messages land before a frame, only the moved value is drawn.
+    if (index === 0 && !change.frame) return null
+    const { frame, drawn, received, applied, start } = change
+    if (!frame || drawn < at) throw new Error('Missing Tuning frame')
+    const previous = changes[index - 1]
+    const blocked = previous?.frame ? Math.max(0, Math.min(received, previous.drawn) - Math.max(event.at, previous.start)) : 0
+    return {
+      ...frame, commandToDrawMs: Math.round(drawn - at),
+      commandToPublishMs: Math.round(event.at - at), deliveryMs: Math.round(received - event.at),
+      deliveryDuringPreviousRenderMs: Math.round(blocked),
+      applyMs: Math.round(applied - received), waitForRenderMs: Math.round(start - applied),
+    }
+  })
+  return { commandToDrawMs: frames.map(f => f.commandToDrawMs), make, frames }
 }
 
 // Use an external edit to exercise the real file watcher, build queue and

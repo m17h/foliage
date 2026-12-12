@@ -40,6 +40,8 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.state': 20_000,
   // A dressed start (a village with its river and props) can take longer on a busy machine; a timeout leaves its outcome unknown.
   'tilemap.create': 60_000,
+  // The first 3D character may load a rig, retarget a pack and render a preview.
+  'character.setup': 60_000,
   'rig.fromImage': 60_000,
   'rig.view': 30_000,
   'rig.create': 30_000,

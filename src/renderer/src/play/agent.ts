@@ -12,6 +12,7 @@ import type {
   GameStateReport,
 } from '@shared/engine-rpc'
 import { sharedMoment } from './replay/share'
+import { waitForPlayState as until } from './wait-for-state'
 import { frameAdvice } from '@shared/performance-help'
 import { PICK_MAX, type ConsoleEntry, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
 import type { Transform, Vec3 } from '@shared/scene'
@@ -245,19 +246,6 @@ export function gameViewRect() {
 export const NOT_PAUSED = 'The game is not paused. Pause it with play_game({pause: true}) first.'
 const NOT_RUNNING = 'The game is not running. Start it with play_game first.'
 
-/** Waits until `ready()` or `ms` passed (checked every animation frame). */
-function until(ready: () => boolean, ms: number): Promise<boolean> {
-  const end = performance.now() + ms
-  return new Promise((resolve) => {
-    const check = () => {
-      if (ready()) return resolve(true)
-      if (performance.now() >= end) return resolve(false)
-      requestAnimationFrame(check)
-    }
-    check()
-  })
-}
-
 /** The game is paused in the editor and answers edits (else throws, saying how to pause). */
 function requirePausedEditing(): void {
   if (!currentSession()) throw new Error(NOT_RUNNING)
@@ -369,7 +357,11 @@ export async function viewPausedGame(params: { at: Vec3; from?: Vec3 } | { off: 
   handle.viewFrom(params.at, params.from)
   // The game draws from that camera once it says so (edit-view free), then a frame or two more to show it.
   let frames = 0
-  await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
+  const ready = await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
+  if (!ready || getPauseEditHandle() !== handle) {
+    if (!wasLookingAround && getPauseEditHandle() === handle) handle.setLookAround(false)
+    throw new Error('The paused camera did not reach the requested view. Wait for the scene to finish loading and try again.')
+  }
   return { wasLookingAround }
 }
 

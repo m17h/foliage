@@ -111,6 +111,7 @@ export class GameRenderer {
   /** Alike meshes drawn instanced and a point-light budget, as in the editor (crowd.ts). */
   readonly crowd: CrowdRenderer
   private lastRender = 0
+  private compilePostScene = false
 
   constructor(
     private readonly container: HTMLElement,
@@ -211,12 +212,14 @@ export class GameRenderer {
   }
 
   setEnvironment(environment: Environment, mode: SceneMode = '3d'): void {
+    const direct = !this.look.usesPost
     this.environment = environment
     this.background.set(environment.background)
     this.ambient.color.set(environment.ambientColor)
     this.ambient.intensity = environment.ambientIntensity
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.look.setEnvironment(environment, mode)
+    this.compilePostScene = mode === '3d' && this.look.usesPost && (this.compilePostScene || direct)
     if (mode === '3d' && !this.look.active3d) this.ensureStudioEnvironment()
     this.crowd.paused = mode === '2d'
     this.applyQuality()
@@ -300,6 +303,10 @@ export class GameRenderer {
     const auto = this.scene.matrixWorldAutoUpdate
     this.scene.matrixWorldAutoUpdate = false
     try {
+      // Enabling a look while playing changes every visible material from
+      // screen to HDR output. Submit those shaders together before drawing
+      // the first object, just as at scene startup.
+      if (this.compilePostScene) void this.compileScene(camera, false)
       this.look.draw(camera, this.background)
     } finally {
       this.scene.matrixWorldAutoUpdate = auto
@@ -309,6 +316,22 @@ export class GameRenderer {
       this.crowd.end()
       profile.add(STAGE.instancing, performance.now() - t)
       endRendererFrame(renderer)
+    }
+  }
+
+  /** Use the actual draw target so the program variants match the draw. */
+  private compileScene(camera: PerspectiveCamera | OrthographicCamera, wait: boolean): Promise<unknown> | void {
+    this.compilePostScene = false
+    const renderer = this.renderer
+    const saved = renderer.getRenderTarget()
+    try {
+      const target = this.look.frameTarget()
+      if (target === undefined) return
+      renderer.setRenderTarget(target)
+      if (wait) return renderer.compileAsync(this.scene, camera)
+      renderer.compile(this.scene, camera)
+    } finally {
+      renderer.setRenderTarget(saved)
     }
   }
 
@@ -332,17 +355,10 @@ export class GameRenderer {
     const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
     this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
     this.crowd.begin(camera, this.scan)
-    let pending: Promise<unknown> = Promise.resolve()
-    const saved = renderer.getRenderTarget()
+    let pending: Promise<unknown> | void
     try {
-      const target = this.look.frameTarget()
-      if (target !== undefined) {
-        renderer.setRenderTarget(target)
-        // Only the programs are made here; drawing waits until they are ready.
-        pending = renderer.compileAsync(this.scene, camera)
-      }
+      pending = this.compileScene(camera, true)
     } finally {
-      renderer.setRenderTarget(saved)
       this.look.endFrame()
       this.crowd.end()
     }

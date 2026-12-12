@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { AgentEvent, AgentSendRequest, AgentUsage } from '../../shared/agent'
-import { codexAccount } from './codex-discovery'
-import { initialize, type CodexPeer, type Params } from './codex-rpc'
+import { CodexSetupError, prepareCodexSession } from './codex-session'
+import type { CodexPeer, Params } from './codex-rpc'
 import { codexTools, refused, type ToolAnswer } from './codex-tools'
 import { object, toolLabel } from './mapping'
 import type { EngineInvoker } from './types'
@@ -88,7 +88,9 @@ export class CodexTurn {
     }
     try {
       if (signal.aborted) cancel()
-      else void this.start().catch(() => this.finish(disconnected)).finally(() => clearTimeout(timer))
+      else void this.start().catch(error => {
+        this.finish(error instanceof CodexSetupError ? failure(error.message) : disconnected)
+      }).finally(() => clearTimeout(timer))
       const result = await this.done
       if (this.active.size && result.outcome !== 'completed') this.options.cancelTools?.()
       await Promise.allSettled(this.active)
@@ -103,31 +105,15 @@ export class CodexTurn {
 
   private async start() {
     const { peer, options: { request, cwd, session, prompt, instructions, emit } } = this
-    await initialize(peer, true)
+    const { id, model } = await prepareCodexSession(peer, {
+      cwd, model: request.model, session, instructions, definitions: this.tools.definitions,
+    })
     if (this.ended) return
-    const account = codexAccount(await peer.request('account/read', { refreshToken: false }))
-    if (this.ended) return
-    if (account.authenticated !== true) return this.finish(failure(account.problem ?? 'Sign in to Codex with ChatGPT.'))
-    const setup = {
-      cwd, model: request.model, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only',
-      developerInstructions: instructions,
-      config: { web_search: 'disabled', 'features.multi_agent': false },
-    }
-    const opened = session
-      ? await peer.request('thread/resume', { ...setup, threadId: session, excludeTurns: true })
-      : await peer.request('thread/start', { ...setup, allowProviderModelFallback: false, dynamicTools: this.tools.definitions })
-    if (this.ended) return
-    const id = object(opened.thread).id
-    const sandbox = object(opened.sandbox)
-    if (typeof id !== 'string' || !id || (session && id !== session) || opened.cwd !== cwd ||
-      opened.modelProvider !== 'openai' || sandbox.type !== 'readOnly' || sandbox.networkAccess !== false) {
-      return this.finish(failure('Codex did not confirm the requested project and read-only settings. No prompt was sent.'))
-    }
     this.threadId = id
-    emit({ threadId: request.threadId, type: 'session', sessionId: id, model: typeof opened.model === 'string' ? opened.model : null })
+    emit({ threadId: request.threadId, type: 'session', sessionId: id, model })
     if (this.ended) return
     const started = await peer.request('turn/start', {
-      threadId: id, input: input(prompt), ...(request.effort ? { effort: request.effort } : {}),
+      threadId: id, environments: [], input: input(prompt), ...(request.effort ? { effort: request.effort } : {}),
     })
     const turnId = object(started.turn).id
     if (typeof turnId !== 'string' || !turnId || (this.turnId && this.turnId !== turnId)) return this.finish(disconnected)

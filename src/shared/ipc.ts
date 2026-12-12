@@ -133,7 +133,9 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
    */
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
-  /** Claude Code's installation and sign-in (checked once per app session; `refresh`: check again now). */
+  /** Check editor tool registration in an empty directory without requesting a reply. */
+  'agent:checkCodexTools': { args: []; result: Result<number> }
+  /** Refresh Claude on demand. Only inspect Codex when explicitly requested. */
   'agent:getStatus': { args: [refresh?: boolean, checkCodex?: boolean]; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
   'agent:send': { args: [request: AgentSendRequest]; result: Result<null> }
@@ -318,6 +320,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:removeFiles',
   'project:pickFilesToImport',
   'project:importFiles',
+  'agent:checkCodexTools',
   'agent:getStatus',
   'agent:send',
   'agent:steer',

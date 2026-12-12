@@ -7,6 +7,7 @@ import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { AgentHost } from './host'
+import { CodexToolCheck } from './codex-check'
 import { CodexDiscovery } from './codex-discovery'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
@@ -42,6 +43,7 @@ const agents = new AgentHost({ emit: (event) => { emit('agent:event', event); fo
 /** The game, or for a conversation of an experiment, its copy. */
 const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
 const codex = new CodexDiscovery()
+const codexTools = new CodexToolCheck()
 let registered = false
 let projectReset: Promise<void> = Promise.resolve()
 /** A restore in progress: a new message waits for it. */
@@ -108,6 +110,7 @@ export function registerAgentIpc(): void {
       void pruneReviews(project.path).catch(() => undefined)
     }
   })
+  handle('agent:checkCodexTools', () => codexTools.run())
   handle('agent:getStatus', (refresh, checkCodex) => Promise.all([
     agents.status(refresh === true), codex.status(checkCodex === true),
   ]))
@@ -200,7 +203,7 @@ export function registerAgentIpc(): void {
 
 export async function shutdownAgents(): Promise<void> {
   await projectReset
-  await Promise.all([agents.shutdown(), codex.shutdown()])
+  await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown()])
   await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }

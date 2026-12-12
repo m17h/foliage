@@ -11,8 +11,9 @@ machine. The engine never handles credentials.
 
 Open **Settings → AI accounts** or **More → AI accounts** in chat to check Claude Code
 and Codex. If you use a ChatGPT subscription, follow the [Codex sign-in guide](https://developers.openai.com/codex/auth/)
-and choose **Check again**. Foliage checks the local sign-in without sending a prompt or
-game files. This does not verify remaining usage. Chat still uses Claude Code.
+and choose **Check again**. Once signed in, choose **Check editor tools** to see whether
+Codex accepts Foliage’s tool definitions in a temporary folder. Both checks run without
+sending prompts or game files. Neither checks your remaining usage. Chat still uses Claude Code.
 
 ## Running
 

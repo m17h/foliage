@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { CodexPeer, Params } from './codex-rpc'
+import { disabledFeatures } from './codex-session'
 import type { ToolAnswer } from './codex-tools'
 
 // Development automation only. Replays app-server requests, never opens a
@@ -24,9 +25,16 @@ export class ScriptedCodex implements CodexPeer {
     switch (method) {
       case 'initialize': return { userAgent: 'codex/0.177.1' }
       case 'account/read': return { account: { type: 'chatgpt' }, requiresOpenaiAuth: true }
+      case 'config/read': return { config: {
+        web_search: 'disabled', notify: [], project_doc_max_bytes: 0,
+        features: Object.fromEntries(disabledFeatures.map(name => [name, false])),
+      } }
+      case 'experimentalFeature/list': return { data: disabledFeatures.map(name => ({ name, enabled: false })), nextCursor: null }
+      case 'hooks/list': return { data: [{ hooks: [], errors: [], warnings: [] }] }
+      case 'mcpServerStatus/list': return { data: [], nextCursor: null }
       case 'thread/start':
       case 'thread/resume':
-        return { thread: { id: params.threadId ?? this.threadId }, cwd: params.cwd, model: 'scripted',
+        return { thread: { id: params.threadId ?? this.threadId, environments: [] }, approvalPolicy: 'never', cwd: params.cwd, model: 'scripted',
           modelProvider: 'openai', sandbox: { type: 'readOnly', networkAccess: false } }
       case 'turn/start':
         this.onEvent?.('turn/started', { threadId: params.threadId, turn: { id: this.turnId } })

@@ -17,21 +17,30 @@ send is refused before any prompt, project access or fallback to Claude.
   experiment directory, editor calls, game lease and before/after checkpoints. An active
   reply or a pending checkpoint prevents a switch. An accepted switch starts a fresh
   session. Saved records without a provider are Claude conversations.
-- `codex-rpc.ts` handles stdio and bidirectional requests. `codex-turn.ts` checks sign-in
-  and the returned folder, provider and sandbox before starting a turn. It accepts only
+- `codex-rpc.ts` handles stdio and bidirectional requests. `codex-session.ts` checks ChatGPT
+  sign-in, configuration, folder, provider, approval policy, sandbox, empty environments,
+  feature flags, hooks and server inventory for new and resumed threads. Incomplete
+  results stop setup before prompting. `codex-turn.ts` accepts only
   dynamic editor calls for the active thread and turn. `codex-tools.ts` uses the same
   Zod inputs and handlers as the engine MCP server. Provider IDs never authorize a restore.
 - `scripted-codex.ts` stands in for the app server in UI scenario 48. Run
   `npm run test:ui -- --only "Codex scripted reply"` for an actual edit, disk save and undo.
   No model or Codex installation is needed.
-- To check a local Codex installation explicitly, set `FOLIAGE_CODEX_PREFLIGHT=1` for
-  `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. This starts an
-  ephemeral thread in an empty directory. The test allows initialization, account read
-  and thread creation, then stops. It blocks model requests and editor operations.
+- **Settings → AI accounts → Check editor tools** runs `codex-check.ts`. To exercise the
+  same check directly, set `FOLIAGE_CODEX_PREFLIGHT=1` for
+  `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. The first process
+  inspects configuration in a temporary directory. The second disables each configured MCP
+  server via process arguments before opening an ephemeral thread. An empty table can
+  merge with existing settings. Require a disabled runtime state and empty inventory
+  for each registration. Keep configuration and server responses private. Only a count
+  or a sanitized error goes back to the renderer. The RPC allowlist excludes model turns
+  and there is no handler for editor calls.
 
-Before enabling live chat, isolate native tools and local integrations, handle approvable
-operations and errors, and verify the full lifecycle with the installed client. Never connect
-the scripted interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+This check verifies setup only. On Windows, Codex 0.177.1 reported a global instruction
+source and an enabled `unified_exec` flag despite the overrides, with `shell_tool` off
+and no thread environments. Before live chat, resolve inherited instructions, prove native
+commands and unrelated integrations are unavailable during a turn, implement approvals
+and verify recovery. Never connect the scripted interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 
 ## Tool definitions have a budget
 

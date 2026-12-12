@@ -1,13 +1,47 @@
+import { useState } from 'react'
+import { bridge } from '@/lib/bridge'
+import type { Result } from '@shared/project'
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, RefreshCw } from 'lucide-react'
 import { Button, Icon, toast } from '@/components/ui'
 import { selectProvider, useAgentStore } from '@/store/agent'
 import type { AgentProviderStatus } from '@shared/agent'
 import { CopyButton } from '@/panels/agent/CopyButton'
 
+function CodexToolsCheck() {
+  const [checking, setChecking] = useState(false)
+  const [result, setResult] = useState<Result<number> | null>(null)
+  async function check() {
+    setChecking(true)
+    setResult(null)
+    try {
+      setResult(await bridge.invoke('agent:checkCodexTools'))
+    } catch {
+      setResult({ ok: false, error: 'Could not check editor tools. Try again.' })
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-2">
+      <div className="flex items-center gap-3">
+        <Button size="sm" loading={checking} className="shrink-0" onClick={() => void check()}>
+          Check editor tools
+        </Button>
+        <p className="text-xs text-fg-muted" role="status">
+          {checking ? 'Checking in a temporary folder…'
+            : result?.ok ? `Codex accepted ${result.value} editor tools. No prompt was sent.`
+            : result?.error ?? 'Test compatibility in a temporary folder without starting a chat.'}
+        </p>
+      </div>
+    </div>
+  )
+}
+
 function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: string; status: AgentProviderStatus | null }) {
   const codex = id === 'codex'
   const label = codex ? 'Codex' : 'Claude Code'
   const checked = !!status && (status.installed || !!status.problem)
+  const loading = useAgentStore(s => s.statusLoading)
   const signedIn = status?.authenticated === true
   const title = !checked ? 'Not checked' : signedIn ? (codex ? 'Signed in with ChatGPT' : 'Signed in')
     : !status.installed ? 'Check installation'
@@ -34,7 +68,8 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
           <CopyButton text={command} label="Copy sign-in command" />
         </div>
       )}
-      {codex && <p className="text-xs text-fg-subtle">You can check your Codex sign-in here. Chat still uses Claude Code.</p>}
+      {codex && <p className="text-xs text-fg-subtle">Chat still uses Claude Code.</p>}
+      {codex && signedIn && !loading && <CodexToolsCheck />}
     </section>
   )
 }

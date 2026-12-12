@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, AgentSendRequest } from '../../shared/agent'
 import { AgentHost } from './host'
+import type { Params } from './codex-rpc'
 import { ScriptedCodex } from './scripted-codex'
 import type { EngineInvoker } from './types'
 
@@ -90,6 +91,10 @@ describe('Codex turns through the shared editor host', () => {
     expect(host.cwdOfTurn(local.turnId)).toBe(copy)
     expect(host.working(copy)).toBe(true)
     expect(host.busy(home)).toBe(false)
+    expect(peer.requests.find(p => p.method === 'thread/start')?.params).toMatchObject({
+      environments: [], selectedCapabilityRoots: [], approvalPolicy: 'never', sandbox: 'read-only',
+    })
+    expect(peer.requests.at(-1)?.params.environments).toEqual([])
     expect(JSON.stringify(peer.requests.at(-1)?.params.input)).toContain('Tree')
     const ids = { threadId: peer.threadId, turnId: peer.turnId }
     const call = { ...ids, callId: 'crate', namespace: null, tool: 'create_entity', arguments: { preset: 'box' } }
@@ -153,23 +158,64 @@ describe('Codex turns through the shared editor host', () => {
     expect(next.requests).toContainEqual(expect.objectContaining({ method: 'thread/resume', params: expect.objectContaining({ threadId: peer.threadId }) }))
   })
 
-  it.each(['apiKey', 'signedOut', 'otherProject', 'wrongSandbox', 'otherProvider'])('sends no prompt on %s', async problem => {
+  it('checks effective features again before resuming a previous session', async () => {
+    const { host, events, finished } = harness(new ScriptedCodex([]))
+    await host.send(request)
+    await finished()
+    const previous = events.at(-1)!
+    if (previous.type !== 'turn-finished') throw Error('Missing reply')
+    host.replyFinished(previous.turnId)
+    const next = new ScriptedCodex([])
+    const requestPeer = next.request.bind(next)
+    next.request = async (method, params) => {
+      const result = await requestPeer(method, params)
+      if (method === 'experimentalFeature/list') {
+        const features = result.data as { name: string; enabled: boolean }[]
+        features.find(f => f.name === 'shell_tool')!.enabled = true
+      }
+      return result
+    }
+    host.scriptCodexTurn(() => next)
+    await host.send(request)
+    await vi.waitFor(() => expect(events.filter(e => e.type === 'turn-finished')).toHaveLength(2))
+    expect(next.requests.map(r => r.method)).toContain('thread/resume')
+    expect(next.requests.map(r => r.method)).not.toContain('turn/start')
+    expect(events.at(-1)).toMatchObject({ outcome: 'error', error: expect.stringContaining('restrictions') })
+  })
+
+  it.each<[string, string, Params]>([
+    ['API key', 'account/read', { account: { type: 'apiKey', key: 'never-log' } }],
+    ['sign-out', 'account/read', { account: null }],
+    ['other project', 'thread/start', { cwd: copy }],
+    ['write access', 'thread/start', { sandbox: { type: 'workspaceWrite' } }],
+    ['other provider', 'thread/start', { modelProvider: 'other' }],
+    ['native environment', 'thread/start', { thread: { id: 'ok', environments: [{}] } }],
+    ['missing environments', 'thread/start', { thread: { id: 'ok' } }],
+    ['native approvals', 'thread/start', { approvalPolicy: 'on-request' }],
+    ['web search', 'config/read', { web_search: 'live' }],
+    ['external notification', 'config/read', { notify: ['never-log'] }],
+    ['active integration', 'config/read', { mcp_servers: { local: {} } }],
+    ['hooks', 'hooks/list', { data: [{ hooks: ['never-log'], errors: [], warnings: [] }] }],
+    ['missing flags', 'experimentalFeature/list', { data: [] }],
+    ['more features', 'experimentalFeature/list', { nextCursor: 'more' }],
+    ['more servers', 'mcpServerStatus/list', { nextCursor: 'more' }],
+    ['unknown server', 'mcpServerStatus/list', { data: [{
+      name: 'foreign', runtimeStatus: 'disabled', tools: {}, resources: [], resourceTemplates: [],
+    }] }],
+  ])('sends no prompt on %s', async (_, target, patch) => {
     const { host, peer, events, finished } = harness()
     const original = peer.request.bind(peer)
     const methods: string[] = []
     peer.request = async (method, params) => {
       methods.push(method)
       const value = await original(method, params)
-      if (method === 'account/read' && problem === 'apiKey') value.account = { type: 'apiKey', key: 'never-log' }
-      if (method === 'account/read' && problem === 'signedOut') value.account = null
-      if (method === 'thread/start' && problem === 'otherProject') value.cwd = copy
-      if (method === 'thread/start' && problem === 'wrongSandbox') value.sandbox = { type: 'workspaceWrite' }
-      if (method === 'thread/start' && problem === 'otherProvider') value.modelProvider = 'other'
+      if (method === target) Object.assign(method === 'config/read' ? value.config as Params : value, patch)
       return value
     }
     await host.send(request)
     await finished()
     expect(methods).not.toContain('turn/start')
+    expect(events.some(e => e.type === 'session')).toBe(false)
     expect(events.at(-1)).toMatchObject({ outcome: 'error' })
     expect(JSON.stringify(events)).not.toContain('never-log')
   })

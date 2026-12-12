@@ -2881,7 +2881,9 @@ scenarios.push({
     await app.click({ text: 'AI accounts', selector: '[role=menuitem]' })
     const card = `document.querySelector('[data-settings-section=ai-accounts] section[aria-label=Codex]')`
     await app.waitFor(card + "?.innerText.includes('codex login')", 'the sign-in command')
+    expect(!(await app.eval(card + ".innerText.includes('Check editor tools')")), 'Tool check requires sign-in.')
     await status(true, null)
+    await app.waitFor(card + "?.innerText.includes('Check editor tools')", 'tool check available after sign-in')
     await app.waitFor(card + "?.innerText.includes('Signed in with ChatGPT')", 'ChatGPT sign-in')
     expect(await app.eval(card + ".innerText.includes('Chat still uses Claude Code') && !" + card + ".querySelector('code')"), 'Setup should show how chat works and hide the sign-in command.')
     await settledShot(app, 'accounts')

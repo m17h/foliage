@@ -7,6 +7,13 @@ export function memoryPlan(options: { memory?: boolean; 'memory-smoke'?: boolean
 export function describeSeries(values: readonly (number | null)[]): {
   first: number; last: number; peak: number; thirds?: number[]; increasing?: boolean
 } | null
+export function privateByRole(snapshot: {
+  editorPid: number
+  processes: readonly { pid: number; type: string; privateKiB?: number | null }[]
+}): {
+  browserPrivateMiB: number | null; gpuPrivateMiB: number | null; utilityPrivateMiB: number | null
+  otherRenderers: number; otherRendererPrivateMiB: number | null
+}
 export function footprint(processes: readonly { workingSetKiB: number; privateKiB?: number | null; type: string }[]): {
   processes: number; workingSetMiB: number; privateMiB: number | null; gpuProcessWorkingSetMiB: number | null
 }

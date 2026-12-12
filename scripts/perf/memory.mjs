@@ -49,15 +49,31 @@ export function describeSeries(values) {
   return { ...summary, thirds, increasing: thirds[0] < thirds[1] && thirds[1] < thirds[2] }
 }
 
+function sum(items, key = 'privateKiB') {
+  return items.length && items.every(p => Number.isFinite(p[key]))
+    ? items.reduce((total, p) => total + p[key], 0) / 1024 : null
+}
+
 export function footprint(processes) {
   if (!processes.length || processes.some(p => !Number.isFinite(p.workingSetKiB))) throw Error('Missing app process memory.')
-  const sum = (items, key) => items.length && items.every(p => Number.isFinite(p[key]))
-    ? items.reduce((total, p) => total + p[key], 0) / 1024 : null
   return {
     processes: processes.length,
     workingSetMiB: sum(processes, 'workingSetKiB'),
     privateMiB: sum(processes, 'privateKiB'),
     gpuProcessWorkingSetMiB: sum(processes.filter(p => p.type === 'GPU'), 'workingSetKiB'),
+  }
+}
+
+// A stopped game can leave a reusable Chromium renderer. Keep its cost
+// separate from the editor even if Windows recycles the renderer PID.
+export function privateByRole({ processes, editorPid }) {
+  const other = processes.filter(p => p.type === 'Tab' && p.pid !== editorPid)
+  return {
+    browserPrivateMiB: sum(processes.filter(p => p.type === 'Browser')),
+    gpuPrivateMiB: sum(processes.filter(p => p.type === 'GPU')),
+    utilityPrivateMiB: sum(processes.filter(p => p.type === 'Utility')),
+    otherRenderers: other.length,
+    otherRendererPrivateMiB: !Number.isSafeInteger(editorPid) ? null : other.length ? sum(other) : 0,
   }
 }
 
@@ -199,7 +215,7 @@ export async function measureMemory(app, options) {
       editorWorkingSetMiB: tab ? tab.workingSetKiB / 1024 : null,
       editorEmbedderMiB: editor.embedderBytes == null ? null : editor.embedderBytes / MiB,
       editorBackingMiB: editor.backingBytes == null ? null : editor.backingBytes / MiB,
-      ...after, editorHeapMiB: editor.heapBytes / MiB, mainHeapMiB: stopped.mainHeapBytes / MiB,
+      ...after, ...privateByRole(stopped), editorHeapMiB: editor.heapBytes / MiB, mainHeapMiB: stopped.mainHeapBytes / MiB,
       nodes: editor.nodes, documents: editor.documents, listeners: editor.listeners, ...stopped.gpu,
     }
     if (!warming) samples.push(sample)

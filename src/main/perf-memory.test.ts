@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeSeries, footprint, memoryPlan } from '../../scripts/perf/memory.mjs'
+import { describeSeries, footprint, memoryPlan, privateByRole } from '../../scripts/perf/memory.mjs'
 
 describe('opt-in sustained memory benchmark', () => {
   it('keeps an hour of samples separate from warm-up, short checks and other stress runs', () => {
@@ -31,6 +31,21 @@ describe('opt-in sustained memory benchmark', () => {
     expect(footprint([browser, tab])).toEqual({ processes: 2, workingSetMiB: 13, privateMiB: null, gpuProcessWorkingSetMiB: null })
     expect(footprint([browser, gpu])).toEqual({ processes: 2, workingSetMiB: 5, privateMiB: 2, gpuProcessWorkingSetMiB: 0 })
     expect(() => footprint([])).toThrow()
+  })
+
+  it('accounts for spare game renderers separately from the editor and GPU', () => {
+    const editorPid = 8
+    const processes = [
+      { type: 'Tab', pid: editorPid, privateKiB: 999 },
+      { type: 'Browser', pid: 2, privateKiB: 2048 },
+      { type: 'GPU', pid: 3, privateKiB: 1024 },
+    ]
+    expect(privateByRole({ editorPid, processes })).toEqual({
+      browserPrivateMiB: 2, gpuPrivateMiB: 1, utilityPrivateMiB: null, otherRenderers: 0, otherRendererPrivateMiB: 0,
+    })
+    processes.push({ type: 'Tab', pid: 9, privateKiB: 512 }, { type: 'Tab', pid: 10, privateKiB: 2048 })
+    expect(privateByRole({ editorPid, processes })).toMatchObject({ otherRenderers: 2, otherRendererPrivateMiB: 2.5 })
+    expect(privateByRole({ editorPid, processes: [...processes, { type: 'Tab', pid: 11 }] }).otherRendererPrivateMiB).toBeNull()
   })
 
   it('reports bounds for short runs and only flags sustained growth across three medians', () => {

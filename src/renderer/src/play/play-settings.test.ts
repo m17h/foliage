@@ -66,6 +66,23 @@ describe('settings from Play', () => {
     expect(readPlaySave('C:\Games\One', 'claude')).toBeNull()
   })
 
+  it('discards check saves and routes delayed saves to the owner of the stopped frame', () => {
+    g.localStorage = fakeStorage()
+    setSavedProgressProject('/game')
+    writePlaySave('/game', 'player')
+    writePlaySave('/game', 'agent', 'claude')
+    setPlaySaveOwner('check')
+    expect(readPlaySave('/game')).toBeNull()
+    writePlaySave('/game', 'during check')
+    expect(readPlaySave('/game')).toBeNull()
+    setPlaySaveOwner('player')
+    writePlaySave('/game', 'late check', 'check')
+    writePlaySave('/game', 'late agent', 'claude')
+    expect(readPlaySave('/game')).toBe('player')
+    expect(readPlaySave('/game', 'claude')).toBe('late agent')
+    expect(g.localStorage.length).toBe(2)
+  })
+
   it('the game’s "settings" message is accepted; too big is refused', () => {
     expect(parseGameEnvelope(wrap({ type: 'settings', data: '{}' }))).toEqual({ type: 'settings', data: '{}' })
     expect(parseGameEnvelope(wrap({ type: 'settings', data: null }))).toEqual({ type: 'settings', data: null })

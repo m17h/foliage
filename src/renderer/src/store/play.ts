@@ -7,7 +7,8 @@
  */
 import { create } from 'zustand'
 import type { BehaviorInfo } from '@shared/behavior'
-import type { BuildResult, ConsoleEntry, GameSnapshot, GameStats, PlayStatus, SyntheticInput } from '@shared/play'
+import type { PlaySaveOwner } from '../play/saved-progress'
+import type { BuildResult, ConsoleEntry, GameSnapshot, GameStats, PlayStatus, SnapshotReading, SyntheticInput } from '@shared/play'
 
 export type BuildStatus =
   /** No project open, or nothing built yet. */
@@ -49,10 +50,10 @@ export interface PlayState {
    * Saves pending edits, builds if needed and starts the open scene. Resolves once it is running or has failed.
    * `by`: who plays (default the person; Claude's play tests keep saved progress of their own).
    */
-  start(by?: 'player' | 'claude'): Promise<PlayStartResult>
+  start(by?: PlaySaveOwner): Promise<PlayStartResult>
   stop(): void
   /** Stops and starts again from the saved scene (`by` as for start). */
-  restart(by?: 'player' | 'claude'): Promise<PlayStartResult>
+  restart(by?: PlaySaveOwner): Promise<PlayStartResult>
   pause(): void
   resume(): void
   /** While paused: advance one step. */
@@ -61,7 +62,7 @@ export interface PlayState {
   /** Injects input into the running game (agent play-testing). */
   sendInput(events: SyntheticInput[]): void
   /** Asks the running game for its current state. Resolves null when not playing or on timeout. */
-  snapshot(watch?: string[]): Promise<GameSnapshot | null>
+  snapshot(watch?: string[], reading?: SnapshotReading): Promise<GameSnapshot | null>
 }
 
 /** The actions, implemented by the play controller (`@/play`). */
@@ -99,7 +100,7 @@ export const usePlayStore = create<PlayState>(() => ({
   step: () => controller?.step(),
   clearConsole: () => controller?.clearConsole(),
   sendInput: (events) => controller?.sendInput(events),
-  snapshot: (watch) => controller?.snapshot(watch) ?? Promise.resolve(null),
+  snapshot: (watch, reading) => controller?.snapshot(watch, reading) ?? Promise.resolve(null),
 }))
 
 /** Non-React access to the play store. */

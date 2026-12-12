@@ -13,7 +13,7 @@ import { isAudioPath, isSoundPath } from '@shared/sound/format'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
-import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SyntheticInput } from '@shared/play'
+import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput } from '@shared/play'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
 import { looksLikeJoint } from '@shared/joint/format'
@@ -60,6 +60,8 @@ const MAX_INPUT_EVENTS = 500
 
 interface PlaySession {
   token: number
+  owner: PlaySaveOwner
+  firstError?: string
   frame: HTMLIFrameElement
   buildId: number
   hash: string | null
@@ -106,6 +108,12 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 
 let session: PlaySession | null = null
 let token = 0
+
+/** Identifies the current run, including its startup. A fast restart can reuse the same build. */
+export function playRunToken(): number {
+  return token
+}
+
 let starting: Promise<PlayStartResult> | null = null
 let projectPath: string | null = null
 /** Bumped when the project changes; work started for an older project is dropped. */
@@ -283,12 +291,14 @@ function applyTypes(info: GameTypesInfo | null): void {
 
 async function restartAfterLiveChange(): Promise<void> {
   if (!session) return
+  if (session.owner === 'check') return stop()
   const result = await restart(playSaveOwner())
   if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
 }
 
 async function restartAfterChange(): Promise<void> {
   if (!session) return
+  if (session.owner === 'check') return stop()
   logEngine('info', 'Game restarted after a code change.')
   const result = await restart(playSaveOwner())
   if (!result.ok && result.error) logEngine('error', `The game could not restart: ${result.error}`)
@@ -445,6 +455,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
   // Console output has its own budget, checked before parsing; fatal errors always get through.
   const limiter = isConsoleMessage(peek.type) && !peek.fatal ? current.logs : current.messages
   if (!limiter.take(t)) {
+    if (current.owner === 'check') current.firstError ??= 'The game sent too many messages to verify the result.'
     noteDropped()
     return
   }
@@ -465,9 +476,10 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     case 'save':
-      if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data)
+      if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(projectPath, message.data, current.owner)
       break
     case 'settings':
+      if (current.owner === 'check') break
       if (projectPath && (message.data === null || message.data.length <= MAX_PLAY_SETTINGS)) writePlaySettings(projectPath, message.data)
       playSettingChanged()
       break
@@ -490,9 +502,11 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       break
     }
     case 'log':
+      if (message.level === 'error') current.firstError ??= message.text
       logEntry({ time: Date.now(), level: message.level, source: 'game', text: message.text, stack: message.stack }, current.buildId)
       break
     case 'error':
+      current.firstError ??= message.message
       logEntry({ time: Date.now(), level: 'error', source: 'game', text: message.message, stack: message.stack, origin: message.origin }, current.buildId)
       if (message.fatal && !current.started) {
         settle(current, { ok: false, error: message.message })
@@ -581,7 +595,7 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
  * Frames that just stopped: a game saves where the player is as it closes (Stop), and that
  * message arrives after the frame is gone. Only saves are taken from them, for a moment.
  */
-const retired: { source: MessageEventSource; project: string; until: number; traceRun: number }[] = []
+const retired: { source: MessageEventSource; owner: PlaySaveOwner; project: string; until: number; traceRun: number }[] = []
 
 function onRetiredMessage(event: MessageEvent): boolean {
   const t = now()
@@ -597,7 +611,7 @@ function onRetiredMessage(event: MessageEvent): boolean {
   }
   if (peek?.type !== 'save') return true
   const message = parseGameEnvelope(event.data)
-  if (message?.type === 'save' && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(frame.project, message.data)
+  if (message?.type === 'save' && (message.data === null || message.data.length <= MAX_PLAY_SAVE)) writePlaySave(frame.project, message.data, frame.owner)
   return true
 }
 
@@ -634,7 +648,7 @@ function teardown(target: PlaySession): void {
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
   const source = target.frame.contentWindow
   if (source && projectPath && !hung) {
-    retired.push({ source, project: projectPath, until: now() + 3000, traceRun: target.traceRun })
+    retired.push({ source, owner: target.owner, project: projectPath, until: now() + 3000, traceRun: target.traceRun })
     // Stopping is the game's "quit": it saves where the player is (when it saves) before it goes.
     if (target.started) post(target, { type: 'closing' })
   }
@@ -734,6 +748,7 @@ async function doStart(): Promise<PlayStartResult> {
   const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath }), 'play')
   const current: PlaySession = {
     token: myToken,
+    owner: playSaveOwner(),
     frame,
     buildId: result.id,
     hash: info.hash,
@@ -908,7 +923,7 @@ export function setGameOutlines(on: boolean, tiles = true): boolean {
   return true
 }
 
-function snapshot(watch?: string[]): Promise<GameSnapshot | null> {
+function snapshot(watch?: string[], reading?: SnapshotReading): Promise<GameSnapshot | null> {
   const current = running()
   if (!current) return Promise.resolve(null)
   const requestId = ++snapshotId
@@ -918,7 +933,7 @@ function snapshot(watch?: string[]): Promise<GameSnapshot | null> {
       resolve(null)
     }, SNAPSHOT_TIMEOUT_MS)
     snapshots.set(requestId, { session: current, resolve, timer })
-    post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}) })
+    post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}), ...(reading ? { reading } : {}) })
   })
 }
 
@@ -958,9 +973,9 @@ function sendControlsOnReady(target: PlaySession): void {
     }
   }
   // The player's settings from earlier Play (before the save: the game starts once the save is here).
-  post(target, { type: 'set-settings', data: projectPath ? readPlaySettings(projectPath) : null })
+  post(target, { type: 'set-settings', data: projectPath && target.owner !== 'check' ? readPlaySettings(projectPath) : null })
   // The project's saved progress from earlier Play (the game waits for it before it starts).
-  post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath) : null })
+  post(target, { type: 'set-save', data: projectPath ? readPlaySave(projectPath, target.owner) : null })
 }
 
 // --- live parameter edits ---------------------------------------------------
@@ -1272,6 +1287,6 @@ export function pressSliderButton(id: string, timeoutMs = 1500): Promise<ButtonP
 }
 
 /** For agent tools: the current play session's build id, or null. */
-export function currentSession(): { buildId: number; scene: string; started: boolean } | null {
-  return session ? { buildId: session.buildId, scene: session.scene, started: session.started } : null
+export function currentSession(): { buildId: number; scene: string; started: boolean; firstError?: string } | null {
+  return session ? { buildId: session.buildId, scene: session.scene, started: session.started, firstError: session.firstError } : null
 }

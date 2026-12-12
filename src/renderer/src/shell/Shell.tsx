@@ -2,7 +2,7 @@
  * Application shell: title bar, welcome screen or docked editor, status bar,
  * shell dialogs, tooltip provider and toaster. Mounted once by `App`.
  */
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog } from '@/panels/connections'
@@ -23,7 +23,7 @@ import { PixelFlow } from '@/learn/flows/PixelFlow'
 import { TourLayer } from '@/learn/Tour'
 import { runForwardedShortcut, useGlobalShortcuts } from './shortcuts'
 import { bridge } from '@/lib/bridge'
-import { shellStore } from './shell-store'
+import { shellStore, useShellStore } from './shell-store'
 import { ProjectLoading } from './ProjectLoading'
 import { StatusBar } from './StatusBar'
 import { TitleBar } from './TitleBar'
@@ -33,6 +33,8 @@ import './shell.css'
 
 // Restore panel visibility before the first render so the dock never jumps.
 startLayoutPersistence()
+
+const PlayChecksDialog = lazy(() => import('@/play/checks-ui/PlayChecksDialog'))
 
 /**
  * Project open/create failures: the welcome screen and the New Project dialog
@@ -51,7 +53,9 @@ function useProjectErrorToasts() {
 }
 
 export function Shell() {
-  const editor = useProjectStore((s) => s.project !== null)
+  const projectPath = useProjectStore((s) => s.project?.path)
+  const editor = !!projectPath
+  const playChecksOpen = useShellStore((s) => s.playChecksOpen)
   useGlobalShortcuts()
   useProjectErrorToasts()
 
@@ -105,6 +109,7 @@ export function Shell() {
       <SettingsDialog />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
+      {editor && playChecksOpen && <Suspense fallback={null}><PlayChecksDialog key={projectPath} projectPath={projectPath} /></Suspense>}
       {editor ? <MyEffectsDialogs /> : null}
       {editor ? <PixelFlow /> : null}
       <TourLayer />

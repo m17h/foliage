@@ -18,7 +18,7 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, placementLines, tryGameTransition } from './controller'
+import { behaviorsSettled, captureGameCanvas, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, tryGameTransition } from './controller'
 import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
@@ -128,7 +128,7 @@ export async function listBehaviors() {
   return { build: buildSummary(), behaviorsLoaded: state.behaviorsLoaded, behaviors: state.behaviors }
 }
 
-export async function playGame(params: EngineRpcParams<'game.play'>): Promise<GamePlayReport> {
+export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude' | 'check' = 'claude'): Promise<GamePlayReport> {
   if (!projectStore.getState().project) throw new Error('No project is open.')
   if (params.scene && params.scene !== sceneStore.getState().path) {
     const opened = await projectStore.getState().openScene(params.scene)
@@ -136,13 +136,14 @@ export async function playGame(params: EngineRpcParams<'game.play'>): Promise<Ga
   }
   const firstEntry = nextConsoleId()
   const store = playStore.getState()
-  // Claude's play tests keep saved progress of their own (play/saved-progress.ts): the person's next Play starts fresh.
-  const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart('claude') : await store.start('claude')
+  // Agent tests keep a separate save. Reusable checks always start fresh.
+  if (by === 'check' && store.status !== 'stopped') throw new Error('Stop Play before running a check.')
+  const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart(by) : await store.start(by)
   if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true, watch: params.watch })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
-  const placement = result.ok ? await placementLines() : null
-  const links = sceneLinkLines()
+  const placement = result.ok && by !== 'check' ? await placementLines() : null
+  const links = by === 'check' ? [] : sceneLinkLines()
   return { ...report, ok: result.ok, ...(result.error ? { error: result.error } : {}), ...(placement?.length ? { placement } : {}), ...(links.length ? { links } : {}) }
 }
 
@@ -164,7 +165,8 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>): Prom
   const firstEvent = lastEventSeq()
   const started = performance.now()
   const send = (events: SyntheticInput[]) => playStore.getState().sendInput(events)
-  const alive = () => currentSession()?.buildId === session.buildId && playStore.getState().status === 'playing'
+  const token = playRunToken()
+  const alive = () => playRunToken() === token && playStore.getState().status === 'playing'
   try {
     for (const step of params.steps) {
       if (!alive()) throw new Error('The game stopped while input was being sent.')
@@ -200,8 +202,9 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>): Prom
       }
     }
   } finally {
-    if (currentSession()) send([{ kind: 'release-all' }])
+    if (playRunToken() === token && currentSession()) send([{ kind: 'release-all' }])
   }
+  if (playRunToken() !== token) throw new Error('The game stopped while input was being sent.')
   const inputMs = Math.round(performance.now() - started)
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30, eventsSince: firstEvent, watch: params.watch })
   return { ...report, inputMs }

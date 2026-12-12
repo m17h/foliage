@@ -167,6 +167,7 @@ const SnapshotSchema = z.object({
   frame: finite,
   paused: z.boolean(),
   gamePaused: z.boolean().optional(),
+  reading: finite.optional(),
   entities: z.array(SnapshotEntitySchema).max(SNAPSHOT_ENTITY_LIMIT),
   truncated: z.boolean(),
 })

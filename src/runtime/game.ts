@@ -64,7 +64,7 @@ import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
-import { findPlayer, inventoryOf, sceneEntered } from './gameplay/kit'
+import { findPlayer, healthOf, inventoryOf, sceneEntered } from './gameplay/kit'
 import { attachGameData, type GameDataImpl } from './data'
 import { dressEntity, refreshWorn } from './gear'
 import type { Inventories } from './data/types'
@@ -1247,15 +1247,25 @@ export class GameRuntime implements Game {
         this.needsRender = true
         if (this.running && !this.loading) this.render()
         break
-      case 'snapshot':
+      case 'snapshot': {
+        const query = message.reading
+        const value = query?.kind === 'score' ? this.screens.data.get('score')
+          : query?.kind === 'health' ? healthOf(this.world.getEntity(query.id))?.amount
+          : query?.kind === 'counter' ? this.inventory.count(query.name)
+          : undefined
         // What happened so far arrives first (messages keep their order).
         this.flushTrace()
         this.host.post({
           type: 'snapshot',
           requestId: message.requestId,
-          snapshot: { ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused, message.watch), gamePaused: this.clock.held },
+          snapshot: {
+            ...this.world.snapshot(this.scenePath, this.clock.elapsed, this.clock.frame, this.clock.paused, message.watch),
+            gamePaused: this.clock.held,
+            ...(typeof value === 'number' && Number.isFinite(value) ? { reading: value } : {}),
+          },
         })
         break
+      }
     }
   }
 

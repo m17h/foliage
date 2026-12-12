@@ -32,6 +32,7 @@ interface ShellState {
   /** Opening a demo the user already has a copy of: asks whether to open that copy or start a fresh one. */
   demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
+  playChecksOpen: boolean
   aboutOpen: boolean
   /** The command palette (Mod+K): search every command, thing to add and screen. */
   paletteOpen: boolean
@@ -42,6 +43,7 @@ interface ShellState {
   setNewProjectOpen(open: boolean): void
   setDemoPrompt(prompt: { demo: DemoId; copy: DemoCopy } | null): void
   setShortcutsOpen(open: boolean): void
+  setPlayChecksOpen(open: boolean): void
   setAboutOpen(open: boolean): void
   setPaletteOpen(open: boolean): void
   /**
@@ -56,6 +58,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   newProjectOpen: false,
   demoPrompt: null,
   shortcutsOpen: false,
+  playChecksOpen: false,
   aboutOpen: false,
   paletteOpen: false,
   screen: 'world',
@@ -63,6 +66,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setDemoPrompt: (demoPrompt) => set({ demoPrompt }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  setPlayChecksOpen: (playChecksOpen) => set({ playChecksOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   setScreen: (screen, focus = null, options) => {

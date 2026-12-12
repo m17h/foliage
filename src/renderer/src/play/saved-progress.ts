@@ -25,12 +25,10 @@ export const savedProgressStore = useSavedProgress
 let project: string | null = null
 
 /**
- * Who started the game now running: the person (Play) or Claude (play_game). Claude's play tests keep
- * a save of their own, so they never leave the person's next Play continuing from where a test
- * stopped ("Continuing where you left off" in a game they have not played yet), and the person's
- * progress never makes Claude's tests start mid-level.
+ * The person's Play and the agent's play_game have separate progress. A reusable check
+ * always starts fresh and discards its saves, including ones sent after Stop.
  */
-export type PlaySaveOwner = 'player' | 'claude'
+export type PlaySaveOwner = 'player' | 'claude' | 'check'
 let owner: PlaySaveOwner = 'player'
 
 /** Whose save the game that starts next reads and writes. */
@@ -60,6 +58,7 @@ export function setSavedProgressProject(projectPath: string | null): void {
 
 /** The saved progress of a project (of whoever plays now), or null. */
 export function readPlaySave(projectPath: string, who: PlaySaveOwner = owner): string | null {
+  if (who === 'check') return null
   try {
     return storage()?.getItem(keyOf(projectPath, who)) ?? null
   } catch {
@@ -68,12 +67,13 @@ export function readPlaySave(projectPath: string, who: PlaySaveOwner = owner): s
 }
 
 /** Keeps (or, with null, forgets) a project's saved progress. */
-export function writePlaySave(projectPath: string, data: string | null): void {
+export function writePlaySave(projectPath: string, data: string | null, who: PlaySaveOwner = owner): void {
+  if (who === 'check') return
   const s = storage()
   if (!s) return
   try {
-    if (data === null || data === '') s.removeItem(keyOf(projectPath))
-    else if (data.length <= MAX_PLAY_SAVE) s.setItem(keyOf(projectPath), data)
+    if (data === null || data === '') s.removeItem(keyOf(projectPath, who))
+    else if (data.length <= MAX_PLAY_SAVE) s.setItem(keyOf(projectPath, who), data)
   } catch {
     // Storage full: the game plays on; its next save tries again.
   }
@@ -88,10 +88,7 @@ export function clearPlaySave(): void {
   } catch {
     // Nothing to forget.
   }
-  const saved = owner
-  owner = 'player'
-  writePlaySave(project, null)
-  owner = saved
+  writePlaySave(project, null, 'player')
 }
 
 // --- the player's settings ------------------------------------------------------------------

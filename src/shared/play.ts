@@ -340,7 +340,12 @@ export interface EditCamera {
 }
 
 /** State of the running game, for checking what actually happened without looking at pixels. */
+/** One number explicitly requested by a Play check, never an arbitrary expression. */
+export type SnapshotReading = { kind: 'health'; id: string } | { kind: 'counter'; name: string } | { kind: 'score' }
+
 export interface GameSnapshot {
+  /** Optional numeric reading requested with this snapshot. Missing if the game has no such value. */
+  reading?: number
   scene: string
   /** Seconds of game time since the scene started. */
   time: number
@@ -448,7 +453,7 @@ export type HostMessage =
   | { type: 'set-controls'; controls: ControlsDoc }
   | { type: 'input'; events: SyntheticInput[] }
   /** A nonempty watch list restricts the snapshot to matching ids or names, before the entity cap. */
-  | { type: 'snapshot'; requestId: number; watch?: string[] }
+  | { type: 'snapshot'; requestId: number; watch?: string[]; reading?: SnapshotReading }
   /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
   | { type: 'capture'; requestId: number; maxSize: number }
   /** The placement lint on the scene as its file places things (runtime/placement.ts). */

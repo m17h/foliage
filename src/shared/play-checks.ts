@@ -1,0 +1,68 @@
+/** Editable Play checks. Bounded, data-only steps shared by the editor and its tools. */
+import { z } from 'zod'
+import { GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS } from './engine-rpc'
+
+export const CHECK_LIMITS = {
+  name: 80,
+  steps: GAME_INPUT_LIMITS.maxSteps,
+  maxKeys: GAME_INPUT_LIMITS.maxKeys,
+  minKeyMs: 50,
+  maxStepMs: GAME_INPUT_LIMITS.maxStepMs,
+  maxTotalMs: 60_000,
+} as const
+
+const label = z.string().trim().min(1).max(WATCH_LIMITS.length)
+const ms = z.number().int().positive().max(CHECK_LIMITS.maxStepMs)
+const step = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('keys'),
+    keys: z.array(z.string().regex(KEY_CODE_PATTERN)).min(1).max(CHECK_LIMITS.maxKeys)
+      .refine((keys) => new Set(keys).size === keys.length, 'Choose each key only once.'),
+    ms: ms.min(CHECK_LIMITS.minKeyMs),
+  }),
+  z.strictObject({ kind: z.literal('wait'), ms }),
+  z.strictObject({ kind: z.literal('object'), id: label, enabled: z.boolean() }),
+  z.strictObject({
+    kind: z.literal('scene'),
+    path: z.string().trim().max(500).refine((path) => path.endsWith('.scene.json') &&
+      !/[\\:\x00-\x1f]/.test(path) && path.split('/').every((p) => p && !p.startsWith('.')), 'Choose a scene in the project.'),
+  }),
+  z.strictObject({ kind: z.literal('score'), value: z.number().finite() }),
+  z.strictObject({ kind: z.literal('event'), name: label }),
+  z.strictObject({ kind: z.literal('health'), id: label, value: z.number().finite().nonnegative() }),
+  z.strictObject({ kind: z.literal('counter'), name: label, value: z.number().finite().nonnegative() }),
+])
+
+const check = z.strictObject({
+  name: z.string().trim().min(1).max(CHECK_LIMITS.name),
+  steps: z.array(step).min(1).max(CHECK_LIMITS.steps),
+})
+
+export type CheckStep = z.infer<typeof step>
+export type PlayCheck = z.infer<typeof check>
+/** Zero-based step in the check, or -1 for a result outside a step. */
+export type CheckResult = { ok: boolean; message: string; step: number }
+
+export function parsePlayCheck(input: unknown): { ok: true; check: PlayCheck } | { ok: false; error: string } {
+  const result = check.safeParse(input)
+  if (!result.success) {
+    const issue = result.error.issues[0]!
+    const [field, index, key] = issue.path
+    if (field === 'name') return { ok: false, error: `Give the check a name up to ${CHECK_LIMITS.name} characters long.` }
+    if (field === 'steps' && typeof index !== 'number') return { ok: false, error: `Use between 1 and ${CHECK_LIMITS.steps} steps.` }
+    if (typeof index === 'number') {
+      const detail = key === 'keys' ? `Choose 1 to ${CHECK_LIMITS.maxKeys} different key codes, such as KeyW or Enter.`
+        : key === 'ms' ? `Use whole milliseconds up to ${CHECK_LIMITS.maxStepMs}. Hold keys for at least ${CHECK_LIMITS.minKeyMs} ms.`
+        : key === 'id' ? 'Choose an object.'
+        : key === 'name' ? 'Enter a name.'
+        : key === 'path' ? 'Choose a scene in the project.'
+        : key === 'value' ? 'Enter a valid number.'
+        : 'Check the step type and fields.'
+      return { ok: false, error: `Step ${index + 1}. ${detail}` }
+    }
+    return { ok: false, error: 'Expected a check with a name and steps.' }
+  }
+  const total = result.data.steps.reduce((n, s) => n + ('ms' in s ? s.ms : 0), 0)
+  if (total > CHECK_LIMITS.maxTotalMs) return { ok: false, error: 'Keep the combined waits and key presses within one minute.' }
+  return { ok: true, check: result.data }
+}

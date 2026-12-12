@@ -14,6 +14,7 @@ import {
   Box,
   Eraser,
   ClipboardPaste,
+  ListChecks,
   Clock,
   Copy,
   CopyPlus,
@@ -338,6 +339,7 @@ function PlayMenu() {
       <CommandItem id="play.pause" icon={Pause} label={status === 'paused' ? 'Resume' : 'Pause'} />
       <CommandItem id="play.step" icon={StepForward} />
       <CommandItem id="play.restart" icon={RotateCw} />
+      <CommandItem id="play.checks" icon={ListChecks} />
       <CommandItem id="play.clearSave" icon={Eraser} disabled={!hasSave} />
       <DropdownMenuCheckboxItem checked={walkable} onCheckedChange={() => runCommand('play.walkable')}>
         {getCommand('play.walkable').label}

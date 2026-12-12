@@ -19,6 +19,12 @@ describe('which project files an export carries', () => {
     expect(missingArtNote(refs, [])).toBeNull()
   })
 
+  it('keeps Play checks and their example references out of the game', () => {
+    const file = 'tests/walk.playcheck.json'
+    expect(classifyPath(file)).toBe('editor')
+    expect(isCorpusFile(file)).toBe(false)
+  })
+
   it('carries scenes, assets, controls and sliders, and leaves out editor files, boards and code', () => {
     const plan = planExport(
       files(

@@ -693,6 +693,13 @@ export const COMMANDS = {
     enabled: pausedGameInFront,
     run: toggleLookAround,
   },
+  'play.checks': {
+    label: 'Play checks…',
+    category: 'Play',
+    editor: true,
+    enabled: notPlaying,
+    run: () => shellStore.getState().setPlayChecksOpen(true),
+  },
   'play.frameTime': {
     label: 'Frame time',
     category: 'Play',

@@ -56,6 +56,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'tool.toggleSnap': 'grid magnet',
   'play.toggle': 'run start test game',
   'play.frameTime': 'fps frame rate performance speed slow lag stutter profiler cpu gpu draw calls',
+  'play.checks': 'test game playtest steps input events score health inventory check result',
   'play.lessShaking': 'screen shake flash flashing accessibility motion sickness photosensitive calm hit stop',
   'play.walkable': 'navmesh navigation walkable path finding enemy cannot reach stuck route ai debug',
   'edit.duplicate': 'copy another one more of the same clone',

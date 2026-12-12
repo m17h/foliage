@@ -270,7 +270,24 @@ function crate(size = 0.85, seed = 1): () => Shape[] {
   }
 }
 
+/** The loft faces the lane. A smaller cross gable breaks the long roof above the front door. */
+function farmhouse(): Shape[] {
+  const out = house({
+    w: 6, tiles: 3, wallH: 2.45, roofH: 1.85, wall: 'plaster', roofMat: 'roof-slate',
+    door: 0, windows: [-1.85, 1.85], chimney: -1.95, shutters: 'cloth-green', flowers: true,
+  })()
+  out.push(box([0, 2.45, -0.8], [1.9, 1.35, 1.9], { mat: 'plaster', part: 'loft', pattern: timber(1.9, 1.35, 1.9) }))
+  out.push(roof([0, 3.8, -0.8], [1.9, 1, 1.9], { mat: 'plank', part: 'loft-gable', ridge: 'z', pattern: planks('x', 0.24) }))
+  for (const side of [-1, 1]) {
+    out.push(slab([side * 0.57, 4.28, -0.82], [1.7, 0.16, 2.45], [0, 0, -side * 46], 'roof-red', 'loft-roof'))
+    out.push(pole([0, 4.87, 0.43], [side * 1.15, 3.67, 0.43], 0.075, { mat: 'plank-dark', part: 'fascia' }))
+  }
+  window_(out, [0, 2.94, 0.16], 'cloth-red', true)
+  return out
+}
+
 const VILLAGE_ITEMS: KitItemDef[] = [
+  item({ id: 'farmhouse', name: 'Gabled farmhouse', category: 'village', tags: ['house', 'farm', 'home', 'building'], footprint: [6, 3], model: farmhouse }),
   item({ id: 'cottage', name: 'Cottage', category: 'village', tags: ['house', 'building', 'home', 'cottage', 'timber'], footprint: [5, 3], description: 'A timber-framed cottage with a red roof, 5 x 3 tiles; its door faces down.', model: house({ w: 5, tiles: 3, wallH: 2.2, roofH: 1.7, wall: 'plaster', roofMat: 'roof-red', door: 0, windows: [-1.55, 1.55], chimney: 1.4, shutters: 'cloth-red', flowers: true }) }),
   item({ id: 'cottage-thatch', name: 'Thatched cottage', category: 'village', tags: ['house', 'building', 'home', 'cottage', 'thatch', 'farm'], footprint: [5, 3], model: house({ w: 5, tiles: 3, wallH: 2.1, roofH: 1.9, wall: 'plaster', roofMat: 'thatch', roofKind: 'thatch', door: -0.9, windows: [1.3], chimney: -1.6, shutters: 'cloth-green', flowers: true, seed: 3 }) }),
   item({ id: 'house-stone', name: 'Stone house', category: 'village', tags: ['house', 'building', 'home', 'stone'], footprint: [5, 3], model: house({ w: 5, tiles: 3, wallH: 2.3, roofH: 1.6, wall: 'stone', roofMat: 'roof-slate', door: 0.9, windows: [-1.3], chimney: -1.5, shutters: 'cloth-blue', seed: 5 }) }),

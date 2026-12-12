@@ -26,7 +26,7 @@ export interface KitSet {
 
 export const KIT_SETS: readonly KitSet[] = [
   { id: 'village-square', name: 'Village square', description: 'A well in the middle, market stalls, benches and lamp posts around it, barrels and crates by the stalls, flowers.', kinds: ['plaza'], items: ['well', 'market-stall', 'bench', 'lamp-post', 'barrel', 'crates', 'flowers-red', 'notice-board'] },
-  { id: 'village-house', name: 'House plot', description: 'A house on its plot with its door toward the path; barrels or crates beside the door, flowers under the windows.', kinds: ['building', 'door'], items: ['cottage', 'cottage-thatch', 'house-stone', 'barrel', 'crate', 'sacks', 'flowers-yellow'] },
+  { id: 'village-house', name: 'House plot', description: 'A house facing the path, flowers under the windows and supplies at the corner when space allows.', kinds: ['building', 'door'], items: ['farmhouse', 'cottage', 'cottage-thatch', 'house-stone', 'barrel', 'crate', 'sacks', 'flowers-yellow'] },
   { id: 'farmyard', name: 'Farmyard', description: 'A fence around the yard with a gate toward the door, a haystack, hay bales, a cart, sacks and a woodpile; fields get rows of crops.', kinds: ['yard', 'field'], items: ['fence', 'fence-vertical', 'fence-gate', 'haystack', 'hay-bale', 'cart', 'sacks', 'woodpile', 'crop-wheat', 'crop-cabbages', 'crop-pumpkins'] },
   { id: 'forest-edge', name: 'Forest edge', description: 'Trees thick on the forest side of the line (oaks, pines, birches), bushes, rocks and flowers where it opens up.', kinds: ['forest-edge', 'tree'], items: ['oak', 'oak-2', 'oak-3', 'pine', 'pine-2', 'birch', 'bush', 'bush-2', 'rock', 'mossy-rock', 'flowers-yellow', 'mushrooms'] },
   { id: 'clearing', name: 'Clearing', description: 'Tall grass, flowers, a stump, mushrooms and a few rocks inside an open area.', kinds: ['clearing'], items: ['tall-grass', 'flowers-red', 'flowers-blue', 'stump', 'mushrooms', 'rock-2', 'log'] },
@@ -105,7 +105,7 @@ function along(points: readonly [number, number][], step: number): { x: number; 
 // --- rules per kind ----------------------------------------------------------------------------
 
 // Keep the seeded order stable, but take dimensions from the actual models.
-const BUILDINGS = ['cottage', 'cottage-thatch', 'house-stone', 'shop', 'house-brick', 'barn', 'inn', 'tower'].map((id) => {
+const BUILDINGS = ['cottage', 'cottage-thatch', 'house-stone', 'shop', 'house-brick', 'barn', 'inn', 'tower', 'farmhouse'].map((id) => {
   const def = kit2dItem(id)!
   const [w, d] = def.footprint!
   return { id, w, d, house: def.tags.includes('house') }
@@ -128,8 +128,16 @@ function building(c: Ctx, m: Mark): void {
   // Houses are drawn with their door toward the bottom of the screen: the plot's front edge.
   const y = r.y
   if (!put(c, choice.id, x, y, Math.min(choice.w, choice.d) / 2)) return
-  // Something by the door, and flowers along the front.
-  if (chance(c, 0.8)) put(c, pick(c, ['barrel', 'crate', 'sacks', 'barrels']), x + choice.w / 2 - 0.6, y - 0.4, 0.4)
+  // Keep tall props beside the corner post, clear of the windows. On tight lots leave just flowers.
+  if (chance(c, 0.8)) {
+    const farm = choice.id === 'farmhouse' || choice.id === 'barn'
+    const prop = pick(c, farm ? ['sacks', 'barrel-water', 'crate', 'sacks'] : ['barrel', 'crate', 'sacks', 'barrels'])
+    const radius = prop === 'barrels' ? 0.85 : prop === 'sacks' ? 0.65 : 0.5
+    const margin = (r.w - choice.w) / 2
+    // Leave at most the width of the timber post in front of the facade.
+    const offset = Math.min(radius, margin - radius)
+    if (offset >= radius - 0.16) put(c, prop, x + choice.w / 2 + offset, y - 0.4, radius)
+  }
   if (chance(c, 0.5)) put(c, pick(c, ['flowers-red', 'flowers-yellow']), x - choice.w / 2 + 0.6, y - 0.3, 0.3)
 }
 

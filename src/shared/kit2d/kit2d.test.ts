@@ -342,11 +342,25 @@ describe('2D kit sets', () => {
       return new Set(Array.from({ length: 64 }, (_, seed) =>
         dressMarks([mark], { look: 'rich', view: 'top', seed })[0]?.source))
     }
-    expect(choices(7, 4)).toEqual(new Set(['2D kit/house-brick', '2D kit/barn', '2D kit/inn']))
-    expect(choices(7, 3)).toEqual(new Set(['2D kit/house-brick']))
-    expect(choices(8, 6, 'house')).toEqual(new Set(['2D kit/cottage', '2D kit/cottage-thatch', '2D kit/house-stone', '2D kit/house-brick']))
+    expect(choices(7, 4)).toEqual(new Set(['2D kit/house-brick', '2D kit/barn', '2D kit/inn', '2D kit/farmhouse']))
+    expect(choices(7, 3)).toEqual(new Set(['2D kit/house-brick', '2D kit/farmhouse']))
+    expect(choices(8, 6, 'house')).toEqual(new Set(['2D kit/cottage', '2D kit/cottage-thatch', '2D kit/house-stone', '2D kit/house-brick', '2D kit/farmhouse']))
     expect(choices(8, 6, 'shop')).toEqual(new Set(['2D kit/shop']))
     expect(choices(2, 2)).toEqual(new Set([undefined]))
+  })
+
+  it('keeps tall props clear of the windows and inside the plot width', () => {
+    for (const w of [5, 6, 7, 9]) {
+      const mark = { kind: 'building' as const, item: 'cottage', rect: { x: 0, y: 0, w, h: 4 } }
+      const props = Array.from({ length: 16 }, (_, seed) => dressMarks([mark], { look: 'rich', view: 'top', seed, density: 1 }))
+        .flat().filter((p) => /barrel|crate|sacks/.test(p.source))
+      expect(props.length > 0).toBe(w >= 7)
+      for (const p of props) {
+        const radius = p.source.endsWith('barrels') ? 0.85 : p.source.endsWith('sacks') ? 0.65 : 0.5
+        expect(p.x - radius).toBeGreaterThanOrEqual(w / 2 + 2.5 - 0.16)
+        expect(p.x + radius).toBeLessThanOrEqual(w)
+      }
+    }
   })
 
   it('leaves no doorstep props when the building itself is blocked', () => {

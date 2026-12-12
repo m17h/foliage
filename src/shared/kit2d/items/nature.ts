@@ -356,7 +356,32 @@ function cropRow(kind: 'wheat' | 'carrot' | 'cabbage' | 'pumpkin', seed: number)
   }
 }
 
+/** A single vine in two stages, with a common ground anchor for swapping as it grows. */
+function pumpkin(ripe: boolean): Shape[] {
+  const out: Shape[] = []
+  for (const side of [-1, 1]) {
+    out.push(pole([0, 0.02, -0.4], [side * 0.42, 0.18, -0.46], 0.045, { mat: 'leaf-dark', part: 'vine' }))
+    out.push(ball([side * 0.45, 0.22, -0.5], [0.29, 0.12, 0.2], { mat: 'leaf-light', part: 'leaf', rot: [0, 0, side * 24] }))
+  }
+  if (ripe) {
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4
+      out.push(ball([Math.sin(a) * 0.24, 0.34, -0.4 + Math.cos(a) * 0.24], [0.24, 0.36, 0.24], { mat: 'pumpkin', part: 'fruit' }))
+    }
+    out.push(pole([0, 0.56, -0.4], [0.09, 0.89, -0.42], 0.075, { mat: 'leaf-dark', part: 'stem' }))
+  } else {
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2 * Math.PI / 5
+      out.push(ball([0.15 * Math.sin(a), 0.31 + 0.13 * Math.cos(a), -0.35], 0.12, { mat: 'cloth-yellow', part: 'petals' }))
+    }
+    out.push(ball([0, 0.31, -0.24], 0.1, { mat: 'pumpkin', part: 'center' }))
+  }
+  return out
+}
+
 const crops: KitItemDef[] = [
+  item({ id: 'pumpkin-flower', name: 'Pumpkin blossom', category: 'nature', tags: ['farm', 'crop', 'flower', 'vine'], collide: 'none', model: () => pumpkin(false) }),
+  item({ id: 'pumpkin-vine', name: 'Ripe pumpkin', category: 'nature', tags: ['farm', 'crop', 'pumpkin', 'vine'], collide: 'none', model: () => pumpkin(true) }),
   item({ id: 'crop-wheat', name: 'Wheat', category: 'nature', tags: ['crop', 'farm', 'field', 'wheat', 'grain'], collide: 'none', flat: false, model: cropRow('wheat', 130) }),
   item({ id: 'crop-carrots', name: 'Carrots', category: 'nature', tags: ['crop', 'farm', 'field', 'vegetable', 'garden'], collide: 'none', model: cropRow('carrot', 131) }),
   item({ id: 'crop-cabbages', name: 'Cabbages', category: 'nature', tags: ['crop', 'farm', 'field', 'vegetable', 'garden'], collide: 'none', model: cropRow('cabbage', 132) }),

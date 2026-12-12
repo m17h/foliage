@@ -353,6 +353,10 @@ export class ClaudeProvider implements AgentProvider {
         await this.runScript(request.threadId, turn, script.calls, request.permissionMode)
         return
       }
+      // A benchmark must fail closed if its scripted replies run out.
+      if (process.env.FOLIAGE_AUTOMATION && process.env.FOLIAGE_SCRIPTED_ONLY === '1') {
+        throw new Error('No scripted reply left. Live model calls are disabled for this run.')
+      }
       const status = await this.discovery.status()
       if (turn.abort.signal.aborted) return
       if (!status.installed || !status.executablePath || status.authenticated === false) throw new Error(status.problem ?? 'Claude Code is not installed.')

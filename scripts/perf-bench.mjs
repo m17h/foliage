@@ -15,6 +15,8 @@ import { measureCharacters } from './perf/characters.mjs'
 import { measureTilemap } from './perf/tilemap.mjs'
 import { measureEffects } from './perf/effects.mjs'
 import { measureTerrain } from './perf/terrain.mjs'
+import { measureChat } from './perf/chat.mjs'
+import { measureExperiments } from './perf/experiments.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
@@ -113,7 +115,7 @@ async function stress(app) {
 async function measure(name) {
   const dir = mkdtempSync(join(tmpdir(), 'foliage-perf-'))
   const app = new App({ mainScript, userData: join(dir, 'settings'), projectsDir: join(dir, 'projects'),
-    logFile: join(run, name + '.log'), shotBase: join(run, name) })
+    logFile: join(run, name + '.log'), shotBase: join(run, name), env: { FOLIAGE_SCRIPTED_ONLY: '1' } })
   const cleanup = cleanupOnExit(() => {
     if (app.child && app.child.exitCode === null) app.kill()
     removeTree(dir)
@@ -182,7 +184,11 @@ async function measure(name) {
     await stop(app, name)
     tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
     console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
-    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, terrain, idleDraws, pan }
+    const chat = values.stress && name === 'Ring Runner' ? await measureChat(app) : undefined
+    if (chat) console.log(`  ${chat.rows} chat rows  mount ${chat.mountMs} ms  update median ${chat.medianMs} ms  p95 ${chat.p95Ms} ms`)
+    const experiments = chat ? await measureExperiments(app) : undefined
+    if (experiments) console.log(`  ${experiments.peak} concurrent experiments  ${experiments.elapsedMs} ms  hidden editor MB ${experiments.hostMemoryMB.join(', ')}`)
+    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, terrain, idleDraws, pan, chat, experiments }
   } catch (error) {
     await app.shot('failure').catch(() => {})
     throw error

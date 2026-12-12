@@ -54,6 +54,26 @@ beforeEach(() => {
   mock.status.mockResolvedValue(status)
 })
 describe('Claude provider lifecycle (no Electron or live model requests)', () => {
+  it('cannot fall through to a live model when a scripted benchmark runs out of replies', async () => {
+    const { provider, events } = harness()
+    vi.stubEnv('FOLIAGE_AUTOMATION', 'test')
+    vi.stubEnv('FOLIAGE_SCRIPTED_ONLY', '1')
+    try {
+      provider.scriptNextTurn([])
+      await provider.send(request)
+      await tick()
+      expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'completed' })
+      await provider.send(request)
+      await tick()
+      expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'error' })
+      expect(mock.status).not.toHaveBeenCalled()
+      expect(mock.query).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+      await provider.shutdown()
+    }
+  })
+
   it('accepts promptly, rejects concurrent sends, resumes explicit sessions and changes mode', async () => {
     const h = harness()
     const q = setQuery()

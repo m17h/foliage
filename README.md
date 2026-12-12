@@ -27,7 +27,7 @@ Other scripts:
 | --- | --- |
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
-| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain and effects |
+| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -1145,13 +1145,21 @@ commands through the first render with each new exposure, including local comman
 `tuning.repeatMs` is the median of the last three. Both edit and Tuning measurements end in the
 game frame, independent of how often the driver polls it.
 
-With `--stress`, each workload starts in a new Play. Lantern Hollow draws 256 animated runners
+With `--stress`, each game workload starts in a new Play. Lantern Hollow draws 256 animated runners
 and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and
 10,000 static boxes without physics in stages, flies over a 2,048 × 2,048-cell 3D terrain and
 tests 48 seeded campfires sharing the effect light pool. The flyover checks main-camera ground
 draws and changes in terrain detail. It excludes collision, horizon and terrain shadow casting.
 Spawning and warm-up are outside the measured windows. Tilemap chunk and
 quad counts describe the retained map at the end of the run. Particle counts are a final sample.
+
+After Ring Runner stops, the editor renders a synthetic 300-turn chat. The benchmark times
+60 updates from changing the store to observing the new text in the DOM, after six warm-ups.
+It checks both scroll modes and an edit to the first row. This excludes network, model time
+and painting. Finally it times two simultaneous scripted experiments from Send through both
+undo checkpoints. It checks independent editor processes, different edits on disk and an
+unchanged original scene. Memory is a sample of each remaining editor after the replies finish.
+The benchmark disables live model calls even if it runs out of scripted replies.
 See [the performance plan](docs/design/2026-12-11-finish-and-share.md) for remaining workloads.
 
 ## The name

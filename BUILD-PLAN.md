@@ -603,13 +603,16 @@ existing projects working, and measure quality alongside latency and usage.
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
-**Next for Codex.** Settings checks local sign-in. Chat still runs through Claude. In
-`src/main/agent/index.ts`, give the provider that starts a turn ownership of steering,
-approvals, interruption, project changes, experiment routing and checkpoint completion.
-Test that with fake providers before enabling a second one. Use `codex-discovery.ts` as
-the starting point for the client protocol. Test errors, cancellation and a scripted edit
-through the real permission and undo paths. Keep Claude working throughout. Only enable
-the picker once Codex can handle a turn. Follow the [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+**Next for Codex.** Claude is the only live chat provider. The shared host now runs scripted
+Codex turns through real editor tools. Read [the host notes](src/main/agent/README.md#codex-integration-status)
+and [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+Before dispatching a live turn, isolate the app server from unrelated user MCP servers,
+plugins, hooks and native commands. Keep native file writes off until the file guards and
+undo tracking cover them. A read-only sandbox alone does not establish that isolation.
+Route requests needing consent through the existing approval cards. Cover cancellation
+during an approval, disconnection, a moved project and expired sessions. Verify provider usage
+across multi-step replies. Test an opt-in live edit in a disposable project with a signed-in
+client, then expose provider choice with explicit context handoff and per-provider settings.
 
 **Next for performance.** Use the game-page CPU
 profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
@@ -670,6 +673,14 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
     permissions, streaming, Stop, steering, checkpoints and undo as Claude. Keep experiment
     boundaries, file protections and changes made by hand intact.
+    - [x] 2026-12-11, 92357b9. Share turn ownership, project gates, editor tool handlers,
+      permissions routing and checkpoints. Verify Codex streaming, steering, cancellation,
+      tool validation and experiment routing with a scripted server. Check the installed
+      app server accepts a temporary thread with editor tools without starting a model turn.
+    - [x] 2026-12-11, be821f3. Save provider attribution, preserve legacy Claude records and
+      verify that a scripted Codex edit in a 3D project undoes to the exact original scene.
+    - [ ] Complete native tool isolation, permission handling for Codex, live subscription
+      turns, recovery and per-provider session resumption after restart.
   - [ ] **P1b.3 · Easy switching.** Put the provider picker beside the model in chat. Remember
     the choice and each provider's model. Support switching either way in an existing conversation
     between replies. Show what context goes to the new provider. Keep private session IDs separate.
@@ -1576,3 +1587,12 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   operation. Typecheck, lint and build passed with 11 existing dynamic import warnings.
   Vitest passed 4,591 tests with 33 skipped. UI scenarios 9, 12, 33, 35, 46 and 47 passed.
   The full UI suite, installer, macOS, hour-long run and live provider switching remain untested.
+- 2026-12-11 — §4l P1b.2 continued in 92357b9 and be821f3. The shared host owns turn and
+  approval routing. A scripted Codex reply read a live 3D scene, added a crate, streamed text
+  and saved. Undo restored the original file byte for byte. Codex 0.177.1 accepted 48 engine
+  tool definitions in an ephemeral thread with model requests blocked. Settings verified both
+  local sign-ins. No model prompt was sent. Codex chat is still limited to automation.
+  Windows checks passed with typecheck, lint, production build (11 existing dynamic import
+  warnings), the standalone agent import check, 4,605 Vitest passes and 34 skipped. A separate
+  run including the opt-in client test passed 20 checks. UI scenarios 9, 10, 12, 33, 35, 46,
+  47 and 48 passed. The full UI suite, installer, macOS, live turns and switching remain open.

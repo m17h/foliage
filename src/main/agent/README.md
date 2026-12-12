@@ -2,10 +2,36 @@
 
 `index.ts` is the Electron adapter. `types.ts` defines the internal provider and
 injected event sink, engine RPC invoker, and project-directory getter.
-`claude.ts` has no Electron imports; it owns thread/turn/process lifecycles.
+`host.ts` has no Electron imports; it owns thread/turn/process lifecycles.
 `discovery.ts` probes the user's installed CLI; `permissions.ts` owns approval
 state; `engine-tools.ts` implements the in-process MCP tools (scene editing and play mode);
 `mapping.ts` normalizes streamed messages and accounting.
+
+## Codex integration status
+
+Claude is the only live chat provider. Settings checks the local Codex account on demand.
+The editor's Codex reply path is available to scripted automation only. A normal Codex
+send is refused before any prompt, project access or fallback to Claude.
+
+- `host.ts` owns each local thread, its current provider, permission grants, project or
+  experiment directory, editor calls, game lease and before/after checkpoints. An active
+  reply or a pending checkpoint prevents a switch. An accepted switch starts a fresh
+  session. Saved records without a provider are Claude conversations.
+- `codex-rpc.ts` handles stdio and bidirectional requests. `codex-turn.ts` checks sign-in
+  and the returned folder, provider and sandbox before starting a turn. It accepts only
+  dynamic editor calls for the active thread and turn. `codex-tools.ts` uses the same
+  Zod inputs and handlers as the engine MCP server. Provider IDs never authorize a restore.
+- `scripted-codex.ts` stands in for the app server in UI scenario 48. Run
+  `npm run test:ui -- --only "Codex scripted reply"` for an actual edit, disk save and undo.
+  No model or Codex installation is needed.
+- To check a local Codex installation explicitly, set `FOLIAGE_CODEX_PREFLIGHT=1` for
+  `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. This starts an
+  ephemeral thread in an empty directory. The test allows initialization, account read
+  and thread creation, then stops. It blocks model requests and editor operations.
+
+Before enabling live chat, isolate native tools and local integrations, handle approvable
+operations and errors, and verify the full lifecycle with the installed client. Never connect
+the scripted interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 
 ## Tool definitions have a budget
 

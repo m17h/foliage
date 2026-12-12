@@ -16,6 +16,7 @@ import { isRigPath, splitAnimationName, type RigDoc } from '@shared/rig/format'
 import { restPose, type Pose } from '@shared/rig/evaluate'
 import { animationForView, defaultView, rigForView, rigViews } from '@shared/rig/views'
 import type { PixelImage } from '@shared/rig/image'
+import type { SpriteFilter } from '@shared/sprite'
 import { loadRig, type LoadedRig, type RigLoadIO } from '@shared/rig/load'
 import { loadLook, lookKey, type ColorSwap, type GearLook } from '@shared/gear/look'
 import { wearGear, type WornItem } from '@shared/gear/wear'
@@ -258,15 +259,19 @@ export class RigLibrary {
   }
 }
 
-/** Something three.js can upload from a composed image: a canvas in browsers, the pixels themselves elsewhere. */
-export function imageSource(image: PixelImage): { width: number; height: number } {
-  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return image
+/** WebGL accepts ImageData directly. Only smooth sheets need a drawable
+ * canvas for padding and dilation. Keep the canvas for larger textures
+ * too, so three can resize them on a device with a smaller texture limit. */
+export function imageSource(image: PixelImage, filter: SpriteFilter = 'smooth'): { width: number; height: number } {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof ImageData === 'undefined') return image
+  const pixels = new ImageData(new Uint8ClampedArray(image.data), image.width, image.height)
+  if (filter === 'pixel' && image.width <= 2048 && image.height <= 2048) return pixels
   const canvas = document.createElement('canvas')
   canvas.width = image.width
   canvas.height = image.height
   const ctx = canvas.getContext('2d')
   if (!ctx) return image
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0)
+  ctx.putImageData(pixels, 0, 0)
   return canvas
 }
 

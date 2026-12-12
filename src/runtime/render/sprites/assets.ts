@@ -598,7 +598,7 @@ ${parsed.error}`)
       const resolved = resolveClip(name, clip, lookup, problems)
       if (resolved) clips.set(name, resolved)
     }
-    const prepared = prepareSheet(imageSource(composed.image), composed.normal ? imageSource(composed.normal) : null, frames, sheet.filter)
+    const prepared = prepareSheet(imageSource(composed.image, sheet.filter), composed.normal ? imageSource(composed.normal, sheet.filter) : null, frames, sheet.filter)
     return {
       data: {
         sheet,
@@ -614,7 +614,7 @@ ${parsed.error}`)
         problems,
         frameIndex: lookup,
         // Colliders fit the character, not what it holds.
-        opaque: lazyOpaque(imageSource(image), frames),
+        opaque: lazyOpaque(image, frames),
       },
       error: null,
       files,
@@ -636,7 +636,7 @@ ${parsed.error}`)
       const resolved = resolveClip(name, clip, lookup, problems)
       if (resolved) clips.set(name, resolved)
     }
-    const prepared = prepareSheet(imageSource(built.image), built.normal ? imageSource(built.normal) : null, frames, sheet.filter)
+    const prepared = prepareSheet(imageSource(built.image, sheet.filter), built.normal ? imageSource(built.normal, sheet.filter) : null, frames, sheet.filter)
     return {
       data: { sheet, imagePath: path, normalMapPath: built.normal ? path : null, imageWidth: built.image.width, imageHeight: built.image.height, frames, uvs: prepared.uvs, clips, texture: prepared.texture, normalTexture: prepared.normalTexture, problems, frameIndex: lookup, opaque: lazyOpaque(built.image, frames) },
       error: null,
@@ -673,7 +673,7 @@ ${parsed.error}`)
       const resolved = resolveClip(name, clip, lookup, problems)
       if (resolved) clips.set(name, resolved)
     }
-    const prepared = prepareSheet(imageSource(composed.image), composed.normal ? imageSource(composed.normal) : null, frames, sheet.filter)
+    const prepared = prepareSheet(imageSource(composed.image, sheet.filter), composed.normal ? imageSource(composed.normal, sheet.filter) : null, frames, sheet.filter)
     return {
       data: {
         sheet,

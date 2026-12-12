@@ -21,9 +21,19 @@ const MAX_TEXELS = 4096 * 4096
 
 function readMask(texture: Texture): Mask | null {
   const image = texture.image as (CanvasImageSource & { width: number; height: number; data?: unknown }) | null
-  // Data textures (placeholders) and missing images count as opaque.
-  if (!image || image.data !== undefined || !(image.width > 0) || !(image.height > 0)) return null
-  if (image.width * image.height > MAX_TEXELS || typeof document === 'undefined') return null
+  if (!image || !(image.width > 0) || !(image.height > 0) || image.width * image.height > MAX_TEXELS) return null
+  const maskOf = (rgba: Uint8ClampedArray) => {
+    const alpha = new Uint8Array(image.width * image.height)
+    for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]!
+    return { width: image.width, height: image.height, alpha, flipY: texture.flipY }
+  }
+  // Generated pixel sheets already have top-down RGBA. Other data textures
+  // (placeholders) still count as opaque.
+  if (image.data !== undefined) {
+    if (!(image.data instanceof Uint8ClampedArray) || image.data.length !== image.width * image.height * 4) return null
+    return maskOf(image.data)
+  }
+  if (typeof document === 'undefined') return null
   try {
     canvas ??= document.createElement('canvas')
     canvas.width = image.width
@@ -33,12 +43,10 @@ function readMask(texture: Texture): Mask | null {
     ctx.clearRect(0, 0, image.width, image.height)
     ctx.drawImage(image, 0, 0)
     const rgba = ctx.getImageData(0, 0, image.width, image.height).data
-    const alpha = new Uint8Array(image.width * image.height)
-    for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]!
     // Free the canvas memory; the mask is all we keep.
     canvas.width = 1
     canvas.height = 1
-    return { width: image.width, height: image.height, alpha, flipY: texture.flipY }
+    return maskOf(rgba)
   } catch {
     // Tainted or undecodable: treat as opaque.
     return null

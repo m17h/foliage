@@ -1,4 +1,4 @@
-import { DirectionalLight, Object3D, PerspectiveCamera, Vector3 } from 'three'
+import { Color, DirectionalLight, Object3D, PerspectiveCamera, Vector3 } from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
 import { describe, expect, it } from 'vitest'
 import { QUALITY_LEVELS } from '@shared/look/schema'
@@ -7,6 +7,7 @@ import { BUILTIN_MATERIALS } from '@shared/material'
 import { fogDensityFor, groundFogFor } from './fog'
 import { fbmTile, worleyTile } from './noise'
 import { bloomStrength, gradeParams, QUALITY, whiteBalance } from './settings'
+import { SkyDome, type SkyUniformInput } from './sky'
 import { findSunLight } from './world-look'
 
 describe('quality levels', () => {
@@ -71,6 +72,27 @@ describe('fog numbers', () => {
 })
 
 describe('noise and built-in textures', () => {
+  it('builds the cloud texture only when a procedural sky needs it', () => {
+    const dome = new SkyDome()
+    const input: SkyUniformInput = {
+      mode: 'color', stylized: false, table: null, coverage: 1, cloudShade: 0.25,
+      sunColor: new Vector3(), sunDirection: new Vector3(), moonDirection: new Vector3(),
+      stars: 1, brightness: 1, top: new Color(), horizon: new Color(), flat: new Color(),
+      image: null, imageRotation: 0, ground: new Vector3(),
+    }
+    const noise = dome.uniforms.uNoise!
+    expect(noise.value).toBeNull()
+    dome.update(input)
+    dome.update({ ...input, mode: 'procedural', coverage: 0 })
+    expect(noise.value).toBeNull()
+    dome.update({ ...input, mode: 'procedural' })
+    const texture = noise.value
+    expect(texture.isDataTexture).toBe(true)
+    dome.update({ ...input, mode: 'procedural', coverage: 0.5 })
+    expect(noise.value).toBe(texture)
+    dome.dispose()
+  })
+
   it('is deterministic and tiles seamlessly', () => {
     const a = fbmTile(64, { seed: 3 })
     expect(fbmTile(64, { seed: 3 })).toEqual(a)

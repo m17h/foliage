@@ -130,7 +130,7 @@ export class SkyDome {
         uCoverage: { value: 0.3 },
         uCloudShade: { value: 0.25 },
         uCloudOffset: { value: this.cloudOffset },
-        uNoise: { value: cloudNoise() },
+        uNoise: { value: null },
         uStars: { value: 1 },
         uTime: { value: 0 },
         uBrightness: { value: 1 },
@@ -191,6 +191,8 @@ export class SkyDome {
     ;(u.uMoonDir!.value as Vector3).copy(input.moonDirection)
     ;(u.uSunColor!.value as Vector3).copy(input.sunColor)
     u.uCoverage!.value = input.coverage
+    // Even games without a sky construct a dome. Only procedural clouds sample the noise tile.
+    if (input.mode === 'procedural' && input.coverage > 0) u.uNoise!.value ??= cloudNoise()
     u.uCloudShade!.value = input.cloudShade
     u.uStars!.value = input.stars
     u.uBrightness!.value = input.brightness

@@ -1,13 +1,16 @@
 import { MeshBasicMaterial, MeshStandardMaterial, NearestFilter, PerspectiveCamera, Group, type BufferAttribute } from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { alphaAt } from './alpha-mask'
 import { SpriteComponentSchema, type SpriteComponent } from '@shared/scene'
 import {
   dilateAlpha,
   frameUv,
+  imageSource,
   normalizePath,
   PIXEL_INSET,
   pixelPerfectFit,
   planPaddedAtlas,
+  prepareSheet,
   quadLayout,
   resolveClip,
   resolveRelative,
@@ -19,6 +22,31 @@ import {
   type SortItem,
   type SpriteAssetIO,
 } from './index'
+
+it('uploads generated pixel sheets without a staging canvas and keeps picking aligned', () => {
+  const canvas = { getContext: () => ({ putImageData: vi.fn() }) }
+  const createElement = vi.fn(() => canvas)
+  vi.stubGlobal('document', { createElement })
+  vi.stubGlobal('ImageData', class {
+    constructor(readonly data: Uint8ClampedArray, readonly width: number, readonly height: number) {}
+  })
+  try {
+    const image = { width: 1, height: 2, data: new Uint8ClampedArray([3, 7, 11, 255, 4, 8, 12, 0]) }
+    const data = imageSource(image, 'pixel')
+    const sheet = prepareSheet(data, data, [], 'pixel')
+    expect(createElement).not.toHaveBeenCalled()
+    expect(sheet.normalTexture?.image).toBe(data)
+    expect(sheet.texture.image).toBe(data)
+    expect(sheet.texture.flipY).toBe(true)
+    image.data.fill(0)
+    expect(alphaAt(sheet.texture, 0.5, 0.75)).toBe(1)
+    expect(alphaAt(sheet.texture, 0.5, 0.25)).toBe(0)
+    expect(imageSource(image, 'smooth')).toBe(canvas)
+    expect(imageSource({ width: 2049, height: 1, data: new Uint8ClampedArray(2049 * 4) }, 'pixel')).toBe(canvas)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
 
 describe('frame math', () => {
   it('maps frame rectangles (top-left origin) to flipped-Y texture coordinates', () => {

@@ -210,7 +210,8 @@ thickness so no gap opens; \`play_game\` says when the player can get out.
 A 3D scene built as in "A 3D place" with bold, chunky models, then
 \`set_environment\` \`pixels: {}\` (the whole picture becomes pixel art with
 outlines; topic \`look\`), an orthographic camera and \`set_up_character\`
-\`camera: "angled"\` (AngleCamera, topic \`characters\`). Finish.
+\`camera: "angled"\` (AngleCamera, topic \`characters\`). Check hits in Play.
+Tiny hero? Lower AngleCamera.height.
 
 **A character with animations.** 3D: the built-in hero first (model \`file\`
 \`builtin:hero\`, recolored in its path). 2D: a 2D kit hero first. Custom: \`run_blender\`

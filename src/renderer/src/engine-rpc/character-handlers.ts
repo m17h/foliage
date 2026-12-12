@@ -20,6 +20,7 @@ import { copyPackClips, describeAssignment, KIND_SITUATIONS, modelCandidates, pa
 import { characterSheet } from '@/panels/animator/preview-sheet'
 import { customizeBehavior } from '@/panels/animator/customize'
 import { setUpCharacter2D } from '@/characters2d/setup'
+import { angleFraming } from './angle-framing'
 
 type Handlers = { [M in keyof CharacterRpcMethods]: (params: CharacterRpcMethods[M]['params']) => Promise<CharacterRpcMethods[M]['result']> }
 
@@ -98,6 +99,13 @@ export const characterHandlers: Handlers = {
       const camera = kind === 'third-person' && p.camera !== false ? doc.entities.find((e) => e.components.camera && e.id !== entity.id) ?? null : null
       cameraId = camera?.id ?? null
       const bottom = template.bounds.isEmpty() ? 0 : template.bounds.min.y
+      const angle = p.camera === 'angled' && camera
+        ? angleFraming(entity, template.bounds.max.y - template.bounds.min.y, doc.environment.pixels?.height, camera.components.behaviors?.AngleCamera)
+        : undefined
+      if (angle && angle.pixels < 24) {
+        const closer = angle.desired < angle.height ? ` Try AngleCamera.height ${angle.desired} for a closer view.` : ''
+        warnings.push(`The standing character projects to about ${angle.pixels} art pixels tall.${closer} Check the silhouette and nearby enemies with play_game capture.`)
+      }
       store.commit(`Agent: make ${entity.name} a ${kind} character`, (d) => ({
         ...d,
         entities: d.entities.map((e) => {
@@ -120,6 +128,10 @@ export const characterHandlers: Handlers = {
               changed.push(`removed ${drop} from ${e.name}`)
             }
             if (!behaviors[use]) changed.push(`${e.name} follows ${entity.name} (${use})`)
+            if (!behaviors[use] && angle && angle.height < 12) {
+              behaviors[use] = { height: angle.height }
+              changed.push(`AngleCamera.height ${angle.height} m for about ${angle.pixels} art pixels of character height`)
+            }
             behaviors[use] = { ...(behaviors[use] ?? {}), target: entity.id }
             return { ...e, components: { ...e.components, behaviors } }
           }

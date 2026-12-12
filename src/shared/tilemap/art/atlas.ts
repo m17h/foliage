@@ -399,6 +399,9 @@ export const ATLAS_VERSION = 9
 /** Cache key of a built-in atlas: look, view and the active game palette (kit2d/palette.ts). */
 export const builtinAtlasKey = (look: TilemapLook, view: TilemapView, palette = paletteKey()) => `${look}|${view}|${palette}`
 
+/** Both sides of Play must agree on the art version and active palette. */
+export const atlasPreviewKey = (look: TilemapLook, view: TilemapView) => `${ATLAS_VERSION}:${builtinAtlasKey(look, view)}`
+
 // Atlases of another palette are not drawn again once it changed (their textures go with the views that used them).
 onPaletteChange(() => {
   for (const key of [...cache.keys()]) if (!key.endsWith(`|${paletteKey()}`)) cache.delete(key)

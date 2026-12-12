@@ -1,9 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GAME_CHANNEL, GAME_ORIGIN } from '@shared/play'
-import { createEmptyScene, serializeScene } from '@shared/scene'
+import { createEmptyScene, SceneDocSchema, serializeScene } from '@shared/scene'
+import { presetDoc, setActivePalette, paletteKey } from '@shared/kit2d/palette'
+import { atlasPreviewKey, rememberBuiltinAtlas } from '@shared/tilemap/art/atlas'
+import { TilemapData } from '@shared/tilemap/data'
+import { defaultLayers, TilemapDocSchema } from '@shared/tilemap/format'
 
 interface Frame {
-  contentWindow: { postMessage: () => void }
+  contentWindow: { postMessage: (data: unknown, origin: string, transfer: ArrayBuffer[]) => void }
   mode: 'play' | 'inspect'
   url: string
 }
@@ -185,5 +189,57 @@ describe('behavior discovery during Play', () => {
     expect(await started).toMatchObject({ ok: false })
     expect(frames).toHaveLength(1)
     expect(store.getState().behaviors).toEqual([])
+  })
+})
+
+describe('opening atlas during Play', () => {
+  it.each(['matching', 'wrong palette', 'different map', 'cold editor'])('answers once for a %s request', async (kind) => {
+    const { sceneStore } = await import('@/store/scene')
+    const { tilemapStore } = await import('@/tilemap/store')
+    const original = sceneStore.getState()
+    const maps = tilemapStore.getState().maps
+    const file = 'tilemaps/farm.tilemap.json'
+    const doc = TilemapDocSchema.parse({ format: 'foliage.tilemap', size: [64, 40], layers: defaultLayers('top') })
+    const scene = SceneDocSchema.parse({ ...createEmptyScene('Farm', '2d'), entities: [{
+      id: 'map', name: 'Map', transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+      components: { tilemap: { file } },
+    }] })
+    original.load(scene, mainScene, serializeScene(scene))
+    tilemapStore.setState({ maps: { [file]: {
+      path: file, doc, data: new TilemapData(64, 40, doc.layers.length), files: new Set(), texts: new Map(), problems: [],
+    } } })
+    const pixels = new Uint8ClampedArray([5, 6, 7, 255])
+    try {
+      latest = build(1)
+      const started = controller.actions.start()
+      const frame = await nextFrame(0, 'play')
+      ready(frame, 'Original')
+      const key = atlasPreviewKey(doc.look, doc.view)
+      setActivePalette(presetDoc())
+      if (kind !== 'cold editor') rememberBuiltinAtlas({
+        look: doc.look, view: doc.view, palette: paletteKey(), tile: 1, width: 1, height: 1,
+        pixels, normals: pixels.slice(), slots: [], pics: [], terrains: new Map(), buildMs: 0,
+      })
+      const post = vi.mocked(frame.contentWindow.postMessage)
+      post.mockClear()
+      const request = { type: 'need-atlas', key: kind === 'wrong palette' ? key : atlasPreviewKey(doc.look, kind === 'different map' ? 'side' : doc.view) }
+      send(frame, { type: 'need-atlas', key: 'x'.repeat(65) })
+      send(frame, request)
+      send(frame, request)
+      expect(post).toHaveBeenCalledTimes(1)
+      const [reply, origin, transfer] = post.mock.calls[0]!
+      expect(origin).toBe(GAME_ORIGIN)
+      expect(transfer).toHaveLength(kind === 'matching' ? 2 : 0)
+      expect(structuredClone(reply, { transfer })).toMatchObject({
+        channel: GAME_CHANNEL, message: { type: 'atlas-preview', data: kind === 'matching' ? { palette: paletteKey(), pixels: pixels.buffer } : null },
+      })
+      expect(pixels.byteLength).toBe(4)
+      send(frame, { type: 'started', scene: mainScene })
+      expect(await started).toMatchObject({ ok: true })
+    } finally {
+      setActivePalette(null)
+      sceneStore.setState(original)
+      tilemapStore.setState({ maps })
+    }
   })
 })

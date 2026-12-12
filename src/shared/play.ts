@@ -358,6 +358,8 @@ export const SNAPSHOT_ENTITY_LIMIT = 200
 export type GameMessage =
   /** Project code was evaluated. Sent once in every mode; in inspect mode nothing follows. */
   | { type: 'ready'; mode: GameMode; behaviors: BehaviorInfo[] }
+  /** Opening map only, after a miss in Play's own atlas cache. */
+  | { type: 'need-atlas'; key: string }
   /** A scene finished loading and the game loop is running. Sent again after every scene change. */
   | { type: 'started'; scene: string }
   /** `console.*` output from game code. */
@@ -470,6 +472,7 @@ export type HostMessage =
   | { type: 'set-save'; data: string | null }
   /** Cached built-in sprites for the opening scene, before the save arrives. */
   | { type: 'kit-preview'; preview: import('./kit2d/catalog').KitPreview }
+  | { type: 'atlas-preview'; data: import('./tilemap/art/atlas-data').AtlasData | null }
   /** Play in the editor: the player's settings from earlier Play of the project, sent right before `set-save`. */
   | { type: 'set-settings'; data: string | null }
   /** Play in the editor: one of the player's settings changed by the person in the editor (Play menu › Less shaking and flashing); kept as `game.settings.set` keeps it. */

@@ -58,6 +58,7 @@ import type { MaterialLibrary } from './render/materials/library'
 import type { SurfaceSystem } from './render/surfaces/system'
 import { TerrainImpl, type TerrainAssets } from './terrain/runtime'
 import { TilemapImpl, type TilemapAssets } from './tilemap/runtime'
+import type { AtlasMaker } from './tilemap/atlas-cache'
 import { EffectImpl, type EffectContext, type EffectsManager } from './effects/runtime'
 import type { Effects, SpawnedEffect } from './effects/api'
 import type { EntitySound, SoundSystem } from './sound/system'
@@ -601,7 +602,7 @@ export class SceneWorld {
    * Loads the images and sheets of a scene's sprites (failures included), so
    * sprites show and `auto` colliders fit their frames from the first frame.
    */
-  preload(doc: SceneDoc): Promise<void> {
+  preload(doc: SceneDoc, preview?: AtlasMaker): Promise<void> {
     const paths = new Set<string>()
     const models = new Set<string>()
     const terrainFiles = new Set<string>()
@@ -623,7 +624,7 @@ export class SceneWorld {
     const loaded = this.services.models && models.size ? this.services.models.whenSettled(models) : Promise.resolve()
     const terrains = this.services.terrains && terrainFiles.size ? this.services.terrains.whenSettled(terrainFiles) : Promise.resolve()
     const effects = this.services.effects && effectFiles.size ? this.services.effects.assets.whenSettled(effectFiles) : Promise.resolve()
-    const tilemaps = this.services.tilemaps && tilemapFiles.size ? this.services.tilemaps.whenSettled(tilemapFiles) : Promise.resolve()
+    const tilemaps = this.services.tilemaps && tilemapFiles.size ? this.services.tilemaps.whenSettled(tilemapFiles, preview) : Promise.resolve()
     return Promise.all([sprites, loaded, terrains, effects, tilemaps]).then(() => undefined)
   }
 

@@ -24,6 +24,7 @@ import type { TilemapChunkCells } from '@shared/play'
 import type { BodyImpl, PhysicsEntity, PhysicsWorld } from '../physics/world'
 import type { FindSpotOptions, MapPlace, PathOptions, Tilemap, TileInfo } from './api'
 import { TilemapView } from './view'
+import { requestBuiltinAtlas, type AtlasMaker } from './atlas-cache'
 
 export interface LoadedTilemap {
   path: string
@@ -106,8 +107,12 @@ export class TilemapAssets {
     return this.ready.get(path) ?? null
   }
 
-  whenSettled(paths: Iterable<string>): Promise<void> {
-    return Promise.all([...paths].map((p) => this.load(p))).then(() => undefined)
+  whenSettled(paths: Iterable<string>, preview?: AtlasMaker): Promise<void> {
+    // In Play, prepare the opening map's tiles alongside sprites and before shader compilation.
+    return Promise.all([...paths].map(async (path) => {
+      const map = await this.load(path)
+      if (map && preview) await requestBuiltinAtlas(map.doc.look, map.doc.view, preview)
+    })).then(() => undefined)
   }
 
   subscribe(path: string, fn: Listener): () => void {

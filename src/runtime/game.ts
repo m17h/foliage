@@ -47,6 +47,7 @@ import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
 import { normalizeObjectPath } from '@shared/objects/format'
 import { TerrainAssets } from './terrain/runtime'
+import { playAtlasPreview } from './tilemap/atlas-cache'
 import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
 import { EffectAssets } from './effects/assets'
@@ -910,7 +911,8 @@ export class GameRuntime implements Game {
       const doc = await this.objects.expandScene(parsed.doc)
       const t1 = performance.now()
       // Sprites show (and `auto` colliders fit them) from the first frame.
-      await this.world.preload(doc)
+      const preview = this.options.editor && !this.firstFrameAt ? playAtlasPreview(this.host, this.options.markStartup) : undefined
+      await this.world.preload(doc, preview)
       const t2 = performance.now()
       this.startScene(path, doc)
       const t3 = performance.now()

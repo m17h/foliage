@@ -4,6 +4,9 @@
  * and turns everything the game reports into console entries and stats.
  */
 import { kitPreview } from '@shared/kit2d/catalog'
+import { ATLAS_VERSION, atlasPreviewKey, builtinAtlas, builtinAtlasReady } from '@shared/tilemap/art/atlas'
+import { atlasToData, type AtlasData } from '@shared/tilemap/art/atlas-data'
+import { getTilemap } from '@/tilemap/store'
 import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { useSoundSettings } from '@/sound/preview'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
@@ -62,6 +65,7 @@ interface PlaySession {
   hash: string | null
   scene: string
   sentKitPreview?: boolean
+  answeredAtlas?: boolean
   started: boolean
   /** `performance.now()` of the last message from the game (or of the frame's creation). */
   lastMessageAt: number
@@ -400,10 +404,26 @@ export function setGameProfiling(gpu: boolean): void {
   if (current) post(current, { type: 'profile', gpu })
 }
 
+/** Match against the editor's open scene. Never load a file or generate art on a frame's request. */
+function openingAtlas(scenePath: string, key: string): AtlasData | null {
+  const scene = sceneStore.getState()
+  if (!scene.doc || scene.path !== scenePath) return null
+  for (const entity of scene.doc.entities) {
+    const file = entity.components.tilemap?.file
+    const doc = file && getTilemap(file)?.doc
+    if (!doc || atlasPreviewKey(doc.look, doc.view) !== key || !builtinAtlasReady(doc.look, doc.view)) continue
+    const atlas = builtinAtlas(doc.look, doc.view)
+    if (atlas.pixels.byteLength + atlas.normals.byteLength > 64 * 1024 * 1024) return null
+    return atlasToData(atlas, ATLAS_VERSION)
+  }
+  return null
+}
+
 function post(target: PlaySession, message: HostMessage): void {
   try {
     const transfer = message.type === 'kit-preview'
-      ? [...message.preview.sheets.values()].flatMap((s) => [s.image, s.normal]) : []
+      ? [...message.preview.sheets.values()].flatMap((s) => [s.image, s.normal])
+      : message.type === 'atlas-preview' && message.data ? [message.data.pixels, message.data.normals] : []
     target.frame.contentWindow?.postMessage(envelope(message), GAME_ORIGIN, transfer)
   } catch {
     // The frame is gone.
@@ -431,6 +451,12 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
   const message = parseGameEnvelope(data)
   if (!message) return
   switch (message.type) {
+    case 'need-atlas':
+      if (!current.started && !current.answeredAtlas) {
+        current.answeredAtlas = true
+        post(current, { type: 'atlas-preview', data: openingAtlas(current.scene, message.key) })
+      }
+      break
     case 'ready':
       sendControlsOnReady(current)
       if (message.mode === 'play' && current.buildId === latestOk?.id && needsInspection()) {

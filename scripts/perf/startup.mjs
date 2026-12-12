@@ -46,6 +46,8 @@ async function firstFrame(app, at, edited = false) {
   const renderer = {
     webglMs: elapsed('webgl', 'webglReady'),
     studioEnvironmentMs: frame.marks.studio === undefined ? null : elapsed('studio', 'studioReady'),
+    atlasPreviewMs: frame.marks.atlasReceived === undefined ? null : elapsed('atlasRequested', 'atlasReceived'),
+    atlasPreviewMiss: frame.marks.atlasMiss !== undefined,
   }
   const { id, durationMs, marks } = await app.eval(`({
     id: ${play}.build.id, durationMs: ${play}.build.durationMs,

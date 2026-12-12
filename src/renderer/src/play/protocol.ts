@@ -195,6 +195,7 @@ const TraceEntrySchema = z.object({
 
 const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('ready'), mode: z.enum(['play', 'inspect']), behaviors: z.array(z.unknown()).max(MAX_BEHAVIORS) }),
+  z.object({ type: z.literal('need-atlas'), key: z.string().min(1).max(64) }),
   z.object({ type: z.literal('started'), scene: capped(500) }),
   z.object({ type: z.literal('log'), level: z.enum(LEVELS), text: capped(MAX_TEXT), stack: capped(MAX_STACK).optional() }),
   z.object({

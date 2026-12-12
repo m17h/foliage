@@ -35,12 +35,25 @@ npm run dev        # start the editor with hot reload
 Choose **Honeybell Farm** on Welcome or in **File → Open demo**. Foliage opens your own
 editable copy. Press **Play**, then **Start**. Walk with WASD or the arrow keys. Use **E**
 at the well, then beside each yellow blossom. Pick the pumpkins when they turn orange
-and take all three to the striped stall on the right. On a controller, use the left stick
-and the Xbox X button or its equivalent.
+and take all three to the striped stall on the right. For the next order, head back
+along the path and through the gate below the vines. Cut three bundles of wheat,
+bake a pumpkin pie at the farmhouse door and deliver it to the stall. On a controller,
+use the left stick and the Xbox X button or its equivalent.
 
 To change the order, duplicate a pumpkin plant and move it to a free spot. The basket
-count follows the number of plants. Select **Market day** to change **Time to ripen**,
-or open the plan board to find the objects and behaviors behind each step.
+count follows the number of plants. Select **Market day** to change **Time to ripen**
+or **Wheat for pie**. Set the wheat count to zero for a single order. Open the plan
+board to find the objects and behaviors behind each step.
+
+### Share a game
+
+Choose **File → Export game**. Pick your desktop platform, **Web only**, or **Both**.
+Web only writes to a separate folder by default. Select **Preview web game** to try the
+exported files locally. Reloading keeps your progress until you close the preview.
+
+For itch.io, upload the **(Web).zip** as an HTML game. For a static site, copy the contents
+of **web** together, including `index.html`. Opening the HTML file directly from disk
+won’t load the game. Foliage leaves publishing to you.
 
 ### Other scripts
 

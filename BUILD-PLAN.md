@@ -90,7 +90,7 @@ checked and protected.
 2. Opus-1 "make sliders AI-only": rejected; sliders are the vision.
 3. Research "Preview and Apply for every change": too heavy now. But fix the "Ask first"
    label, since engine edits currently skip approval.
-4. Touch and mobile: not now. A web-only, itch-ready export is cheap, so it's in Next.
+4. Touch and mobile: not now. Web-only ZIPs are available as of 2026-12-11. See §4l P2c for host testing.
 5. Multiplayer: not before one single-player game ships (owner's call).
 
 ### Where Fable and Astra differed (and the call made)
@@ -599,7 +599,7 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c are in place. P0d and P1a–c are underway. Read
+**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a–c and P2c are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -617,11 +617,12 @@ Check macOS separately. Keep native shell and file writes off. Test expired sess
 workspace restrictions, usage limits and experiment-specific model conversion.
 Continue P1a and P1c while live verification is pending.
 
-**Next for performance.** See [tracing and build memory](#tracing-and-build-memory).
-For Honeybell Farm, separate atlas generation from shader setup in the [first Play measurements](#honeybell-farm-and-2d-kit-startup).
-The rich top-down atlas takes 64 MiB before metadata. Measure a cold-cache miss separately
-from a restart before moving those pixels. Trace the 6–7 s from opening the demo to the
-editor's first view too. For code edits, try building the immutable engine once per project
+**Next for performance.** See [tracing and build memory](#tracing-and-build-memory)
+and [Honeybell Farm first Play measurements](#honeybell-farm-and-2d-kit-startup).
+The editor now supplies a matching tile atlas on a cold Play cache miss. Trace the 6–7 s from
+opening a fresh demo to the editor's first view next. Separate first art generation,
+project setup and viewport rendering. Keep the cold Play win and measure peak memory
+during the 64 MiB copy. For code edits, try building the immutable engine once per project
 separately from the small project rebuild.
 Splitting output in a single compiler pass still reprocessed the engine. Compare the complete
 edit to first draw and time to first interaction. Reject a change that harms initial opening,
@@ -630,15 +631,20 @@ Ring Runner Tuning frame again with `--trace` and `tuning.frames`.
 
 **Next for art.** Open Honeybell Farm from Welcome. Use a fresh copy after any demo
 changes, since a returning user can choose an existing copy. Scenario 53 plays the
-whole order with movement and interaction keys, including Stop, Continue and replay.
-Try a second market order using the wheat field and farmhouse (see the game's plan
-board). Check the new route at narrow and wide sizes, including when the player
-approaches from behind. Review tree cover, the cart at market and shoreline details.
-In scenario 52 the brick house now has a clear step but grass between it and the
-nearest road. Check how paths meet doors on every side of a street. Use that scenario
-for village plots and undo. Keep improving how new maps frame the
-player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
+two orders with movement and interaction keys, including Stop, Continue and replay.
+Check the wheat gate, path back to the door and pie delivery at narrow and wide sizes,
+including when the player approaches from behind. Review tree cover, the cart at market
+and shoreline details. Scenario 52 checks village plots, Populate and undo. The brick
+house now has a continuous walk from its front step to the street. Keep improving how
+new maps frame the player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
 only works in 3D. The four unfinished live art prompts remain separate.
+
+**Next for web release.** File → Export game → Web only → Preview web game.
+Scenario 54 checks the exported game in a fresh Chromium partition at a nested path.
+Test the ZIP on an actual static host in other browsers, including embedded play,
+input, sound and saves across reload. Publishing remains a separate creator action.
+Check dynamic paths, large assets and slow downloads. The current direct art checks
+are advisory. See [export details](src/main/export/README.md).
 
 For P0d, keep the hour-long memory test and hardware coverage separate from the short
 stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
@@ -697,6 +703,8 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, 393b655 and 36c2c9b. Benchmark Honeybell Farm and reuse rendered
     2D kit sheets on Play when art version and palette match. Cut the measured first click
     to first frame from 7,944 to 2,551 ms. Repeat median went from 317 to 339 ms.
+  - [x] 2026-12-11, bdaf486. Reuse one ready built-in tile atlas on a cold cache miss.
+    Two fresh farm runs measured 866 and 880 ms to first Play. No transfer on six restarts.
   - [ ] Measure startup and first use on hardware. Ten ineffective dynamic imports remain.
     Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
@@ -756,7 +764,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, c4b3d78 and bdbb74b. Add a cross-gabled farmhouse and pumpkin
     blossom and fruit to the kit. Keep storage beside the corner of a house where space
     allows. Check the opening and harvest views, then walk the full path to the stall.
-  - [ ] Review paths beside walls, signs and occlusion in the next order. Compare the
+  - [x] 2026-12-11, b6ad380. Connect front steps to generated village roads. Keep props
+    and fences out of the route. Check the seed 7 brick house and undo in scenario 52.
+  - [ ] Review signs, occlusion and visibility of the wheat gate during the pie order. Compare the
     first view of a generated farm with the hand-placed reference and test imported art.
 - [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
 
@@ -765,6 +775,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
 - [ ] **P2a** Visual AI change review with per-change acceptance, conflicts, previews and undo.
 - [ ] **P2b** Persistent art direction across the game, extending the existing palette and looks.
 - [ ] **P2c** Standalone web export with local preview, validation and an upload-ready ZIP (section 5).
+  - [x] 2026-12-11, ad8483a. Desktop, Web only and Both in the dialog and agent tool.
+    Root-level index.html, separate ZIPs and byte counts, direct art warnings, loading
+    screen and isolated local preview with a nested path. Scenarios 13 and 54 passed.
+  - [ ] Test the actual upload on other browsers and verify host limits and compatibility.
 - [ ] **P2d** Plain-language performance advice with reversible optimization previews.
 
 ### P3 · Make it easy to revisit a moment
@@ -779,6 +793,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, bdbb74b. Honeybell Farm is the first playable top-down reference.
     One short order with title, pause, sound, checkpoints, an editable HUD and replay.
     Windows and web exports created. Windows executable launched locally.
+  - [x] 2026-12-11, 94e9773. Take the second order, cut wheat, bake at the farmhouse
+    and carry the pie to market. Change the wheat target or set it to zero for one order.
+    Stop and continue both harvests, deliver and replay in scenario 53.
   - [ ] Test a hosted web copy and have another person play through the Windows ZIP on
     a clean machine. Record any confusion, especially the first action and how to return
     to a watered plant. A passing editor test only covers the route it walks.
@@ -920,6 +937,8 @@ on an 805 × 884 drawing buffer, with the active game sampled after the title. T
 | Build again in Play | 6,654 | 7,944 | 5,723 | 1,812 | 317 | 1,245 |
 | Clone rendered sheets | 7,494 | 2,474 | 21 | 1,965 | 393 | 1,251 |
 | Transfer pixel copies (36c2c9b) | 6,834 | 2,551 | 23 | 2,080 | 339 | 1,241 |
+| Also reuse the cold tile atlas, first trial | 6,924 | 866 | 315 | 81 | 347 | 1,425 |
+| Opening scene only (bdaf486), two orders | 6,875 | 880 | 345 | 87 | 344 | 1,255 |
 
 Play and the editor have separate storage. The editor sends ready built-in sheets from
 the opening scene once per Play session (24 MiB pixel budget). The runtime checks art
@@ -927,14 +946,19 @@ version and palette after loading its own project. Imported images, misses and e
 keep their normal loaders. The editor retains the original buffers. The last trial
 reduced the time waiting for the save message on repeat from 55–66 ms with ordinary
 cloning to 19–20 ms. The original restarts ranged from 302 to 352 ms. Repeat before
-drawing conclusions about small differences. All three samples reached 240 fps with
+drawing conclusions about small differences. The original three samples reached 240 fps with
 no recorded hitches, and all had 11 draws in the idle second with animated water.
 The 500 ms first and 150 ms repeat goals remain open.
 
-The precompile interval includes time waiting for the event loop. The tilemap view
-requests the atlas on scene creation and can build it during that interval. Isolate
-this cost before attributing the full two seconds to shaders. Rich top-down pixels
-and normals measured 4,096 × 2,048 × 8 bytes. Avoid adding that copy on every Play.
+The precompile interval includes event-loop waits. On a cold miss in Play's own
+IndexedDB, the opening scene can now ask for one existing atlas. Rich top-down pixels
+and normals measure 4,096 × 2,048 × 8 bytes (64 MiB). Copies transfer only on a match.
+Local generation covers misses, stale palettes or art versions and timeouts. Exports
+remain independent of the editor. The last run recorded 218 ms for the request,
+no transfer on restarts (334, 346 and 344 ms), 240 fps, no hitches and 10 idle draws.
+Preload grew as the work moved earlier. The overall first frame arrived 1,671 ms sooner
+than with sprite sheets alone. Neither repeat Play nor opening the editor improved
+materially. Compare fresh copies on other machines before generalizing.
 
 #### Long conversations and simultaneous experiments
 
@@ -973,7 +997,7 @@ now checks process separation as well as both saved scenes and the unchanged ori
 - [ ] **One place to add things**: Make merged into Add and Find; Plan off the title
   bar (M)
 - [ ] **Project-file upgrade hook** (scene format migrations) (S)
-- [ ] **Web-only, itch-ready export** (S–M)
+- [x] 2026-12-11, ad8483a. **Web-only export with an HTML game ZIP** (S–M). Hosted verification remains in §4l P2c.
 - [ ] Full selective "undo just Claude's part" for scenes, only if the benchmark shows
   conflicts actually happen (L)
 
@@ -1006,8 +1030,7 @@ now checks process separation as well as both saved scenes and the unchanged ori
 - [x] Undo order correct past 200 edits (shared history stamps)
 - [x] Restore point before each reply + "Undo Claude's changes" + "Bring them back"
 - [x] Files changed by shell commands get the file check
-- [x] Export game: Windows .exe with game's name and icon, .zip, optional web folder;
-  `export_game` tool for Claude
+- [x] Export game for desktop, web or both through the dialog and `export_game` tool.
 - [x] Splats behind Settings › Experimental (off by default)
 - [x] Claude's tools merged 69 → 50 without losing capabilities
 
@@ -1797,3 +1820,18 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   lint and production build passed with 10 ineffective dynamic import warnings.
   Final default Vitest run passed 4,668 with 36 skipped. UI scenarios 1, 3, 7,
   13, 18, 19, 52 and 53 passed. No live model calls or macOS checks.
+- 2026-12-11 — §4l P1a, P1c and P2c. Pushed the previous work through 83ab003.
+  bdaf486 reused the editor's ready tile atlas on cold Play. The final Honeybell Farm
+  run reached the first frame in 880 ms, repeat median 344 ms. b6ad380 connected
+  doorsteps and kept props off paths. A sweep of 174 generated villages found routes
+  to the square from 2,252 of 2,252 doors. Reviewed the brick house in scenario 52.
+  94e9773 added the second order and an editable pie sprite. Scenario 53 completed
+  both sales, continued each harvest and replayed. ad8483a added direct web export
+  and an isolated local preview. Scenario 54 checked a nested path, loading screen
+  removal, keyboard input, audio context, save and reload, file restrictions and
+  the agent tool. Launched the separate Market Day Windows build at its title screen
+  with 85 objects. Verified both ZIPs and matched all 14 game files against the web
+  folder. No publishing, external browser testing, live model calls or macOS checks.
+  Windows typecheck, lint and production build passed with 10 existing ineffective
+  dynamic import warnings. The default suite passed 4,684 tests with 36 skipped.
+  UI scenarios 3, 7, 13, 19, 52, 53 and 54 passed.

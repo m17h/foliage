@@ -616,6 +616,8 @@ export class GameRuntime implements Game {
   // --- Game API -----------------------------------------------------------------------------
 
   get scene() {
+    // Custom code can inspect the studio map or render directly, before a frame runs.
+    this.view.ensureStudioEnvironment()
     return this.view.scene
   }
   get renderer() {

@@ -32,7 +32,7 @@ import { frameProfile, STAGE } from '../perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '../perf/renderer'
 
 export interface GameRendererOptions {
-  /** Editor startup timings, recorded once during construction. */
+  /** Editor startup timings. Studio lighting may be built later, or skipped. */
   mark?(phase: string): void
   /** URL of a project file (sky images). */
   url?(path: string): string
@@ -74,6 +74,17 @@ function worldBox(mesh: Mesh, out: Box3): Box3 {
   return out
 }
 
+// Match the materials that sample scene.environment in WebGLRenderer.
+// Physical materials also set isMeshStandardMaterial.
+function usesEnvironment(material: Material): boolean {
+  const m = material as Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean }
+  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)
+}
+
+export function needsStudioLight(mesh: Mesh): boolean {
+  return Array.isArray(mesh.material) ? mesh.material.some(usesEnvironment) : usesEnvironment(mesh.material)
+}
+
 export class GameRenderer {
   readonly canvas: HTMLCanvasElement
   readonly renderer: WebGLRenderer
@@ -83,6 +94,7 @@ export class GameRenderer {
   width = 1
   height = 1
   private envTarget: WebGLRenderTarget | null = null
+  private mark?: GameRendererOptions['mark']
   private contextLost = false
   private readonly resizeObserver: ResizeObserver | null
   private dprQuery: MediaQueryList | null = null
@@ -134,9 +146,7 @@ export class GameRenderer {
     this.look.captureInterval = 0.1
     // Things move while playing: indoor light's cover map is drawn again at most 4 times a second.
     this.look.indoor.redrawInterval = 0.25
-    options.mark?.('studio')
-    this.buildEnvironment()
-    options.mark?.('studioReady')
+    this.mark = options.mark
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.crowd = new CrowdRenderer(this.scene, this.scene)
@@ -152,11 +162,23 @@ export class GameRenderer {
     this.resize()
   }
 
-  private buildEnvironment(): void {
-    this.envTarget?.dispose()
+  /** Also called before exposing the Three.js scene to custom game code. */
+  ensureStudioEnvironment(): void {
+    if (this.envTarget || this.contextLost) return
+    this.mark?.('studio')
     this.envTarget = createEnvironment(this.renderer)
-    this.scene.environment = this.envTarget.texture
-    this.look?.setLegacyEnvironment(this.envTarget.texture)
+    this.look.setLegacyEnvironment(this.envTarget.texture)
+    this.mark?.('studioReady')
+    this.mark = undefined
+  }
+
+  private scanScene(): void {
+    this.scan.update(this.scene, this.crowd.group)
+    // A 2D scene can still show a lit model. Check before both shader warm-up
+    // and drawing, including newly visible objects and material replacements.
+    if (!this.envTarget && !this.look.active3d && this.scan.meshes.some(needsStudioLight)) {
+      this.ensureStudioEnvironment()
+    }
   }
 
   private watchPixelRatio(): void {
@@ -195,6 +217,7 @@ export class GameRenderer {
     this.ambient.intensity = environment.ambientIntensity
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.look.setEnvironment(environment, mode)
+    if (mode === '3d' && !this.look.active3d) this.ensureStudioEnvironment()
     this.crowd.paused = mode === '2d'
     this.applyQuality()
   }
@@ -253,7 +276,7 @@ export class GameRenderer {
     t = performance.now()
     profile.add(STAGE.prepare, t - u)
     // Again after prepare (it may move or show things), gathering what is visible for everything below.
-    this.scan.update(this.scene, this.crowd.group)
+    this.scanScene()
     u = performance.now()
     profile.add(STAGE.matrices, u - t)
     t = u
@@ -304,7 +327,7 @@ export class GameRenderer {
     updateWorldMatrices(this.scene)
     camera.updateMatrixWorld()
     prepare?.(camera)
-    this.scan.update(this.scene, this.crowd.group)
+    this.scanScene()
     this.fitShadows(camera)
     const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
     this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
@@ -374,7 +397,11 @@ export class GameRenderer {
   private readonly handleContextRestored = () => {
     this.contextLost = false
     this.look.contextRestored()
-    this.buildEnvironment()
+    if (this.envTarget) {
+      this.envTarget.dispose()
+      this.envTarget = null
+      this.ensureStudioEnvironment()
+    }
   }
 
   dispose(): void {

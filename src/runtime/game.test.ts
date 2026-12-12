@@ -25,6 +25,7 @@ vi.mock('./render/renderer', () => {
       return this.width / this.height
     }
     setEnvironment() {}
+    ensureStudioEnvironment() {}
     render() {}
     dispose() {}
   }

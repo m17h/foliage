@@ -173,6 +173,7 @@ export const scenarios = [
       await app.waitForGame(`window.__game.totalFrames > ${first + 30}`, '30 more frames')
       const errors = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error').map((l) => l.text ?? l.message ?? JSON.stringify(l)).slice(0, 3)`)
       expect(!errors?.length, `The game logged errors:\n${(errors ?? []).join('\n')}`)
+      expect(await app.gameEval('!!window.__game.view.scene.environment?.isTexture'), 'The 3D portal in Lantern Hollow lost its studio lighting.')
       // Start from the title card and reach the checkpoint (the resting wisp at x 30), which saves.
       const rules = `window.__game.world.getEntity('game').get('GameRules').state`
       const heroX = `window.__game.world.getEntity('player').position.x`
@@ -3031,5 +3032,29 @@ scenarios.push({
     expect(await app.eval(`${active}.settings.model === 'codex-model'`), 'Codex model was not restored')
     await send('codex', 'Continue')
     expect(await app.eval(`${active}.items.filter(i => i.kind === 'user').length === 3`), 'The conversation should retain all three requests')
+  },
+})
+
+scenarios.push({
+  name: 'Studio lighting waits for lit meshes in 2D and remains available to custom game code',
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d')
+    const selector = '[role=group][aria-label="Play controls"] button'
+    async function play() {
+      await app.click({ text: 'Play', selector })
+      await app.waitFor(S + ".play.getState().status === 'playing'", 'Play', 60_000)
+      await app.waitForGame('window.__game.totalFrames > 5', 'a few frames')
+      expect(await app.gameEval('window.__game.view.scene.environment === null'), 'An empty 2D game built the studio map.')
+    }
+    await play()
+    await app.gameEval("window.__game.spawn({ name: 'Lit box', components: { mesh: { shape: 'box' } } }).id")
+    await app.waitForGame('window.__game.view.scene.environment?.isTexture', 'studio light for the new box')
+    await app.click({ text: 'Stop', selector })
+    await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop')
+    await play()
+    expect(await app.gameEval('window.__game.scene.environment?.isTexture'), 'Game code needs the original reflection map.')
+    expect(await app.eval(S + '.play.getState().errorCount === 0'), 'Game errors during the lighting check.')
+    await app.click({ text: 'Stop', selector })
   },
 })

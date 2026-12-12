@@ -212,7 +212,7 @@ export class WorldLook {
   }
 
   /** The scene shows a sky, fog or look (3D only). */
-  private get active3d(): boolean {
+  get active3d(): boolean {
     const env = this.environment
     return !!env && this.mode === '3d' && !!(env.sky || env.fog || env.look)
   }

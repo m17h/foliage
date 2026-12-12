@@ -99,7 +99,6 @@ import { ToolOptions } from './ToolOptions'
 import { ToolRail } from './ToolRail'
 import { combineSelection, wandSelection } from './selection'
 import { isFileManagerDrag } from '../assets/import'
-import './pixel.css'
 
 const TOOL_KEYS: Record<string, ToolId> = { b: 'pencil', e: 'eraser', l: 'line', u: 'rect', g: 'fill', i: 'picker', m: 'select', q: 'lasso', w: 'wand', v: 'move', s: 'shade', d: 'dither' }
 

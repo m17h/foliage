@@ -1,10 +1,31 @@
 import { describe, expect, it } from 'vitest'
 import { readCorpus } from './collect'
-import { WebChecks } from './web-checks'
+import { measureWebUpload, WebChecks } from './web-checks'
 
 const files = (...paths: string[]) => paths.map((path) => ({ path, size: 10 }))
 
 describe('web export diagnostics', () => {
+  it('checks the complete unpacked site at itch.io limits, counting files and Unicode path characters', () => {
+    const entries = [
+      { name: 'project/', size: 0 },
+      { name: 'project/' + '🌾'.repeat(232), size: 200_000_000 },
+      { name: 'engine/chunk.js', size: 200_000_000 },
+      { name: 'game.js', size: 100_000_000 },
+      ...Array.from({ length: 997 }, (_, i) => ({ name: 'project/' + i, size: 0 })),
+    ]
+    expect(measureWebUpload(entries)).toEqual({ bytes: 500_000_000, notes: [] })
+    entries.push({ name: 'project/' + 'a'.repeat(229) + '.wav', size: 200_000_001 })
+    const { bytes, notes } = measureWebUpload(entries)
+    expect(bytes).toBe(700_000_001)
+    expect(notes).toHaveLength(4)
+    const report = notes.join(' ')
+    expect(report).toContain('1001 files')
+    expect(report).toContain('241')
+    expect(report).toContain('500 MB')
+    expect(report).toContain('200 MB')
+    expect(report).toContain('.wav')
+  })
+
   it('checks scene and relative sprite paths against the case-sensitive web build', () => {
     const checks = new WebChecks([])
     checks.visit('main.scene.json', JSON.stringify({ entities: [

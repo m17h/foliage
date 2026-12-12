@@ -18,6 +18,8 @@ export interface ZipSource {
   /** Absolute path of the file; null for a folder entry. */
   path: string | null
   mode: number
+  /** Unpacked bytes from the same directory walk, zero for folders. */
+  size: number
 }
 
 /** DOS date and time of a JavaScript date. */
@@ -36,10 +38,10 @@ export async function listForZip(dir: string, prefix: string): Promise<ZipSource
     const info = await lstat(abs)
     if (info.isSymbolicLink()) throw new Error(`"${name}" is a link, which this archive writer does not store.`)
     if (info.isDirectory()) {
-      if (name) out.push({ name: `${name}/`, path: null, mode: info.mode })
+      if (name) out.push({ name: `${name}/`, path: null, mode: info.mode, size: 0 })
       const entries = (await readdir(abs)).sort()
       for (const entry of entries) await walk(join(abs, entry), name ? `${name}/${entry}` : entry)
-    } else if (info.isFile()) out.push({ name, path: abs, mode: info.mode })
+    } else if (info.isFile()) out.push({ name, path: abs, mode: info.mode, size: info.size })
   }
   await walk(dir, prefix)
   return out

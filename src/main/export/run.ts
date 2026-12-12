@@ -164,7 +164,8 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
 
     report('collecting', 'Choosing the files the game needs…', 0.25)
     const collected = await collectProjectFiles(project.path)
-    const checks = web ? new (await import('./web-checks')).WebChecks(bundle.codeFiles) : undefined
+    const webChecks = web ? await import('./web-checks') : undefined
+    const checks = webChecks ? new webChecks.WebChecks(bundle.codeFiles) : undefined
     const corpus = await readCorpus(collected.files, [], checks)
     const plan = planExport(collected.files, corpus)
     const byPath = new Map(collected.files.map((f) => [f.path, f]))
@@ -285,15 +286,18 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     let webBytes: number | null = null
     let webZipPath: string | null = null
     let webZipBytes: number | null = null
-    if (web) {
+    if (webChecks) {
       report('web', 'Preparing the web version…', 0.68)
       if (!webOnly) await cp(gameDir, webDir, { recursive: true })
-      webBytes = await folderSize(webDir)
+      const entries = await listForZip(webDir, '')
+      const upload = webChecks.measureWebUpload(entries)
+      webBytes = upload.bytes
+      notes.push(...upload.notes)
       if (zip) {
         const zipName = `${name} (Web).zip`
         const stagedZip = join(staging, zipName)
         const total = Math.max(1, webBytes)
-        await writeZip(stagedZip, await listForZip(webDir, ''), (bytes) =>
+        await writeZip(stagedZip, entries, (bytes) =>
           report('zipping', 'Making the web ZIP for upload…', 0.68 + (webOnly ? 0.3 : 0.02) * Math.min(1, bytes / total)))
         webZipBytes = (await stat(stagedZip)).size
         webZipPath = join(folder, zipName)

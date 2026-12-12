@@ -15,11 +15,47 @@ import { sheetsOf, tilesetImagePath } from '@shared/tilemap/imported'
 import { actionList, readUiDoc, screenPath, walkNodes, type UiActions } from '@shared/ui-doc/format'
 import type { CorpusInspector } from './collect'
 import type { ProjectFile } from './plan'
+import type { ZipSource } from './zip-writer'
 
 const DOCUMENT = /\.(?:(scene|object|sprite|rig|effect|material|motion|sound|tilemap|tileset|terrain|ui)\.json|gltf)$/i
 const MAX_REFERENCES = 50_000
 const MIB = 1024 * 1024
 const label = (path: string) => path.length > 130 ? path.slice(0, 63) + '…' + path.slice(-63) : path
+
+/**
+ * Compare the complete site, including generated chunks and motion packs, to
+ * https://itch.io/docs/creators/html5#zip-file-requirements. Advisory only.
+ * Use decimal MB for a conservative warning where the host just says "MB".
+ */
+export function measureWebUpload(entries: readonly Pick<ZipSource, 'name' | 'size'>[]): { bytes: number; notes: string[] } {
+  let count = 0
+  let bytes = 0
+  let longest = ''
+  let length = 0
+  let largest = ''
+  let size = 0
+  for (const entry of entries) {
+    if (entry.name.endsWith('/')) continue
+    count++
+    bytes += entry.size
+    if (entry.size > size) {
+      largest = entry.name
+      size = entry.size
+    }
+    const chars = Array.from(entry.name).length
+    if (chars > length) {
+      longest = entry.name
+      length = chars
+    }
+  }
+  const notes: string[] = []
+  const mb = (n: number) => Math.ceil(n / 1_000_000) + ' MB'
+  if (count > 1000) notes.push(`The web build has ${count} files. For itch.io, reduce it to 1,000 files or fewer.`)
+  if (length > 240) notes.push(`For itch.io, shorten the longest web path to 240 characters or fewer. “${label(longest)}” has ${length}.`)
+  if (bytes > 500_000_000) notes.push(`The web build takes ${mb(bytes)} unpacked. For itch.io, trim it to 500 MB or less.`)
+  if (size > 200_000_000) notes.push(`For itch.io, reduce “${label(largest)}” from ${mb(size)} to 200 MB or less.`)
+  return { bytes, notes }
+}
 
 type Add = (value: unknown, relative?: boolean) => void
 

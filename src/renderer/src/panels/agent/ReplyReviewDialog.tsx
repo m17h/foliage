@@ -153,6 +153,9 @@ export function ReviewFiles({ review, scene, objects, locate, picks }: ReviewPro
                 </div>
               </div>
             )}
+            {file.loadedInPlay && (
+              <p data-review-play="" className="text-xs text-fg-muted">The last Play session loaded this path. Code can choose files while the game runs. Test the same moment again after changing it.</p>
+            )}
             {!!file.links?.length && (
               <div className="flex max-h-24 flex-wrap items-center gap-1.5 overflow-y-auto text-xs text-fg-muted">
                 <span className="mr-1">Related changes</span>

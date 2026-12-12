@@ -4,6 +4,7 @@ import type { AgentConversationRecord, AgentEvent, AgentReplyReport, AgentRestor
 import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
+import { playUsage } from '../game/play-usage'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { readGuideContext } from './art-guide'
@@ -224,7 +225,11 @@ export function registerAgentIpc(): void {
     await replyLedger.load(project, request.reply)
     const scope = scopeOf(request)!
     const after = request.to
-    return withCheckpoints(project, (store) => store.review(request.from, after, scope))
+    return withCheckpoints(project, async (store) => {
+      const review = await store.review(request.from, after, scope)
+      for (const file of review.files) if (playUsage.saw(project, file.path)) file.loadedInPlay = true
+      return review
+    })
   })
   handle('agent:planRestore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }

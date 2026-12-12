@@ -9,6 +9,7 @@ import type { ExperimentInfo, ExperimentSide } from '../../shared/experiments/ty
 import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { setEngineRouter } from '../engine-rpc'
+import { playUsage } from '../game/play-usage'
 import { editorWritesSince } from '../project/editor-writes'
 import { getCurrentProject } from '../project/state'
 import type { CheckpointStore, ReplyCopy } from '../agent/checkpoints'
@@ -161,6 +162,9 @@ export function registerExperimentsIpc(dependencies: ExperimentDeps): void {
       const e = await experimentOf(String(id))
       await editorHosts().flush(e.dir).catch(() => undefined)
       const { parts, skipped, revision } = await experimentChanges(e, deps!.checkpoints(e.home))
+      for (const part of parts) {
+        if (part.kind === 'file' && part.change === 'removed' && playUsage.saw(e.home, part.file)) part.loadedInPlay = true
+      }
       return { ok: true, value: { parts, skipped, revision } }
     } catch (error) { return failure(error) }
   })

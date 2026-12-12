@@ -9,7 +9,8 @@ import type { CaptureColliders, EngineCapture } from '@shared/engine-rpc'
 import { emit, getMainWindow, handle, listen } from '../context'
 import { invokeEngine, registerLocalEngineMethod } from '../engine-rpc'
 import { capturePageWithin, drawsNow, looksBlank } from '../editor-capture'
-import { handleGameRequest } from './protocol'
+import { handleGameRequest, routeGameUrl } from './protocol'
+import { playUsage } from './play-usage'
 import { packStore } from '../motion'
 import { endGameFrames, trackGameFrame } from './processes'
 import { setGameRunning } from './keep-running'
@@ -61,6 +62,8 @@ export function secureGameFrames(window: BrowserWindow): void {
   contents.on('did-frame-navigate', (_event, url, _code, _status, isMainFrame, processId, routingId) => {
     if (isMainFrame || !isGameUrl(url)) return
     const frame = webFrameMain.fromId(processId, routingId)
+    const project = getCurrentProject()
+    if (frame && project && contents === getMainWindow()?.webContents) playUsage.start(project.path, frame.name)
     if (frame?.name && frame.osProcessId !== contents.getOSProcessId()) trackGameFrame(frame.name, frame.osProcessId)
   })
 }
@@ -143,6 +146,15 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
 export function registerGame(): () => void {
   protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild, getRuntimeFile, readPackFile: (id, file) => packStore().read(id, file) }))
   installPermissionPolicy()
+  // Only count requests made by the Play frame, not World thumbnails, the
+  // code inspector or an exported game. A range read counts for media too.
+  const requests = session.defaultSession.webRequest
+  requests.onCompleted({ urls: [GAME_ORIGIN + '/project/*'] }, ({ frame, method, statusCode, url, webContentsId }) => {
+    if (!frame || method !== 'GET' || (statusCode !== 200 && statusCode !== 206) || webContentsId !== getMainWindow()?.webContents.id) return
+    const project = getCurrentProject()
+    const route = routeGameUrl(url)
+    if (project && route.kind === 'project') playUsage.loaded(project.path, frame.name, route.path)
+  })
   enableGameTypeChecks()
   handle('game:build', (options) => buildGame({ force: options?.force === true }))
   handle('game:mapStacks', (buildId, stacks) => mapStacks(buildId, stacks))
@@ -178,6 +190,7 @@ export function registerGame(): () => void {
   })
   const stopService = startGameService()
   return () => {
+    requests.onCompleted(null)
     stopTypes()
     typeChecks.dispose()
     stopService()

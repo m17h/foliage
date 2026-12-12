@@ -70,6 +70,7 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
   }, [experiment.id, experiment.reversedReply])
 
   const brought = parts.filter((p) => choices[p.id] === 'experiment').length
+  const used = parts.filter(p => choices[p.id] === 'experiment' && p.loadedInPlay)
   const unchecked = [...new Set(parts.filter(p => choices[p.id] === 'experiment' && p.checkReferences).map(p => p.file))]
   const both = parts.filter((p) => p.both).length
   const finishing = finish ?? needsFinishing(parts, choices)
@@ -117,6 +118,14 @@ function Chooser({ experiment }: { experiment: ExperimentInfo }) {
               : <>Everything “{experiment.name}” changed is checked. Uncheck what you don’t want.</>}
             {both ? <> <span className="font-medium text-warning">{both} thing{both === 1 ? '' : 's'} you also changed in your game</span> {both === 1 ? 'is' : 'are'} marked: choose which to keep.</> : null}
           </p>
+          {used.length > 0 && (
+            <section data-testid="play-removals" className="rounded-md bg-warning/10 p-2 text-sm text-warning">
+              <h3 className="font-medium">The last Play session loaded {used.length === 1 ? 'this path' : 'these paths'} marked for removal.</h3>
+              <p>Check the code that chooses these files. Play through the same moment again after removal.</p>
+              <ul className="max-h-28 overflow-y-auto">{used.map(p => <li key={p.id} className="break-all">{p.file}</li>)}</ul>
+              <Button size="sm" onClick={() => set(used.map(p => p.id), 'out')}>Keep {used.length === 1 ? 'this file' : 'these files'}</Button>
+            </section>
+          )}
           {unchecked.length > 0 && (
             <details className="rounded-md bg-warning/10 p-2 text-sm text-warning">
               <summary>Some links could not be checked. Try these changes in Play, especially files chosen while the game runs.</summary>

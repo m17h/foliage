@@ -41,6 +41,8 @@ export interface MergePart {
   related?: string[]
   /** Some references were computed, ambiguous or unavailable. */
   checkReferences?: boolean
+  /** Advisory for a removal, never used to decide what to merge. */
+  loadedInPlay?: boolean
 }
 
 /** What the user chose for a part that is brought in: the experiment's version, or (for `both`) keeping theirs. */

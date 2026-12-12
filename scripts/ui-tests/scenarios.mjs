@@ -3573,14 +3573,28 @@ scenarios.push({
       await app.eval(`${scene}.renameEntity(${JSON.stringify(stall)}, ${JSON.stringify(name)})`)
       return untilFile(at(file), (text) => entityNames(text).includes(name), 'the hand edit ' + name)
     }
+    // A computed read has no literal path in the game code. It must still
+    // show in both review surfaces. World thumbnails alone don't count.
+    const controls = '[role=group][aria-label="Play controls"] button'
+    await app.click({ text: 'Play', selector: controls })
+    await app.waitForGame('window.__game.totalFrames > 5', 'a playing game')
+    expect(await app.gameEval("fetch(window.__game.url(['art', 'courier.pixel.json'].join('/'))).then(r => r.ok)"), 'Missing source artwork')
+    await app.click({ text: 'Stop', selector: controls })
+    await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop before review')
     // Bring back the removed sign without touching the new art, code or hero.
     const beforeRecovery = readFileSync(at(file), 'utf8')
     await app.click('[data-testid=reply-review-open]')
+    await app.click('[data-review-file="art/courier.pixel.json"]')
+    await app.waitFor("document.querySelector('[data-review-play]')", 'the computed read in reply review')
     await app.click('[data-testid=review-in-copy]')
     await app.waitFor("document.querySelector('[data-testid=bring-in] [data-part]')", 'the separate comparison')
     const incoming = '[data-testid=bring-in]'
     expect(await app.eval("document.querySelector('[data-testid=bring-in]').innerText.includes('Nothing chosen')"), 'Reply reversals should start unchecked.')
     const choosePng = incoming + " button[aria-label='Bring in courier.png']"
+    await app.click(incoming + " button[aria-label='Bring in courier.pixel.json']")
+    await app.waitFor("document.querySelector('[data-testid=play-removals]')?.innerText.includes('art/courier.pixel.json')", 'the removal warning for a computed path')
+    await app.click({ text: 'Keep this file', selector: incoming + ' button' })
+    await app.waitFor("document.querySelector('[data-testid=bring-in]').innerText.includes('Nothing chosen')", 'keeping the file')
     await app.click(choosePng)
     await app.click({ text: 'Bring in 1 change', selector: incoming + ' button' })
     await app.waitFor("document.body.innerText.includes('still refers to art/courier.png')", 'warning about the retained sprite sheet')

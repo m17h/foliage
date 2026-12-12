@@ -22,6 +22,7 @@ export interface ReplyPart extends Pick<MergePart, 'kind' | 'key' | 'title' | 'c
 }
 
 export interface ReplyFile {
+  loadedInPlay?: boolean
   path: string
   group: PartGroup
   change: PartChange

@@ -179,7 +179,7 @@ const TraceRefSchema = z.object({ id: capped(200), name: capped(200), kind: capp
 const TraceEntrySchema = z.object({
   seq: z.number().int().nonnegative(),
   t: finite,
-  kind: z.enum(['event', 'link', 'emit', 'scene', 'counter', 'error']),
+  kind: z.enum(['event', 'link', 'emit', 'scene', 'counter', 'error', 'contact']),
   count: z.number().int().min(1),
   source: TraceRefSchema.optional(),
   event: capped(500).optional(),

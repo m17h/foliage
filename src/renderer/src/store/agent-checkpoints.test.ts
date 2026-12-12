@@ -33,6 +33,22 @@ describe('restore points in the conversation', () => {
     expect(thread.checkpoint).toBeNull()
   })
 
+  it('keeps usage with each reply and counts attempts without charging the next reply for the previous one', () => {
+    const start = (toolCallId: string) => ({ type: 'tool-started' as const, toolCallId, name: 'read_file', kind: 'command' as const, title: 'Read', input: {} })
+    const usage = { inputTokens: 17, outputTokens: 8, costUsd: null, durationMs: 635 }
+    const thread = run([
+      { type: 'turn-started', turnId: 't1' }, { type: 'checkpoint', turnId: 't1', checkpointId: 'cp-1', error: null },
+      start('a'), start('a'), { type: 'tool-finished', toolCallId: 'a', ok: false, output: '' },
+      start('b'), { type: 'tool-finished', toolCallId: 'b', ok: true, output: '' }, { ...finished('t1'), usage },
+      { type: 'turn-started', turnId: 't2' }, { type: 'checkpoint', turnId: 't2', checkpointId: 'cp-2', error: null },
+      finished('t2'),
+    ])
+    const rows = thread.items.filter(i => i.kind === 'reply-end')
+    expect(rows[0]?.metrics).toMatchObject({ calls: 2, failures: 1, retried: 1, usage })
+    expect(rows[1]?.metrics).toMatchObject({ calls: 0, failures: 0, retried: 0, usage: null })
+    expect(thread.lastUsage).toBeNull()
+  })
+
   it('says so when no restore point could be saved, and offers no undo', () => {
     const thread = run([
       { type: 'turn-started', turnId: 't1' },

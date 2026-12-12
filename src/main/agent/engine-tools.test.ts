@@ -330,8 +330,15 @@ describe('engine MCP tools', () => {
     const call = (name: string, args: unknown) => server.instance.server._requestHandlers.get('tools/call')!({ method: 'tools/call', params: { name, arguments: args } }, {})
     await call('describe_scene', {})
     await call('describe_scene', { ids: ['tree'] })
+    await call('describe_scene', { since: 'old' })
+    const create = { id: 'door', preset: 'box' }
+    const edit = { id: 'tree', patch: { name: 'Oak' } }
+    await call('create_entity', { entities: [create], updates: [edit] })
+    const refused = await call('create_entity', { entities: [create], updates: [{ id: 'invalid' }] })
+    expect(refused.content[0]?.text).toContain('nothing was changed')
     const checked = await call('check_game_code', { behaviors: true })
-    expect(calls).toEqual([['scene.describe', {}], ['scene.getEntities', { ids: ['tree'] }], ['game.check', {}], ['game.listBehaviors', {}]])
+    expect(calls).toEqual([['scene.describe', {}], ['scene.getEntities', { ids: ['tree'] }],
+      ['scene.describe', { since: 'old' }], ['scene.batch', { create: [create], update: [edit] }], ['game.check', {}], ['game.listBehaviors', {}]])
     expect(checked.content).toHaveLength(2)
   })
 

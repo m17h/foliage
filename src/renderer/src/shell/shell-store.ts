@@ -33,6 +33,7 @@ interface ShellState {
   demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
   historyOpen: boolean
+  replayOpen: boolean
   playChecksOpen: boolean
   aboutOpen: boolean
   /** The command palette (Mod+K): search every command, thing to add and screen. */
@@ -44,6 +45,7 @@ interface ShellState {
   setNewProjectOpen(open: boolean): void
   setDemoPrompt(prompt: { demo: DemoId; copy: DemoCopy } | null): void
   setShortcutsOpen(open: boolean): void
+  setReplayOpen(open: boolean): void
   setPlayChecksOpen(open: boolean): void
   setAboutOpen(open: boolean): void
   setPaletteOpen(open: boolean): void
@@ -60,6 +62,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   demoPrompt: null,
   shortcutsOpen: false,
   historyOpen: false,
+  replayOpen: false,
   playChecksOpen: false,
   aboutOpen: false,
   paletteOpen: false,
@@ -68,6 +71,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   setNewProjectOpen: (newProjectOpen) => set({ newProjectOpen }),
   setDemoPrompt: (demoPrompt) => set({ demoPrompt }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+  setReplayOpen: (replayOpen) => set({ replayOpen }),
   setPlayChecksOpen: (playChecksOpen) => set({ playChecksOpen }),
   setAboutOpen: (aboutOpen) => set({ aboutOpen }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),

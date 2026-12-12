@@ -12,6 +12,7 @@ import { AssistantText, Notice, ThinkingBlock, UserMessage, WorkingIndicator } f
 import { SuggestedExperiment, suggestsExperiment } from '@/experiments/ui'
 import { CheckIntro, RelayNote, TogetherCard } from './Together'
 import { ToolRow } from './ToolRow'
+import { ReplyMetrics } from './ReplyMetrics'
 import { ReplyUndo } from './ReplyUndo'
 import { usageSummary } from './lib/format'
 import { prefersReducedMotion, useStickToBottom } from './useStickToBottom'
@@ -99,7 +100,7 @@ const MessageGroup = memo(function MessageGroup({
   const candidate = suggestion && items.findLast(i => i.kind === 'text' || i.kind === 'user')
   return items.map((item, index) => {
     // "Undo Claude's changes" only under replies that changed files.
-    if (item.kind === 'reply-end' && !item.redo && !item.changed) return null
+    if (item.kind === 'reply-end' && !item.redo && !item.changed && !item.metrics) return null
     const gap = gapBefore(index ? items[index - 1] : before, item)
     let node
     switch (item.kind) {
@@ -126,7 +127,7 @@ const MessageGroup = memo(function MessageGroup({
         node = <TogetherCard threadId={threadId} item={item} />
         break
       case 'reply-end':
-        node = <ReplyUndo threadId={threadId} item={item} />
+        node = <><ReplyUndo threadId={threadId} item={item} /><ReplyMetrics item={item} /></>
         break
     }
     return (
@@ -190,7 +191,8 @@ export function Transcript({ thread }: { thread: AgentThread }) {
   }, [lastUserId, scrollToBottom])
 
   const working = showWorking(thread)
-  const usage = !thread.running && thread.lastUsage && items.length ? usageSummary(thread.lastUsage) : null
+  const last = items.at(-1)
+  const usage = !thread.running && thread.lastUsage && items.length && !(last?.kind === 'reply-end' && last.metrics) ? usageSummary(thread.lastUsage) : null
   const firstHidden = hiddenPending[0]
   const hiddenTitle = pending.find((p) => p.id === firstHidden)?.title
 

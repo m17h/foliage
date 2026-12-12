@@ -80,7 +80,7 @@ export function PlayLayer() {
   const pointerLocked = usePlayStore((s) => s.pointerLocked)
   const ref = useRef<HTMLDivElement>(null)
   const active = status !== 'stopped'
-  const checksOpen = useShellStore((s) => s.playChecksOpen)
+  const checksOpen = useShellStore((s) => s.playChecksOpen || s.replayOpen)
   const focused = useFocusWithin(ref, active)
   const empty = useSceneStore((s) => isEmptyWorld(s.doc))
   if (!active) return null

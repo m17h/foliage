@@ -3519,6 +3519,9 @@ scenarios.push({
     expect(await app.eval(agent + ".getState().send('Replace the sign with a playable courier. Rename and move the stall.')"), 'Scripted Codex turn was refused')
     await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the mixed reply checkpoint')
     await app.waitFor("document.body.innerText.includes('Scripted Codex reply complete.')", 'all scripted editor tools to finish successfully')
+    await app.waitFor("document.querySelector('[data-testid=reply-metrics]')?.innerText.includes('Codex')", 'reply metrics with the original provider')
+    await app.click('[data-testid=reply-metrics]')
+    await app.waitFor("document.querySelector('[data-testid=reply-metrics]')?.parentElement.innerText.includes('failed calls')", 'tool and usage details')
     const names = entityNames(readFileSync(at(file), 'utf8'))
     expect(names.includes('Courier') && names.includes('Market stall') && !names.includes('Temporary sign'), 'The scripted scene changes were not saved.')
     const assets = [art, pixel, code].map((path) => [path, readFileSync(at(path))])
@@ -3560,6 +3563,7 @@ scenarios.push({
     await settledShot(app, 'worlds')
     await app.click({ text: 'World views', selector: dialog + ' button' })
     await app.waitFor(`!document.querySelector('${dialog} img') && !document.querySelector('${dialog}').getAnimations({subtree:true}).some(a => a.playState === 'running')`, 'the World views to finish collapsing')
+    await app.eval(`document.querySelector('${part(sign)}').scrollIntoView({block:'center',behavior:'instant'})`)
     await app.click({ text: 'Show former location', selector: part(sign) + ' button' })
     await app.waitFor(`!document.querySelector('${dialog}') && !${scene}.doc.entities.some(e => e.id === ${JSON.stringify(sign)})`, 'the old location without recreating the sign')
     await settledShot(app, 'former')
@@ -3649,3 +3653,37 @@ scenarios.push(artDirectionScenario)
 
 import { platformerScenario } from './platformer.mjs'
 scenarios.push(platformerScenario)
+
+import { replayScenario } from './replay.mjs'
+scenarios.push(replayScenario)
+
+scenarios.push({
+  name: 'Scene revisions shrink follow-up reads and a combined creation and edit undoes in one step',
+  async run(t) {
+    const { app } = t
+    await newProject(t, '3d')
+    const read = async (params) => {
+      const result = await app.call('tool:describe_scene', params)
+      expect(!result.isError, 'Scene read failed ' + result.text)
+      return JSON.parse(result.text)
+    }
+    await app.call('scene.batch', { create: Array.from({ length: 80 }, (_,i) => ({ id: 'box-' + i, preset: 'box' })) })
+    const before = await read({})
+    expect(before.revision && before.entities.length >= 80, 'No first revision')
+    const pair = await app.call('tool:create_entity', {
+      entities: [{ id: 'roof', preset: 'box' }], updates: [{ id: 'box-1', patch: { name: 'Home' } }],
+    })
+    expect(!pair.isError, 'Combined batch failed ' + pair.text)
+    const after = await read({ since: before.revision })
+    expect(after.since === before.revision && after.entities.length === 2 &&
+      after.entities.some(e => e.name === 'Home') && after.entities.some(e => e.id === 'roof'), 'Wrong scene delta')
+    const fullBytes = Buffer.byteLength(JSON.stringify(await read({})))
+    const deltaBytes = Buffer.byteLength(JSON.stringify(after))
+    expect(deltaBytes < fullBytes / 2, 'A two-object delta was too big')
+    console.log('  Scene tool bytes for 80 props plus one new box, full ' + fullBytes + ', delta ' + deltaBytes)
+    await app.eval(S + '.scene.getState().undo()')
+    const back = await read({ since: after.revision })
+    expect(back.removed.join() === 'roof' && back.entities[0].id === 'box-1' && back.entities[0].name !== 'Home', 'Undo lost scene changes')
+    expect((await read({ since: 'expired' })).refreshed, 'An expired revision must get a fresh overview')
+  },
+})

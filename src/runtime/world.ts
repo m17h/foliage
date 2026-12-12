@@ -1178,9 +1178,22 @@ export class SceneWorld {
     return null
   }
 
+  /** Only during an explicit replay run. Ordinary Play keeps its normal trace budget. */
+  recordContacts = false
+
   /** Delivers a physics step's collision and trigger events to both entities' behaviors. */
   dispatchCollisions(events: readonly CollisionEvent[]): void {
-    if (events.length === 0 || this.collisionListeners.size === 0) return
+    if (events.length === 0) return
+    if (this.recordContacts) {
+      const trace = traceOf(this.services.game)
+      if (trace) for (const { a, b, trigger, started } of events) {
+        trace.record({
+          kind: 'contact', event: trigger ? (started ? 'entered' : 'left') : (started ? 'touched' : 'separated from'),
+          source: { id: a.entity.id, name: a.entity.name }, target: { id: b.entity.id, name: b.entity.name },
+        })
+      }
+    }
+    if (this.collisionListeners.size === 0) return
     for (let i = 0; i < events.length; i++) {
       const event = events[i]!
       const a = event.a.entity as EntityImpl

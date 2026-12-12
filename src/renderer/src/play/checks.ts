@@ -7,7 +7,13 @@ import { checkHasSave, closeCheckForReopen, currentSession, playRunToken, reopen
 import { useTraceStore } from './trace-store'
 
 type Assertion = Exclude<CheckStep, { kind: 'keys' | 'wait' | 'reopen' }>
-type Options = { signal?: AbortSignal; onStep?: (index: number) => void }
+type Options = {
+  signal?: AbortSignal
+  onStep?: (index: number) => void
+  /** Optional timeline observer in the replay window, after startup and just before Stop. */
+  onReady?: () => void
+  beforeStop?: () => Promise<void>
+}
 
 function readingFor(step: Assertion): SnapshotReading | undefined {
   switch (step.kind) {
@@ -54,7 +60,7 @@ function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<str
   }
 }
 
-export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options = {}): Promise<CheckResult> {
+export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, beforeStop }: Options = {}): Promise<CheckResult> {
   const parsed = parsePlayCheck(input)
   let step = -1
   const failed = (message: string): CheckResult => ({ ok: false, step, message })
@@ -77,7 +83,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
 
   // Starting the current scene takes ownership synchronously, before saving and building.
   // Cancel a slow startup too. Never stop a later Play, even if it runs the same build.
-  const opening = playGame({ waitMs: 250 }, 'check')
+  const opening = parsed.check.seed === undefined ? playGame({ waitMs: 250 }, 'check') : playGame({ waitMs: 250 }, 'check', parsed.check.seed)
   let token = playRunToken()
   let reopening = false
   let cancel!: (error: Error) => void
@@ -100,6 +106,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
     if (!start.ok) return failed(start.error ?? 'The game could not start.')
     checkRun()
     if (speed !== 1) setCheckSpeed(speed)
+    onReady?.()
     const select = (index: number) => {
       // A hold can outlive cancellation. Ignore its next row in a newer run.
       checkRun()
@@ -151,6 +158,10 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep }: Options
         const problem = mismatch(action, snapshot, seen)
         if (problem) return failed(problem)
       }
+    }
+    if (beforeStop) {
+      await Promise.race([beforeStop(), cancelled])
+      checkRun()
     }
     return { ok: true, step: -1, message: steps.length === 1 ? 'The step passed.' : `All ${steps.length} steps passed.` }
   } catch (error) {

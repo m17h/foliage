@@ -11,6 +11,7 @@ import type {
   GamePlayReport,
   GameStateReport,
 } from '@shared/engine-rpc'
+import { sharedMoment } from './replay/share'
 import { frameAdvice } from '@shared/performance-help'
 import { PICK_MAX, type ConsoleEntry, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
 import type { Transform, Vec3 } from '@shared/scene'
@@ -19,7 +20,7 @@ import { playStore } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, tryGameTransition } from './controller'
+import { behaviorsSettled, captureGameCanvas, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
 import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
@@ -129,7 +130,7 @@ export async function listBehaviors() {
   return { build: buildSummary(), behaviorsLoaded: state.behaviorsLoaded, behaviors: state.behaviors }
 }
 
-export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude' | 'check' = 'claude'): Promise<GamePlayReport> {
+export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude' | 'check' = 'claude', replaySeed?: number): Promise<GamePlayReport> {
   if (!projectStore.getState().project) throw new Error('No project is open.')
   if (params.scene && params.scene !== sceneStore.getState().path) {
     const opened = await projectStore.getState().openScene(params.scene)
@@ -139,7 +140,8 @@ export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude
   const store = playStore.getState()
   // Agent tests keep a separate save. Reusable checks always start fresh.
   if (by === 'check' && store.status !== 'stopped') throw new Error('Stop Play before running a check.')
-  const result = store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart(by) : await store.start(by)
+  const result = by === 'check' && replaySeed !== undefined ? await startReplay(replaySeed)
+    : store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart(by) : await store.start(by)
   if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true, watch: params.watch })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
@@ -157,6 +159,7 @@ export function stopGame() {
 export async function gameState(params: EngineRpcParams<'game.state'>): Promise<GameStateReport> {
   const token = playRunToken()
   const report = await stateReport(params)
+  if (params.replayFrame) report.sharedMoment = sharedMoment(params.replayFrame)
   if (report.stats?.breakdown && report.status === 'playing') report.performance = frameAdvice(report.stats)
   if (params.compareQuality) {
     if (token !== playRunToken()) throw new Error('Play restarted. Compare the new run instead.')

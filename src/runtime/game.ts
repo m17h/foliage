@@ -161,6 +161,8 @@ export interface GameRuntimeOptions {
   mainScene?: string
   /** Play in the editor: the editor keeps the save (`saves`), and losing focus doesn't pause. */
   editor?: boolean
+  /** Isolated replay run, driven only by recorded keyboard input. */
+  replay?: boolean
   markStartup?(phase: string): void
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
@@ -429,6 +431,7 @@ export class GameRuntime implements Game {
     })
     // Play in the editor: what the game makes keeps the code line that made it (the paused game's "Made while playing").
     this.world.recordSpawnStacks = options.editor === true
+    this.world.recordContacts = options.replay === true
     this.view.scene.add(this.world.root)
     effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
     // 2D particles land on what physics knows is solid (tiles and fixed objects).
@@ -524,7 +527,7 @@ export class GameRuntime implements Game {
     this.data.on('*', () => refreshWorn(this.world.entities.values()))
 
     this.input.warn = (message) => this.warn(message)
-    this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
+    if (!options.replay) this.disposers.push(bindDomInput(this.input, this.view.canvas, (locked) => this.host.post({ type: 'pointer-lock', locked })))
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
     // Play in the editor records what happens between objects (the event trace); exported games don't.
     if (options.editor) startTrace(this, () => this.clock.elapsed, { bus: this.events })
@@ -1479,7 +1482,7 @@ ${error}`)
       stepped = true
       plan = clock.singleStep()
     }
-    this.input.updateGamepads(pollGamepads())
+    if (!this.options.replay) this.input.updateGamepads(pollGamepads())
     if (!runFrame(this, plan, this.isLoading)) return
     // Hit-stops end and flashes fade on real time.
     this.impact.frame(clock.unscaledDelta)

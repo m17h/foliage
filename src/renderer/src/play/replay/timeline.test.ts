@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest'
+import type { GameSnapshot } from '@shared/play'
+import { parsePlayCheck } from '@shared/play-checks'
+import { appendMoment, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, type Run } from './timeline'
+
+const scene = 'scenes/main.scene.json'
+const snapshot: GameSnapshot = {
+  scene, frame: 10, truncated: false, reading: 1, time: 1, paused: false,
+  entities: Array.from({ length: 12 }, (_, i) => ({
+    id: i === 10 ? 'player' : 'b' + i, name: 'Object ' + i, position: [i, 0, 0], rotation: [0, 0, 0], enabled: true, behaviors: [],
+  })),
+}
+const contact = {
+  t: 1, kind: 'contact' as const, seq: 2, count: 1, event: 'touched',
+  source: { id: 'player', name: 'Hero' }, target: { id: 'b2', name: 'Box' },
+}
+function run(): Run {
+  return { build: { id: 3, hash: 'abc' }, scene, partial: false, moments: [moment(0, snapshot, []), moment(500, snapshot, [contact], 'base64')] }
+}
+
+describe('gameplay replay', () => {
+  it('bounds pictures separately from sampled state and keeps the last 15 seconds only', () => {
+    const r = run()
+    for (let i = 1; i <= 225; i++) appendMoment(r, moment(500 + i * 250, snapshot, [], 'x'.repeat(140_000)))
+    expect(r.moments.length).toBe(61)
+    expect(r.moments[0]!.ms).toBe(r.moments.at(-1)!.ms - 15_000)
+    expect(r.moments.reduce((n, x) => n + (x.photo?.length ?? 0), 0)).toBeLessThanOrEqual(4_000_000)
+    expect(r.moments.at(-1)?.photo).toBeDefined()
+    expect(moment(0, snapshot, [], 'x'.repeat(150_001)).photo).toBeUndefined()
+    expect(r.moments[0]!.objects).toHaveLength(8)
+    expect(r.moments[0]!.objects[0]?.id).toBe('player')
+  })
+
+  it('scrubs to a nearby retained sample while keeping the complete keyboard track', () => {
+    expect(nearest(run().moments, 270)).toBe(1)
+    const check = { name: 'Try', seed: 42, steps: [{ kind: 'wait' as const, ms: 100 }, { kind: 'keys' as const, ms: 950, keys: ['KeyD'] }] }
+    expect(chordAt(check.steps, 90)).toEqual([])
+    expect(chordAt(check.steps, 100)).toEqual(['KeyD'])
+    expect(chordAt(check.steps, 1050)).toEqual([])
+    const saved = replayCheck({ original: run(), check })
+    expect(saved.steps.slice(-2)).toEqual([{ kind: 'score', value: 1 }, { kind: 'scene', path: scene }])
+    expect(check.steps).toHaveLength(2)
+    expect(parsePlayCheck(check)).toEqual({ ok: true, check })
+    expect(parsePlayCheck({ ...check, seed: -1 }).ok).toBe(false)
+    const text = describeMoment({ original: run(), check }, run().moments[1]!)
+    expect(text).toContain('KeyD')
+    expect(text).toContain('Hero” touched “Box')
+    expect(text).toContain('seed 42')
+    expect(text).toContain('Build abc')
+    expect(text).not.toContain('base64')
+  })
+
+  it('distinguishes differences, insufficient samples and a similar replay after a rebuild', () => {
+    expect(compareRuns(run(), { ...run(), build: { id: 9, hash: 'new' } }).level).toBe('similar')
+    expect(compareRuns(run(), { ...run(), partial: true }).level).toBe('unknown')
+    expect(compareRuns(run(), { ...run(), moments: [] }).level).toBe('unknown')
+    const r = run()
+    r.moments[1]!.score = 2
+    expect(compareRuns(run(), r)).toMatchObject({ level: 'different', message: expect.stringMatching(/Score changed/), at: 500 })
+    const changed = run()
+    changed.moments[1]!.events[0]!.contact = false
+    const baseline = structuredClone(changed)
+    changed.moments[1]!.events[0]!.at += 1
+    expect(compareRuns(baseline, changed).message).toContain('different game time')
+    changed.moments[1]!.events = []
+    expect(compareRuns(baseline, changed).message).toContain('Event changed')
+    expect(compareRuns(run(), changed).message).toContain('Contact missing')
+    changed.moments[1]!.events = run().moments[1]!.events
+    changed.moments[1]!.events[0]!.text += ' ×4'
+    expect(compareRuns(run(), changed).level).toBe('similar')
+    const moved = run()
+    moved.moments[1]!.objects[0]!.position = [55, 10, 5]
+    expect(compareRuns(run(), moved).message).toContain('position')
+    moved.moments[1]!.scene = 'scenes/two.scene.json'
+    expect(compareRuns(run(), moved).message).toContain('different scene')
+  })
+})

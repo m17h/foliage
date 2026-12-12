@@ -114,6 +114,15 @@ export interface ReplyEnd {
   /** Older records predate provider choice and belong to Claude. */
   provider?: AgentProviderId
   kind: 'reply-end'
+  /** Local per-reply figures, independent of later provider and model switches. */
+  metrics?: {
+    model: string | null
+    elapsed: number
+    calls: number
+    failures: number
+    retried: number
+    usage: AgentUsage | null
+  }
   id: string
   turnId: string
   /** Restore point saved before the reply. */
@@ -279,6 +288,21 @@ function findItem(items: ChatItem[], kind: ChatItem['kind'], id: string): number
 /** Waiting for the user's approval. */
 export const needsApproval = (thread: AgentThread): boolean =>
   thread.running && thread.items.some((item) => item.kind === 'tool' && item.permission?.state === 'pending')
+
+function replyMetrics(thread: AgentThread, items: ChatItem[], usage: AgentUsage | null): NonNullable<ReplyEnd['metrics']> {
+  const start = items.findLastIndex(item => item.kind === 'reply-end' || (item.kind === 'user' && !item.steer))
+  let calls = 0, failures = 0, retried = 0
+  const failed = new Set<string>()
+  for (let i = start + 1; i < items.length; i++) {
+    const row = items[i]
+    if (row?.kind !== 'tool') continue
+    calls++
+    if (failed.delete(row.name)) retried++
+    if (row.status === 'error') { failures++; failed.add(row.name) }
+  }
+  return { model: thread.activeModel ?? thread.settings.model, calls, failures, retried, usage,
+    elapsed: thread.startedAt === null ? usage?.durationMs ?? 0 : Math.max(0, Date.now() - thread.startedAt) }
+}
 
 /** Pure reducer: applies one agent event to a thread. Returns the same object when nothing changed. */
 export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThread {
@@ -450,7 +474,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
       }
       // Where "Undo Claude's changes" goes (shown once the reply turns out to have changed files).
       const before = thread.checkpoint?.turnId === event.turnId ? thread.checkpoint.id : null
-      if (before) items = [...items, { kind: 'reply-end', id: localId('reply'), provider: thread.provider, turnId: event.turnId, before, after: null, changed: null, redo: null }]
+      if (before) items = [...items, { kind: 'reply-end', id: localId('reply'), provider: thread.provider, turnId: event.turnId, before, after: null, changed: null, redo: null, metrics: replyMetrics(thread, items, event.usage) }]
       const usage = event.usage
       return {
         ...thread,
@@ -466,7 +490,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
         // Until the editor has saved and the restore point after the reply is taken (finishReply).
         finishing: true,
         turnId: null,
-        lastUsage: usage ?? thread.lastUsage,
+        lastUsage: usage,
         totalCostUsd: thread.totalCostUsd + (usage?.costUsd ?? 0),
         totalTokens: thread.totalTokens + (usage ? usage.inputTokens + usage.outputTokens : 0),
       }

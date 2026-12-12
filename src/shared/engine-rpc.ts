@@ -81,6 +81,7 @@ export interface GameStateReport {
   stats: GameStats | null
   performance?: FrameAdvice
   qualityComparison?: QualityComparison | null
+  sharedMoment?: { photo: string; description: string } | null
   pointerLocked: boolean
   console: GameConsoleLine[]
   /** Matching console lines left out because of the limit (the oldest ones). */
@@ -169,8 +170,12 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Overview of the open scene. */
   'scene.describe': {
     /** find: only entities whose name, id, tag or behavior contains these words. */
-    params: { find?: string }
+    params: { find?: string; since?: string }
     result: {
+      revision?: string
+      since?: string
+      removed?: string[]
+      refreshed?: boolean
       path: string | null
       name: string
       environment: Environment
@@ -273,7 +278,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     result: { status: PlayStatus; wasRunning: boolean }
   }
   'game.state': {
-    params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; compareQuality?: boolean }
+    params: { consoleLimit?: number; sinceConsoleId?: number; entities?: boolean; compareQuality?: boolean; replayFrame?: string }
     result: GameStateReport
   }
   /** Plays the steps, releases everything, then reports the state. */

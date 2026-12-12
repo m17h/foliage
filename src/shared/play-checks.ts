@@ -49,6 +49,8 @@ const step = z.discriminatedUnion('kind', [
 
 const check = z.strictObject({
   name: z.string().trim().min(1).max(CHECK_LIMITS.name),
+  /** Saved keyboard replays share a seed in the disposable check frame. */
+  seed: z.number().int().min(0).max(0xffffffff).optional(),
   speed: z.union([z.literal(1), z.literal(1.5), z.literal(2)]).optional(),
   steps: z.array(step).min(1).max(CHECK_LIMITS.steps),
 })
@@ -63,6 +65,7 @@ export function parsePlayCheck(input: unknown): { ok: true; check: PlayCheck } |
   if (!result.success) {
     const issue = result.error.issues[0]!
     const [field, index, key] = issue.path
+    if (field === 'seed') return { ok: false, error: 'Use a whole replay seed between 0 and 4294967295.' }
     if (field === 'speed') return { ok: false, error: 'Choose a playback speed of 1×, 1.5× or 2×.' }
     if (field === 'name') return { ok: false, error: `Give the check a name up to ${CHECK_LIMITS.name} characters long.` }
     if (field === 'steps' && typeof index !== 'number') return { ok: false, error: `Use between 1 and ${CHECK_LIMITS.steps} steps.` }

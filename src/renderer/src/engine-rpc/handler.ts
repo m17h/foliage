@@ -3,6 +3,7 @@
  * tools) against the live editor. Scene edits go through the scene store, so
  * they render immediately, autosave, and land in the user's undo history.
  */
+import { sceneRevisions } from './scene-revisions'
 import { GuidePatchSchema } from '@shared/art-guide'
 import { applyDirection } from '@/palette/direction'
 import { applyPaletteInput } from '@/palette/store'
@@ -237,20 +238,25 @@ function updateOne(params: EngineRpcMethods['scene.updateEntity']['params'], liv
   return { entity: requireEntity(requireDoc(), params.id) }
 }
 
+const listing = sceneRevisions()
+
 const handlers: Handlers = {
-  'scene.describe'({ find }) {
+  'scene.describe'({ find, since }) {
     const state = sceneStore.getState()
     const doc = requireDoc()
     const words = (find ?? '').toLowerCase().split(/\s+/).filter(Boolean)
     const matched = words.length ? doc.entities.filter((e) => matchesFind(e, words)) : doc.entities
     const layers = layerSummary(doc)
+    const page = words.length ? { rows: matched.slice(0, DESCRIBE_LIMIT), info: {} }
+      : listing(projectStore.getState().project, state.path, matched, DESCRIBE_LIMIT, since)
     return {
+      ...page.info,
       path: state.path,
       name: doc.name,
       environment: doc.environment,
       entityCount: doc.entities.length,
       ...(layers.length ? { layers } : {}),
-      entities: matched.slice(0, DESCRIBE_LIMIT).map(summarize),
+      entities: page.rows.map(summarize),
       selection: state.selection,
       ...(words.length ? { matched: matched.length } : {}),
       ...(matched.length > DESCRIBE_LIMIT ? { more: matched.length - DESCRIBE_LIMIT } : {}),
@@ -477,7 +483,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       patch: z.strictObject({ name: z.string().optional(), enabled: z.boolean().optional(), transform, components, layer: z.string().min(1).nullable().optional() }),
     })
     const schemas = {
-      'scene.describe': z.strictObject({ find: z.string().max(200).optional() }),
+      'scene.describe': z.strictObject({ find: z.string().max(200).optional(), since: z.string().max(64).optional() }),
       'scene.getEntities': z.strictObject({ ids }),
       'scene.createEntity': createParams,
       'scene.updateEntity': updateParams,
@@ -513,6 +519,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       'game.stop': z.strictObject({}),
       'game.state': z.strictObject({
         compareQuality: z.boolean().optional(),
+        replayFrame: z.string().uuid().optional(),
         consoleLimit: z.number().int().min(0).max(200).optional(),
         sinceConsoleId: z.number().int().min(0).optional(),
         entities: z.boolean().optional(),

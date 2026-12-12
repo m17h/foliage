@@ -706,6 +706,13 @@ export const COMMANDS = {
     enabled: pausedGameInFront,
     run: toggleLookAround,
   },
+  'play.replay': {
+    label: 'Gameplay replay…',
+    category: 'Play',
+    editor: true,
+    enabled: notPlaying,
+    run: () => shellStore.getState().setReplayOpen(true),
+  },
   'play.checks': {
     label: 'Play checks…',
     category: 'Play',

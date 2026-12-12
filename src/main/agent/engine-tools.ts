@@ -69,10 +69,12 @@ export const PLAY_MODES = ['start', 'running', 'stop'] as const
 
 export const engineSchemas = {
   describe_scene: { ids: ids.optional().describe('These entities in full (transform, every component) instead of the scene summary; reports missing ids'),
-    find: z.string().max(200).optional().describe('Only entities whose name, id, tag or behavior contains these words') },
+    find: z.string().max(200).optional().describe('Filter by name, id, tag or behavior'),
+    since: z.string().max(64).optional().describe('Prior revision for changed entities and removed ids. Expired returns full summary.') },
   create_entity: { preset: z.enum(ENTITY_PRESETS).optional(), id: z.string().min(1).max(100).optional().describe('A short readable id ("player"); default generated'), name: z.string().min(1).optional(), parent,
     transform: transform.optional(), components, select: z.boolean().optional().describe('Select it (default: the user\'s selection stays)'), layer: z.string().min(1).optional(),
-    entities: z.array(z.record(z.string(), z.unknown())).min(1).max(500).optional().describe('Many in ONE undo step instead: [{preset, id?, name?, parent?, transform?, components?, layer?}, ...]; parent may be an id given earlier in the list') },
+    entities: z.array(z.record(z.string(), z.unknown())).min(1).max(500).optional().describe('Array of creates. Parent may refer to an earlier id.'),
+    updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Then apply update_entity updates in the same undo step') },
   update_entity: { id: id.optional(), patch: z.object({ name: z.string().min(1).optional(), enabled: z.boolean().optional(), transform: transform.optional(), components, layer: z.string().min(1).nullable().optional() }).strict().optional(), parent, replace,
     fromGame: z.boolean().optional().describe('Paused game: transform = where it is in the game now (patch fields win)'),
     updates: z.array(z.record(z.string(), z.unknown())).min(1).max(1000).optional().describe('Many in ONE undo step instead: [{id, patch, parent?, replace?, fromGame?}, ...]') },
@@ -105,9 +107,10 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
-    compareQuality: z.literal(true).optional().describe('Alone during Play: preview cheaper graphics with pictures and timings'),
+    replayFrame: z.string().optional().describe('Alone: shared replay photo id'),
+    compareQuality: z.literal(true).optional().describe('Alone: compare lower quality in Play'),
     check: z.string().min(1).max(260).optional().describe('Alone: run tests/<name>.playcheck.json on the open scene with fresh progress'),
-    mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild and play; running: use current game (default when active); stop: back to editing'),
+    mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild, play. running: use active game (default). stop: return to editor'),
     scene: z.string().min(1).max(500).optional().describe('start: scene path (default: open scene)'),
     restart: z.boolean().optional().describe('start: restart with latest code and scene (default true)'),
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
@@ -148,14 +151,21 @@ const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch, pare
   .transform((u) => ({ ...u, patch: u.patch ?? {} }))
 
 /** Many creations or edits in one undo step: each item checked first, so a mistake changes nothing. */
-async function batchCall(invoke: EngineInvoker, kind: 'create' | 'update', items: Record<string, unknown>[], first: Record<string, unknown>[]) {
-  const schema = kind === 'create' ? createItem : updateItem
-  const all = [...first, ...items]
-  const parsed = all.map((item) => schema.safeParse(item))
-  const bad = parsed.map((r, i) => (r.success ? null : explainIssues(r.error, schema, all[i], undefined).replace('Invalid input, nothing was changed:', `${kind === 'create' ? 'entities' : 'updates'}[${i}]:`))).filter(Boolean)
-  if (bad.length) return { isError: true, content: [{ type: 'text' as const, text: `Invalid input, nothing was changed:\n${bad.slice(0, 5).join('\n')}` }] }
-  const data = parsed.map((r) => r.data!)
-  return engineToolCall(invoke, 'scene.batch', kind === 'create' ? { create: data as EngineRpcParams<'scene.createEntity'>[] } : { update: data as EngineRpcParams<'scene.updateEntity'>[] })
+async function batchCall(invoke: EngineInvoker, create: Record<string, unknown>[], update: Record<string, unknown>[]) {
+  const bad: string[] = []
+  const parse = <T extends z.ZodType>(list: Record<string, unknown>[], key: string, schema: T) => list.flatMap((item, i) => {
+    const result = schema.safeParse(item)
+    if (result.success) return [result.data as z.output<T>]
+    if (bad.length < 5) bad.push(explainIssues(result.error, schema, item, undefined).replace('Invalid input, nothing was changed:', key + '[' + i + ']:'))
+    return []
+  })
+  const creates = parse(create, 'entities', createItem)
+  const updates = parse(update, 'updates', updateItem)
+  if (bad.length) return { isError: true, content: [{ type: 'text' as const, text: 'Invalid input, nothing was changed:\n' + bad.join('\n') }] }
+  return engineToolCall(invoke, 'scene.batch', {
+    ...(creates.length && { create: creates as EngineRpcParams<'scene.createEntity'>[] }),
+    ...(updates.length && { update: updates as EngineRpcParams<'scene.updateEntity'>[] }),
+  })
 }
 
 type PlayInput = z.infer<z.ZodObject<typeof engineSchemas.play_game>>
@@ -177,6 +187,15 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
+  if (p.replayFrame !== undefined) {
+    if (Object.entries(p).some(([key, value]) => key !== 'replayFrame' && value !== undefined)) return fail('Use replayFrame alone.')
+    return invoke('game.state', { replayFrame: p.replayFrame, entities: false, consoleLimit: 0 }).then(({ sharedMoment }) => (
+      sharedMoment ? { content: [
+        { type: 'text' as const, text: sharedMoment.description },
+        { type: 'image' as const, mimeType: 'image/jpeg', data: sharedMoment.photo },
+      ] } : { isError: true, content: [{ type: 'text' as const, text: 'This replay picture is no longer shared. Use the context in the message.' }] }
+    )).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  }
   if (p.compareQuality) {
     if (Object.entries(p).some(([key, value]) => key !== 'compareQuality' && value !== undefined)) return fail('Use compareQuality alone during Play.')
     return invoke('game.state', { compareQuality: true, entities: false, consoleLimit: 0 }).then(({ qualityComparison: pair, performance, stats }) => {
@@ -356,16 +375,16 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
 /** The same handlers and validation shapes back Claude MCP and Codex dynamic calls. */
 export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] {
   return [
-    tool('describe_scene', 'Describe the live open scene: path, environment, 2D layers, compact entities (with behavior names, at most 150; "more" counts the rest: narrow with find) and selection; with ids, those entities in full (transform and every component). Call before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : {}))),
+    tool('describe_scene', 'Live scene, environment, layers, selection and up to 150 objects with behaviors. Use find if more. Read before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : p.since ? { since: p.since } : {}))),
     tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
-      const { entities, ...one } = p
-      if (entities) return batchCall(invoke, 'create', entities, one.preset ? [one] : [])
+      const { entities, updates, ...one } = p
+      if (entities || (one.preset && updates)) return batchCall(invoke, [...(one.preset ? [one] : []), ...(entities ?? [])], updates ?? [])
       if (!one.preset) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give preset (one entity) or entities (several).' }] })
       return engineToolCall(invoke, 'scene.createEntity', one as EngineRpcParams<'scene.createEntity'>)
     }),
     tool('update_entity', 'Update live entities: one, or many in one undo step with updates. Only supplied fields change; locked objects refuse. Transform merges by vector field; components merge field by field, settings like sprite.sway too (behaviors per parameter), null deletes; replace: true swaps whole components. Parent omitted keeps; null reparents to root. layer null: inherit.', engineSchemas.update_entity, (p) => {
       const { updates, ...one } = p
-      if (updates) return batchCall(invoke, 'update', updates, one.id ? [one] : [])
+      if (updates) return batchCall(invoke, [], one.id ? [one, ...updates] : updates)
       if (!one.id || !(one.patch || one.fromGame)) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give id and patch or fromGame (one entity), or updates (several).' }] })
       return engineToolCall(invoke, 'scene.updateEntity', { ...one, patch: one.patch ?? {} } as EngineRpcParams<'scene.updateEntity'>)
     }),

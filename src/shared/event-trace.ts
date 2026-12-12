@@ -22,6 +22,8 @@ export interface TraceRef {
 }
 
 export type TraceKind =
+  /** Physics or trigger contact in an opt-in replay. */
+  | 'contact'
   /** An object's event (`fire`): what happened, who heard it, how many links ran. */
   | 'event'
   /** One link of an object ran (or could not): its action, target and result. */
@@ -133,6 +135,8 @@ export function traceParts(e: TraceEntry): TracePart[] {
       const result = e.ok === false ? `✗ ${e.reason ?? 'it did not work'}` : `✓${e.reason ? ` ${e.reason}` : ''}`
       return [...obj(e.source), ` ${e.event} → `, ...to, `${actionText(e)} ${result}`]
     }
+    case 'contact':
+      return [...obj(e.source), ` ${e.event} `, ...obj(e.target)]
     case 'emit': {
       const n = e.listeners ?? 0
       return [`Game event “${e.event}”${e.info ? ` (${e.info})` : ''} → ${n ? `${n} listener${n === 1 ? '' : 's'}` : 'nobody listens'}`]

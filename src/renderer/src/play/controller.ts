@@ -701,7 +701,7 @@ function markPlay(phase: string): void {
   performance.mark(name)
 }
 
-async function doStart(checkSave: string | null): Promise<PlayStartResult> {
+async function doStart(checkSave: string | null, replaySeed?: number): Promise<PlayStartResult> {
   markPlay('request')
   const myToken = ++token
   const project = projectStore.getState().project
@@ -758,7 +758,7 @@ async function doStart(checkSave: string | null): Promise<PlayStartResult> {
   await released
   if (myToken !== token) return { ok: false, error: 'Play was stopped.' }
   markPlay('frame')
-  const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath }), 'play')
+  const frame = createGameFrame(gameUrl({ mode: 'play', build: result.id, scene: scenePath, replaySeed }), 'play')
   const current: PlaySession = {
     token: myToken,
     owner: playSaveOwner(),
@@ -792,14 +792,14 @@ async function doStart(checkSave: string | null): Promise<PlayStartResult> {
 }
 
 /** `by`: who starts it (the person's Play, or Claude's play test: each has its own saved progress). */
-function start(by: PlaySaveOwner = 'player', checkSave: string | null = null): Promise<PlayStartResult> {
+function start(by: PlaySaveOwner = 'player', checkSave: string | null = null, replaySeed?: number): Promise<PlayStartResult> {
   if (starting) return starting
   if (session) return Promise.resolve({ ok: true })
   // Play can be clicked just after the opening build started inspection.
   // Retire that frame now. A failed start will resume discovery below.
   cancelInspect()
   setPlaySaveOwner(by)
-  const run = doStart(checkSave).finally(() => {
+  const run = doStart(checkSave, by === 'check' ? replaySeed : undefined).finally(() => {
     if (starting !== run) return
     starting = null
     inspectIfNeeded()
@@ -848,6 +848,18 @@ export function reopenCheck(expectedToken: number): Promise<PlayStartResult> {
   }
   stop()
   return start('check', current.checkSave)
+}
+
+/** A seeded recording always uses the disposable check save and settings. */
+export function startReplay(seed: number): Promise<PlayStartResult> {
+  if (starting || session || playStore.getState().status !== 'stopped') {
+    return Promise.resolve({ ok: false, error: 'Stop Play before starting a replay.' })
+  }
+  return start('check', null, seed)
+}
+
+export function replayBuild(): { id: number; hash: string | null } | null {
+  return session?.owner === 'check' ? { id: session.buildId, hash: session.hash } : null
 }
 
 export function setCheckSpeed(speed: 1 | 1.5 | 2): void {

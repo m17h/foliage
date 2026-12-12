@@ -194,6 +194,15 @@ export function registerAgentIpc(): void {
     await replyLedger.load(project, replyId)
     return { ok: true, value: replyLedger.actions(replyId) }
   })
+  handle('agent:reviewReply', async (request) => {
+    if (!isRestoreRequest(request) || !request.reply || !request.to || request.redo) return { ok: false, error: 'This reply has no completed comparison.' }
+    const project = projectOf(request.experiment)
+    if (!project) return { ok: false, error: 'Open the project containing this reply first.' }
+    await replyLedger.load(project, request.reply)
+    const scope = scopeOf(request)!
+    const after = request.to
+    return withCheckpoints(project, (store) => store.review(request.from, after, scope))
+  })
   handle('agent:planRestore', async (request) => {
     if (!isRestoreRequest(request)) return { ok: false, error: 'Invalid restore request.' }
     const project = projectOf(request.experiment)

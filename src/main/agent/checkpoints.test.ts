@@ -34,6 +34,73 @@ beforeEach(async () => {
 })
 afterEach(() => rm(root, { recursive: true, force: true }))
 
+describe('read-only reply comparisons', () => {
+  const all = (paths: string[]) => ({ claude: paths, conflicts: [], kept: [] })
+  const scene = 'scenes/main.scene.json'
+  const write = (entities: unknown[]) => put(scene, JSON.stringify({ format: 'foliage.scene', version: 1, name: 'Town', entities }))
+
+  it('limits review to the reply and mixed edits, keeping the current project and checkpoints intact', async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const parent = { id: 'shop', name: 'Shop', transform: { position: [3, 2, 1] } }
+    const child = { id: 'stall', name: 'Stall', parent: 'shop', transform: { position: [0, 2, 0] } }
+    await write([parent, child])
+    const before = (await store.create('before-reply')).id
+    await write([{ ...parent, name: 'Market' }])
+    await put('scripts/player.ts', 'export const speed = 2')
+    await put('assets/notes.md', 'A hand edit during the reply')
+    const after = (await store.create('after-reply')).id
+    await write([{ ...parent, name: 'Bakery' }])
+    const current = await read(scene)
+    const count = await objectCount()
+    const review = await store.review(before, after, () => ({
+      claude: [scene], conflicts: [{ path: 'scripts/player.ts', reason: 'both' }], kept: ['assets/notes.md'],
+    }))
+    expect(review.files.map((file) => file.path)).toEqual([scene, 'scripts/player.ts'])
+    expect(review.files[0]?.later).toBe(true)
+    expect(review.files[1]).toMatchObject({ conflict: 'both', later: false })
+    const parts = review.files[0]!.parts
+    expect(parts.find((p) => p.key === 'shop')?.fields).toContainEqual({ label: 'Name', before: 'Shop', after: 'Market', current: 'Bakery' })
+    expect(parts.find((p) => p.key === 'stall')?.former?.map((t) => t.position)).toEqual([[3, 2, 1], [0, 2, 0]])
+    expect(await objectCount()).toBe(count)
+    expect(await read(scene)).toBe(current)
+    expect(await read('assets/notes.md')).toBe('A hand edit during the reply')
+  })
+
+  it('links relative sheet paths in both directions and distinguishes a later deletion', async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const sheet = 'art/actors/shop.sprite.json', png = 'art/img/shop.png'
+    const before = (await store.create('before-reply')).id
+    await put(sheet, '{"image":"../img/shop.png"}')
+    await put(png, '')
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+    await writeFile(join(project, png), bytes)
+    await put('art/shop.png', 'invalid')
+    const after = (await store.create('after-reply')).id
+    await rm(join(project, png))
+    const review = await store.review(before, after, all)
+    const image = review.files.find((f) => f.path === png)!
+    expect(image.later).toBe(true)
+    expect(image.images?.after).toBe('data:image/png;base64,' + bytes.toString('base64'))
+    expect(image.links).toEqual([{ path: sheet, incoming: true, when: 'after' }])
+    expect(review.files.find((f) => f.path === sheet)?.links).toEqual([{ path: png, incoming: false, when: 'after' }])
+    expect(review.files.find((f) => f.path === 'art/shop.png')?.images).toBeUndefined()
+    expect(await exists(png)).toBe(false)
+  })
+
+  it('reports unavailable versions and limits the file list without inventing deletions', async () => {
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project, maxFileBytes: 128 })
+    const before = (await store.create('before-reply')).id
+    await put(scene, 'x'.repeat(500))
+    await Promise.all(Array.from({ length: 102 }, (_, i) => put('scripts/' + i + '.ts', 'export {}')))
+    const after = (await store.create('after-reply')).id
+    const report = await store.review(before, after, all)
+    expect(report.files).toHaveLength(100)
+    expect(report.omitted).toBe(3)
+    expect(report.files[0]).toMatchObject({ path: scene, later: null, parts: [], note: expect.stringContaining('unavailable') })
+    await expect(store.review('not-kept', after, all)).rejects.toThrow(/no longer kept/)
+  })
+})
+
 describe('checkpoints of a project (Undo Claude’s changes)', () => {
   it('puts back what a reply changed, removes what it made, brings back what it deleted, and can redo it', async () => {
     const store = new CheckpointStore({ dir: storeDir, projectDir: project })

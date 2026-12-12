@@ -3,6 +3,7 @@
  * Channel names, argument tuples and result types are all derived from the
  * three maps below; the preload bridge only forwards allow-listed channels.
  */
+import type { ReplyReview } from './reply-review'
 import type {
   AgentEvent,
   AgentPermissionResponse,
@@ -158,6 +159,7 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   /** Saves the project as it is now (after a reply, once the editor has written its edits). `changed`: files that differ from checkpoint `since`. */
   'agent:saveCheckpoint': { args: [since: string | null, report?: AgentReplyReport | null]; result: Result<{ id: string; changed: number }> }
   /** What restoring a checkpoint would change ("Undo Claude's changes"), without changing anything. */
+  'agent:reviewReply': { args: [request: AgentRestoreRequest]; result: Result<ReplyReview> }
   'agent:planRestore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestorePlan> }
   /** Restores, after saving the project as it is (`savedAs`, to bring the changes back). Refused while Claude is working; `stale` when the files changed since the preview (nothing written). */
   'agent:restore': { args: [request: AgentRestoreRequest]; result: Result<AgentRestoreOutcome> }
@@ -341,6 +343,7 @@ export const IPC_INVOKE_CHANNELS = [
   'agent:respondPermission',
   'agent:disposeThread',
   'agent:saveCheckpoint',
+  'agent:reviewReply',
   'agent:planRestore',
   'agent:restore',
   'agent:replyFinished',

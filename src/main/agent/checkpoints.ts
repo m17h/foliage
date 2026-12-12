@@ -34,6 +34,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir,
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
+import { buildReplyReview } from './reply-review'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
 import type { AgentRestoreConflict, AgentRestorePlan, AgentRestoreRequest } from '../../shared/agent'
 
@@ -528,10 +529,28 @@ export class CheckpointStore {
   read(id: string, path: string): Promise<Buffer | null> {
     return this.serial(async () => {
       await this.load()
-      const hash = this.manifestOf(id).files[path]?.hash
-      if (!hash) return null
-      const data = await readFile(this.objectPath(hash, true)).then((packed) => gunzipAsync(packed), () => readFile(this.objectPath(hash, false)).catch(() => null))
-      return data && sha256(data) === hash ? data : null
+      const entry = this.manifestOf(id).files[path]
+      return entry ? this.readKept(entry) : null
+    })
+  }
+
+  private async readKept({ hash, size }: FileEntry): Promise<Buffer | null> {
+    if (!hash || !/^[0-9a-f]{64}$/.test(hash)) return null
+    const data = await readFile(this.objectPath(hash, true)).then(
+      (packed) => gunzipAsync(packed, { maxOutputLength: Math.max(1, size) }),
+      () => readFile(this.objectPath(hash, false)).catch(() => null),
+    )
+    return data && sha256(data) === hash ? data : null
+  }
+
+  /** Compare one reply without creating a checkpoint or racing retention. */
+  review(from: string, to: string, scope: RestoreScope) {
+    return this.serial(async () => {
+      await this.load()
+      const before = this.manifestOf(from).files
+      const after = this.manifestOf(to).files
+      const changes = scope(changedPaths(before, after), (path) => Object.hasOwn(before, path))
+      return buildReplyReview(before, after, changes, (path) => this.safeTarget(path), (entry) => this.readKept(entry))
     })
   }
 

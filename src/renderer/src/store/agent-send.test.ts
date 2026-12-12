@@ -283,6 +283,25 @@ describe('conversations kept with the project', () => {
   })
 })
 
+describe('read-only agent reply review', () => {
+  it('flushes pending edits before comparing, blocks on failure and never restores', async () => {
+    const id = store().activeThreadId
+    agent.agentStore.setState((s) => ({ threads: s.threads.map((t) => ({ ...t, items: [
+      { kind: 'reply-end', id: 'r', turnId: 'turn', before: 'start', after: 'end', changed: 1, redo: null },
+    ] })) }))
+    saves.next = { ok: false, unsaved: [{ what: 'the scene', path: 'main.scene.json', error: 'disk full' }] }
+    invoke.mockClear()
+    expect(await store().reviewReply(id, 'r')).toMatchObject({ ok: false, error: expect.stringContaining('disk full') })
+    expect(invoke).not.toHaveBeenCalled()
+    saves.next = { ok: true, unsaved: [] }
+    invoke.mockResolvedValueOnce({ ok: true, value: { files: [], omitted: 0 } })
+    expect(await store().reviewReply(id, 'r')).toMatchObject({ ok: true })
+    expect(invoke).toHaveBeenCalledWith('agent:reviewReply', expect.objectContaining({ reply: 'turn', from: 'start', to: 'end' }))
+    expect(invoke).toHaveBeenCalledOnce()
+    expect(threadOf(id).items[0]).toMatchObject({ after: 'end', redo: null })
+  })
+})
+
 describe('Claude hears about undone replies', () => {
   it('tells the next message which reply was undone and which files are back, once', async () => {
     const id = store().threads[0]!.id

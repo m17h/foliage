@@ -33,6 +33,7 @@ import type {
   AgentUsage,
 } from '@shared/agent'
 import type { Result } from '@shared/project'
+import type { ReplyReview } from '@shared/reply-review'
 import type { AgentConnectionNotice } from '@shared/connections'
 import type { PixelScope } from '@shared/pixel/protect'
 import { findEntity } from '@shared/scene-ops'
@@ -527,6 +528,8 @@ export interface AgentState {
   reset(): void
   /** After a reply: saves the restore point after it, once the editor's own edits are written. */
   finishReply(threadId: string, turnId: string): Promise<void>
+  /** Compare a completed reply with the current project without restoring files. */
+  reviewReply(threadId: string, itemId: string): Promise<Result<ReplyReview>>
   /** What undoing a reply (or bringing its changes back, once undone) would change. */
   planReplyRestore(threadId: string, itemId: string): Promise<Result<AgentRestorePlan>>
   /**
@@ -1040,6 +1043,25 @@ export const useAgentStore = create<AgentState>((set, get) => {
         if (!saving) void bridge.invoke('agent:replyFinished', turnId)?.catch?.(() => undefined)
         updateThread(threadId, (t) => (t.finishing ? { ...t, finishing: false } : t))
         void drain(threadId)
+      }
+    },
+
+    async reviewReply(threadId, itemId) {
+      const item = findReply(threadId, itemId)
+      if (!item?.after || item.redo) return { ok: false, error: 'The completed reply is no longer available to compare.' }
+      const home = projectStore.getState().project?.path
+      const request = withExperiment(threadId, replyRestoreRequest(item))
+      const stillHere = () => home === projectStore.getState().project?.path && findReply(threadId, itemId) === item &&
+        request.experiment === experimentOfThread(threadId)?.id
+      try {
+        // Include hand edits still waiting for the normal editor save.
+        const saves = await flushFor(threadId)
+        if (!saves.ok) return { ok: false, error: describeUnsaved(saves) }
+        if (!stillHere()) return { ok: false, error: 'The project or reply changed. Open the review again.' }
+        const result = await bridge.invoke('agent:reviewReply', request)
+        return stillHere() ? result : { ok: false, error: 'The project or reply changed. Open the review again.' }
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
     },
 

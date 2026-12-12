@@ -19,7 +19,10 @@ Use them instead of modeling from nothing; add details with the shapes below if 
   \`foliage.character("Knight", armour="plate", cloak="#b02a2a", weapon="sword", shield="kite")\`.
 - \`foliage.building(name, kind=cottage|house|shop|tower|barn|tavern|chapel, width, depth, floors,
   walls=plaster|stone|wood|brick, roof=gable|hip|flat|cone, wall_color, roof_color, trim_color, door, windows, chimney,
-  timber, awning, sign, steeple, seed)\` door on the front (-Y), windows lit at random.
+  timber, awning=True|"#color", sign, counter, goods=produce|parcels|none, steeple, seed)\` door on the front (-Y),
+  windows lit at random. A shop defaults to an awning, a front-facing sign and a produce stand beside the door.
+  Try \`foliage.building("Post", kind="shop", goods="parcels", awning="#2a8a96")\` for tied packages and an
+  envelope sign. Set counter=False for open space or goods="none" to dress the stand yourself.
 - \`foliage.tree(name, kind=oak|pine|birch|willow|dead|palm|fruit, height, seed, leaf_color, trunk_color)\`,
   \`foliage.bush(name, size, seed, color, flowers="#color")\`, \`foliage.rocks(name, size, count, seed, color, moss)\`
 - \`foliage.fence(name, length, kind=picket|rail|stone|iron, height, color)\` along X, \`foliage.well(name, radius, roof,

@@ -38,7 +38,10 @@ Change the 2D world's colors separately with set_environment palette.
   light direction for everything; rim light where it reads.
 - **Value plan.** The playfield in mid values, the hero with the strongest
   contrast (dark outline, light face), backgrounds lower in contrast and
-  closer to the sky's color; things to collect or avoid stand out by hue.
+  closer to the sky's color. Check the hero and hazards in grayscale at
+  game size. Reserve a broad, light shape on each enemy (helmet, wings,
+  shoulder plates) that survives shadow. Quiet the ground under combat
+  with a narrower ramp and fewer seams. Tiny bright eyes alone disappear.
 - **Dark places are moody, not murky.** Caves, night and dungeons keep
   the play area readable: walking surfaces lit (a bright top edge, light
   pooling from torches, crystals, windows, one in every screen), the hero
@@ -86,6 +89,9 @@ tileset), plus edge, corner and scattered-detail pieces. Make backdrops wide
 and seamless (\`repeat\`). Check the camera after the next two jumps as
 well as at spawn. The next landing and a reason to go there should be
 visible before takeoff. Keep room to see past tall trunks or cliffs.
+Watch the top of each jump with the HUD on. If a platform or flying enemy
+passes behind the hearts, change \`Hud.corner\`, camera or patrol height.
+Check the far path too. Canvas-only captures omit the HUD.
 
 ### Top-down
 A consistent 3/4 view (fronts of walls, cliffs and buildings visible, tops lit),
@@ -117,7 +123,10 @@ becomes this game's):
    \`directions: 1\`), so they share one light and outline with the cast;
    small props and plants painted with a \`pixel_script\` in the same ramps.
    Shadows under them (\`light2d-shadows\`), \`sort2d\` feet so the hero walks
-   behind roofs and trees.
+   behind roofs and trees. For example, \`foliage.building("Post",
+   kind="shop", goods="parcels", awning="#2a8a96")\` adds an envelope
+   sign and a display beside the door. Change the goods to \`"produce"\`
+   for a grocer or \`"none"\` to place your own stock.
 4. **Characters**: 4 or 8 facings (bakes do 8 at once), walk 6-8 frames,
    idle that breathes, an attack with a smear; villagers and enemies get the
    same treatment, recolored for variety.

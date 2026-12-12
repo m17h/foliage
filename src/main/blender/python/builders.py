@@ -299,7 +299,8 @@ BUILDING_KINDS = ("cottage", "house", "shop", "tower", "barn", "tavern", "chapel
 _BUILDING = {
     "cottage": dict(width=4.0, depth=3.2, floors=1, walls="plaster", roof="gable", timber=True, chimney=True, windows=2),
     "house": dict(width=5.0, depth=4.0, floors=2, walls="plaster", roof="gable", timber=True, chimney=True, windows=2),
-    "shop": dict(width=4.5, depth=3.5, floors=1, walls="wood", roof="gable", timber=False, chimney=False, windows=2, awning=True),
+    "shop": dict(width=4.5, depth=3.5, floors=1, walls="wood", roof="gable", timber=False, chimney=False, windows=2,
+                 awning=True, sign=True, counter=True, goods="produce"),
     "tower": dict(width=3.2, depth=3.2, floors=3, walls="stone", roof="cone", timber=False, chimney=False, windows=1),
     "barn": dict(width=6.0, depth=5.0, floors=1, walls="wood", roof="gable", timber=False, chimney=False, windows=0, floor_height=3.6, roof_color="#8a5a3a"),
     "tavern": dict(width=7.0, depth=5.0, floors=2, walls="plaster", roof="gable", timber=True, chimney=True, windows=3, sign=True),
@@ -316,12 +317,63 @@ def _gable_roof(name, w, dp, top, rh, over, mat, thick=0.16):
     return F.mesh(name, verts, faces, material=mat)
 
 
+def _counter(parts, left, right, front, goods, trim):
+    """Stay between the door step and the outer post. Leave narrow porches clear."""
+    width = right - left
+    if width < 0.56:
+        return
+    mid = (left + right) / 2
+    wood = _m("Counter", STYLE["wood"])
+    parts.append(F.box("Counter", size=(width, 0.56, 0.92), location=(mid, front - 0.57, 0.46), material=wood, bevel=0.02))
+    parts.append(F.box("CounterTop", size=(width + 0.06, 0.64, 0.1), location=(mid, front - 0.57, 0.97), material=trim))
+    for x in (left + 0.07, right - 0.07):
+        parts.append(F.box("Corner", size=(0.1, 0.06, 0.88), location=(x, front - 0.85, 0.45), material=trim))
+    for z in (0.18, 0.42, 0.66):
+        parts.append(F.box("CounterSeam", size=(width - 0.2, 0.025, 0.035), location=(mid, front - 0.85, z), material=trim))
+    if goods == "parcels":
+        count = max(1, min(5, int(width / 0.48)))
+        pitch = width / count
+        twine = _m("Ribbon", STYLE["cloak"])
+        for i in range(count):
+            x = left + (i + 0.5) * pitch
+            size, h = min(0.5, pitch * 0.86), (0.4, 0.25, 0.33)[i % 3]
+            paper = _m("Paper", STYLE["plaster" if i % 2 == 0 else "gold"])
+            at = (x, front - 0.56, 1.02 + h / 2)
+            parts.append(F.box("Parcel", size=(size, 0.41, h), location=at, material=paper))
+            parts.append(F.box("Twine", size=(0.08, 0.43, h + 0.02), location=at, material=twine))
+    elif goods == "produce":
+        count = max(1, min(8, int(width / 0.31)))
+        for i in range(count):
+            x = left + (i + 0.5) * width / count
+            fruit = _m("Fruit", STYLE[("leaf", "cloak", "gold")[i % 3]])
+            for y in (0.42, 0.72):
+                parts.append(F.sphere("Fruit", radius=0.15, detail=0, location=(x, front - y, 1.16), material=fruit))
+
+
+def _store_sign(parts, w, front, height, trim, awning, mail):
+    """Face the approach (-Y) and hang in front of the canopy, visible in a top-down bake."""
+    reach = 1.08 if awning else 0.42
+    x, y, z = -w * 0.29, front - reach, height - 0.45
+    scale = min(1.0, 0.36 * w)
+    parts.append(F.box("SignArm", size=(0.1, reach + 0.08, 0.09), location=(x, front - reach / 2, height), material=trim))
+    parts.append(F.box("SignHook", size=(0.08, 0.06, 0.48), location=(x, y, height - 0.24), material=trim))
+    parts.append(F.box("SignBoard", size=(1.06 * scale, 0.1, 0.76 * scale), location=(x, y, z), material=trim, bevel=0.025))
+    face = _m("SignFace", STYLE["plaster" if mail else "gold"])
+    if mail:
+        parts.append(F.box("Envelope", size=(0.84, 0.04, 0.54), location=(x, y - 0.06, z), scale=scale, material=face))
+        for s in (-1, 1):
+            parts.append(F.box("Fold", size=(0.49, 0.04, 0.075), location=(x + s * 0.19 * scale, y - 0.08, z + 0.08 * scale),
+                               rotation=(0, -s * 36, 0), scale=scale, material=trim))
+    else:
+        parts.append(F.box("Diamond", size=(0.38, 0.04, 0.38), location=(x, y - 0.06, z), rotation=(0, 45, 0), scale=scale, material=face))
+
+
 def building(name="Building", kind="cottage", width=None, depth=None, floors=None, walls=None, roof=None, wall_color=None,
              roof_color=None, trim_color=None, door=True, windows=None, chimney=None, timber=None, seed=0, **extra):
     """A building by parts. kind cottage|house|shop|tower|barn|tavern|chapel sets good defaults; change any part:
     width/depth (m), floors, walls plaster|stone|wood|brick, roof gable|hip|flat|cone, wall_color, roof_color,
     trim_color (beams, frames, shutters), door, windows (per floor and side), chimney, timber (framing),
-    awning, sign, steeple. The door is on the front (-Y)."""
+    awning (True or a hex color), sign, counter, goods (parcels|produce|none), steeple. The door is on the front (-Y)."""
     _pick("building kind", kind, BUILDING_KINDS)
     d = dict(_BUILDING[kind])
     for key, value in (("width", width), ("depth", depth), ("floors", floors), ("walls", walls), ("roof", roof), ("windows", windows),
@@ -464,7 +516,9 @@ def building(name="Building", kind="cottage", width=None, depth=None, floors=Non
         parts.append(F.box("Ridge", size=(max(0.3, 2 * ridge + 0.2), 0.2, 0.16), location=(0, 0, top + rh + 0.05), material=edge_m))
     elif d["roof"] == "flat":
         parts.append(F.box("Roof", size=(w + 0.2, dp + 0.2, 0.2), location=(0, 0, top + 0.1), material=stone_m))
-        for x, y, sx, sy in ((0, -dp / 2, w + 0.2, 0.25), (0, dp / 2, w + 0.2, 0.25), (-w / 2, 0, 0.25, dp + 0.2), (w / 2, 0, 0.25, dp + 0.2)):
+        # Butt the sides against the end caps. Coplanar overlap bakes black flecks at the corners.
+        side = max(0.01, dp - 0.25)
+        for x, y, sx, sy in ((0, -dp / 2, w + 0.25, 0.25), (0, dp / 2, w + 0.25, 0.25), (-w / 2, 0, 0.25, side), (w / 2, 0, 0.25, side)):
             parts.append(F.box("Parapet", size=(sx, sy, 0.5), location=(x, y, top + 0.45), material=wall_m))
     else:
         r = (w / 2 if round_plan else max(w, dp) / 2) + over
@@ -476,15 +530,19 @@ def building(name="Building", kind="cottage", width=None, depth=None, floors=Non
         parts.append(F.box("Chimney", size=(0.55, 0.55, 2.0), location=(cx, cy, top + 1.0), material=stone_m, bevel=0.03))
         parts.append(F.box("ChimneyCap", size=(0.68, 0.68, 0.12), location=(cx, cy, top + 2.0), material=stone_m))
     if d.get("awning"):
+        cloth = d["awning"]
+        color = cloth if isinstance(cloth, str) and cloth.startswith("#") else "#c44d3a"
         parts.append(F.mesh("Awning", [(-w / 2, front - 0.05, base_z + 2.5), (w / 2, front - 0.05, base_z + 2.5), (w / 2, front - 1.0, base_z + 2.1), (-w / 2, front - 1.0, base_z + 2.1),
                                        (-w / 2, front - 0.05, base_z + 2.55), (w / 2, front - 0.05, base_z + 2.55), (w / 2, front - 1.0, base_z + 2.15), (-w / 2, front - 1.0, base_z + 2.15)],
-                             [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], material=_m("Awning", d.get("awning_color", "#c44d3a"), 0.9)))
+                             [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], material=_m("Awning", d.get("awning_color", color), 0.9)))
         for x in (-w / 2 + 0.1, w / 2 - 0.1):
-            parts.append(F.box("AwningPost", size=(0.08, 0.08, 2.1), location=(x, front - 0.95, base_z + 1.05), material=trim_m))
-        parts.append(F.box("Counter", size=(w * 0.6, 0.5, 0.9), location=(w * 0.15, front - 0.4, base_z + 0.45), material=_m("Counter", STYLE["wood"], 0.8), bevel=0.02))
+            parts.append(F.box("AwningPost", size=(0.08, 0.08, base_z + 2.15), location=(x, front - 0.95, (base_z + 2.15) / 2), material=trim_m))
+        parts.append(F.box("AwningHem", size=(w, 0.06, 0.1), location=(0, front - 0.99, base_z + 2.08), material=trim_m))
+    goods = d.get("goods", "none")
+    if d.get("counter", goods != "none"):
+        _counter(parts, door_w / 2 + 0.28 if door else -w / 2 + 0.2, w / 2 - 0.2, front, goods, trim_m)
     if d.get("sign"):
-        parts.append(F.box("SignArm", size=(0.08, 0.9, 0.08), location=(w * 0.32, front - 0.45, base_z + fh * 0.92), material=trim_m))
-        parts.append(F.box("SignBoard", size=(0.06, 0.65, 0.48), location=(w * 0.32, front - 0.7, base_z + fh * 0.92 - 0.32), material=_m("SignBoard", "#b07a3a", 0.8), bevel=0.015))
+        _store_sign(parts, w, front, base_z + (2.55 if d.get("awning") else fh * 0.92), trim_m, d.get("awning"), goods == "parcels")
     if d.get("steeple"):
         sy = front + 0.8
         parts.append(F.box("Steeple", size=(1.3, 1.3, 2.4), location=(0, sy, top + 1.6), material=wall_m))

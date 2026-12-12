@@ -599,7 +599,7 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a–d and P2c are underway. Read
+**Handoff · 2026-12-12.** P0a–c and P1d are in place. P0d, P1a–c and P2c are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -615,7 +615,7 @@ requested subscription test in a disposable game. Confirm editor actions, save,
 undo, restarting and both switch directions with a hand edit between replies.
 Check macOS separately. Keep native shell and file writes off. Test expired sessions,
 workspace restrictions, usage limits and experiment-specific model conversion.
-Continue P1a, P1c and P1d while live verification is pending.
+Continue P1a and P1c while live verification is pending. Start P2a with a read-only review.
 
 **Next for performance.** See [tracing and build memory](#tracing-and-build-memory)
 and [Honeybell Farm first Play measurements](#honeybell-farm-and-2d-kit-startup).
@@ -639,13 +639,20 @@ house now has a continuous walk from its front step to the street. Keep improvin
 new maps frame the player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
 only works in 3D. The four unfinished live art prompts remain separate.
 
-**Next for Play checks.** Open a fresh Ring Runner and use Play → Play checks → Run check.
-Scenario 56 deliberately breaks the reward and pickup, then restores both. Scenario 55
-covers authoring, failure, an editable repair draft, cancellation and save isolation.
-Add a save and reopen step next. Keep progress in memory only for that run, exercise
-Continue in Honeybell Farm and ensure Stop and late messages cannot affect another run.
-Today the editor rechecks a file before saving and offers a copy on conflict. A write
-between that read and the final write is still possible. See [the creator guide](README.md#repeat-a-gameplay-test).
+**Play checks.** See [the creator guide](README.md#repeat-a-gameplay-test). Use fresh
+copies of Ring Runner and Honeybell Farm. Scenarios 55–58 exercise authoring, failure,
+repair drafts, private saves, Continue, conflict recovery, recording and replay. A check
+reopens the game within the editor. Testing an installed game's storage after relaunch
+remains part of release verification. For P3a, reuse the editable keyboard steps and
+separate save. Capture seeds, event timing and build identity before adding rewind.
+
+**Next for visual review.** Start at `src/renderer/src/panels/agent/ReplyUndo.tsx`.
+Use a scripted reply and inspect an added object, a deleted object and a property
+changed again by hand. Show what the reply changed and flag subsequent edits before
+any writes. Follow `planReplyRestore` in `src/renderer/src/store/agent.ts` to `planLocked`
+in `src/main/agent/checkpoints.ts`. Compare the reply's before and after checkpoints
+with the current scene. Reuse `partsOfFile` in `src/shared/experiments/merge.ts` for
+per-object differences. Keep whole-reply undo until dependencies can be verified.
 
 **Next for web release.** File → Export game → Web only → Preview web game.
 Scenario 54 checks the exported game in a fresh Chromium partition at a nested path.
@@ -656,7 +663,7 @@ are advisory. See [export details](src/main/export/README.md).
 
 For P0d, keep the hour-long memory test and hardware coverage separate from the short
 stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
-Use the reference games to guide P1b–d. Keep 4k's unfinished visual work with P1c and
+Use the reference games to guide P1b, P1c and P2. Keep 4k's unfinished visual work with P1c and
 section 5's other open items.
 Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
 
@@ -781,15 +788,21 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     approach to bake and check Continue while carrying the pie in scenario 53.
   - [ ] Review signs, occlusion and visibility of the wheat gate during the pie order. Compare the
     first view of a generated farm with the hand-placed reference and test imported art.
-- [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
+- [x] **P1d** (2026-12-12) Reusable no-code play tests with assertions on game state, events and persistence (section 5).
   - [x] 2026-12-11, d81172d. Author and reorder timed input and checks for the scene,
     objects, health, inventory counters, score and events. Report the first failure.
     Isolate progress and settings. Limit each run to 50 steps, 60 s of input and waits,
     and 90 s overall. Keep test files out of exports.
   - [x] 2026-12-11, 43791ed. Rerun saved checks with `play_game` and include a working
     example in Ring Runner. Test broken mechanics and repairs with the same checks.
-  - [ ] Verify progress after reopening and test item inventories beyond counters.
-  - [ ] Record inputs as editable steps and allow a time scale. Coordinate replay with P3a.
+  - [x] 2026-12-12, 0295f41. Serialize editor writes to the same file, compare after
+    staging and on retries, then offer Save as copy if another edit changed the file.
+    External processes can still write between the last filesystem check and rename.
+  - [x] 2026-12-12, a5f92de and 65d1a24. Verify saves, restart with in-memory
+    progress, and count stacked and equipped items without creating inventories.
+    Record overlapping keyboard input as editable steps. Run at 1×, 1.5× or 2×.
+  - [x] 2026-12-12, 4455f3e. Include a first-harvest check in Honeybell Farm.
+    Verify Continue and deliberately skip it. Record and replay a sprint in Ring Runner.
 
 ### P2 · Give creators better decisions and an easier release
 
@@ -1015,8 +1028,8 @@ now checks process separation as well as both saved scenes and the unchanged ori
   with no custom code.
 - [x] (done 2026-11-30, as G1) **Real type checking** for game code (ship engine `.d.ts` + tsconfig; type-check
   in `check_game_code`) (M)
-- [ ] **Play tests that check game state** (M). Health, counters, events, scene, score and
-  object checks landed in §4l P1d. Persistence, input recording and time scale remain.
+- [x] 2026-12-12, §4l P1d. **Play tests that check game state** (M). Includes keyboard
+  recording, health, inventories, events, score, scene, objects, save and reopen, and playback speed.
 - [ ] **One Claude reply = one undo step**, and what it changed is outlined in the
   world (M)
 - [x] (done 2026-11-30, as G7) **Effects editor**: change a Claude-made particle effect without JSON (M)
@@ -1880,3 +1893,16 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   including the two new draft tests added during the full run.
   UI scenarios 3, 7, 19, 50 and 53–56 passed. Used scripted tools and local web preview.
   No subscription turns, macOS checks or publishing.
+- 2026-12-12 — §4l P1d complete. 0295f41 guarded existing check files against
+  competing writes and Windows rename retries. a5f92de and 65d1a24 added private
+  save and reopen checks, Data item counts, keyboard recording and playback speeds.
+  4455f3e added the Honeybell Farm example and scenarios 57 and 58. Verified that
+  the harvested plant remained picked after Continue at 1× and 2×. Skipping Continue
+  failed on the plant state. Preserved the player and agent saves and both conflicting
+  file edits. Recorded a held movement key across a sprint, replayed the pickup at 2×,
+  checked a pear in the bag and cancelled a second recording. Reviewed editor screenshots.
+  Playback is timed keyboard input. Wall-clock timers, audio and scene loads can diverge,
+  especially at higher speeds. Full replay and rewind remain in P3a.
+  Windows typecheck, lint and production build passed with six dynamic import warnings.
+  The default suite passed 4,756 tests with 36 skipped. UI scenarios 3, 19, 50 and 53–58
+  passed. No live subscription turns, external uploads or macOS checks.

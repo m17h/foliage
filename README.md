@@ -52,12 +52,32 @@ The example moves right, checks for the `collected` event and expects the score 
 rise from zero to one. Change the last step to expect two and run it again to see
 the failure report. Set it back to one when you're done. **Run check** saves your edits.
 
-In any project, open the scene you want to test and choose **New check**. Add key
-presses and waits, then check the scene, an object's enabled state, health, an
-inventory count, score or an event. An event counts if it happened at any point
-in this run up to that step. Checks can have up to 50 steps and a minute of input
-and waits. Each run starts with empty progress and default settings. Your regular
-Play save and the AI's save stay separate.
+To make your own check, open the scene, choose **Play → Play checks…**, then
+**New check** if one is already open. Give it a name and choose **Record keys**.
+Play using the keyboard. **Finish recording** adds editable key presses and waits.
+**Esc** cancels. Each recording starts at the beginning of the open scene, even
+when you're appending steps to a check. The link button between consecutive
+key presses keeps shared keys held, so you can keep running while you jump.
+
+Use **Add step** to test the scene, an object's enabled state, health, score or an
+event. **Counter** checks a simple inventory count by name. **Data item** checks
+an item in a particular inventory, including stacked and equipped items. Choose
+the inventory, its owner (usually `player`) and the item, then set the expected count.
+
+For a save test, open a fresh **Honeybell Farm** and run **Continue after the first
+pumpkin**. **Save state** checks whether a save exists at that step. **Reopen** quits,
+waits for the game's final save and restarts with that progress. Include the key
+press for Continue if the game has a title screen. Events count from the start
+or the last Reopen. Progress stays in memory for this check only. Each new run
+starts with empty progress and default settings. Your Play save and the AI's save
+stay separate.
+
+Checks allow 50 steps, a minute of input and waits, and 90 seconds overall.
+Recording runs at normal speed. Try **1.5×** or **2×** playback to shorten longer
+checks. This speeds up the game clock and the input sequence. Loads, sound and
+custom wall-clock timers can still take real time. Recheck timing-sensitive
+failures at **1×**. If another edit changes the file, **Save as copy** keeps your
+version alongside it.
 
 A failure highlights the first step that went wrong. **Fix with AI** puts the
 details in a draft for you to review and send. The AI can rerun the same check

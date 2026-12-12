@@ -599,7 +599,7 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a and P1b are underway. Read
+**Handoff · 2026-12-11.** P0a–c are in place. P0d and P1a–c are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -617,10 +617,20 @@ Check macOS separately. Keep native shell and file writes off. Test expired sess
 workspace restrictions, usage limits and experiment-specific model conversion.
 Continue P1a and P1c while live verification is pending.
 
-**Next for performance.** Use the game-page CPU
-profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
-WebGL creation. Try a reusable engine bundle only if the trace supports it. Preserve project
-isolation, live edits, paused editing, source maps, exports and time to first interaction.
+**Next for performance.** See [tracing and build memory](#tracing-and-build-memory).
+Try building the immutable engine once per project separately from the small project rebuild.
+Splitting output in a single compiler pass still reprocessed the engine. Compare the complete
+edit to first draw and time to first interaction. Reject a change that harms initial opening,
+project isolation, live values, stack mapping, paused editing or exports. Check the first slow
+Ring Runner Tuning frame again with `--trace` and `tuning.frames`.
+
+**Next for art.** Begin the top-down reference game. Use the village in scenario 52
+to check rooflines and the view past each doorstep. In the seed 7 close-up, barrels
+partly cover the cottage window. Keep entrances and paths clear. Vary clusters by building
+and available space. Check hand placement, populated maps, undo and previously saved scenes.
+Use `viewFrom` for 2D review pictures. `frameAround` only works in 3D. Check how new maps
+frame the player start in the editor. The four unfinished live art prompts remain separate.
+
 For P0d, keep the hour-long memory test and hardware coverage separate from the short
 stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
 Use the reference games to guide P1b–d. Keep 4k's unfinished visual work with P1c and
@@ -665,6 +675,16 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     store and save lifecycle. Paired production builds differed by 259,374 fewer initial
     JavaScript bytes (58,466 gzip) and four more initial chunks. The new studio chunk
     was 263,504 bytes. Scenario 8 verified opening, drawing, undo, redo and autosave.
+  - [x] 2026-12-11, e307137. Trace Play before the game frame exists. Measure WebGL and
+    the studio reflection map separately. Capture first Play, repeat, editing and Tuning.
+  - [x] 2026-12-11, 5eb3615. Skip studio reflections for plain 2D and sky-lit scenes
+    while keeping the map for lit meshes, including a 3D portal in a 2D game and a
+    late spawn. Check custom game code. A real WebGL context loss still needs testing.
+  - [x] 2026-12-11, 2a53b43. Keep Play source maps in UTF-8 and avoid re-encoding the
+    game to compare live values. Check byte parity, non-ASCII text, real stack locations,
+    adjusting a speed without restarting, paused editing, undo and export.
+  - [x] 2026-12-11, dfb9f01. Record draw, lighting and program counts on each Tuning
+    change. Verify the report during a combined trace and stress run.
   - [ ] Measure startup and first use on hardware. Ten ineffective dynamic imports remain.
     Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
@@ -718,6 +738,11 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     [acceptance criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 - [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
   games below and use their real production problems to prioritize fixes.
+  - [x] 2026-12-11, 8330475. Pick from the actual fitting buildings, keep residential plots
+    for homes and respect explicit landmarks. Skip doorstep props if placement fails.
+    Check 64 seeds and real Populate with undo and redo. Existing objects stay in place.
+  - [ ] Distinguish the buildings themselves. Keep doors visible, test props near paths
+    and walls and review the first and subsequent views of the top-down reference game.
 - [ ] **P1d** Reusable no-code play tests with assertions on game state, events and persistence (section 5).
 
 ### P2 · Give creators better decisions and an easier release
@@ -825,6 +850,43 @@ The separate stress run over 4,194,304 terrain cells recorded 896 main-camera dr
 warm-up. The camera travelled 959 m horizontally. The scene used five levels of detail at the
 end and at most 64 visible chunks. The measured windows reached 240 fps with a worst p95 of
 4.4 ms and zero hitches. This measures rendering without terrain physics, horizon or cast shadows.
+
+#### Tracing and build memory
+
+Windows, same PC. With `npm run bench:perf -- --trace`, the background compile task took
+97 / 90 ms on first Play and 87 / 95 ms after an edit (Lantern Hollow / Ring Runner).
+It overlaps script transfer. Neither final unchanged restart had the same long task.
+In the traced repeat, engine initialization took 29 / 23 ms, WebGL construction 8 / 6 ms
+and neutral reflections 37 / 33 ms. The latter moved out of the constructor in 5eb3615.
+The new empty 2D project skips the map. Both demos still need it. Lantern Hollow's
+glowing portal uses a 3D material. Keep the same lighting for mixed games.
+
+2a53b43 keeps the ~18 MB source map as bytes until a stack needs mapping. Each script is
+~13 MB. In isolated Node builds with the same game and renderer sources, run the previous,
+new, new and previous runners in order, two rebuilds per runner after initial compilation.
+Across four warm samples per version, median build time fell from 431.5 to 361 ms for
+Lantern Hollow and 424 to 352 ms for Ring Runner. JavaScript, map and live shape hashes
+matched in every pair. Times exclude the queue, editor and game.
+
+In separate Windows editor runs (`npm run bench:perf -- --restarts 5`, one before
+5eb3615 and one after 2a53b43), code edit to first draw changed from 1,485 to 1,440 ms
+and 1,148 to 1,118 ms. First Play changed from 616 to 608 ms and 558 to 672 ms.
+Repeat medians changed from 404 to 361 ms and 200 to 204 ms. Both runs reached 240 fps
+with zero hitches in steady gameplay and zero idle draws. Opening and first Play still
+vary. These short runs do not establish an overall startup gain.
+
+A disposable esbuild experiment added a second entry referencing boot, the engine API
+and live values with ESM splitting. In each demo only 13–16 KB of JS output changed per
+small edit, but the compiler still produced all chunks. Across six warm edits per variant,
+median runner time increased from 325 to 349 ms and 316 to 341 ms respectively.
+This only measured building. No chunk loading, browser reuse or project isolation was
+tested. Keep the existing single file until a complete prototype wins.
+
+A separate first Tuning trace caught a 499 ms command. The game animation callback ran
+for 495 ms, with just 1.1 ms of V8 code compilation recorded. The trace did not identify
+the slow rendering stage. After dfb9f01, `npm run bench:perf -- --trace --stress --restarts 1`
+reported first commands of 41 / 17 ms and rendering time of 1.2 / 1.3 ms. Neither first
+updated frame changed the program count. Keep measuring before changing how Tuning draws.
 
 #### Long conversations and simultaneous experiments
 
@@ -1656,3 +1718,17 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   The focused suite with both Codex options passed 90 tests. UI scenarios 8, 9, 10,
   35, 46–50 passed. Full UI, installer, macOS, completed browser authentication and live
   subscription switching still need verification.
+- 2026-12-11 — §4l P1a and P1c continued. e307137 traced Chromium compilation and
+  renderer startup. 5eb3615 deferred the neutral reflection map. 2a53b43 reduced
+  isolated warm build medians by 16–17% with matching script, source map and live
+  hashes. The split-output trial increased build time, so it stayed out. dfb9f01
+  records the first Tuning frame in detail. The Windows trace and stress run covered
+  both demos, sprite crowd, tilemap, terrain, fires, 10,000 boxes, chat and two
+  simultaneous scripted experiments. The 499 ms first Tuning delay did not recur.
+  8330475 fixed plot selection and stray props. Scenario 52 made five homes of
+  three styles, then undid and restored the group. Reviewed the cottage in the editor.
+  After the final changes Windows typecheck, lint and production build passed (10
+  ineffective dynamic import warnings). Vitest passed 4,656 tests with 35 skipped.
+  UI scenarios 3, 7, 13, 15, 18, 19, 28, 51 and 52 passed. Full UI, long-duration
+  stress, macOS, lower-end hardware and actual WebGL context loss remain unchecked.
+  No live model calls. See the §4l handoff for the next art and performance work.

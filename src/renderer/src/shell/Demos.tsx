@@ -50,7 +50,7 @@ const modeLabel = (demo: DemoInfo) => (demo.mode === '2d' ? '2D' : '3D')
 function DemoPicture({ demo, opening }: { demo: DemoInfo; opening: boolean }) {
   const src = previewOf(demo.id)
   return (
-    <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-md border border-line bg-raised" aria-hidden>
+    <span className="relative aspect-video w-full shrink-0 overflow-hidden rounded-md border border-line bg-raised" aria-hidden>
       {src ? (
         <img src={src} alt="" draggable={false} className="size-full object-cover" />
       ) : (
@@ -81,7 +81,7 @@ function DemoCard({ demo, opening, disabled, onOpen }: { demo: DemoInfo; opening
         onClick={onOpen}
         aria-label={`Play the ${demo.title} demo (${modeLabel(demo)}): ${demo.description}`}
         className={cn(
-          'group/demo flex w-full items-center gap-3 rounded-lg border border-line bg-panel p-2 pr-3 text-left',
+          'group/demo flex size-full flex-col items-stretch gap-2 rounded-lg border border-line bg-panel p-2 text-left',
           'transition-colors duration-100 ease-out hover:border-line-strong hover:bg-hover disabled:cursor-default',
           !opening && 'disabled:hover:border-line disabled:hover:bg-panel',
           opening && 'border-line-strong bg-hover',
@@ -120,7 +120,7 @@ export function DemoCards() {
         </h2>
         <p className="truncate text-xs text-fg-faint">Finished games to play and take apart. Each opens as your own copy.</p>
       </div>
-      <ul className="grid grid-cols-2 gap-2">
+      <ul className="grid grid-cols-3 gap-2">
         {DEMOS.map((demo) => (
           <DemoCard
             key={demo.id}

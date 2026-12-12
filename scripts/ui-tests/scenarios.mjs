@@ -119,7 +119,7 @@ export const scenarios = [
         version: document.body.innerText.match(/Version \\S+/)?.[0] ?? null,
       })`)
       expect(state.project === null, 'A project is open on a fresh start.')
-      for (const want of ['New project', 'Open project', 'Play the Ring Runner demo', 'Play the Lantern Hollow demo']) {
+      for (const want of ['New project', 'Open project', 'Play the Ring Runner demo', 'Play the Lantern Hollow demo', 'Play the Honeybell Farm demo']) {
         expect(state.buttons.some((b) => b.startsWith(want)), `The welcome screen has no "${want}" button.`)
       }
       expect(state.version, 'The welcome screen does not show the version.')
@@ -3078,7 +3078,7 @@ scenarios.push({
     })
     expect(!result.isError, result.text)
     const names = await app.eval(S + '.scene.getState().doc.entities.slice(' + before + ').map(e => e.name)')
-    const houses = names.filter(n => /cottage|stone house|brick house/i.test(n)).map(n => n.replace(/ \d+$/, ''))
+    const houses = names.filter(n => /cottage|stone house|brick house|farmhouse/i.test(n)).map(n => n.replace(/ \d+$/, ''))
     expect(houses.length >= 3 && new Set(houses).size > 1, 'Expected varied homes on the village plots: ' + names.join(', '))
     expect(!names.some(n => /shop|inn|barn|tower/i.test(n)), 'A residential plot got a different building: ' + names.join(', '))
     await app.eval('document.activeElement?.blur()')
@@ -3086,5 +3086,66 @@ scenarios.push({
     await app.waitFor(entityCount + ' === ' + before, 'one undo to remove the homes and their props')
     await app.key('y', ['control'])
     await app.waitFor(entityCount + ' === ' + (before + names.length), 'redo to restore the group')
+  },
+})
+
+scenarios.push({
+  name: 'Honeybell Farm plays from well to market, continues a harvest after Stop and starts fresh on replay',
+  timeoutMs: 120_000,
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Honeybell Farm demo' })
+    await waitForEditor(t, 60_000)
+    const play = '[role=group][aria-label="Play controls"] button'
+    const rules = "window.__game.world.getEntity('game').get('GameRules').state"
+    const x = "window.__game.world.getEntity('player').position.x"
+    const text = (line) => app.waitForGame('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
+    const start = async (resume) => {
+      await app.click({ text: 'Play', selector: play })
+      await app.waitForGame(rules + " === 'title'", 'the title card', 60_000)
+      await text(resume ? 'Continue' : 'Start')
+      await startFromTitle(app, rules, resume ? 'Continue' : 'Start')
+    }
+    const use = async (prompt) => {
+      await text(prompt)
+      await pressInGame(app, 'KeyE')
+    }
+    // Walk the path with actual movement input, including the stretch across the map chunk boundary.
+    const walkTo = async (goal) => {
+      const from = await app.gameEval(x)
+      await app.call('game.input', { steps: [{ keys: ['KeyD'], ms: Math.round((goal - from) * 250) }, { ms: 200 }] })
+      await app.waitForGame('Math.abs(' + x + ' - ' + goal + ') < 0.65', 'the farmer to reach x ' + goal)
+    }
+    const pick = async (n) => {
+      await use('Water blossom')
+      await app.waitForGame("window.__game.world.getEntity('vine-" + n + "').sprite.image.endsWith('/pumpkin-vine')", 'the blossom to ripen')
+      await use('Pick pumpkin')
+      await text(n + ' / 3')
+    }
+
+    await start(false)
+    await use('Fill watering can')
+    await walkTo(-1.5)
+    await pick(1)
+    await app.click({ text: 'Stop', selector: play })
+    await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop')
+    await start(true)
+    await text('1 / 3')
+    await app.waitForGame("!window.__game.world.getEntity('vine-1').enabled && Math.abs(" + x + " + 1.5) < 0.65", 'the picked bed and checkpoint to be restored')
+    await walkTo(1.5)
+    await pick(2)
+    await walkTo(4.5)
+    await pick(3)
+    await walkTo(9)
+    await use('Sell harvest')
+    await app.waitForGame(rules + " === 'won'", 'the sale to win the game')
+    await text('Play again')
+    await startFromTitle(app, rules, 'Play again')
+    await text('0 / 3')
+    await text('Fill watering can')
+    expect(await app.gameEval("window.__game.world.getEntity('vine-1').enabled"), 'The first blossom did not come back.')
+    const errors = await app.eval(S + ".play.getState().console.filter(l => l.level === 'error')")
+    expect(!errors.length, 'Farm errors: ' + JSON.stringify(errors))
   },
 })

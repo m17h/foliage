@@ -28,7 +28,11 @@ import scene2dSource from '../../templates/2d/scenes/main.scene.json?raw'
 /** Every demo's project files: code, scenes, boards, UI documents and sheets as text, images as data URLs (written out as bytes). */
 const DEMOS_ROOT = '../../demos/'
 const demoText = import.meta.glob<string>(
-  ['../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json', '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json'],
+  [
+    '../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json',
+    '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json', '../../demos/*/art/palette.json',
+    '../../demos/*/tilemaps/**/*.json', '../../demos/*/tilemaps/**/*.chunk',
+  ],
   { query: '?raw', import: 'default', eager: true },
 )
 const demoImages = import.meta.glob<string>('../../demos/*/assets/**/*.png', { query: '?inline', import: 'default', eager: true })

@@ -24,7 +24,7 @@
  *   --template <id>    with --project: create the project from this bare template (3d, 2d)
  *                      when the folder does not exist yet
  *   --demo <id>        with --project: create the project as a copy of this demo
- *                      (ring-runner, lantern-hollow) when the folder does not exist yet
+ *                      (ring-runner, lantern-hollow, honeybell-farm) when the folder does not exist yet
  *   --projects <dir>   folder the app uses instead of Documents/Foliage Projects for new
  *                      projects and demo copies (default .shots/user-data/<id>/projects)
  *   --delay <ms>       wait after load before capturing (default 2500)

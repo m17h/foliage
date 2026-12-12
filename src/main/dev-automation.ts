@@ -8,7 +8,7 @@
  *   FOLIAGE_OPEN_PROJECT   absolute path of a project folder to open after load
  *   FOLIAGE_CREATE_SAMPLE  when set, create the project at FOLIAGE_OPEN_PROJECT first, from FOLIAGE_DEMO or
  *                      FOLIAGE_TEMPLATE (default: the ring-runner demo)
- *   FOLIAGE_DEMO           demo copied by FOLIAGE_CREATE_SAMPLE (ring-runner, lantern-hollow)
+ *   FOLIAGE_DEMO           demo copied by FOLIAGE_CREATE_SAMPLE (ring-runner, lantern-hollow, honeybell-farm)
  *   FOLIAGE_TEMPLATE       bare template for FOLIAGE_CREATE_SAMPLE (3d, 2d) when FOLIAGE_DEMO is not set
  *   FOLIAGE_DEFAULT_PARENT_DIR  absolute folder used instead of Documents/Foliage Projects for new
  *                      projects and demo copies (read by the project service)

@@ -6,7 +6,7 @@
  */
 import type { SceneMode } from './scene'
 
-export const DEMO_IDS = ['ring-runner', 'lantern-hollow'] as const
+export const DEMO_IDS = ['ring-runner', 'lantern-hollow', 'honeybell-farm'] as const
 export type DemoId = (typeof DEMO_IDS)[number]
 
 export interface DemoInfo {
@@ -29,6 +29,12 @@ export const DEMOS: readonly DemoInfo[] = [
     id: 'lantern-hollow',
     title: 'Lantern Hollow',
     description: 'A lantern-lit pixel-art platformer: gather gems, then reach the portal.',
+    mode: '2d',
+  },
+  {
+    id: 'honeybell-farm',
+    title: 'Honeybell Farm',
+    description: 'Grow pumpkins and sell your harvest at the island market.',
     mode: '2d',
   },
 ]

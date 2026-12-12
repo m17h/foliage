@@ -1,0 +1,42 @@
+{
+  "format": "foliage.board",
+  "version": 1,
+  "title": "Market day",
+  "description": "Bring the island's first pumpkin harvest to market. Try changing the farm or adding another order.",
+  "cards": [
+    {
+      "id": "fill",
+      "title": "Draw water at the well",
+      "text": "Start beside the farmhouse. One full can waters the whole garden.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The farmer can use the well from either side.",
+      "links": ["entity:well", "entity:player", "behavior:TopDownCharacter"]
+    },
+    {
+      "id": "grow",
+      "title": "Grow and pick the pumpkins",
+      "text": "Water each blossom and watch it grow. Ripe pumpkins can go in the basket.",
+      "kind": "system",
+      "status": "built",
+      "note": "Change Time to ripen on Market day or duplicate a pumpkin plant to increase the order.",
+      "links": ["entity:game", "entity:vine-1", "behavior:FarmDay"]
+    },
+    {
+      "id": "sell",
+      "title": "Sell the harvest",
+      "text": "Follow the path east to the striped stall with a full basket.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The sale ends the day. Game Rules handles the title, saves and replay.",
+      "links": ["entity:stall", "behavior:GameRules"]
+    },
+    {
+      "id": "pie",
+      "title": "Bake a pie",
+      "text": "Let the farmer harvest wheat south of the path and bake a pumpkin pie at home for a second market order.",
+      "kind": "quest",
+      "status": "idea"
+    }
+  ]
+}

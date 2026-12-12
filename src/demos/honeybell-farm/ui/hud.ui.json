@@ -1,0 +1,30 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Market order",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "order",
+      "name": "Today's order",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-left", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "task", "type": "text", "text": "{data.task}" }
+      ]
+    },
+    {
+      "id": "basket",
+      "name": "Basket",
+      "type": "panel",
+      "frame": "pill",
+      "place": { "at": "top-right", "x": 0, "y": 0, "size": 1 },
+      "children": [
+        { "id": "count", "type": "text", "text": "Pumpkins   {data.basket}" }
+      ]
+    }
+  ],
+  "sample": { "data.task": "Water the yellow blossoms", "data.basket": "1 / 3" }
+}

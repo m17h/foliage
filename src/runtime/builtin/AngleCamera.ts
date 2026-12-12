@@ -36,6 +36,48 @@ export function distanceForHeight(fovDegrees: number, height: number): number {
   return height / 2 / Math.tan(THREE.MathUtils.degToRad(fovDegrees) / 2)
 }
 
+/** Center a view wider than the level. Swapped edges describe the same rectangle. */
+function insideEdge(center: number, half: number, a: number, b: number): number {
+  if (Math.abs(a - b) <= 2 * half) return (a + b) / 2
+  return THREE.MathUtils.clamp(center, Math.min(a, b) + half, Math.max(a, b) - half)
+}
+
+/** Fit the view to a flat XZ rectangle, allowing some outside it when the
+ * player would otherwise be clipped. The angle and zoom stay unchanged. */
+function boundFocus(aim: THREE.Vector3, target: THREE.Vector3, offset: THREE.Vector3,
+  camera: THREE.OrthographicCamera | THREE.PerspectiveCamera,
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number; lookHeight: number }) {
+  const distance = offset.length()
+  const horizontal = Math.hypot(offset.x, offset.z)
+  const sinPitch = offset.y / distance
+  const cosPitch = horizontal / distance
+  // Horizontal direction toward the camera. The right vector is (z, -x).
+  const x = offset.x / horizontal
+  const z = offset.z / horizontal
+  const ortho = camera instanceof THREE.OrthographicCamera
+  // Perspective uses the view size at the focus, since a shallow view can see to the horizon.
+  const h = ortho ? (camera.top - camera.bottom) / (2 * camera.zoom) : distance * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom
+  const w = ortho ? (camera.right - camera.left) / (2 * camera.zoom) : h * camera.aspect
+  const depth = h / sinPitch
+  // The center ray continues past the aim point to the ground at the player's feet.
+  const shift = bounds.lookHeight * cosPitch / sinPitch
+  aim.x = insideEdge(aim.x - shift * x, Math.abs(z) * w + Math.abs(x) * depth, bounds.minX, bounds.maxX) + shift * x
+  aim.z = insideEdge(aim.z - shift * z, Math.abs(x) * w + Math.abs(z) * depth, bounds.minZ, bounds.maxZ) + shift * z
+
+  // At a diagonal corner, or after a teleport, the player can fall outside
+  // the rotated view. Shorten the displacement toward the target until its
+  // projection fits in the inner 75% of the screen, leaving room for the body.
+  const dx = aim.x - target.x, dy = aim.y - target.y, dz = aim.z - target.z
+  const back = x * dx + z * dz
+  const across = Math.abs(z * dx - x * dz) / w
+  const up = Math.abs(cosPitch * dy - sinPitch * back) / h
+  const along = (sinPitch * dy + cosPitch * back) / distance
+  // At fraction f of the displacement, perspective scales the visible size by 1 + f * along.
+  // Also keep the player at least halfway to the focus plane, in front of the lens.
+  const excess = Math.max(Math.max(across, up) / 0.75 - (ortho ? 0 : along), -2 * along)
+  if (excess > 1) aim.lerp(target, 1 - 1 / excess)
+}
+
 export default defineBehavior({
   name: 'AngleCamera',
   description: 'Follows a character from a fixed angle above: 2.5D, isometric-style and top-down 3D views.',
@@ -46,6 +88,11 @@ export default defineBehavior({
     heading: { type: 'number', default: 0, min: -180, max: 180, step: 1, unit: '°', label: 'Turned', description: 'Turns the view around the character: 0 looks north (from the south), 45 is the classic isometric diagonal.' },
     height: { type: 'number', default: 12, min: 2, max: 80, step: 0.5, unit: 'm', label: 'View height', description: 'How much of the world fits from the top to the bottom of the screen, around the character. Smaller is closer.' },
     smoothing: { type: 'number', default: 8, min: 1, max: 40, step: 0.5, label: 'Follow sharpness', description: 'Higher follows the character tightly; lower lags behind smoothly.' },
+    useBounds: { type: 'boolean', default: false, label: 'Favor the level interior', group: 'Level edges', description: 'Limits how far the view looks past the edges of flat ground. Centers small levels and keeps the character in sight first. Approximate in perspective.' },
+    minX: { type: 'number', default: -50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'West edge (min X)', group: 'Level edges', when: { useBounds: [true] }, description: 'Smallest world X of the playable ground, independent of camera turns.' },
+    maxX: { type: 'number', default: 50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'East edge (max X)', group: 'Level edges', when: { useBounds: [true] }, description: 'Largest world X of the playable ground.' },
+    minZ: { type: 'number', default: -50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'North edge (min Z)', group: 'Level edges', when: { useBounds: [true] }, description: 'Smallest world Z of the playable ground. North is up with a heading of zero.' },
+    maxZ: { type: 'number', default: 50, min: -10000, max: 10000, step: 0.5, unit: 'm', label: 'South edge (max Z)', group: 'Level edges', when: { useBounds: [true] }, description: 'Largest world Z of the playable ground.' },
     lookAhead: { type: 'number', default: 1.2, min: 0, max: 6, step: 0.1, unit: 'm', label: 'Look ahead', description: 'Shows more of the world in the direction the character runs.', group: 'More' },
     lookHeight: { type: 'number', default: 0.8, min: 0, max: 5, step: 0.05, unit: 'm', label: 'Look height', description: 'How far above the character’s feet the camera aims.', group: 'More' },
     distance: { type: 'number', default: 40, min: 5, max: 400, step: 1, unit: 'm', label: 'Distance (orthographic)', description: 'How far away an orthographic camera stands (it changes nothing in the picture but what is cut off in front; perspective cameras use View height).', group: 'More' },
@@ -115,8 +162,11 @@ export default defineBehavior({
         shakeOffset.set(Math.sin(shakeTime * 71) * s, Math.sin(shakeTime * 53 + 1.3) * s * 0.7, Math.cos(shakeTime * 61) * s * 0.5)
         if (shakeLeft === 0) shake = 0
       }
-      entity.position.copy(focus).add(offset).add(shakeOffset)
-      entity.lookAt(run.copy(focus).add(shakeOffset))
+      // Keep smoothing independent of the limits so turning or resizing doesn't drag the aim.
+      run.copy(focus)
+      if (params.useBounds) boundFocus(run, last, offset, camera, params)
+      entity.position.copy(run).add(offset).add(shakeOffset)
+      entity.lookAt(run.add(shakeOffset))
       started = true
     }
 
@@ -142,11 +192,12 @@ export default defineBehavior({
       if (params.fadeBlockers && target && !target.destroyed) {
         target.getWorldPosition(head)
         head.y += Math.max(0.6, params.lookHeight)
-        entity.getWorldPosition(lens)
-        toCamera.subVectors(lens, head)
-        const length = toCamera.length()
+        entity.getWorldPosition(lens).sub(head)
+        // Off-center orthographic rays stay parallel to the view all the way to the camera plane.
+        const parallel = params.useBounds && game.camera instanceof THREE.OrthographicCamera
+        toCamera.copy(parallel ? offset : lens).normalize()
+        const length = toCamera.dot(lens)
         if (length > 0.01) {
-          toCamera.divideScalar(length)
           const skip: Entity[] = [target, entity]
           for (let k = 0; k < 6; k++) {
             const hit = game.physics.raycast(head, toCamera, length, { exclude: skip })

@@ -73,10 +73,67 @@ describe('AngleCamera', () => {
     expect(t.world.getEntity('cam')!.position.length()).toBeCloseTo(distanceForHeight(40, 10), 1)
     expect(t.errors).toEqual([])
   })
+
+  it('fits flat ground as the orthographic window resizes and the view turns', async () => {
+    t = await createTestGame(scene({ projection: 'orthographic', orthoSize: 5 }, {
+      pitch: 30, height: 10, lookHeight: 1, lookAhead: 0, turnAction: 'primary',
+      useBounds: true, minX: -12, maxX: 12, minZ: -14, maxZ: 14,
+    }))
+    const camera = t.game.camera as OrthographicCamera
+    const cam = t.world.getEntity('cam')!
+    const aim = (heading: number) => cam.position.clone().sub(angleOffset(30, heading, 40))
+    camera.left = -10
+    camera.right = 10
+    t.world.getEntity('hero')!.position.set(7, 0, 8)
+    t.step(120)
+    // Twenty meters wide, twenty deep at this pitch. Looking one meter
+    // above the ground moves the center of its footprint north by cot(30).
+    expect(aim(0).x).toBeCloseTo(2)
+    expect(aim(0).z).toBeCloseTo(4 + Math.sqrt(3))
+    camera.left = -5
+    camera.right = 5
+    t.step()
+    expect(aim(0).x).toBeCloseTo(7)
+    t.input.applySynthetic([{ kind: 'action', id: 'primary', value: true }])
+    t.step(90)
+    expect(aim(90).x).toBeCloseTo(2 + Math.sqrt(3))
+    expect(aim(90).z).toBeCloseTo(8)
+    expect(t.errors).toEqual([])
+  })
+
+  it('centers a small level, even with its edges entered in reverse order', async () => {
+    t = await createTestGame(scene({ projection: 'orthographic', orthoSize: 5 }, {
+      pitch: 45, height: 10, lookHeight: 1, useBounds: true, minX: 3, maxX: -1, minZ: 1, maxZ: -2,
+    }))
+    t.step()
+    const aim = t.world.getEntity('cam')!.position.clone().sub(angleOffset(45, 0, 40))
+    expect(aim.x).toBeCloseTo(1)
+    expect(aim.z).toBeCloseTo(0.5)
+  })
+
+  it.each(['perspective', 'orthographic'])('keeps the target on screen at diagonal corners and after jumps in %s', async projection => {
+    t = await createTestGame(scene({ projection, orthoSize: 5, fov: 45 }, {
+      pitch: 45, heading: 45, height: 8, lookHeight: 1, lookAhead: 6, smoothing: 1,
+      useBounds: true, minX: -12, maxX: 12, minZ: -12, maxZ: 12,
+    }))
+    const camera = t.game.camera as PerspectiveCamera | OrthographicCamera
+    const hero = t.world.getEntity('hero')!
+    for (const [x, z] of [[12, 12], [12, -12], [-12, -12], [-12, 12]] as const) {
+      hero.position.set(x, 0, z)
+      for (const steps of [1, 10, 120]) {
+        t.step(steps)
+        camera.updateWorldMatrix(true, false)
+        const projected = new Vector3(x, 1, z).project(camera)
+        expect(Math.max(Math.abs(projected.x), Math.abs(projected.y))).toBeLessThanOrEqual(0.75001)
+        expect(Math.abs(projected.z)).toBeLessThan(1)
+      }
+    }
+    expect(t.errors).toEqual([])
+  })
 })
 
 describe('AngleCamera sees through what is in the way', () => {
-  it('draws a model with collision between the camera and the hero see-through, and solid again once it no longer hides the hero', async () => {
+  it.each([false, true])('fades only models blocking the hero with bounds %s', async useBounds => {
     const { buildStocky } = await import('../../scripts/test-models.mjs')
     const bytes = buildStocky() as Uint8Array
     const modelIO = {
@@ -85,9 +142,10 @@ describe('AngleCamera sees through what is in the way', () => {
         return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
       },
     }
-    const doc = scene({ projection: 'orthographic', orthoSize: 5 }, { pitch: 45, heading: 0, height: 10, lookHeight: 1, lookAhead: 0, smoothing: 40, fadedOpacity: 0.3 })
-    // A "house" (a model with a big collider) on the line from the hero toward the camera (+Z, up).
-    doc.entities.push({ id: 'house', name: 'House', transform: { position: [0, 0, 3] }, components: { model: { file: 'assets/house.glb' }, collider: { shape: 'box', size: [4, 6, 2] }, body: { kind: 'static' } } } as never)
+    const doc = scene({ projection: 'orthographic', orthoSize: 5 }, { pitch: 45, heading: 0, height: 10, lookHeight: 1, lookAhead: 0, smoothing: 40, fadedOpacity: 0.3, useBounds, minX: 0 })
+    // A narrow blocker directly in front of the hero. At the west edge,
+    // a ray to the camera's center would miss it.
+    doc.entities.push({ id: 'house', name: 'House', transform: { position: [0, 0, 3] }, components: { model: { file: 'assets/house.glb' }, collider: { shape: 'box', size: [0.4, 6, 2] }, body: { kind: 'static' } } } as never)
     t = await createTestGame(doc, [], { modelIO })
     for (let i = 0; i < 60 && !t.world.getEntity('house')!.model?.ready; i++) {
       await new Promise((r) => setTimeout(r, 10))

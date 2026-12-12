@@ -18,7 +18,7 @@ import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { GAME_SCHEME, PARTICLE_ATLAS_FILE } from '@shared/play'
 import { getCurrentProject } from '../project/state'
-import { resolveInProject } from '../project/service'
+import { resolveExistingInProject } from '../project/service'
 import { isInside } from './resolve'
 import { DECODER_ROUTE, decoderFile } from './decoders'
 import type { RuntimeFile } from './play-runtime'
@@ -235,7 +235,7 @@ export interface GameProtocolSource {
 async function serveProjectFile(relativePath: string, request: Request): Promise<Response> {
   const project = getCurrentProject()
   if (!project) return text(404, 'No project is open.')
-  const target = resolveInProject(relativePath)
+  const target = await resolveExistingInProject(relativePath)
   if (!target) return text(404, 'Not found.')
   return serveGameFile(project.path, target, request, true)
 }

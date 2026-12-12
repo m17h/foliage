@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { writeFileSync, type Stats } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -29,7 +29,7 @@ vi.mock('node:fs/promises', async (original) => {
 import { watch } from 'chokidar'
 import { rename } from 'node:fs/promises'
 import { setCurrentProject } from './state'
-import { closeProject, copyDemo, createProject, findDemoCopy, getDemosDir, listFiles, listRecent, MAX_TREE_ENTRIES, materializeProject, openProject, readScene, removeRecent, resolveInProject, writeProjectFile } from './service'
+import { closeProject, copyDemo, createProject, findDemoCopy, getDemosDir, listFiles, listRecent, MAX_TREE_ENTRIES, materializeProject, openProject, readScene, removeRecent, resolveExistingInProject, resolveInProject, writeProjectFile } from './service'
 
 let workspace: string
 let root: string
@@ -63,8 +63,17 @@ afterEach(async () => {
 
 describe('project path confinement', () => {
   it.each(['../outside.scene.json', '../project-other/file', '/absolute', 'C:\\Windows\\file', 'C:file', '\\\\server\\share\\file', '\\\\?\\C:\\file', 'main.scene.json:stream', '\0'])('rejects reads and writes to %s', async (path) => {
+    expect(await resolveExistingInProject(path)).toBeNull()
     expect((await readScene(path)).ok).toBe(false)
     expect((await writeProjectFile(path, 'no')).ok).toBe(false)
+  })
+  it('abandons pending Play reads when the project closes and never resolves missing files', async () => {
+    const pending = resolveExistingInProject('main.scene.json')
+    setCurrentProject(null)
+    expect(await pending).toBeNull()
+    useRoot()
+    expect(await resolveExistingInProject('missing.png')).toBeNull()
+    expect(await resolveExistingInProject('main.scene.json')).toBe(await realpath(join(root, 'main.scene.json')))
   })
   it('allows nested relative paths and Windows case-insensitive project roots', async () => {
     if (process.platform === 'win32') useRoot(root.toUpperCase())
@@ -77,6 +86,7 @@ describe('project path confinement', () => {
     await project(outside)
     await symlink(outside, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
     expect((await readScene('link/main.scene.json')).ok).toBe(false)
+    expect(await resolveExistingInProject('link/main.scene.json')).toBeNull()
     expect((await writeProjectFile('link/new/deeper.scene.json', sceneText)).ok).toBe(false)
     expect(await readdir(outside)).toEqual(expect.not.arrayContaining(['new']))
     expect((await listFiles()).some((node) => node.name === 'link')).toBe(false)
@@ -90,16 +100,19 @@ describe('project path confinement', () => {
     await symlink(nested, join(outside, 'back'), kind)
     await symlink(outside, join(root, 'link'), kind)
     expect((await readScene('link/back/main.scene.json')).ok).toBe(false)
+    expect(await resolveExistingInProject('link/back/main.scene.json')).toBeNull()
     expect((await writeProjectFile('link/back/new.scene.json', sceneText)).ok).toBe(false)
   })
   it('rechecks a directory replaced by a junction between reads', async () => {
     const scenes = join(root, 'scenes')
     const outside = join(workspace, 'outside')
     await project(scenes)
+    expect(await resolveExistingInProject('scenes/main.scene.json')).toBe(await realpath(join(scenes, 'main.scene.json')))
     expect((await readScene('scenes/main.scene.json')).ok).toBe(true)
     await rename(scenes, outside)
     await symlink(outside, scenes, process.platform === 'win32' ? 'junction' : 'dir')
     expect((await readScene('scenes/main.scene.json')).ok).toBe(false)
+    expect(await resolveExistingInProject('scenes/main.scene.json')).toBeNull()
     expect((await writeProjectFile('scenes/subdir/test.txt', 'new')).ok).toBe(false)
   })
   it('keeps a broken junction distinct from a new directory', async () => {
@@ -108,11 +121,13 @@ describe('project path confinement', () => {
     await symlink(nested, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
     await rename(nested, join(root, 'moved'))
     expect(resolveInProject('link/new.txt')).toBeNull()
+    expect(await resolveExistingInProject('link/new.txt')).toBeNull()
     expect(resolveInProject('new-folder/new.txt')).toBe(join(root, 'new-folder/new.txt'))
   })
-  it.runIf(process.platform === 'win32')('still rejects Windows devices and trailing spaces or dots in missing destinations', () => {
+  it.runIf(process.platform === 'win32')('still rejects Windows devices and trailing spaces or dots in missing destinations', async () => {
     for (const file of ['scenes/NUL.txt', 'CON/next.txt', 'dir./next.txt', 'scenes/next.txt ']) {
       expect(resolveInProject(file)).toBeNull()
+      expect(await resolveExistingInProject(file)).toBeNull()
     }
   })
   it('permits links whose resolved targets stay inside the project', async () => {
@@ -120,6 +135,7 @@ describe('project path confinement', () => {
     await writeFile(join(root, 'scenes/main.scene.json'), sceneText)
     await symlink(join(root, 'scenes'), join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
     expect((await readScene('link/main.scene.json')).ok).toBe(true)
+    expect(await resolveExistingInProject('link/main.scene.json')).toBe(await realpath(join(root, 'scenes/main.scene.json')))
   })
   it('rejects malformed runtime inputs instead of reaching filesystem APIs', async () => {
     expect((await readScene(null as unknown as string)).ok).toBe(false)

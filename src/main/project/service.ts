@@ -11,7 +11,7 @@ import type { EditOrigin } from '../../shared/agent'
 import { watch, type FSWatcher } from 'chokidar'
 import { randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path'
 import {
   PROJECT_DATA_DIR,
@@ -419,17 +419,52 @@ export async function copyDemo(demo: DemoId, options?: { name?: string; parentDi
 
 // --- file access ------------------------------------------------------------
 
-/** Resolves a project-relative path, refusing anything outside the project. */
-export function resolveInProject(relativePath: string): string | null {
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
+}
+
+/** Lexical checks are the same for both kinds of access. Each caller also
+ * checks the real path of every ancestor before using the target. */
+function projectTarget(relativePath: string) {
   const project = getCurrentProject()
   if (!project || typeof relativePath !== 'string' || relativePath.includes('\0') ||
     isAbsolute(relativePath) || win32.isAbsolute(relativePath) || relativePath.includes(':')) return null
   const target = resolve(project.path, relativePath)
-  const inside = (root: string, path: string) => {
-    const rel = relative(root, path)
-    return rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel)
-  }
   if (!inside(project.path, target)) return null
+  const parts = relative(project.path, target).split(sep).filter(Boolean)
+  if (process.platform === 'win32' && parts.some(part => INVALID_NAME_CHARS.test(part) || /[. ]$/.test(part) ||
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) return null
+  return { project, target, parts }
+}
+
+/** Play reads many existing assets at once. Let filesystem workers overlap
+ * different requests without retaining any path between them. Missing and
+ * dangling links both fail on read, so no separate lstat is necessary. */
+export async function resolveExistingInProject(relativePath: string): Promise<string | null> {
+  const resolved = projectTarget(relativePath)
+  if (!resolved) return null
+  const { project, parts } = resolved
+  try {
+    const root = await realpath(project.path)
+    let cursor = project.path
+    let canonical = root
+    for (const part of parts) {
+      cursor = join(cursor, part)
+      canonical = await realpath(cursor)
+      if (!inside(root, canonical)) return null
+    }
+    return project === getCurrentProject() ? canonical : null
+  } catch {
+    return null
+  }
+}
+
+/** Resolves a project-relative path, refusing anything outside the project. */
+export function resolveInProject(relativePath: string): string | null {
+  const resolved = projectTarget(relativePath)
+  if (!resolved) return null
+  const { project, target, parts } = resolved
   try {
     // The JS implementation walks all the way from the drive on each
     // ancestor. Windows can resolve the existing path in one native call.
@@ -438,9 +473,7 @@ export function resolveInProject(relativePath: string): string | null {
     const root = canonical(project.path)
     // Check existing ancestors too: the destination itself may not exist yet.
     let cursor = project.path
-    for (const part of relative(project.path, target).split(sep).filter(Boolean)) {
-      if (process.platform === 'win32' && (INVALID_NAME_CHARS.test(part) || /[. ]$/.test(part) ||
-        /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part))) return null
+    for (const part of parts) {
       cursor = join(cursor, part)
       try {
         lstatSync(cursor)

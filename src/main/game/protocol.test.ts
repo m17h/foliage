@@ -9,7 +9,7 @@ vi.mock('../project/service', async () => {
   const { resolve, relative, isAbsolute, sep } = await import('node:path')
   return {
     // Mirrors the real confinement closely enough for these tests: project-relative, no escaping.
-    resolveInProject: (path: string) => {
+    resolveExistingInProject: async (path: string) => {
       if (!state.project || isAbsolute(path) || path.includes(':')) return null
       const target = resolve(state.project.path, path)
       const rel = relative(state.project.path, target)

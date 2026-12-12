@@ -54,6 +54,18 @@ describe('engine MCP tools', () => {
     expect(play.safeParse({ mode: 'running', consoleLimit: 500 }).success).toBe(false)
     expect(play.safeParse({ mode: 'pause' }).success).toBe(false)
   })
+  it('runs saved checks alone and reports the one-based failing step', async () => {
+    const invoke = vi.fn().mockResolvedValue({ ok: false, step: 1, message: 'Expected 5, got 2.' })
+    const check = 'tests/pickup.playcheck.json'
+    const result = await playGame(invoke, { check })
+    expect(invoke).toHaveBeenCalledWith('game.runCheck', { path: check })
+    expect(result).toMatchObject({ isError: true, content: [{ text: 'FAILED at step 2: Expected 5, got 2.' }] })
+    expect(await playGame(invoke, { check, stop: true })).toMatchObject({ isError: true })
+    expect(invoke).toHaveBeenCalledTimes(1)
+    invoke.mockRejectedValueOnce(new Error('No such file'))
+    expect(await playGame(invoke, { check })).toMatchObject({ isError: true, content: [{ text: 'No such file' }] })
+  })
+
   it('play_game: start, act on the running game (input, picture, report) or stop, each to its engine method', async () => {
     const invoke = vi.fn().mockResolvedValue({ status: 'playing' }) as unknown as EngineInvoker
     const cases: [Parameters<typeof playGame>[1], string, unknown][] = [

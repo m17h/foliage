@@ -34,6 +34,7 @@ export function registerLocalEngineMethod<M extends MainEngineRpcMethod>(method:
 /** Play-mode calls build, start a game and wait for it, so they get longer than the default 15 s. */
 const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.play': 90_000,
+  'game.runCheck': 105_000,
   'game.input': 40_000,
   'game.listBehaviors': 30_000,
   'game.state': 20_000,

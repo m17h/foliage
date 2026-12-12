@@ -1,0 +1,11 @@
+{
+  "name": "Collect the ring on the right",
+  "steps": [
+    { "kind": "scene", "path": "scenes/main.scene.json" },
+    { "kind": "score", "value": 0 },
+    { "kind": "keys", "keys": ["KeyD"], "ms": 1200 },
+    { "kind": "wait", "ms": 200 },
+    { "kind": "event", "name": "collected" },
+    { "kind": "score", "value": 1 }
+  ]
+}

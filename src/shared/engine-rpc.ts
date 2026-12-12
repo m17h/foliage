@@ -5,6 +5,7 @@
  * through the same command path as the user's own edits, so everything an
  * agent does to the scene appears instantly and can be undone.
  */
+import type { CheckResult } from './play-checks'
 import type { PaletteInputValue } from './kit2d/palette'
 import type { BehaviorInfo } from './behavior'
 import type { EnvironmentPatch } from './look/patch'
@@ -261,6 +262,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { scene?: string; restart?: boolean; waitMs?: number; watch?: string[] }
     result: GamePlayReport
   }
+  /** A saved, data-only check on the open scene with disposable progress. */
+  'game.runCheck': { params: { path: string }; result: CheckResult }
   'game.stop': {
     params: Record<string, never>
     result: { status: PlayStatus; wasRunning: boolean }

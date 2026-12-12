@@ -96,6 +96,8 @@ write it without hesitating. You can write any game code (behaviors,
 - **Test in one call**: \`play_game\` with \`input\` steps (held like a
   player), \`watch\`, \`capture\`, \`stop\` reports positions, animations,
   facing and console after each step, so the game needs no test code.
+  Rerun a creator’s saved Play check with \`play_game({check:"tests/name.playcheck.json"})\`
+  on the open scene. Fix the game and preserve the check unless asked to change it.
 - **Parallel calls**: reads and looks (\`describe_*\`, \`read_board\`,
   \`engine_reference\`, \`search_motion\`, \`capture_*\`, \`view_*\`,
   \`pixel_view\`, \`material_preview\`, file reads) are safe together, and so

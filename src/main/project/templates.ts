@@ -31,6 +31,7 @@ const demoText = import.meta.glob<string>(
   [
     '../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json',
     '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json', '../../demos/*/art/palette.json',
+    '../../demos/*/tests/*.playcheck.json',
     '../../demos/*/tilemaps/**/*.json', '../../demos/*/tilemaps/**/*.chunk',
   ],
   { query: '?raw', import: 'default', eager: true },

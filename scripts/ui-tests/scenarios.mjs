@@ -3241,3 +3241,101 @@ scenarios.push({
     expect(!agent.isError && agent.text.includes(' (Web).zip') && !agent.text.includes('Program:'), 'Agent web export failed: ' + agent.text)
   },
 })
+
+scenarios.push({
+  name: 'Play checks catch a broken well, rerun after repair and preserve player saves',
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Honeybell Farm demo' })
+    await waitForEditor(t, 60_000)
+    const path = await app.eval(S + '.project.getState().project.path')
+    const key = 'foliage.playSave.v1:' + path.replaceAll('\\', '/').toLowerCase()
+    const keys = [key, key + '#claude']
+    const saves = () => app.eval(JSON.stringify(keys) + '.map(k => localStorage.getItem(k))')
+    await app.eval(JSON.stringify(keys) + '.forEach((k,i) => localStorage.setItem(k, "keep"+i))')
+    const open = async () => {
+      await app.click({ text: 'Play', selector: 'button[aria-haspopup=menu]' })
+      await app.click({ text: 'Play checks', selector: '[role=menuitem]' })
+      await app.waitFor("document.querySelector('#play-checks input[aria-label=\"Check name\"]:enabled')", 'the Play checks editor')
+    }
+    const close = async () => {
+      await app.click('#play-checks [aria-label="Close"]')
+      await app.waitFor("!document.querySelector('#play-checks')", 'the check editor to close')
+    }
+    const button = (text) => app.click({ text, selector: '#play-checks button' })
+    const add = async (text) => {
+      await button('Add step')
+      await app.click({ text, selector: '[role=menuitem]' })
+    }
+    const run = async (expected) => {
+      await button('Run check')
+      await app.waitFor("document.querySelector('#play-checks fieldset:disabled, [data-testid=check-result], #play-checks [role=alert]')", 'starting the check', 4000)
+      await app.waitFor("document.querySelector('[data-testid=check-result], #play-checks [role=alert]')", 'the check to finish', 45_000)
+      const result = await app.eval("document.querySelector('[data-testid=check-result]')?.dataset.outcome")
+      const report = await app.eval("document.querySelector('#play-checks').innerText")
+      expect(result === expected, 'Expected ' + expected + ', got ' + report)
+      expect(await app.eval(S + ".play.getState().status === 'stopped'"), 'The check left Play running.')
+      await app.waitFor(`document.querySelector('#play-checks .ui-collapse[data-state="open"]')?.getAttribute('data-moving') === null`, 'the report to settle')
+      await app.shot(expected)
+      return report
+    }
+
+    // Break the game in a disposable project. Keep the same check for the repair.
+    await app.call('scene.updateEntity', { id: 'well', patch: { enabled: false } })
+    await open()
+    await app.fill('#play-checks input[aria-label="Check name"]', 'Morning chores')
+    await add('Press keys')
+    await add('Wait')
+    await add('Object')
+    await app.click('#play-checks [aria-label="Object"]')
+    await app.click({ text: 'Well', selector: '[role=option]' })
+    await app.waitFor(`!document.querySelector('[role=listbox][data-state=open]') && document.querySelector('#play-checks [aria-label="Object"]').innerText.includes('Well')`, 'the Well option to settle')
+    await button('Save check')
+    await app.waitFor(`document.querySelector('#play-checks [aria-label="Saved checks"]') && !document.querySelector('#play-checks fieldset').disabled`, 'the saved check')
+    const failure = await run('failed')
+    expect(/step 4 failed/i.test(failure) && /disabled/i.test(failure), 'Missing expected and actual state: ' + failure)
+    expect(await app.eval("!!document.querySelector('[data-testid=check-fix]')"), 'No AI handoff on failure.')
+    await app.click('[data-testid=check-fix]')
+    await app.waitFor(`document.querySelector('[data-agent-panel] textarea')?.value.includes('tests/morning-chores.playcheck.json') && !document.querySelector('#play-checks')`, 'an editable repair request')
+    const check = 'tests/morning-chores.playcheck.json'
+    const source = readFileSync(join(path, check), 'utf8')
+    const failed = await app.call('tool:play_game', { check })
+    expect(failed.isError && /FAILED at step 4/.test(failed.text), 'Bad agent failure report: ' + failed.text)
+    await app.call('scene.updateEntity', { id: 'well', patch: { enabled: true } })
+    await open()
+    await app.waitFor("document.querySelectorAll('[data-testid=check-step]').length === 4", 'the saved steps')
+    await run('passed')
+    await button('Run check')
+    await button('Cancel run')
+    await app.waitFor(`document.querySelector('#play-checks [role=alert]')?.textContent.includes('cancelled') && ${S}.play.getState().status === 'stopped'`, 'a cancelled run to finish')
+    await close()
+    const passed = await app.call('tool:play_game', { check })
+    expect(!passed.isError && passed.text.includes('PASSED'), 'Bad agent pass report: ' + passed.text)
+    expect(readFileSync(join(path, check), 'utf8') === source, 'The saved check changed during the repair.')
+    expect(JSON.stringify(await saves()) === JSON.stringify(['keep0', 'keep1']), 'The check wrote to an existing save.')
+  },
+})
+scenarios.push({
+  name: 'Ring Runner ships a Play check that catches a missed pickup and a wrong score',
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Ring Runner demo' })
+    await waitForEditor(t, 60_000)
+    const run = () => app.call('tool:play_game', { check: 'tests/first-ring.playcheck.json' })
+    const first = await run()
+    expect(!first.isError && first.text.includes('PASSED'), 'Could not collect the first ring: ' + first.text)
+    const points = (points) => app.call('scene.updateEntity', { id: 'ring-3', patch: { components: { behaviors: { Collectible: { points } } } } })
+    await points(2)
+    const wrong = await run()
+    expect(wrong.isError && /step 6/i.test(wrong.text) && /score/i.test(wrong.text) && wrong.text.includes('2'), 'Missed a scoring error: ' + wrong.text)
+    await points(1)
+    await app.call('scene.updateEntity', { id: 'ring-3', patch: { enabled: false } })
+    const missing = await run()
+    expect(missing.isError && /step 5/i.test(missing.text) && missing.text.includes('collected'), 'Missed a missing event: ' + missing.text)
+    await app.call('scene.updateEntity', { id: 'ring-3', patch: { enabled: true } })
+    const repaired = await run()
+    expect(!repaired.isError && repaired.text.includes('PASSED'), 'The repaired game failed: ' + repaired.text)
+  },
+})

@@ -168,6 +168,10 @@ describe('export game', () => {
     expect(behaviors.length).toBeGreaterThan(0)
     for (const file of behaviors) expect(js.includes('behaviors/' + file), file).toBe(true)
     expect(s.codeBytes).toBe(Buffer.byteLength(js))
+    if (demo === 'ring-runner') {
+      expect(existsSync(join(project.path, 'tests/first-ring.playcheck.json'))).toBe(true)
+      expect(served.some((f) => f.endsWith('.playcheck.json'))).toBe(false)
+    }
     if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
     if (demo === 'honeybell-farm') {
       expect(served).toContain('project/art/palette.json')

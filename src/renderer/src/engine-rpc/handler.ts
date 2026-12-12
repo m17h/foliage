@@ -74,6 +74,7 @@ function requireLayer(doc: SceneDoc, layer: string): void {
 type Handlers = {
   [M in RendererEngineRpcMethod]: (
     params: EngineRpcMethods[M]['params'],
+    signal?: AbortSignal,
   ) => EngineRpcMethods[M]['result'] | Promise<EngineRpcMethods[M]['result']>
 }
 
@@ -349,6 +350,16 @@ const handlers: Handlers = {
 
   'game.listBehaviors': () => listBehaviors(),
   'game.play': (params) => playGame(params),
+  'game.runCheck': async ({ path }, signal) => {
+    const at = landing()
+    const [{ loadCheck }, { runPlayCheck }] = await Promise.all([import('@/play/checks-ui/files'), import('@/play/checks')])
+    signal?.throwIfAborted()
+    const { check } = await loadCheck(path)
+    signal?.throwIfAborted()
+    const now = landing()
+    if (!at.project || at.project !== now.project || at.scene !== now.scene) throw new Error('The project or scene changed before the check could start.')
+    return runPlayCheck(check, { signal })
+  },
   'game.stop': () => stopGame(),
   'game.state': (params) => gameState(params),
   'game.input': (params) => sendGameInput(params),
@@ -397,8 +408,7 @@ const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).ref
 )
 
 /** Requests running now; main may cancel one (Stop, a timeout) and it then changes nothing more. */
-const running = new Set<number>()
-const cancelled = new Set<number>()
+const running = new Map<number, AbortController>()
 type Outcome = { ok: true; result: unknown } | { ok: false; error: string }
 /** Operations seen (op id → its answer, null while it runs): a repeat is answered again, never applied twice. */
 const seenOps = new Map<string, Outcome | null>()
@@ -421,7 +431,7 @@ function landing(): { project: string | null; scene: string | null } {
  * Run after any wait and, through the scene store, right before an edit lands.
  */
 function stillValid(request: EngineRpcRequest, at: ReturnType<typeof landing>): void {
-  if (cancelled.has(request.id)) throw new Error('Not done: the turn was stopped or the call timed out before it ran. Nothing was changed.')
+  if (running.get(request.id)?.signal.aborted) throw new Error('Not done: the turn was stopped or the call timed out before it ran. Nothing was changed.')
   if (!request.op) return
   const now = landing()
   if (now.project !== at.project) throw new Error('Not done: another project was opened while this call waited. Nothing was changed.')
@@ -439,7 +449,8 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
   }
   if (op) rememberOp(op.id, null)
   const at = landing()
-  running.add(request.id)
+  const controller = new AbortController()
+  running.set(request.id, controller)
   let outcome: Outcome
   try {
     const id = z.string().min(1)
@@ -491,6 +502,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
         waitMs: z.number().int().min(0).max(10_000).optional(),
         watch,
       }),
+      'game.runCheck': z.strictObject({ path: z.string().max(260).regex(/^tests\/(?!\.)[^\\/:\x00-\x1f]+\.playcheck\.json$/) }),
       'game.stop': z.strictObject({}),
       'game.state': z.strictObject({
         consoleLimit: z.number().int().min(0).max(200).optional(),
@@ -537,7 +549,9 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     stillValid(request, at)
     // Changes are stamped with the reply and action that made them ("Undo Claude's changes" restores exactly those).
     const origin = op ? { reply: op.turn, action: op.id } : null
-    let result = play ? await handler(params) : await runAsAi(() => handler(params), () => stillValid(request, at), origin)
+    let result = method === 'game.runCheck'
+      ? await handlers[method](params as EngineRpcMethods['game.runCheck']['params'], controller.signal)
+      : play ? await handler(params) : await runAsAi(() => handler(params), () => stillValid(request, at), origin)
     // Pixel files Claude changed on disk that touched protected art were put back (store/pixel.ts): it hears so here.
     if (method.startsWith('pixel.')) {
       const notes = takeClaudeNotes()
@@ -549,7 +563,6 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
     outcome = { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
     running.delete(request.id)
-    cancelled.delete(request.id)
   }
   if (op) rememberOp(op.id, outcome)
   bridge.send('engine-rpc:response', { id: request.id, ...outcome })
@@ -559,10 +572,11 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
 export function startEngineRpc(): () => void {
   const stopRequests = bridge.on('engine-rpc:request', (request) => void dispatch(request))
   const stopCancels = bridge.on('engine-rpc:cancel', (cancel) => {
-    if (cancel && running.has(cancel.id)) cancelled.add(cancel.id)
+    if (cancel) running.get(cancel.id)?.abort()
   })
   return () => {
     stopRequests()
     stopCancels()
+    for (const controller of running.values()) controller.abort()
   }
 }

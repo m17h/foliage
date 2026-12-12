@@ -36,6 +36,7 @@ function displayPath(path: string, cwd: string): string {
 }
 /** What a play_game call does, in the words the old separate tools used. */
 function playLabel(p: Record<string, unknown>): string {
+  if (p.check) return 'Run Play check'
   if (p.mode === 'stop') return 'Stop game'
   if (p.pause === true) return p.pick ? 'Pause game and pick' : 'Pause game'
   if (p.pause === false) return 'Continue game'

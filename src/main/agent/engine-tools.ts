@@ -103,9 +103,10 @@ export const engineSchemas = {
     behaviors: z.boolean().optional().describe('Also list the behaviors the code defines (name, description, parameters with types and defaults, source file) as the editor shows them'),
   },
   play_game: {
-    mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild, (re)start the saved scene, then the test fields; running: act on the running game (default while one runs or is paused); stop: back to editing'),
-    scene: z.string().min(1).max(500).optional().describe('start: project-relative scene file, e.g. "scenes/main.scene.json" (default: the one open in the editor)'),
-    restart: z.boolean().optional().describe('start while running: true (default) restarts with the latest code and saved scene; false leaves it running'),
+    check: z.string().min(1).max(260).optional().describe('Alone: run tests/<name>.playcheck.json on the open scene with fresh progress'),
+    mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild and play; running: use current game (default when active); stop: back to editing'),
+    scene: z.string().min(1).max(500).optional().describe('start: scene path (default: open scene)'),
+    restart: z.boolean().optional().describe('start: restart with latest code and scene (default true)'),
     waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
     input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
     watch: z.array(z.string().min(1).max(WATCH_LIMITS.length)).max(WATCH_LIMITS.count).optional().describe('Entity ids or names reported after each step (default: the player)'),
@@ -173,6 +174,13 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
+  if (p.check !== undefined) {
+    if (Object.entries(p).some(([key, value]) => key !== 'check' && value !== undefined)) return fail('Use check on its own. It starts and stops the game for you.')
+    return invoke('game.runCheck', { path: p.check }).then((result) => ({
+      isError: !result.ok,
+      content: [{ type: 'text' as const, text: `${result.ok ? 'PASSED' : 'FAILED'}${result.step >= 0 ? ' at step ' + (result.step + 1) : ''}: ${result.message}` }],
+    })).catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)))
+  }
   const { pause, pick, view, transition, ...rest } = p
   if (transition !== undefined) return transitionThen(invoke, transition, { pause, pick, view, ...rest })
   if (pause !== undefined || pick || view) return pausedGame(invoke, p)
@@ -351,7 +359,7 @@ export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] 
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run and test the game; never add test code to it. Reports errors, first console lines, stats, entities, placement (floating, in walls, off the map) and events (what fired, failed links). Test in the SAME call: input steps held like a player, watch, capture, frames, stop; after each step: positions, animations, facing, console. mode running with nothing else: full report (console lines with ids and file:line, fps, entities); capture alone: screenshot with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run a saved check or test the game without adding test code. Combine input, watch, capture, frames and stop. Reports errors, placement, events, positions, animations, facing and console. Mode running alone: full report with console ids, file:line, fps and entities. Capture alone: picture with HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

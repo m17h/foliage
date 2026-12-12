@@ -87,6 +87,8 @@ export interface ComposeOptions {
   quickNormals?: boolean
 }
 
+type SheetOptions = ComposeOptions & { views?: readonly RigView[] }
+
 /** One animation of a composed sheet. */
 export interface ComposedClip {
   /** Index into the sheet's frames for each step. */
@@ -689,7 +691,15 @@ export class RigComposer {
    * are listed in `mirror` and drawn flipped by the sprite. `options.views`
    * composes only some directions (editor previews).
    */
-  composeSheet(rig: RigDoc, animations: Record<string, RigAnimation> = rig.animations, options: ComposeOptions & { views?: readonly RigView[] } = {}): ComposedSheet {
+  composeSheet(rig: RigDoc, animations: Record<string, RigAnimation> = rig.animations, options: SheetOptions = {}): ComposedSheet {
+    const steps = this.composeSheetSteps(rig, animations, options)
+    let step = steps.next()
+    while (!step.done) step = steps.next()
+    return step.value
+  }
+
+  /** Pause between clips without assembling partial sheets or losing layers and directional variants. */
+  *composeSheetSteps(rig: RigDoc, animations: Record<string, RigAnimation>, options: SheetOptions): Generator<void, ComposedSheet> {
     const started = now()
     const wantNormals = (options.normals ?? true) && rig.normals !== 'none'
     // Everything except the animations themselves: any change here recomposes all.
@@ -750,7 +760,10 @@ export class RigComposer {
         restClips.push({ clipName: restClipName(view), clip: view === restView ? rest : renderClip('', null, view) })
         for (const name of names) {
           const anim = animationForView(rig, animations, name, view)
-          if (anim) jobs.push({ clipName: viewAnimationName(name, view), anim, clip: renderClip(name, anim, view) })
+          if (anim) {
+            jobs.push({ clipName: viewAnimationName(name, view), anim, clip: renderClip(name, anim, view) })
+            yield
+          }
         }
       }
       // The plain names play the default direction.
@@ -759,7 +772,10 @@ export class RigComposer {
         if (anim) jobs.push({ clipName: name, anim, clip: renderClip(name, anim, first) })
       }
     } else {
-      for (const name of names) jobs.push({ clipName: name, anim: animations[name]!, clip: renderClip(name, animations[name]!, null) })
+      for (const name of names) {
+        jobs.push({ clipName: name, anim: animations[name]!, clip: renderClip(name, animations[name]!, null) })
+        yield
+      }
     }
 
     // Dedupe identical frames (colour and normal).

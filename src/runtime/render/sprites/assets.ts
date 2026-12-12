@@ -487,25 +487,29 @@ export class SpriteAssets {
     files.push(imagePath)
     if (normalMapPath) files.push(normalMapPath)
 
+    // Start both requests together. A missing normal map is non-fatal even
+    // when it rejects before the main image has finished decoding.
+    const problems: string[] = []
+    const load = async (file: string) => this.io.loadImage(withVersion(this.options.url(file), version))
     let image: SpriteImage
+    let normal: SpriteImage | null
     try {
-      image = await this.io.loadImage(withVersion(this.options.url(imagePath), version))
+      const images = await Promise.all([
+        load(imagePath),
+        normalMapPath ? load(normalMapPath).catch((error) => {
+          problems.push(`normal map "${normalMapPath}" could not be loaded (${message(error)}); the sprite is lit without it`)
+          return null
+        }) : null,
+      ])
+      image = images[0]
+      normal = images[1]
     } catch (error) {
       const usedBy = imagePath === path ? '' : ` (used by "${path}")`
       return fail(`Image "${imagePath}"${usedBy} could not be loaded: ${message(error)}.`)
     }
-    const problems: string[] = []
-    let normal: SpriteImage | null = null
-    if (normalMapPath) {
-      try {
-        normal = await this.io.loadImage(withVersion(this.options.url(normalMapPath), version))
-        if (normal.width !== image.width || normal.height !== image.height) {
-          problems.push(`normal map "${normalMapPath}" is ${normal.width}x${normal.height} but the image is ${image.width}x${image.height}; the normal map is ignored`)
-          normal = null
-        }
-      } catch (error) {
-        problems.push(`normal map "${normalMapPath}" could not be loaded (${message(error)}); the sprite is lit without it`)
-      }
+    if (normal && (normal.width !== image.width || normal.height !== image.height)) {
+      problems.push(`normal map "${normalMapPath}" is ${normal.width}x${normal.height} but the image is ${image.width}x${image.height}; the normal map is ignored`)
+      normal = null
     }
 
     const frames = sheetFrames(sheet, image.width, image.height)

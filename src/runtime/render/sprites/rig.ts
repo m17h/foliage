@@ -241,15 +241,19 @@ export class RigLibrary {
       if (!p) warnings.push(`it has no part "${part}"`)
       else if (variant && !p.variants[variant]) warnings.push(`part "${part}" has no variant "${variant}" (it has: ${Object.keys(p.variants).join(', ') || 'none'})`)
     }
-    // Compose one animation at a time, giving the frame back in between.
-    const names = Object.keys(loaded.animations)
-    if (names.length > 2) {
-      for (const name of names) {
-        composer.composeSheet(loaded.rig, { [name]: loaded.animations[name]! }, { overrides })
+    // Give the browser a turn after ~4 ms of clip work. Small clips can share
+    // a turn, and the sheet is packed just once after all its clips are ready.
+    const steps = composer.composeSheetSteps(loaded.rig, loaded.animations, { overrides })
+    let deadline = performance.now() + 4
+    let step = steps.next()
+    while (!step.done) {
+      if (performance.now() >= deadline) {
         await yieldToFrame()
+        deadline = performance.now() + 4
       }
+      step = steps.next()
     }
-    const composed = composer.composeSheet(loaded.rig, loaded.animations, { overrides })
+    const composed = step.value
     return { info: info(path, loaded, composed, spec, composer, overrides), files: [...files], warnings }
   }
 }

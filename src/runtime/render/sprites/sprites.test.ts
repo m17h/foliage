@@ -239,6 +239,29 @@ describe('sprite assets', () => {
     assets.dispose()
   })
 
+  it('requests the normal map while the image is pending and tolerates its failure', async () => {
+    const { io, requests } = fakeIO({ 'hero.sprite.json': heroSheet })
+    let release!: () => void
+    const image = new Promise<void>((resolve) => { release = resolve })
+    io.loadImage = async (path) => {
+      requests.push(path)
+      if (path === 'hero_n.png') throw new Error('missing')
+      await image
+      return { width: 128, height: 24 }
+    }
+    const assets = new SpriteAssets({ url: (p) => p, io })
+    const ready = assets.whenSettled(['hero.sprite.json'])
+    await Promise.resolve()
+    expect(requests).toEqual(['hero.sprite.json', 'hero.png', 'hero_n.png'])
+    release()
+    await ready
+    const asset = assets.get('hero.sprite.json')
+    expect(asset.state).toBe('ready')
+    expect(asset.data!.normalTexture).toBeNull()
+    expect(asset.data!.problems.join(' ')).toContain('missing')
+    assets.dispose()
+  })
+
   it('treats plain images as one centered frame at 100 px per unit', async () => {
     const { io } = fakeIO({ 'bg.png': { width: 400, height: 200 } })
     const assets = new SpriteAssets({ url: (p) => p, io })

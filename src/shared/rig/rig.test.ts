@@ -172,6 +172,18 @@ describe('composing', () => {
     expect(hashImage(again.image)).toBe(hashImage(sheet.image))
   })
 
+  it('packs a single identical sheet when work pauses between clips', () => {
+    const animations = { ...ARM.animations, second: ARM.animations.swing!, third: ARM.animations.swing! }
+    const expected = new RigComposer(lookup).composeSheet(ARM, animations)
+    const composer = new RigComposer(lookup)
+    const steps = composer.composeSheetSteps(ARM, animations, {})
+    for (const _name of Object.keys(animations)) expect(steps.next().done).toBe(false)
+    const result = steps.next()
+    expect(result.done).toBe(true)
+    expect(result.value).toEqual({ ...expected, stats: { ...expected.stats, ms: expect.any(Number) } })
+    expect(composer.composeSheet(ARM, animations).stats.composed).toEqual([])
+  })
+
   it('turns normals with their part', () => {
     const flat = art(['cc', 'cc'], PAL)
     const right: PixelImage = { width: 2, height: 2, data: new Uint8ClampedArray([255, 128, 128, 255, 255, 128, 128, 255, 255, 128, 128, 255, 255, 128, 128, 255]) }

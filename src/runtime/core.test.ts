@@ -97,6 +97,20 @@ describe('live params', () => {
 })
 
 describe('game clock', () => {
+  it('accelerates check time including menus while preserving game slow motion and fixed step size', () => {
+    const clock = new GameClock()
+    clock.scale = 0.5
+    clock.advance(0)
+    const plan = clock.advance(20, 2)
+    expect(plan.delta).toBeCloseTo(0.02)
+    expect(plan.steps).toBe(1)
+    expect(clock.fixedDelta).toBe(FIXED_DELTA)
+    clock.held = true
+    expect(clock.advance(40, 1.5).delta).toBe(0)
+    expect(clock.unscaledDelta).toBeCloseTo(0.03)
+    expect(clock.scale).toBe(0.5)
+  })
+
   it('accumulates fixed steps and carries the remainder', () => {
     const clock = new GameClock()
     expect(clock.advance(0).steps).toBe(0)

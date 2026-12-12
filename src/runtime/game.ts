@@ -173,6 +173,7 @@ export interface GameRuntimeOptions {
 export class GameRuntime implements Game {
   readonly projectName: string
   readonly clock = new GameClock()
+  private checkSpeed = 1
   readonly input = new InputState()
   readonly events = new EventBus()
   readonly timers = new Timers()
@@ -1071,6 +1072,9 @@ export class GameRuntime implements Game {
         // The editor cleared (or replaced) the saved progress: Play menu › Clear saved progress.
         this.saves.replace(typeof message.data === 'string' ? message.data : null)
         break
+      case 'check-speed':
+        if (this.options.editor && [1, 1.5, 2].includes(message.speed)) this.checkSpeed = message.speed
+        break
       case 'closing':
         // Stop in the editor: the game's quit. It saves, then freezes at once (no more frames, timers
         // or sound) while its hidden frame waits a moment to be removed.
@@ -1252,6 +1256,7 @@ export class GameRuntime implements Game {
         const value = query?.kind === 'score' ? this.screens.data.get('score')
           : query?.kind === 'health' ? healthOf(this.world.getEntity(query.id))?.amount
           : query?.kind === 'counter' ? this.inventory.count(query.name)
+          : query?.kind === 'item' ? this.data.inventories.inspectCount(query.inventory, query.item, query.owner)
           : undefined
         // What happened so far arrives first (messages keep their order).
         this.flushTrace()
@@ -1453,7 +1458,7 @@ ${error}`)
   tick(now: number): void {
     if (this.loading) return
     const clock = this.clock
-    let plan = clock.advance(now)
+    let plan = clock.advance(now, this.checkSpeed)
     this.editHost?.frame()
     this.hudBoxes?.frame(now)
     let stepped = false

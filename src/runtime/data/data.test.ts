@@ -112,6 +112,31 @@ describe('game.data', () => {
 })
 
 describe('game.inventories', () => {
+  it('inspects starting and live item counts without creating saved inventories or applying equipment', async () => {
+    const f = files()
+    const bag = JSON.parse(f['data/bag.inventory.json']!) as InventoryKind
+    bag.start = [{ item: 'items/potion', count: 150 }]
+    f['data/bag.inventory.json'] = serializeInventory(bag)
+    const gear = JSON.parse(f['data/equipment.inventory.json']!) as InventoryKind
+    gear.start = [{ item: 'armor/chain-mail', slot: 'body' }]
+    f['data/equipment.inventory.json'] = serializeInventory(gear)
+    t = await createTestGame(scene(null), [], { data: f })
+    const data = gameDataOf(t.game)!
+    const inv = data.inventories
+    const before = data.snapshot()
+    expect(inv.inspectCount('missing', 'items/potion')).toBeUndefined()
+    expect(inv.inspectCount('bag', 'items/missing')).toBeUndefined()
+    expect(inv.inspectCount('bag', 'items/old-key')).toBe(0)
+    expect(inv.inspectCount('bag', 'items/potion')).toBe(150)
+    expect(inv.inspectCount('equipment', 'armor/chain-mail')).toBe(1)
+    expect(data.snapshot()).toEqual(before)
+    expect(healthOf(t.world.getEntity('player'))!.max).toBe(3)
+    inv.get('bag', 'Merchant').remove('items/potion', 60)
+    expect(inv.inspectCount('bag', 'items/potion', 'Merchant')).toBe(90)
+    expect(inv.inspectCount('bag', 'items/potion')).toBe(150)
+    expect(t.warnings).toEqual([])
+  })
+
   it('stacks, fills spaces, and refuses what does not fit', async () => {
     t = await createTestGame(scene(null), [], { data: files() })
     const bag = t.game.inventories.get('bag')

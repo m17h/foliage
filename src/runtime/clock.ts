@@ -82,9 +82,9 @@ export class GameClock implements Time {
    * Plans a frame at timestamp `now` (milliseconds). Returns how many fixed
    * steps to run and the frame delta; the object is reused between calls.
    */
-  advance(now: number): FramePlan {
+  advance(now: number, playbackSpeed = 1): FramePlan {
     const plan = this.plan
-    const real = this.last === null ? 0 : Math.min(MAX_FRAME_DELTA, Math.max(0, (now - this.last) / 1000))
+    const real = this.last === null ? 0 : Math.min(MAX_FRAME_DELTA, Math.max(0, (now - this.last) * playbackSpeed / 1000))
     this.last = now
     this.unscaledDelta = real
     if (this.paused || this.held) {

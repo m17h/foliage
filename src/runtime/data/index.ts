@@ -459,6 +459,16 @@ export class InventoriesImpl implements Inventories {
     return [...this.boxes.values()]
   }
 
+  /** A Play check must not turn a missing row into zero, create a saved bag or equip starting items. */
+  inspectCount(kind: string, item: string, owner = 'player'): number | undefined {
+    if (!this.kind(kind) || !this.data.resolve(item)) return undefined
+    const box = this.boxes.get(key(kind, owner))
+    if (box) return box.count(item)
+    const preview = new InventoryImpl(this, kind, owner, true)
+    preview.fillStart()
+    return preview.count(item)
+  }
+
   placeFor(item: ItemRef, owner = 'player'): string {
     const r = this.data.resolve(item)
     if (!r) return ''
@@ -625,7 +635,7 @@ class InventoryImpl implements ItemInventory {
   private slotCells = new Map<string, Cell>()
   private readonly listeners = new Set<(event: InventoryEvent) => void>()
 
-  constructor(private readonly all: InventoriesImpl, readonly kind: string, readonly owner: string) {
+  constructor(private readonly all: InventoriesImpl, readonly kind: string, readonly owner: string, private readonly preview = false) {
     this.fit()
   }
 
@@ -652,7 +662,7 @@ class InventoryImpl implements ItemInventory {
     if (!def) return
     for (const s of def.start) {
       const added = this.add(s.item, s.count ?? 1, s.slot ? { slot: s.slot } : undefined)
-      if (!added) this.data.host.warn(`${this.kind}: "${s.item}" it starts with is not a row of game data, or doesn't fit.`)
+      if (!added && !this.preview) this.data.host.warn(`${this.kind}: "${s.item}" it starts with is not a row of game data, or doesn't fit.`)
     }
   }
 
@@ -1006,6 +1016,7 @@ class InventoryImpl implements ItemInventory {
   }
 
   changed(event: InventoryEvent): void {
+    if (this.preview) return
     this.emit(event)
     if (event.type !== 'use') this.all.reapply()
   }

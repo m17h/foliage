@@ -341,7 +341,11 @@ export interface EditCamera {
 
 /** State of the running game, for checking what actually happened without looking at pixels. */
 /** One number explicitly requested by a Play check, never an arbitrary expression. */
-export type SnapshotReading = { kind: 'health'; id: string } | { kind: 'counter'; name: string } | { kind: 'score' }
+export type SnapshotReading =
+  | { kind: 'health'; id: string }
+  | { kind: 'counter'; name: string }
+  | { kind: 'item'; inventory: string; item: string; owner?: string }
+  | { kind: 'score' }
 
 export interface GameSnapshot {
   /** Optional numeric reading requested with this snapshot. Missing if the game has no such value. */
@@ -484,6 +488,8 @@ export type HostMessage =
   | { type: 'set-setting'; key: string; value: unknown }
   /** Play is stopping (the user pressed Stop): the game saves as when it quits and goes quiet; the frame goes a moment later. */
   | { type: 'closing' }
+  /** Temporary editor check speed. Does not change the game's own time.scale. */
+  | { type: 'check-speed'; speed: 1 | 1.5 | 2 }
   // Pause and change (Play in the editor only; see "pause and change" above).
   /** Editing the paused game starts (on) or ends (off: outlines, hover and the Look around camera go). Sent again while on to update `locked`: objects never picked or hovered. */
   | { type: 'edit'; on: boolean; locked?: string[] }

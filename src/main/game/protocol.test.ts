@@ -110,6 +110,21 @@ describe('game request handler', () => {
     expect(await (await get('age-game://game/game.js.map?build=3')).text()).toBe('{"version":3,"names":["🌱"]}')
   })
 
+  it('serves only named runtime JS and maps from the active in-memory build', async () => {
+    const runtime = { js: new Blob(['export const version=2']), map: new TextEncoder().encode('{"version":3}') }
+    const load = (name: string) => handleGameRequest(new Request('age-game://game/' + name), {
+      ...source, getRuntimeFile: file => file === 'play-core-ABCD1234.js' ? runtime : undefined,
+    })
+    const script = await load('play-core-ABCD1234.js')
+    expect(script.headers.get('content-type')).toContain('javascript')
+    expect(script.headers.get('cache-control')).toBe('no-store')
+    expect(await script.text()).toContain('version=2')
+    expect(await (await load('play-core-ABCD1234.js.map')).json()).toEqual({ version: 3 })
+    expect((await load('play-core-ABCD1235.js')).status).toBe(404)
+    expect((await load('project%2Fplay-core-ABCD1234.js')).status).toBe(404)
+    expect((await get('age-game://game/play-core-ABCD1234.js')).status).toBe(404)
+  })
+
   it('serves independent UTF-8 streams for the same build and keeps map URLs separate', async () => {
     const requests = [3, 4, 3].map(async (id) => {
       const response = await get(`age-game://game/game.js?build=${id}`)

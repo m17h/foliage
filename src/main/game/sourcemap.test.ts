@@ -61,6 +61,17 @@ describe('source map lookup', () => {
     expect(index.lookup(10_000, 1)).toBeNull()
   })
 
+  it('maps mixed runtime and game stacks and keeps the first project location', () => {
+    const options = { projectRoot: '/project', engineFolders: { 'engine/runtime': '/runtime' } }
+    const runtime = new StackMapper(new SourceMapIndex({ sources: ['/runtime/boot.ts'], mappings: 'AAAA' }), options)
+    const mapper = new StackMapper(new SourceMapIndex({ sources: ['game.ts'], mappings: 'AACA' }), {
+      ...options, runtimeMapper: name => name === 'play-core-12345678.js' ? runtime : null,
+    })
+    const mapped = mapper.mapStack('at age-game://game/play-core-12345678.js:1:1\nat age-game://game/game.js?build=4:1:1\nat play-chunk-AAAAAAAA.js:1:1')
+    expect(mapped.stack).toBe('at engine/runtime/boot.ts:1:1\nat game.ts:2:1\nat play-chunk-AAAAAAAA.js:1:1')
+    expect(mapped.location).toEqual({ file: 'game.ts', line: 2, column: 1 })
+  })
+
   it('rewrites stack frames and picks the first project frame', async () => {
     const { root, js, map } = await bundle({
       'behaviors/Boom.ts': `export function explode() {\n  throw new Error('boom')\n}\n`,

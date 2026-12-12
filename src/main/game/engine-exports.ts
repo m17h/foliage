@@ -58,7 +58,7 @@ export function explainMissingEngineImport(text: string, runtimeDir: string): st
   const m = MISSING.exec(text)
   if (!m) return null
   const [, name, from] = m
-  if (from !== 'engine' && !/runtime[\\/]index\.ts$/.test(from!)) return null
+  if (from !== 'engine' && from !== 'play-runtime:engine' && !/runtime[\\/]index\.ts$/.test(from!)) return null
   const { names, behaviors } = engineExports(runtimeDir)
   if (behaviors.includes(name!)) {
     return `${text}. ${name} is an engine behavior, not an export: attach it to an object in the scene ("behaviors": { "${name}": {} }, or set_up_character), and read its parameters with check_game_code({behaviors: true}); game code reaches it with entity.get('${name}').`

@@ -8,8 +8,9 @@ import type { ProjectInfo } from '@shared/project'
 import { emit } from '../context'
 import { onProjectFileChanged } from '../project/service'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
-import { BuildQueue, createEsbuildRunner, engineFolderLabels, type BuildOutput, type BuildTrigger } from './builder'
+import { BuildQueue, createPlayRunner, engineFolderLabels, type BuildOutput, type BuildTrigger } from './builder'
 import { getEnginePaths } from './engine-paths'
+import type { RuntimeFile } from './play-runtime'
 import type { ServedBuild } from './protocol'
 import { SourceMapIndex, StackMapper } from './sourcemap'
 
@@ -25,6 +26,9 @@ interface Session {
   setupError: string | null
   outputs: BuildOutput[]
   mappers: Map<number, StackMapper>
+  /** Also serve delayed imports from a running frame after a fallback rebuild. */
+  runtime?: ReadonlyMap<string, RuntimeFile>
+  runtimeMappers: Map<string, StackMapper>
   latest: GameBuildInfo | null
 }
 
@@ -62,11 +66,12 @@ function openSession(project: ProjectInfo): void {
     setupError: engine ? null : 'The engine runtime files were not found, so game code cannot be built.',
     outputs: [],
     mappers: new Map(),
+    runtimeMappers: new Map(),
     latest: null,
   }
   session = current
   if (!engine) return
-  const runner = createEsbuildRunner({
+  const runner = createPlayRunner({
     projectRoot: project.path,
     projectName: project.name,
     mainScene: project.manifest.mainScene,
@@ -80,6 +85,7 @@ function openSession(project: ProjectInfo): void {
     onEnd: (result, output, trigger) => {
       if (session !== current) return
       if (output) {
+        if (output.runtime) current.runtime = output.runtime
         current.outputs.push(output)
         while (current.outputs.length > KEEP_BUILDS) {
           const dropped = current.outputs.shift()
@@ -122,6 +128,11 @@ export function getServedBuild(id: number | null): ServedBuild | null {
   return output ? { id: output.id, js: output.js, map: output.map } : null
 }
 
+export function getRuntimeFile(name: string): RuntimeFile | undefined {
+  if (!session || session.project !== getCurrentProject()) return undefined
+  return session.runtime?.get(name)
+}
+
 function mapperFor(current: Session, buildId: number): StackMapper | null {
   const cached = current.mappers.get(buildId)
   if (cached) return cached
@@ -137,6 +148,16 @@ function mapperFor(current: Session, buildId: number): StackMapper | null {
   const mapper = new StackMapper(new SourceMapIndex(parsed as { sources?: unknown; mappings?: unknown }), {
     projectRoot: current.project.path,
     engineFolders: engineFolderLabels(engine),
+    runtimeMapper(name) {
+      const file = output.runtime?.get(name)
+      if (!file) return null
+      const hit = current.runtimeMappers.get(name)
+      if (hit) return hit
+      const index = new SourceMapIndex(JSON.parse(new TextDecoder().decode(file.map)))
+      const mapped = new StackMapper(index, { projectRoot: current.project.path, engineFolders: engineFolderLabels(engine) })
+      current.runtimeMappers.set(name, mapped)
+      return mapped
+    },
   })
   current.mappers.set(buildId, mapper)
   return mapper

@@ -1,5 +1,6 @@
 /**
- * Builds a project's game code into one ES module plus source map, in memory.
+ * Builds project code in memory with source maps. Play can serve separate
+ * engine modules to avoid recompiling them when only project code changes.
  *
  * `createEsbuildRunner` does a single (incremental) esbuild pass.
  * `BuildQueue` decides when to run it: builds never overlap, results are
@@ -18,6 +19,7 @@ import { scanDataFiles, scanFilterFiles, scanObjectFiles } from './object-files'
 import { toBuildMessages, type MessageContext } from './messages'
 import { gamePlugin, gameTsconfig, isInside } from './resolve'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
+import { compilePlayRuntime, type PlayRuntime, type RuntimeFile } from './play-runtime'
 import { createLivePlugin } from '../live-numbers/transform'
 
 export type BuildTrigger = 'open' | 'change' | 'request'
@@ -34,6 +36,7 @@ export interface RawBuild {
   inputs: string[]
   /** The live numbers the bundle reads from its table (null: none, or not a Play build). */
   live?: LiveBuildInfo | null
+  runtime?: ReadonlyMap<string, RuntimeFile>
 }
 
 export interface BuildRunner {
@@ -50,6 +53,7 @@ export interface BuildOutput {
   hash: string
   /** Live numbers of this bundle (Play builds): its shape, the files' hashes and the values as built. */
   live: LiveBuildInfo | null
+  runtime?: ReadonlyMap<string, RuntimeFile>
 }
 
 export interface RunnerOptions {
@@ -59,6 +63,8 @@ export interface RunnerOptions {
   engine: EnginePaths
   /** Play in the editor (default): project literals become live numbers (main/live-numbers). Never for exported games. */
   liveNumbers?: boolean
+  /** Initialized by createPlayRunner for the current project only. */
+  runtime?: PlayRuntime
 }
 
 const toPosix = (path: string) => path.split(sep).join('/')
@@ -70,6 +76,36 @@ export function engineFolderLabels(engine: EnginePaths): Record<string, string> 
 
 function isBuildFailure(error: unknown): error is BuildFailure {
   return !!error && typeof error === 'object' && Array.isArray((error as BuildFailure).errors)
+}
+
+/** One engine compilation per open project. Keep the single graph as a
+ * fallback for projects which need a different set of runtime packages. */
+export function createPlayRunner(options: RunnerOptions): BuildRunner {
+  if (options.liveNumbers === false) return createEsbuildRunner(options)
+  let disposed = false
+  let runner: BuildRunner | null = null
+  let runtime: PlayRuntime | null = null
+  return {
+    async run() {
+      if (disposed) throw new Error('The build was cancelled because the project closed.')
+      if (!runner) {
+        runtime = await compilePlayRuntime(options, engineFolderLabels(options.engine)).catch(() => null)
+        if (disposed) throw new Error('The build was cancelled because the project closed.')
+        runner = createEsbuildRunner({ ...options, runtime: runtime ?? undefined })
+      }
+      const result = await runner.run()
+      if (!runtime?.fallback || disposed) return result
+      await runner.dispose()
+      if (disposed) throw new Error('The build was cancelled because the project closed.')
+      runtime = null
+      runner = createEsbuildRunner(options)
+      return runner.run()
+    },
+    async dispose() {
+      disposed = true
+      await runner?.dispose()
+    },
+  }
 }
 
 export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<typeof import('esbuild')> = () => import('esbuild')): BuildRunner {
@@ -87,7 +123,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
     if (!metafile) return []
     const out: string[] = []
     for (const input of Object.keys(metafile.inputs)) {
-      if (input.startsWith('foliage:')) continue
+      if (input.startsWith('foliage:') || input.startsWith('play-runtime:')) continue
       const absolute = resolve(projectRoot, input)
       if (isInside(projectRoot, absolute) && !isInside(join(projectRoot, 'node_modules'), absolute)) {
         out.push(toPosix(relative(projectRoot, absolute)))
@@ -139,7 +175,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           // Ignore tsconfig files found on disk (including any above the project).
           tsconfigRaw: gameTsconfig(engine),
           define: { 'process.env.NODE_ENV': '"development"' },
-          plugins: [gamePlugin({ projectRoot, engine, entrySource: () => entrySource }), ...(live ? [live.plugin] : [])],
+          plugins: [...(options.runtime ? [options.runtime.plugin] : []), gamePlugin({ projectRoot, engine, entrySource: () => entrySource }), ...(live ? [live.plugin] : [])],
         })
       }
       if (disposed) throw new Error('The build was cancelled because the project closed.')
@@ -152,7 +188,8 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         return {
           ok: js !== null,
           errors: js === null ? [{ text: 'The bundler produced no output.' }] : [],
-          warnings: toBuildMessages(result.warnings, context),
+          warnings: [...(options.runtime?.warnings ?? []), ...toBuildMessages(result.warnings, context)],
+          runtime: options.runtime?.files,
           behaviorFiles,
           js,
           map,
@@ -342,6 +379,7 @@ export class BuildQueue {
           map: raw.map ?? new TextEncoder().encode('{"version":3,"sources":[],"mappings":""}'),
           hash: createHash('sha1').update(raw.js).digest('hex'),
           live: raw.live ?? null,
+          runtime: raw.runtime,
         } : null
         const result: BuildResult = {
           id,

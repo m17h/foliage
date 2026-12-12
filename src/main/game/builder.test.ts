@@ -1,9 +1,10 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BuildResult } from '@shared/play'
-import { BuildQueue, createEsbuildRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
+import { BuildQueue, createEsbuildRunner, createPlayRunner, isCodeChange, type BuildRunner, type RawBuild } from './builder'
 import type { EnginePaths } from './engine-paths'
 import { classifyImporter, gamePlugin, isEnginePackage, isInside, packageName } from './resolve'
 
@@ -67,6 +68,73 @@ describe('resolution rules', () => {
     expect(isInside('/p', '/p')).toBe(true)
     expect(isInside('/p', '/p2/x')).toBe(false)
     expect(isInside('/p', '/p/../q')).toBe(false)
+  })
+})
+
+describe('Play runtime reuse', () => {
+  function play(code: string) {
+    const projectRoot = dir({ 'behaviors/Player.ts': code })
+    const paths = engine()
+    writeFileSync(join(paths.runtimeDir, 'live.ts'), 'globalThis.__foliageLive = { file: () => (_i, value) => value }')
+    writeFileSync(join(paths.runtimeDir, 'boot.ts'), `
+      import { Vector3 } from "three"
+      export async function boot({ modules, loadEditHost }) {
+        if (globalThis.edit) throw new Error("Edit host loaded too early")
+        const player = modules[0].exports.default
+        const edit = await loadEditHost()
+        console.log(JSON.stringify([player.speed, player.position instanceof Vector3, edit.createEditHost()]))
+      }
+    `)
+    writeFileSync(join(paths.runtimeDir, 'edit/host.ts'), `globalThis.edit = true; export function createEditHost() { return 'ready' }`)
+    const runner = createPlayRunner({ projectRoot, projectName: 'Test', mainScene: 'main', engine: paths })
+    return { projectRoot, runner }
+  }
+
+  it('rebuilds just the project, retaining live values, the shared Three module and lazy edit host', async () => {
+    const code = (speed: number) => `import { defineBehavior } from 'engine'
+      import { Vector3 } from 'three'
+      const speed = ${speed}
+      export default defineBehavior({ speed, position: new Vector3() })`
+    const { runner, projectRoot } = play(code(7))
+    try {
+      const first = await runner.run()
+      expect(first.errors).toEqual([])
+      expect(first.runtime?.size).toBeGreaterThan(1)
+      writeFileSync(join(projectRoot, 'behaviors/Player.ts'), code(9))
+      const next = await runner.run()
+      expect(next.runtime).toBe(first.runtime)
+      expect(Object.values(next.live!.values)).toContain(9)
+      expect(next.live?.shape).toBe(first.live?.shape)
+      expect(next.inputs).toEqual(['behaviors/Player.ts'])
+      expect(JSON.parse(new TextDecoder().decode(next.map!)).sources).toContain('behaviors/Player.ts')
+      const out = dir({ 'package.json': '{"type":"module"}' })
+      for (const [name, file] of next.runtime!) {
+        expect(name).toMatch(/^play-(core|three|chunk)-[A-Z0-9]{8}\.js$/)
+        writeFileSync(join(out, name), new Uint8Array(await file.js.arrayBuffer()))
+      }
+      writeFileSync(join(out, 'game.js'), next.js!)
+      const stdout = execFileSync(process.execPath, ['game.js'], { cwd: out, encoding: 'utf8', windowsHide: true })
+      expect(JSON.parse(stdout)).toEqual([9, true, 'ready'])
+    } finally {
+      await runner.dispose()
+    }
+  })
+
+  it('preserves project boundaries, diagnostics, and a single graph for three/addons', async () => {
+    const { runner, projectRoot } = play(`import { GAME_CHANNEL } from '@shared/play'; console.log(GAME_CHANNEL)`)
+    try {
+      expect((await runner.run()).errors[0]?.text).toContain('internal to the engine')
+      writeFileSync(join(projectRoot, 'behaviors/Player.ts'), 'import { notAnExport } from "engine"; console.log(notAnExport)')
+      const bad = await runner.run()
+      expect([...bad.errors, ...bad.warnings][0]?.text).toContain('notAnExport')
+      writeFileSync(join(projectRoot, 'behaviors/Player.ts'), `import { OrbitControls } from 'three/addons/controls/OrbitControls.js'; console.log(OrbitControls)`)
+      const result = await runner.run()
+      expect(result.ok).toBe(true)
+      expect(result.runtime).toBeUndefined()
+      expect(new TextDecoder().decode(result.js!)).toContain('OrbitControls')
+    } finally {
+      await runner.dispose()
+    }
   })
 })
 

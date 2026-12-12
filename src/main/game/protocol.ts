@@ -3,6 +3,7 @@
  *
  *   index.html               minimal page that loads the bundle
  *   game.js, game.js.map     the latest successful build (or `?build=<id>`)
+ *   play-*.js, play-*.js.map engine modules of the open project only
  *   project/<path>           files of the open project, read only
  *   engine/decoders/<file>   decoders for compressed models, from the engine (see decoders.ts)
  *   engine/motion-packs/<id>/<file>   files of installed or bundled motion packs, read only (the built-in hero's clips)
@@ -19,6 +20,7 @@ import { getCurrentProject } from '../project/state'
 import { resolveInProject } from '../project/service'
 import { isInside } from './resolve'
 import { DECODER_ROUTE, decoderFile } from './decoders'
+import type { RuntimeFile } from './play-runtime'
 import { getEnginePaths } from './engine-paths'
 
 /** CSP of the game page: only its own origin plus data:/blob:, Wasm for Rapier, no remote network. */
@@ -42,6 +44,7 @@ export type GameRoute =
   | { kind: 'index'; build: number | null }
   | { kind: 'bundle'; build: number | null }
   | { kind: 'map'; build: number | null }
+  | { kind: 'runtime'; name: string; map: boolean }
   | { kind: 'project'; path: string }
   | { kind: 'decoder'; name: string }
   | { kind: 'pack'; id: string; file: string }
@@ -89,6 +92,8 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path === '/' || path === '/index.html') return { kind: 'index', build: buildParam(url) }
   if (path === '/game.js') return { kind: 'bundle', build: buildParam(url) }
   if (path === '/game.js.map') return { kind: 'map', build: buildParam(url) }
+  const runtime = /^\/(play-(?:core|three|chunk)-[A-Z0-9]{8}\.js)(\.map)?$/.exec(path)
+  if (runtime) return { kind: 'runtime', name: runtime[1]!, map: !!runtime[2] }
   if (path.startsWith(DECODER_ROUTE)) return { kind: 'decoder', name: path.slice(DECODER_ROUTE.length) }
   if (path.startsWith(PACK_ROUTE)) {
     const parts = safeProjectPath(path.slice(PACK_ROUTE.length).split('/'))?.split('/') ?? []
@@ -217,6 +222,8 @@ export interface ServedBuild {
 export interface GameProtocolSource {
   /** The requested build if it is still kept, otherwise the newest successful one; null when none. */
   getBuild(id: number | null): ServedBuild | null
+  /** Precompiled engine modules. Never resolved against the project filesystem. */
+  getRuntimeFile?(name: string): RuntimeFile | undefined
   /** Bytes of a motion pack file (installed or bundled); rejects when there is no such file. */
   readPackFile?(id: string, file: string): Promise<Uint8Array>
 }
@@ -320,6 +327,12 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
       const build = source.getBuild(route.build)
       if (!build) return text(404, 'No build.')
       return new Response(build.map as Uint8Array<ArrayBuffer>, { status: 200, headers: baseHeaders('application/json; charset=utf-8') })
+    }
+    case 'runtime': {
+      const file = source.getRuntimeFile?.(route.name)
+      if (!file) return text(404, 'No runtime module.')
+      const body = route.map ? file.map as Uint8Array<ArrayBuffer> : file.js
+      return new Response(body, { status: 200, headers: baseHeaders(mimeType(route.map ? route.name + '.map' : route.name)) })
     }
     case 'project':
       return serveProjectFile(route.path, request)

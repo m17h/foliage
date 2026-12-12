@@ -129,16 +129,17 @@ export interface StackMapperOptions {
   projectRoot: string
   /** Labels for engine folders, e.g. { "engine/runtime": <runtimeDir> }. */
   engineFolders: Record<string, string>
+  runtimeMapper?(file: string): StackMapper | null
 }
 
 /** Matches `game.js?build=3:120:7` and `age-game://game/game.js:120:7` in a stack frame. */
-const BUNDLE_POSITION = /(?:age-game:\/\/game\/)?game\.js(?:\?[^\s:)]*)?:(\d+):(\d+)/g
+const BUNDLE_POSITION = /(?:age-game:\/\/game\/)?(game\.js|play-(?:core|three|chunk)-[A-Z0-9]{8}\.js)(?:\?[^\s:)]*)?:(\d+):(\d+)/g
 const MAX_STACK = 8000
 
 export class StackMapper {
   private readonly display: Array<{ label: string; project: boolean }>
 
-  constructor(private readonly index: SourceMapIndex, options: StackMapperOptions) {
+  constructor(private readonly index: SourceMapIndex, private readonly options: StackMapperOptions) {
     this.display = index.sources.map((source) => describeSource(source, options))
   }
 
@@ -153,8 +154,9 @@ export class StackMapper {
 
   mapStack(stack: string): MappedStack {
     let location: MappedLocation | null = null
-    const text = stack.slice(0, MAX_STACK).replace(BUNDLE_POSITION, (whole, l: string, c: string) => {
-      const mapped = this.map(Number(l), Number(c))
+    const text = stack.slice(0, MAX_STACK).replace(BUNDLE_POSITION, (whole, file: string, l: string, c: string) => {
+      const mapper = file === 'game.js' ? this : this.options.runtimeMapper?.(file)
+      const mapped = mapper?.map(Number(l), Number(c))
       if (!mapped) return whole
       if (!location && mapped.project) location = { file: mapped.label, line: mapped.line, column: mapped.column }
       return `${mapped.label}:${mapped.line}:${mapped.column}`
@@ -167,7 +169,7 @@ const toPosix = (path: string) => path.split(sep).join('/')
 
 /** Display label for a source map entry, and whether it is project code. */
 export function describeSource(source: string, options: StackMapperOptions): { label: string; project: boolean } {
-  if (!source || source.startsWith('foliage:')) return { label: 'game entry', project: false }
+  if (!source || source.startsWith('foliage:') || source.startsWith('play-runtime:')) return { label: 'game entry', project: false }
   const absolute = isAbsolute(source) ? source : resolve(options.projectRoot, source)
   for (const [label, dir] of Object.entries(options.engineFolders)) {
     if (isInside(dir, absolute)) {

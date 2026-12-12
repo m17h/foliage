@@ -13,7 +13,7 @@ import { handleGameRequest } from './protocol'
 import { packStore } from '../motion'
 import { endGameFrames, trackGameFrame } from './processes'
 import { setGameRunning } from './keep-running'
-import { buildGame, getServedBuild, mapStacks, onGameBuilt, startGameService, stopGameService } from './service'
+import { buildGame, getServedBuild, getRuntimeFile, mapStacks, onGameBuilt, startGameService, stopGameService } from './service'
 import { checkTypesForBuild, enableGameTypeChecks, typeCheckForConsole } from './type-report'
 import { createConsoleTypeChecker } from './type-console'
 import { keptStartNotes } from './kept-start'
@@ -141,7 +141,7 @@ async function captureGameView(maxSize = 1280): Promise<EngineCapture> {
 
 /** Call once the app is ready. Returns a function that stops the build service. */
 export function registerGame(): () => void {
-  protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild, readPackFile: (id, file) => packStore().read(id, file) }))
+  protocol.handle(GAME_SCHEME, (request) => handleGameRequest(request, { getBuild: getServedBuild, getRuntimeFile, readPackFile: (id, file) => packStore().read(id, file) }))
   installPermissionPolicy()
   enableGameTypeChecks()
   handle('game:build', (options) => buildGame({ force: options?.force === true }))

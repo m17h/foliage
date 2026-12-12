@@ -31,6 +31,10 @@ or signing a desktop runtime. This defaults to a separate `<Game Name> (Web)` fo
 list that goes into the web folder. The export dialog and `export_game` report missing
 files and suggest matching names, flag paths outside the project, and suggest trimming
 individual files of 16 MiB or more. The size threshold is advisory.
+The completed web folder also gets a check against itch.io’s default file
+count, path length, total unpacked size and individual file size limits.
+See [Check an exported Web ZIP](../../../docs/WEB-EXPORT.md) for the limits
+and the opt-in browser tests of direct and embedded play.
 
 Checks cover scenes and linked objects, sprite sheets and rigs, tilesets, terrain,
 materials, effects, sounds, UI, animation libraries and external buffers and images in
@@ -49,13 +53,16 @@ window and are discarded on close. UI scenario 54 checks this with Honeybell Far
 
 The game boots exactly as in Play mode (the runtime reads `controls.json`,
 `sliders.json`, scenes and object files from `project/`; with no editor
-around, `Host` sends nothing and the game uses the saved files). The shell
+around, `Host` sends nothing and the game uses the saved files). An embedded
+export ignores editor messages and keeps its logs local. The desktop shell
 serves `age-game://game/` like `src/main/game/protocol.ts`, with the same CSP,
 cancels every request that is not the game's own origin, data: or blob:, and
 has no preload, Node or IPC in the page. F11 / Alt+Enter: full screen.
 
 Saved progress (runtime/save.ts) is the page's localStorage under
-`foliage.save:<project name>`. The shell points Electron's user data at
+`foliage.save:id:<game id>`. Older games used `foliage.save:<project name>`.
+An embedding site can have separate storage from the direct game URL.
+The shell points Electron's user data at
 `<appData>/<dataFolder>` (%APPDATA%<Game Name> on Windows), so a save stays with
 the player between runs; the web build keeps it in the browser for its site.
 Closing the window saves (pagehide). The README tells players where only when

@@ -13,7 +13,7 @@ const escapeHtml = (text: string) =>
 /**
  * The game page. The desktop build also sends the CSP as a header; the meta
  * tag keeps the web version just as locked down on hosts that send none.
- * The runtime reads `?mode` and `?scene` (absent: play the main scene).
+ * Exports play the main scene unless the URL selects another with `?scene`.
  */
 export function exportIndexHtml(title: string): string {
   return `<!doctype html>
@@ -160,7 +160,10 @@ export function exportReadme(name: string, platform: ExportPlatform, options: { 
       ...(options.zip === false ? [] : [`  For itch.io, upload "${name} (Web).zip" as an HTML game. Leave it zipped.`]),
       '  For a static web host, upload the contents of "web" together and open index.html there.',
       '  It does not work by double-clicking index.html: browsers only run it from a web address.',
-      ...(options.saves ? ['  There, the browser keeps the saved progress for that site; clearing the site’s data starts over.'] : []),
+      ...(options.saves ? [
+        '  The browser keeps the saved progress when site storage is allowed. Clearing site data starts over.',
+        '  Playing inside an embedded page can use a separate save from opening the game directly.',
+      ] : []),
     )
   }
   lines.push('')

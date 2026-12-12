@@ -69,6 +69,7 @@ describe('the game page and the shell settings', () => {
     expect(exportReadme('Ring Runner', 'win32', { saves: true })).toContain('%APPDATA%\\Ring Runner')
     expect(exportReadme('Ring Runner', 'darwin', { saves: true })).toContain('~/Library/Application Support/Ring Runner')
     expect(exportReadme('Ring Runner', 'win32', { saves: true, web: true })).toMatch(/browser keeps the saved progress/)
+    expect(exportReadme('Ring Runner', 'win32', { saves: true, webOnly: true })).toContain('separate save')
     expect(exportReadme('Ring Runner', 'win32', { web: true })).not.toMatch(/saved progress/i)
     // Read from the project: GameRules saving (on, or Automatic with a title screen), or code that saves.
     expect(gameSavesProgress('{"behaviors":{"GameRules":{"title":true}}}')).toBe(true)

@@ -177,7 +177,8 @@ async function measure(name) {
     await start(app, selector)
     const tuning = await tune(app)
     await stop(app, name)
-    console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs} ms`)
+    tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
+    console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
     return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, idleDraws, pan }
   } catch (error) {
     await app.shot('failure').catch(() => {})

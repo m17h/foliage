@@ -59,16 +59,27 @@ export async function start(app, selector) {
 // Measure a real Tuning command through the first draw with the new exposure.
 // The dev RPC round trip to dispatch the command is included, polling is not.
 export async function tune(app) {
-  await app.call('tool:sliders', { make: [{
+  const made = await app.call('tool:sliders', { make: [{
     id: 'perfExposure', label: 'Exposure', min: 0.25, max: 3, step: 0.05,
     targets: [{ on: 'environment', field: 'look.exposure' }],
   }] })
-  const first = await app.gameEval(`(() => {
+  if (made.isError) throw new Error(made.text)
+  const first = await app.gameEval('window.__game.firstFrameAt')
+  const commandToDrawMs = []
+  for (const exposure of [1.75, 0.75, 1.5, 1]) {
+    commandToDrawMs.push(await changeExposure(app, exposure, first))
+  }
+  return { commandToDrawMs }
+}
+
+async function changeExposure(app, exposure, first) {
+  await app.gameEval(`(() => {
+    window.__perfTuned = null
     const game = window.__game
-    if (game.environment.look.exposure === 1.75) throw new Error('Expected the default exposure')
+    if (game.environment.look.exposure === ${exposure}) throw new Error('Expected a change in exposure')
     const render = game.view.render
     game.view.render = function (...args) {
-      const updated = game.environment.look.exposure === 1.75
+      const updated = game.environment.look.exposure === ${exposure}
       const result = render.apply(this, args)
       if (updated) {
         window.__perfTuned = performance.timeOrigin + performance.now()
@@ -76,13 +87,13 @@ export async function tune(app) {
       }
       return result
     }
-    return game.firstFrameAt
   })()`)
   const at = performance.timeOrigin + performance.now()
-  await app.call('tool:sliders', { values: { perfExposure: 1.75 } })
+  const result = await app.call('tool:sliders', { values: { perfExposure: exposure } })
+  if (result.isError) throw new Error(result.text)
   const drawn = await app.waitForGame('window.__perfTuned', 'a frame with the new exposure')
   if (drawn < at || first !== await app.gameEval('window.__game.firstFrameAt')) throw new Error('Tuning restarted the game')
-  return { commandToDrawMs: Math.round(drawn - at) }
+  return Math.round(drawn - at)
 }
 
 // Use an external edit to exercise the real file watcher, build queue and

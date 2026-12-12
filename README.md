@@ -1126,9 +1126,10 @@ scene interval. Use the named fields. Some work overlaps, and rounding affects s
 
 After the last unchanged restart the driver edits a behavior **in the temporary copy**, then
 waits for a new build and a frame that ran the changed code. `edit.editMs` includes file watching
-and automatic restart. In a separate Play, `tuning.commandToDrawMs` measures a Tuning tool
-command through the first render with the new exposure, including local command dispatch.
-Both measurements end in the game frame, independent of how often the driver polls it.
+and automatic restart. In a separate Play, `tuning.commandToDrawMs` records four Tuning tool
+commands through the first render with each new exposure, including local command dispatch.
+`tuning.repeatMs` is the median of the last three. Both edit and Tuning measurements end in the
+game frame, independent of how often the driver polls it.
 
 With `--stress`, each workload starts in a new Play. Lantern Hollow draws 256 animated runners
 and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and

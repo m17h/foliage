@@ -6,12 +6,22 @@ describe('opt-in sustained memory benchmark', () => {
     expect(memoryPlan({ stress: true })).toBeNull()
     expect(memoryPlan({ memory: true })).toEqual({ mode: 'hour', warmup: 3, durationMs: 3_600_000 })
     expect(memoryPlan({ 'memory-smoke': true })).toEqual({ mode: 'smoke', warmup: 1, cycles: 2 })
-    for (const control of ['idle', 'play', 'switch']) {
+    for (const control of ['idle', 'play', 'switch', 'mixed']) {
       expect(memoryPlan({ 'memory-control': control })).toEqual({ mode: 'control', control, warmup: 3, cycles: 40 })
       expect(() => memoryPlan({ memory: true, 'memory-control': control })).toThrow()
     }
     expect(() => memoryPlan({ 'memory-control': 'unknown' })).toThrow()
     for (const key of ['stress', 'trace', 'memory-smoke']) expect(() => memoryPlan({ memory: true, [key]: true })).toThrow()
+  })
+
+  it('only changes collection frequency and length for explicit controls', () => {
+    const opts = { 'memory-control': 'mixed', cycles: '80', 'gc-every': '8' }
+    expect(memoryPlan(opts)).toMatchObject({ cycles: 80, gc: 8 })
+    for (const n of ['0', '-1', '1.5', 'NaN', '2001']) {
+      expect(() => memoryPlan({ ...opts, cycles: n })).toThrow()
+      expect(() => memoryPlan({ ...opts, 'gc-every': n })).toThrow()
+    }
+    expect(() => memoryPlan({ memory: true, 'gc-every': '10' })).toThrow()
   })
 
   it('keeps missing GPU or private data distinct from a real zero', () => {

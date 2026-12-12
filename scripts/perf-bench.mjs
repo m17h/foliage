@@ -3,7 +3,8 @@
  * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
  * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
- * npm run bench:perf -- --memory-control idle   (or play or switch)
+ * npm run bench:perf -- --memory-control idle   (or play, switch, mixed)
+ * npm run bench:perf -- --memory-control mixed --cycles 100 --gc-every 10
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -29,6 +30,8 @@ const { values } = parseArgs({ options: {
   memory: { type: 'boolean' },
   'memory-smoke': { type: 'boolean' },
   'memory-control': { type: 'string' },
+  cycles: { type: 'string' },
+  'gc-every': { type: 'string' },
   trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })
@@ -211,7 +214,8 @@ async function measure(name) {
     const tuning = await traced('tuning', () => tune(app))
     await stop(app, name)
     tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
-    console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
+    const make = tuning.make?.commandToDrawMs
+    console.log(`  Tuning creation ${make == null ? 'coalesced' : make + ' ms'}  first move ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
     const chat = values.stress && name === 'Ring Runner' ? await measureChat(app) : undefined
     if (chat) console.log(`  ${chat.rows} chat rows  mount ${chat.mountMs} ms  update median ${chat.medianMs} ms  p95 ${chat.p95Ms} ms`)
     const experiments = chat ? await measureExperiments(app) : undefined

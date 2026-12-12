@@ -34,7 +34,7 @@
     {
       "id": "pie",
       "title": "Cut wheat for the pie",
-      "text": "Walk west to the pumpkin beds, then south through the open gate. Cut three bundles of wheat.",
+      "text": "Walk left from the stall. Follow the fork in the path down through the open gate and cut three bundles of wheat.",
       "kind": "quest",
       "status": "built",
       "note": "Change Wheat for pie on Market day. Duplicate a wheat plant or move the gate to reshape the field.",

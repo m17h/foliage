@@ -31,7 +31,7 @@ export default defineBehavior({
       if (phase === 'wheat' || phase === 'pie') {
         const task = phase === 'pie' ? 'Take the pie east to market'
           : cut >= needed ? 'Bake at the farmhouse door'
-          : 'Cut wheat south of the vines'
+          : 'Cut wheat below the gate'
         game.screens.data.set('task', task)
         game.screens.data.set('basket', phase === 'pie' ? 'Pumpkin pie' : 'Wheat   ' + cut + ' / ' + needed)
         return
@@ -61,7 +61,11 @@ export default defineBehavior({
       if (phase === 'empty') return params.well && distance(params.well) < 2.2 ? 'fill' : null
       if (phase === 'pie') return params.stall && distance(params.stall) < 2.3 ? 'deliver' : null
       if (phase === 'wheat') {
-        if (cut >= needed) return params.home && distance(params.home) < 2.2 ? 'bake' : null
+        if (cut >= needed) {
+          // The farmhouse pivot marks the front step. The path below it is three tiles wide.
+          const door = params.home?.position
+          return door && by.position.y < door.y && door.y - by.position.y < 2.2 && Math.abs(by.position.x - door.x) < 1.5 ? 'bake' : null
+        }
         let closest: Entity | null = null
         let reach = 1.65
         for (const plant of wheat) {
@@ -103,7 +107,7 @@ export default defineBehavior({
       } else if (target === 'sell') {
         phase = 'wheat'
         game.sound.play('builtin:coin')
-        gameplayUI(game).message('Sold! “Could you bake us a pumpkin pie?”', 4)
+        gameplayUI(game).message('Sold! “Can you bake a pumpkin pie? The wheat is to the left.”', 4)
       } else if (target === 'bake') {
         phase = 'pie'
         game.sound.play('builtin:power-up')

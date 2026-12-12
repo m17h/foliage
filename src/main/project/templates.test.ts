@@ -103,7 +103,11 @@ describe('demos', () => {
       },
     })
     expect(problems).toEqual([])
-    for (const x of [19, 33]) expect(map.doc.terrains[data.get(0, x, 16) - 1]?.id).toBe('path')
+    const ground = (x: number, y: number) => map.doc.terrains[data.get(0, x, y) - 1]?.id
+    for (const x of [19, 33]) expect(ground(x, 16)).toBe('path')
+    // The front step and both tiles of the wheat gate connect to the market path.
+    for (const x of [14, 15, 16]) for (let y = 14; y <= 16; y++) expect(ground(x, y)).toBe('path')
+    for (const x of [21, 22]) for (let y = 16; y <= 19; y++) expect(ground(x, y)).toBe('path')
     expect(parsePalette(JSON.parse(files.get('art/palette.json') as string)).doc?.preset).toBe('storybook')
     expect(files.get('behaviors/FarmDay.ts')).toContain("name: 'FarmDay'")
   })

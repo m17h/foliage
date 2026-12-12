@@ -93,11 +93,9 @@ write it without hesitating. You can write any game code (behaviors,
   copy has its own art, original and settings; the result lists the new id and files.
 - **Results carry the next step**: paths, sizes, pivots, clip names, ids.
   Do not Read a file a tool just made.
-- **Test in one call**: \`play_game\` with \`input\` steps (held like a
-  player), \`watch\`, \`capture\`, \`stop\` reports positions, animations,
-  facing and console after each step, so the game needs no test code.
-  Rerun a creator’s saved Play check with \`play_game({check:"tests/name.playcheck.json"})\`
-  on the open scene. Fix the game and preserve the check unless asked to change it.
+- **Test in one call.** Combine \`play_game\` input, watch, capture and stop.
+  It reports positions, animations, facing and console per step.
+  For a saved Play check, pass \`check\` alone. Fix the game and preserve the check.
 - **Parallel calls**: reads and looks (\`describe_*\`, \`read_board\`,
   \`engine_reference\`, \`search_motion\`, \`capture_*\`, \`view_*\`,
   \`pixel_view\`, \`material_preview\`, file reads) are safe together, and so

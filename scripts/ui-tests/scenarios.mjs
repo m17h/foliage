@@ -3281,6 +3281,7 @@ scenarios.push({
       return report
     }
 
+    await app.fill('[data-agent-panel] textarea', 'Keep my farmhouse edits.')
     // Break the game in a disposable project. Keep the same check for the repair.
     await app.call('scene.updateEntity', { id: 'well', patch: { enabled: false } })
     await open()
@@ -3298,6 +3299,15 @@ scenarios.push({
     expect(await app.eval("!!document.querySelector('[data-testid=check-fix]')"), 'No AI handoff on failure.')
     await app.click('[data-testid=check-fix]')
     await app.waitFor(`document.querySelector('[data-agent-panel] textarea')?.value.includes('tests/morning-chores.playcheck.json') && !document.querySelector('#play-checks')`, 'an editable repair request')
+    const draft = () => app.eval("document.querySelector('[data-agent-panel] textarea').value")
+    const firstDraft = await draft()
+    expect(firstDraft.startsWith('Keep my farmhouse edits.'), 'Lost the existing draft on handoff.')
+    await open()
+    await run('failed')
+    await app.click('[data-testid=check-fix]')
+    await app.waitFor("!document.querySelector('#play-checks')", 'the second repair request')
+    await app.waitFor("document.activeElement === document.querySelector('[data-agent-panel] textarea')", 'focus on the second draft')
+    expect(await draft() === firstDraft, 'A repeated repair request lost or duplicated draft text.')
     const check = 'tests/morning-chores.playcheck.json'
     const source = readFileSync(join(path, check), 'utf8')
     const failed = await app.call('tool:play_game', { check })

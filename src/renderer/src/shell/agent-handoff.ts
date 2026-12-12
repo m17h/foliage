@@ -11,17 +11,24 @@ import { agentStore } from '@/store/agent'
 import { focusAgentInput } from './commands'
 
 /** Text of the last hand-off per thread, so a second hand-off replaces it instead of piling up. */
-const lastHandoff = new Map<string, string>()
+const lastHandoff = new Map<string, { draft: string; originalLength: number }>()
 
 export function draftAgentRequest(text: string): void {
   const threadId = agentStore.getState().activeThreadId
   const ui = useAgentUi.getState()
-  const current = (ui.drafts[threadId] ?? '').trim()
+  const current = ui.drafts[threadId] ?? ''
   const request = text.trim()
-  // Keep what the user typed themselves; replace an earlier hand-off they did not touch.
-  let next = request
-  if (current && current !== lastHandoff.get(threadId)) next = current.includes(request) ? current : `${current}\n\n${request}`
-  ui.setDraft(threadId, next)
-  lastHandoff.set(threadId, next)
+  const previous = lastHandoff.get(threadId)
+  // Only replace our own unedited addition. Preserve the author's exact text,
+  // including indentation, and never claim text they typed as a hand-off.
+  const original = previous?.draft === current ? current.slice(0, previous.originalLength) : current
+  if (!request || original.includes(request)) {
+    lastHandoff.delete(threadId)
+    ui.setDraft(threadId, original)
+  } else {
+    const draft = original ? `${original}\n\n${request}` : request
+    lastHandoff.set(threadId, { draft, originalLength: original.length })
+    ui.setDraft(threadId, draft)
+  }
   focusAgentInput()
 }

@@ -606,9 +606,13 @@ and [the benchmark guide](README.md#measuring-performance).
 **Next for Codex.** Claude is the only live chat provider. The shared host now runs scripted
 Codex turns through real editor tools. Read [the host notes](src/main/agent/README.md#codex-integration-status)
 and [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
-Before dispatching a live turn, isolate the app server from unrelated user MCP servers,
-plugins, hooks and native commands. Keep native file writes off until the file guards and
-undo tracking cover them. A read-only sandbox alone does not establish that isolation.
+Settings now checks tool registration in a temporary folder. The shared session checks
+run before scripted prompts and on resume. Next, verify the tools actually available during
+a turn using a disposable Codex home, synthetic instructions and a local mock provider.
+On Windows, Codex 0.177.1 reported an inherited instruction source and an enabled
+`unified_exec` flag despite overrides. Resolve inherited context and prove native commands,
+unrelated integrations and hooks cannot run before enabling subscription chat.
+Keep native file writes off until the file guards and undo tracking cover them.
 Route requests needing consent through the existing approval cards. Cover cancellation
 during an approval, disconnection, a moved project and expired sessions. Verify provider usage
 across multi-step replies. Test an opt-in live edit in a disposable project with a signed-in
@@ -668,6 +672,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     - [x] 2026-12-11, 05277ce. Settings → AI accounts and chat → More → AI accounts. Detect
       the local client, check ChatGPT sign-in on request, explain setup and allow rechecking.
       Do not send a prompt. Tested with installed clients on Windows and simulated failures.
+    - [x] 2026-12-11, a9bfad2. After ChatGPT sign-in, offer **Check editor tools**.
+      Test registration in a disposable folder with no model turn or editor calls.
+      Clear the result on account refresh. Keep sign-in, compatibility and usage separate.
     - [ ] Distinguish unavailable workspaces, expired sessions and usage limits when starting
       a turn. Keep the last sign-in check separate from permission to run a model.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
@@ -679,6 +686,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
       app server accepts a temporary thread with editor tools without starting a model turn.
     - [x] 2026-12-11, be821f3. Save provider attribution, preserve legacy Claude records and
       verify that a scripted Codex edit in a 3D project undoes to the exact original scene.
+    - [x] 2026-12-11, a9bfad2. Disable configured MCP servers for the compatibility check.
+      Verify sandbox, environment, approval policy, feature flags, hooks and server status
+      for new and resumed sessions. Stop on incomplete results or unexpected tools.
     - [ ] Complete native tool isolation, permission handling for Codex, live subscription
       turns, recovery and per-provider session resumption after restart.
   - [ ] **P1b.3 · Easy switching.** Put the provider picker beside the model in chat. Remember
@@ -1596,3 +1606,13 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   warnings), the standalone agent import check, 4,605 Vitest passes and 34 skipped. A separate
   run including the opt-in client test passed 20 checks. UI scenarios 9, 10, 12, 33, 35, 46,
   47 and 48 passed. The full UI suite, installer, macOS, live turns and switching remain open.
+- 2026-12-11 — §4l P1b.1–2 continued in a9bfad2 after pushing through d6ab8f4.
+  On Windows the installed Codex 0.177.1 accepted 48 editor tool definitions from Settings
+  and the opt-in test without a model turn. Rechecking accounts cleared the result.
+  An empty MCP table can merge with configured servers. Check each runtime registration
+  for disabled status and empty tools as well as verifying configuration. Claude remains the
+  only live provider. See the handoff for the next Codex checks.
+  Typecheck, lint, agent import and build passed with 11 existing dynamic import warnings.
+  Vitest passed 4,627 tests with 34 skipped. All 42 focused checks passed with the local
+  client enabled. UI scenarios 9, 35, 46 and 48 passed. The full UI suite, installer,
+  macOS and live model turns were not tested.

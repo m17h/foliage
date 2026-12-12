@@ -97,6 +97,43 @@ export function organicMask(t: number, mask: number, amp: number, seed: number):
 
 const BAYER = [0, 2, 3, 1]
 
+/** Wet edge on the water side of a painted bank. Small broken crests follow
+ * the same contour as the land. The water's own moving glints show through. */
+export function shoreFoam(look: TileLook, land: Uint8Array, water: Tones, seed: number): Img {
+  const t = look.tile
+  const out = new Img(t, t)
+  const wash = withAlpha(water.light, 130)
+  const crest = withAlpha(mix(water.light, look.ramp('snow')[look.base]!, 0.8), 235)
+  const reach = t >= 32 ? 4 : 3
+  // Stamp a narrow band outwards from the contour. A diagonal pixel is farther
+  // than a cardinal one, so diagonal banks have the same weight as straight ones.
+  const distance = new Uint8Array(t * t).fill(255)
+  for (let i = 0; i < land.length; i++) {
+    if (!land[i]) continue
+    const x = i % t
+    const y = Math.floor(i / t)
+    if ((x === 0 || land[i - 1]) && (x === t - 1 || land[i + 1]) &&
+      (y === 0 || land[i - t]) && (y === t - 1 || land[i + t])) continue
+    for (let dy = Math.max(-y, -reach); dy <= Math.min(t - 1 - y, reach); dy++) {
+      for (let dx = Math.max(-x, -reach); dx <= Math.min(t - 1 - x, reach); dx++) {
+        const j = i + dy * t + dx
+        distance[j] = Math.min(distance[j]!, dx * dx + dy * dy)
+      }
+    }
+  }
+  for (let i = 0; i < distance.length; i++) {
+    if (land[i] || distance[i]! > reach * reach) continue
+    const x = i % t
+    const y = Math.floor(i / t)
+    const d = Math.round(Math.sqrt(distance[i]!))
+    const swell = smoothNoise(x, y, t / 5, seed)
+    const edge = swell > 0.66 ? 2 : 1
+    if (d === edge && swell > 0.32) out.set(x, y, crest)
+    else if (d <= edge + 1 || swell > 0.75) out.set(x, y, wash)
+  }
+  return out
+}
+
 /**
  * A terrain's tile for neighbour mask and variant: its
  * texture inside the shape, transparent outside, with an edge by style and
@@ -197,6 +234,24 @@ export function edgeTile(look: TileLook, texture: Img, tones: Tones, mask: numbe
           clump--
         }
         break
+      }
+    }
+    if (shape) {
+      // On a painted bank, small fans stand just inside the lip. Leave
+      // space between clumps and keep their roots off the water.
+      const height = rich ? 4 : 3
+      for (let y = height; y < t; y++) for (let x = 2; x < t - 2; x++) {
+        if (!m[y * t + x] || (inside(x, y + 1) && inside(x + 1, y) && inside(x - 1, y))) continue
+        if (!inside(x, y - height) || rand() > (rich ? 0.13 : 0.1)) continue
+        const lean = rand() < 0.5 ? 1 : -1
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!inside(x + dx, y - 1)) continue
+          const h = height - Math.abs(dx)
+          out.set(x + dx, y - 1, tones.half)
+          for (let k = 2; k < h; k++) out.set(x + dx, y - k, tones.base)
+          out.set(x + dx + (dx || lean), y - h, tones.light)
+        }
+        x += 3
       }
     }
   }

@@ -17,7 +17,7 @@ import { onPaletteChange, paletteKey, paintedTiles } from '../../kit2d/palette'
 import { BUILTIN_TERRAINS, type TerrainSpec } from '../terrains'
 import { Img } from './canvas'
 import { groundField, tonesOf } from './ground'
-import { backWallMask, BLOB_MASKS, darken, E, edgeTile, fenceTile, FRINGE_CORNERS, FRINGE_SIDES, fringeTile, N, reduceMask, S, sideLiquid, sideTile, slopeTiles, W, wallFace, wallTop, type EdgeStyle } from './shapes'
+import { backWallMask, BLOB_MASKS, darken, E, edgeTile, fenceTile, FRINGE_CORNERS, FRINGE_SIDES, fringeTile, N, organicMask, reduceMask, S, shoreFoam, sideLiquid, sideTile, slopeTiles, W, wallFace, wallTop, type EdgeStyle } from './shapes'
 import { decorFrames, objectFrames } from './sprites'
 
 export interface AtlasSlot {
@@ -45,6 +45,10 @@ export interface TerrainPics {
   blob: Int32Array
   /** Edge variants (blobs[0] is blob): picked per cell, so no edge repeats along a shore. */
   blobs: Int32Array[]
+  /** Painted grass: preferred edge variant by field position (sparse to dense). */
+  edgeDensity?: number[]
+  /** Painted land only: foam to draw over water, by edge variant and neighbour mask. */
+  foam?: number[][]
   /** Walls and cliffs: face pictures [row][col: single, left end, middle, right end]. */
   face: number[][]
   /** Fences: per NESW bit set (16). */
@@ -91,6 +95,28 @@ const GUTTER = 1
 class Packer {
   readonly images: Img[] = []
   readonly pics: AtlasPic[] = []
+  private readonly banks = new Map<number, { shapes: Uint8Array[]; foam: number[] }>()
+
+  /** Share the silhouettes across painted land. Three organic banks and one
+   * straight one fit in the existing texture, even for a classic atlas. */
+  bank(look: TileLook, variant: number) {
+    const known = this.banks.get(variant)
+    if (known) return known
+    const water = tonesOf(look, 'water')
+    const shapes: Uint8Array[] = []
+    const foam = new Array<number>(256).fill(-1)
+    const seed = seedOf('shore') + variant * 7919
+    for (const mask of BLOB_MASKS) {
+      if (mask === 255) continue
+      const shape = organicMask(look.tile, mask, variant < 0 ? 0 : 0.62, seed)
+      shapes[mask] = shape
+      foam[mask] = this.pic([shoreFoam(look, shape, water, seed + mask)])
+    }
+    for (let m = 0; m < 256; m++) foam[m] = foam[reduceMask(m)]!
+    const bank = { shapes, foam }
+    this.banks.set(variant, bank)
+    return bank
+  }
 
   slot(img: Img): number {
     this.images.push(img)
@@ -219,8 +245,19 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
         return img
       })
       const water = art === 'side-water' || art === 'lava'
+      const paintedLand = spec.view === 'top' && paintedTiles() && !spec.water && spec.layer === 'ground'
+      const grass = paintedLand && spec.material === 'grass' && frames === 1
+      const density: number[] = []
       for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
         const pieces = fields.map((field) => field.crop(i * t, j * t, t, t))
+        if (grass) {
+          // Lit tips measure cover independently of the base shade of a grass variant.
+          const pixels = pieces[0]!.data
+          const [r, g, b] = tones.light
+          let tips = 0
+          for (let k = 0; k < pixels.length; k += 4) if (pixels[k] === r && pixels[k + 1] === g && pixels[k + 2] === b) tips++
+          density.push(tips)
+        }
         if (art === 'side-water') for (const piece of pieces) for (let k = 3; k < piece.data.length; k += 4) piece.data[k] = 200
         out.full.push(p.pic(pieces, fps))
       }
@@ -229,6 +266,16 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       const variation = ['grass-dark', 'grass-light', 'dirt-light', 'path-worn'].includes(spec.id)
       const style: EdgeStyle = variation ? 'dither' : water ? 'rim' : edgeStyleOf(spec)
       const variantCount = spec.kind === 'solid' || frames > 1 || backdrop ? 1 : 3
+      // Sample sparse, middling and lush parts of the field, then match the
+      // edges to its local density without baking every field piece 47 times.
+      const samples: number[] = []
+      if (grass) {
+        const sorted = density.map((_, i) => i).sort((a, b) => density[a]! - density[b]!)
+        for (let v = 0; v < variantCount; v++) samples.push(sorted[Math.floor((v + 0.5) * sorted.length / variantCount)]!)
+        const low = density[samples[0]!]!
+        const span = Math.max(1, density[samples[variantCount - 1]!]! - low)
+        out.edgeDensity = density.map(n => Math.max(0, Math.min(1, (n - low) / span)))
+      }
       const liquid = spec.view === 'side' && SIDE_LIQUIDS.has(art)
       // Built back walls (bricks, planks): windows are exactly their cells, with arched tops (rock openings stay organic).
       const backWall = spec.view === 'side' && (art === 'brick-back' || art === 'wood-back')
@@ -237,7 +284,9 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
       out.blobs = []
       for (let v = 0; v < variantCount; v++) {
         // Each variant takes its texture from a different piece of the field, so shores do not repeat either.
-        const pi = (v * 7) % (period * period)
+        const pi = samples[v] ?? (v * 7) % (period * period)
+        const shore = paintedLand ? p.bank(look, style === 'hard' ? -1 : v) : null
+        if (shore) (out.foam ??= []).push(shore.foam)
         const base = fields.map((field) => field.crop((pi % period) * t, Math.floor(pi / period) * t, t, t))
         const blob = new Int32Array(256).fill(-1)
         for (const mask of BLOB_MASKS) {
@@ -254,7 +303,7 @@ function buildTerrain(p: Packer, spec: TerrainSpec, look: TileLook): TerrainPics
           }
           const pics = base.map((tex) => {
             if (spec.kind === 'solid') return sideTile(look, tex, tones, lip, mask, seed)
-            const img = edgeTile(look, tex, tones, mask, style, seed, v, backWall ? backWallMask(t, mask) : undefined)
+            const img = edgeTile(look, tex, tones, mask, style, seed, v, backWall ? backWallMask(t, mask) : shore?.shapes[mask])
             if (art === 'side-water') for (let k = 3; k < img.data.length; k += 4) if (img.data[k]! > 200) img.data[k] = 200
             return img
           })
@@ -394,7 +443,7 @@ const cache = new Map<string, TileAtlas>()
  * it matches. Bump it whenever the built-in pictures change (the atlas test
  * checks fingerprints against it, so a change without a bump fails).
  */
-export const ATLAS_VERSION = 9
+export const ATLAS_VERSION = 10
 
 /** Cache key of a built-in atlas: look, view and the active game palette (kit2d/palette.ts). */
 export const builtinAtlasKey = (look: TilemapLook, view: TilemapView, palette = paletteKey()) => `${look}|${view}|${palette}`

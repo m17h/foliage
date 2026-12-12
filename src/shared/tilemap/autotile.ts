@@ -389,7 +389,18 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
           if (m === 255) pic = wholeTile(up, x, y, seed + 13 + u.index) ?? up.blob[255]!
           else {
             const blobs = up.blobs ?? [up.blob]
-            pic = blobs[blobs.length > 1 ? Math.floor(hash3(x, y, seed + 97 + u.index) * blobs.length) : 0]![m]!
+            const roll = blobs.length > 1 ? hash3(x, y, seed + 97 + u.index) : 0
+            const cover = up.edgeDensity?.[(y % up.period) * up.period + x % up.period]
+            // Keep two possible contours even in the sparsest and lushest stretches.
+            const variant = Math.floor((cover === undefined ? roll : (cover + roll) / 2) * blobs.length)
+            pic = blobs[variant]![m]!
+            // Only the lowest bank meets water. Leave gaps, imported art and
+            // water-to-water edges alone. Foam shares the land's exact outline.
+            const below = stack[i + 1]
+            if (up.foam && below?.spec.water && below.meaning.water && below.atlas === 0 && u.atlas === 0 && !u.meaning.water &&
+              maskFor(stack[stack.length - 1]!.order) === 255) {
+              push(x, y, 1, 1, 0, 0, up.foam[variant]![m]!, l)
+            }
           }
           const before = out.length
           push(x, y, 1, 1, 0, u.atlas, pic, l)

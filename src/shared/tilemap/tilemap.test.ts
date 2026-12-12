@@ -13,6 +13,7 @@ import { importedAtlas, TilesetFileSchema } from './imported'
 import { BLOB_MASKS } from './art/shapes'
 import { generateMap, STARTS } from './generate'
 import { renderMap } from './render'
+import { activePalette, presetDoc, setActivePalette } from '../kit2d/palette'
 
 function blank(w = 40, h = 30, view: 'top' | 'side' = 'top'): { doc: TilemapDoc; data: TilemapData } {
   const doc: TilemapDoc = { format: 'foliage.tilemap', version: 1, size: [w, h], look: 'classic', view, layers: defaultLayers(view), terrains: [], tiles: [], places: [], seed: 1 }
@@ -362,6 +363,61 @@ describe('starting maps save', () => {
 })
 
 describe('built-in atlas versions', () => {
+  it('keeps painted foam between water and its bank, including on a restored atlas', () => {
+    const previous = activePalette()
+    try {
+      setActivePalette(presetDoc('storybook'))
+      const atlas = builtinAtlas('classic', 'top')
+      const restored = atlasFromData(atlasToData(atlas, ATLAS_VERSION), ATLAS_VERSION)!
+      expect([atlas.width, atlas.height]).toEqual([2048, 1024])
+      const { doc, data } = blank(10, 10)
+      const ids = ['grass', 'grass', 'water', 'deep-water', 'sand', 'sand', 'dirt', 'path', 'grass', 'grass']
+      ids.forEach((id, x) => {
+        const value = terrainValue(doc, id)
+        for (let y = 0; y < 10; y++) data.set(0, x, y, value)
+      })
+      const r = new MapResolver(doc, { atlases: [restored] })
+      const quads = chunkQuads(doc, data, r, 0, 0, 0)
+      expect(quads).toEqual(chunkQuads(doc, data, new MapResolver(doc, { atlases: [atlas] }), 0, 0, 0))
+      const at = (x: number, y: number) => quads.filter(q => q.x === x && q.y === y)
+      const grass = restored.terrains.get('grass')!
+      const foam = new Set(grass.foam!.flat())
+      for (const x of [1, 4]) {
+        const edge = at(x, 3)
+        expect(edge).toHaveLength(3)
+        expect(restored.pics[edge[0]!.pic]!.frames).toHaveLength(4)
+        expect(foam.has(edge[1]!.pic)).toBe(true)
+      }
+      expect(quads.filter(q => foam.has(q.pic)).every(q => q.x === 1 || q.x === 4)).toBe(true)
+      // Explicit gaps must stay transparent, even right beside a shoreline.
+      data.set(0, 1, 4, 0)
+      expect(chunkQuads(doc, data, r, 0, 0, 0).some(q => q.x === 1 && q.y === 3 && foam.has(q.pic))).toBe(false)
+      // A custom tile marked water is not one of the built-in water pictures.
+      data.set(0, 1, 4, terrainValue(doc, 'grass'))
+      r.byId.get('water')!.atlas = 1
+      expect(chunkQuads(doc, data, r, 0, 0, 0).some(q => q.x === 1 && foam.has(q.pic))).toBe(false)
+      // A path cut through a bare patch must never get the thickest clump
+      // at the edge, and a lush patch must never pick the barest one.
+      const cover = grass.edgeDensity!
+      expect(cover).toContain(0)
+      expect(cover).toContain(1)
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) data.set(0, x, y, terrainValue(doc, 'grass'))
+      for (const target of [0, 1]) {
+        const index = cover.indexOf(target)
+        const x = index % grass.period
+        const y = Math.floor(index / grass.period)
+        const beside = x ? x - 1 : x + 1
+        data.set(0, beside, y, terrainValue(doc, 'path'))
+        const edge = chunkQuads(doc, data, r, 0, 0, 0).filter(q => q.x === x && q.y === y)
+        expect(edge).toHaveLength(2)
+        expect(grass.blobs[target ? 0 : 2]!.includes(edge[1]!.pic)).toBe(false)
+        data.set(0, beside, y, terrainValue(doc, 'grass'))
+      }
+    } finally {
+      setActivePalette(previous)
+    }
+  }, 60_000)
+
   // Atlases are kept between sessions by ATLAS_VERSION. When the art changes, these fingerprints
   // change: bump ATLAS_VERSION in art/atlas.ts and record the new ones here (under the new version).
   const FINGERPRINTS: Record<number, Record<string, string>> = {
@@ -371,6 +427,8 @@ describe('built-in atlas versions', () => {
     // 9: side view: slopes in the ground's texture with crest and foot lips, flat-topped water filling to walls,
     // ragged boundaries between natural grounds, arched windows in back walls. Top-down unchanged.
     9: { 'classic-top': '6d3539d1', 'classic-side': 'c28b400b', 'rich-top': '27fd0764', 'rich-side': '44b6dd0b' },
+    // 10: shores and field-matched grass for painted top-down palettes only. Kit colors stay unchanged.
+    10: { 'classic-top': '6d3539d1', 'classic-side': 'c28b400b', 'rich-top': '27fd0764', 'rich-side': '44b6dd0b' },
   }
 
   it('the art matches its version (bump ATLAS_VERSION when the pictures change)', () => {

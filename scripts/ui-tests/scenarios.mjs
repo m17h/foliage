@@ -3285,6 +3285,7 @@ scenarios.push({
     // Break the game in a disposable project. Keep the same check for the repair.
     await app.call('scene.updateEntity', { id: 'well', patch: { enabled: false } })
     await open()
+    await button('New check')
     await app.fill('#play-checks input[aria-label="Check name"]', 'Morning chores')
     await add('Press keys')
     await add('Wait')
@@ -3347,5 +3348,123 @@ scenarios.push({
     await app.call('scene.updateEntity', { id: 'ring-3', patch: { enabled: true } })
     const repaired = await run()
     expect(!repaired.isError && repaired.text.includes('PASSED'), 'The repaired game failed: ' + repaired.text)
+  },
+})
+
+scenarios.push({
+  name: 'Honeybell Farm reopens a private harvest save and keeps both check edits on conflict',
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Honeybell Farm demo' })
+    await waitForEditor(t, 60_000)
+    const path = await app.eval(S + '.project.getState().project.path')
+    const key = 'foliage.playSave.v1:' + path.replaceAll('\\', '/').toLowerCase()
+    const keys = JSON.stringify([key, key + '#claude'])
+    await app.eval(keys + '.forEach((k,i) => localStorage.setItem(k, "keep"+i))')
+    const check = 'tests/first-harvest.playcheck.json'
+    const run = () => app.call('tool:play_game', { check })
+    const result = await run()
+    expect(!result.isError && result.text.includes('PASSED'), 'Continue did not restore the harvested vine: ' + result.text)
+    expect(await app.eval(keys + '.every((k,i) => localStorage.getItem(k) === "keep"+i)'), 'Reopen wrote to another save.')
+    const file = join(path, check)
+    const source = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...source, speed: 2 }))
+    const faster = await run()
+    expect(!faster.isError && faster.text.includes('PASSED'), 'Fast Continue failed: ' + faster.text)
+    // Skip Continue. A new game cannot pass using the pre-quit snapshot.
+    writeFileSync(file, JSON.stringify({ ...source, steps: source.steps.filter((_, i) => i !== 15) }))
+    const broken = await run()
+    expect(broken.isError && /step 17/i.test(broken.text) && /vine-1/.test(broken.text), 'Missed the lack of Continue: ' + broken.text)
+    writeFileSync(file, JSON.stringify(source))
+    await app.click({ text: 'Play', selector: 'button[aria-haspopup=menu]' })
+    await app.click({ text: 'Play checks', selector: '[role=menuitem]' })
+    const button = (text) => app.click({ text, selector: '#play-checks button' })
+    await app.waitFor("document.querySelectorAll('[data-testid=check-step]').length === 18", 'the harvest test')
+    await app.fill('#play-checks input[aria-label="Check name"]', 'My harvest')
+    const external = JSON.stringify({ ...source, name: 'Other harvest' })
+    writeFileSync(file, external)
+    await button('Save check')
+    await app.waitFor("document.querySelector('#play-checks [role=alert]')?.textContent.includes('separate copy') && !document.querySelector('#play-checks [data-moving]')", 'the copy choice')
+    await app.shot('conflict')
+    await button('Save as copy')
+    const copy = join(path, 'tests/my-harvest.playcheck.json')
+    await app.waitFor("document.querySelector('#play-checks [role=status]')?.textContent === 'Saved'", 'the copy to save')
+    expect(JSON.parse(readFileSync(copy, 'utf8')).name === 'My harvest' && readFileSync(file, 'utf8') === external, 'Lost an edit while saving a copy.')
+  },
+})
+
+scenarios.push({
+  name: 'Record a held movement key, replay the pickup and check a Data item',
+  async run(t) {
+    const { app } = t
+    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+    await app.click({ text: 'Play the Ring Runner demo' })
+    await waitForEditor(t, 60_000)
+    const path = await app.eval(S + '.project.getState().project.path')
+    mkdirSync(join(path, 'data'), { recursive: true })
+    writeFileSync(join(path, 'data', 'goods.data.json'), JSON.stringify({
+      format: 'foliage.data', version: 1, name: 'Goods', stack: 10,
+      fields: [{ key: 'name', label: 'Name', type: 'text' }], rows: [{ id: 'pear', name: 'Pear' }],
+    }))
+    writeFileSync(join(path, 'data', 'bag.inventory.json'), JSON.stringify({
+      format: 'foliage.inventory', version: 1, name: 'Bag', spaces: 4, holds: [], slots: [], stats: [], start: [{ item: 'goods/pear' }],
+    }))
+    await app.waitFor(GD + ".getTable('goods') && " + GD + ".getInventory('bag')", 'the bag and pear')
+    await app.click({ text: 'Play', selector: 'button[aria-haspopup=menu]' })
+    await app.click({ text: 'Play checks', selector: '[role=menuitem]' })
+    const button = (text) => app.click({ text, selector: '#play-checks button' })
+    await app.waitFor("document.querySelectorAll('[data-testid=check-step]').length === 6", 'the ring test')
+    await button('New check')
+    await app.fill('#play-checks input[aria-label="Check name"]', 'Run right')
+    await app.click('#play-checks [aria-label="Playback speed"]')
+    await app.click({ text: '2×', selector: '[role=option]' })
+    const record = async () => {
+      await button('Record keys')
+      await app.waitFor("document.querySelector('[data-testid=check-recorder][data-ready=true]') === document.activeElement", 'the recorder to take focus', 30_000)
+    }
+    await record()
+    await app.shot('recording')
+    // The driver taps a key. Dispatch just the two edges of the long hold to the focused recorder.
+    const move = (type) => app.eval("document.activeElement.dispatchEvent(new KeyboardEvent('" + type + "',{code:'KeyD',key:'d',bubbles:true,cancelable:true}))")
+    await move('keydown')
+    const x = "window.__game.world.getEntity('player').position.x"
+    await app.waitForGame(x + ' > 1', 'running right')
+    await app.key('Shift')
+    await app.waitForGame(x + ' > 5.5', 'crossing the first ring')
+    await move('keyup')
+    await app.click({ text: 'Finish recording', selector: '[data-testid=check-recorder] button' })
+    await app.waitFor("document.querySelectorAll('#play-checks button[aria-pressed=true]').length >= 2", 'overlapping keys')
+    const add = async (text) => {
+      await button('Add step')
+      await app.click({ text, selector: '[role=menuitem]' })
+    }
+    await add('Event')
+    await app.fill('#play-checks input[aria-label="Event name"]', 'collected')
+    await add('Data item')
+    await app.click('#play-checks [aria-label="Inventory"]')
+    await app.click({ text: 'Bag', selector: '[role=option]' })
+    await app.waitFor("!document.querySelector('[role=listbox][data-state=open]')", 'inventory selection')
+    await app.click('#play-checks [aria-label="Data item"]')
+    await app.fill('input[aria-label="Find an item"]', 'Pear')
+    await app.key('Enter')
+    await app.waitFor("document.querySelector('#play-checks [aria-label=\"Data item\"]').textContent.includes('Pear')", 'the selected pear')
+    await button('Save check')
+    await app.waitFor("document.querySelector('#play-checks [role=status]')?.textContent === 'Saved'", 'the recorded check to save')
+    const file = join(path, 'tests/run-right.playcheck.json')
+    const source = readFileSync(file, 'utf8')
+    const steps = JSON.parse(source).steps
+    expect(JSON.parse(source).speed === 2, 'The speed was not saved.')
+    expect(steps.filter((s) => s.join).length === 2 && steps.some((s) => s.keys?.length === 2), 'Did not record the overlapping keys: ' + source)
+    await button('Run check')
+    await app.waitFor("document.querySelector('[data-testid=check-result], #play-checks [role=alert]')", 'the replay result', 30_000)
+    expect(await app.eval("!!document.querySelector('[data-outcome=passed]')"), 'Replay failed: ' + await app.eval("document.querySelector('#play-checks').innerText"))
+    await app.waitFor(`document.querySelector('#play-checks .ui-collapse[data-state="open"]')?.getAttribute('data-moving') === null`, 'the replay report to settle')
+    await app.shot('replay')
+    await record()
+    await app.key('A')
+    await app.key('Escape')
+    await app.waitFor("document.querySelector('#play-checks') && " + S + ".play.getState().status === 'stopped'", 'cancelled recording')
+    expect(await app.eval("document.querySelectorAll('[data-testid=check-step]').length") === steps.length && readFileSync(file, 'utf8') === source, 'Cancel changed the recorded check.')
   },
 })

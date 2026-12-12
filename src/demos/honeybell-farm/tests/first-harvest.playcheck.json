@@ -1,0 +1,23 @@
+{
+  "name": "Continue after the first pumpkin",
+  "steps": [
+    { "kind": "saved", "present": false },
+    { "kind": "wait", "ms": 600 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 650 },
+    { "kind": "object", "id": "vine-1", "enabled": true },
+    { "kind": "keys", "keys": ["KeyE"], "ms": 150 },
+    { "kind": "keys", "keys": ["KeyD"], "ms": 750 },
+    { "kind": "wait", "ms": 200 },
+    { "kind": "keys", "keys": ["KeyE"], "ms": 150 },
+    { "kind": "wait", "ms": 2500 },
+    { "kind": "keys", "keys": ["KeyE"], "ms": 150 },
+    { "kind": "object", "id": "vine-1", "enabled": false },
+    { "kind": "saved", "present": true },
+    { "kind": "reopen" },
+    { "kind": "wait", "ms": 700 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 800 },
+    { "kind": "object", "id": "vine-1", "enabled": false }
+  ]
+}

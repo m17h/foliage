@@ -45,6 +45,35 @@ count follows the number of plants. Select **Market day** to change **Time to ri
 or **Wheat for pie**. Set the wheat count to zero for a single order. Open the plan
 board to find the objects and behaviors behind each step.
 
+### Call the ferry in Tidechime
+
+Choose **Tidechime** on Welcome. Walk the bridges with **WASD** or the arrow
+keys and press **E** at each island bell. The order you visit the islands
+becomes your song. Back at the harbor, play the three drums in the same order
+to bring the ferry home. Each new bell saves your progress. Try the west
+bridge route in Play checks.
+
+### Deliver the mail in Kitepost
+
+Choose **Kitepost** on Welcome. Head right with the arrows or A and D. Press
+**Space** to jump, then press it again in the air for a longer crossing. Land
+beside the red mailboxes to deliver the three letters. Each delivery on the
+way to the lighthouse sets a checkpoint. The eleven gold stamps are optional.
+Open Play checks for an editable trip to the orchard.
+
+### Set the art direction
+
+Choose **View → Art direction**. Give the game a pixel style and describe its
+proportions, lighting, architecture, outlines, textures, environment, interface
+and animation. Use **Changes** to review your edits before saving. Both chat
+providers receive the saved guide for the project or experiment they work in.
+The notes guide future work. They do not automatically repaint existing assets.
+
+**Check art** compares a pixel document against measurable style choices. You
+can override the default for a particular picture. Open **View → Game palette**
+to adjust colors. Foliage keeps your guide in `art/game.artdirection.json`
+and leaves it out of exported games.
+
 ### Review an AI reply
 
 Choose **Review changes** under a completed Claude or Codex reply that changed files.
@@ -58,9 +87,74 @@ to select an object or **Show former location** to see where a removed object wa
 Follow **Related changes** from a scene to a changed sprite sheet and its PNG.
 Small PNGs and short code excerpts appear right in the review.
 
-Review saves pending editor edits and leaves your changes in place. **Undo** is a
-separate action that restores whole files. Check its warning about later edits
-before confirming, especially if you kept working on the same scene.
+Open **World views** when available to compare pictures of the scene. Check
+**Reject** for the properties you want to put back. Choose **Preview changes**
+and confirm. Unchecked changes stay in place. Editor Undo restores the selected
+properties together. This is available for independent values on existing
+objects in the open, stopped scene. Later edits, mixed ownership, hierarchy,
+file references and object creation or removal can prevent selection. Refresh
+after a new edit. The separate **Undo** button under the reply restores whole
+files and can replace later edits.
+
+For a reply with clear ownership and no later edits to its files, **Choose
+objects and files in a copy** prepares an experiment with that reply backed
+out. Your game stays open. Check the specific changes to bring back into it.
+Review removals carefully, especially scripts and assets referenced elsewhere.
+The optional AI follow-up is off by default. You can undo the selection as a group.
+
+Expand the small usage line under a reply to check the model, tool attempts,
+failed calls and provider-reported token counts. A repeated call to a failed tool
+may be trying a different operation. Cost estimates are not subscription charges.
+
+### Open an earlier version
+
+From the main game choose **File → Project history**. **Save version** records
+the current files. If nothing changed, Foliage reuses the most recent version.
+Select a version to see its time, changes and a World thumbnail when available.
+**Open as experiment** makes a separate copy from the saved files. Try it,
+then open the **Experiments** menu beside the copy’s name. Choose **Bring
+into my game** to compare the two versions and uncheck anything you want
+to leave alone. **Include related changes** can bring a parent, sprite sheet
+or image along with an object. It also follows named behaviors, local imports
+and direct file calls such as `game.url('art/coin.png')`. Resolve conflicts
+individually. Check computed paths and script aliases in Play. The optional AI check is off by default for
+copies made from history. You can always return to the current game.
+
+If either version changes after the comparison, open the comparison again.
+Undo restores the group. If you edited the same file after bringing it in,
+recover from history again to keep your later work.
+
+These local versions are tied to the project folder. The default retention
+is 40 recent versions with a 2 GB content budget, subject to experiment pins
+and minimum retention. A version with missing or oversized files cannot make
+a complete experiment. Keep a separate project backup.
+
+### Find a slow frame
+
+During Play, click the frame rate and read the advice. **Compare quality**
+shows the same camera at two quality levels when a lower level is available.
+The samples measure redraw cost, including readback. They cannot predict the
+speed of game logic or HTML. Cancel to leave the setting alone, or choose the
+new quality for next Play. You can undo it. **Ask AI** adds the measurements
+to a draft you can edit before sending.
+
+### Inspect a gameplay recording
+
+Choose **Play → Gameplay replay → Record gameplay**. Use the keyboard for up
+to a minute, then finish recording. Scrub the last 15 seconds of pictures,
+events and contacts. **Ask AI** prepares an editable draft about the selected
+moment. It can include a picture and short excerpts from relevant game code.
+Check the draft before sending.
+
+**Replay** starts again from a private save, replays the inputs and compares
+what happened. Select an earlier moment and choose **Replay to here** to compare
+just the lead-up to it. The full recording stays available for another pass. Look for differences in the events, score, contacts and tracked
+positions. **Save as check** keeps an editable test, including the end
+scene and score when available. The pictures are temporary.
+
+Scrubbing moves through captured samples. Replay starts from the beginning
+and can diverge with frame timing, wall clocks or custom randomness. It
+doesn't rewind a running game or change the player's save.
 
 ### Repeat a gameplay test
 
@@ -117,7 +211,7 @@ won’t load the game. Foliage leaves publishing to you.
 | --- | --- |
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
-| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in all three demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
+| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in three benchmark games. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -1206,12 +1300,30 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
 Run `npm run bench:perf -- --stress` with other builds and tests stopped. The benchmark
 opens one Windows or macOS editor window at a time with temporary settings and fresh demo
 copies. It uses no AI credits. Keep the same display and power settings between runs.
-Use `--demo "Honeybell Farm"` to measure just the top-down game, or give the title of either other
-demo. The farm measures normal play with the 2D kit, a custom palette and a painted island.
+Use `--demo "Honeybell Farm"` to measure just the top-down game. The other benchmark
+games are Lantern Hollow and Ring Runner. The farm measures normal play with the 2D kit, a custom palette and a painted island.
 Synthetic stress workloads run in Lantern Hollow and Ring Runner.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
+
+Use `npm run bench:perf -- --memory-smoke` for a quick disposal check. For an
+hour of measurements, use `npm run bench:perf -- --memory` with other builds and
+tests stopped. Both default to Ring Runner. Each cycle edits and plays the main
+game, switches to a separate experiment, edits and plays it, and returns to verify
+the earlier edit. The probe checks that Stop disposes the game, removes the frame
+and empties the World. It samples the editor after garbage collection and writes
+a snapshot per cycle before continuing. The long run reports medians for each
+third of the run. A rise warrants investigation. Working sets can include shared
+memory, and a short run alone cannot establish a leak. The benchmark stops above
+8 GiB of sampled working sets or half the machine’s RAM, whichever is smaller.
+
+To investigate growth, run `npm run bench:perf -- --memory-control idle`, then
+repeat with `play` and `switch`. Each run takes 40 samples after three warm-ups.
+The first repeats the memory probe alone, the second edits and plays twice per
+cycle in one project, and the third switches twice without playing. Look at
+the editor’s private bytes, heap and backing storage as well as total working
+sets. The controls take different amounts of time. Compare growth per cycle.
 
 Use `--trace` for separate local Perfetto traces (`.pftrace`) of first Play, the last
 unchanged restart, the code edit and live Tuning. Recording begins before the game frame
@@ -1237,6 +1349,18 @@ from the game frame's navigation to the first draw. If exactly one request began
 `bundle.responseToEntryMs` measures the remaining time through transfer, compilation and
 scheduling. A null value means there was no unique request to attribute. Preparation can
 round to 0 ms. The build duration includes hashing and retaining the compiled bytes.
+
+Play builds the engine separately. On Windows and macOS, opening another game
+or experiment can reuse the same compiled engine files. The cache holds one
+engine location. A change to its runtime, shared sources or dependencies clears
+it for the next open. Watch failures disable reuse. Projects keep separate
+compilers, live values and source maps for their own code. Each new game frame
+creates fresh state. Incompatible package imports use the combined build.
+Exports keep their own build path.
+
+The editor build generates a 512 KiB particle atlas. Play loads it alongside
+the scene’s assets when needed. If the file is unavailable, the runtime draws
+the same shapes locally, as it does in a standalone game.
 
 After the last unchanged restart the driver edits a behavior **in the temporary copy**, then
 checks that the changed code rendered and the editor received the updated description.

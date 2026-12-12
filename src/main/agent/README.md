@@ -288,8 +288,32 @@ Preview limits are 100 files (scenes first), 2 MiB per version, 16 MiB total,
 500 parts and 1,200 fields. PNG previews allow up to 256 KiB each and 1 MiB in
 total. Unavailable content and omitted results are reported in the dialog.
 Related changes come from exact paths in the saved JSON, including document-relative
-sprite and pixel paths. They cannot establish that a file is safe to remove.
+sprite and pixel paths. The review also matches declared behavior names, direct
+game file calls and unambiguous local module imports in the reviewed files. It
+does not run game code. Matching is best effort. Scripts that compute a path,
+aliases and skipped inputs can hide real dependencies.
 Use the original restore plan and its stale check for whole-file Undo.
+
+Selective rejection is narrower. `shared/reply-choices.ts` checks the original
+values and limits selection to independent properties on existing objects.
+`apply-reply-choices.ts` confirms the open scene, saved revision and ownership
+again before applying one editor undo group. The preview is disposable.
+If the author, revision or selected value changed, refresh the review.
+
+For larger changes, the main process can make a copy from the current
+checkpoint and substitute the earlier bytes of files owned by this reply.
+It refuses mixed ownership and stale versions. No choices are checked when
+opening the comparison. Bringing changes in uses the normal experiment merge
+and undo. A fresh comparison checks both projects before applying a selection.
+
+### Project history
+
+Manual saves and agent checkpoints share the content store. World thumbnails
+are optional. They are associated with the hash of the saved scene and can
+be absent for inactive editors. Opening a version as an experiment copies
+the historical blobs, checking their hashes. The current project supplies
+the merge base. Missing historical bytes must stop creation. Bring into my
+game remains the path for choosing what to restore.
 
 ## The file check after commands
 

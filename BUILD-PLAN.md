@@ -599,7 +599,10 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-12.** P0a–c and P1d are in place. P0d, P1a–c, P2a and P2c are underway. Read
+**Handoff · 2026-12-12.** P0a–c, P1d, P2b, P2d and P3b are in place. All three reference games
+have complete playable loops. The remaining work centers on verification on other machines,
+Play latency, memory growth across long sessions, live provider checks, change review,
+playback fidelity and release testing. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
@@ -610,8 +613,9 @@ Use one dedicated Codex home with official ChatGPT sign-in. Personal CLI setting
 can load unrelated instructions even with project documents disabled. Keep the
 terminal profile unchanged. The [local provider test](src/main/agent/README.md#testing-the-installed-client-without-a-subscription-turn)
 covers a new process and resume. Always clear and recheck a restored environment.
-The next live check needs a person to complete browser sign-in and an explicitly
-requested subscription test in a disposable game. Confirm editor actions, save,
+The installed client passed the two-process local fixture on Windows again on
+2026-12-12. The next live check needs a person to complete browser sign-in and
+an explicitly requested subscription test in a disposable game. Confirm editor actions, save,
 undo, restarting and both switch directions with a hand edit between replies.
 Check macOS separately. Keep native shell and file writes off. Test expired sessions,
 workspace restrictions, usage limits and experiment-specific model conversion.
@@ -622,54 +626,58 @@ and [Honeybell Farm first Play measurements](#honeybell-farm-and-2d-kit-startup)
 Fresh Honeybell Farm copies now open in about 3.5 s on this Windows machine.
 Measure the remaining 111-frame farmer build alongside the atlas on a lower-core machine.
 Check peak memory during the 64 MiB atlas copy and the two concurrent sheet builds.
-For code edits, try building the immutable engine once per project separately from the small
-project rebuild.
-Splitting output in a single compiler pass still reprocessed the engine. Compare the complete
-edit to first draw and time to first interaction. Reject a change that harms initial opening,
-project isolation, live values, stack mapping, paused editing or exports. Check the first slow
-Ring Runner Tuning frame again with `--trace` and `tuning.frames`.
+Play reuses the engine across compatible projects. See [the code edit timings](#play-after-a-code-edit)
+and the [hour-long memory test](#memory-during-play-and-switching).
+Measure click to first draw and first interaction separately. Keep the fallback for unsupported
+imports. Investigate 2D startup, frame initialization and the first Ring Runner Tuning update
+with `--trace`. Keep restart isolation, live values, stack mapping and paused editing intact.
 
 **Next for art.** Open Honeybell Farm from Welcome. Use a fresh copy after any demo
 changes, since a returning user can choose an existing copy. Scenario 53 plays the
 two orders with movement and interaction keys, including Stop, Continue and replay.
-The dirt spur through the wheat gate now leads back to the farmhouse. Check the route
-and delivery at narrow and wide sizes, including an approach from behind.
-Review tree cover, the cart at market and shoreline details. Scenario 52 checks village plots, Populate and undo. The brick
-house now has a continuous walk from its front step to the street. Keep improving how
-new maps frame the player start in the editor. Use `viewFrom` for 2D review pictures. `frameAround`
-only works in 3D. The four unfinished live art prompts remain separate.
+The marked gate leads back to the farmhouse. The roof fades on the rear approach.
+The market cart, both approaches and the actual delivery have narrow and wide test pictures.
+Scenario 52 covers village placement, Populate and undo. Check new generated scenes at
+the player start and from the game camera. The four unfinished live art prompts remain separate.
 
 **Play checks.** See [the creator guide](README.md#repeat-a-gameplay-test). Use fresh
 copies of Ring Runner and Honeybell Farm. Scenarios 55–58 exercise authoring, failure,
 repair drafts, private saves, Continue, conflict recovery, recording and replay. A check
 reopens the game within the editor. Testing an installed game's storage after relaunch
-remains part of release verification. For P3a, reuse the editable keyboard steps and
-separate save. Capture seeds, event timing and build identity before adding rewind.
+remains part of release verification. For P3a, use [Gameplay replay](README.md#inspect-a-gameplay-recording).
+Scenario 64 compares a deliberately broken game with its original and a repair. Do not
+treat scrubbing a recording as restoring the state of a live simulation.
 
 **Next for visual review.** See [Review an AI reply](README.md#review-an-ai-reply)
 and [the checkpoint notes](src/main/agent/README.md#reviewing-a-completed-reply).
 Scenario 59 reviews a mixed Codex reply, including two later edits. Scenario 9
 reviews a Claude reply in 3D and undoes it. Both use scripted editor tools.
-Start the next step with a dry run of rejecting one independent scene property.
-Use the full saved values in `src/main/agent/checkpoints.ts`, never the clipped
-display strings from `src/shared/reply-diff.ts`. Preserve unrelated edits. If
-the same field changed again or ownership is uncertain, show a conflict. Test
-a second edit after preview and refuse stale choices before writing. Verify
-dependencies before offering removal. Direct JSON links alone cannot prove safety.
-Keep whole-file Undo separate and add grouped undo for a confirmed selection.
+Scenario 59 also rejects selected independent properties, checks stale selections and
+undoes the group. For a completed reply with clean ownership, choose objects and files
+in a copy. The main process backs out the reply in the copy only. Selection begins
+empty. Direct references can prevent removing a linked image or behavior.
+Check computed paths in Play and keep whole-file Undo separate.
+
+**Recovery.** [Project history](README.md#open-an-earlier-version) opens the saved
+files as an experiment. Use the Experiments menu → Bring into my game. A branch
+from history leaves the AI check off by default. Scenario 61 recovers just one name
+and checks the exact saved bytes after Undo. Test failures during writes separately
+from crashes and power loss. A checkpoint survives a failed merge. Scenario 69
+restores a deleted sprite and its entire sheet → PNG chain, then undoes all three.
 
 **Next for web release.** File → Export game → Web only → Preview web game.
 Scenario 54 checks the exported game in a fresh Chromium partition at a nested path.
 Test the ZIP on an actual static host in other browsers, including embedded play,
 input, sound and saves across reload. Publishing remains a separate creator action.
-Check dynamic paths, large assets and slow downloads. The current direct art checks
-are advisory. See [export details](src/main/export/README.md).
+Scenarios 67 and 68 repeat the nested-path, asset, input and reload checks for the
+platformer and 3D game. Simulate a slow connection and check first load on a clean
+browser. The [asset warnings](src/main/export/README.md) are advisory.
 
-For P0d, keep the hour-long memory test and hardware coverage separate from the short
-stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
-Use the reference games to guide P1b, P1c and P2. Keep 4k's unfinished visual work with P1c and
-section 5's other open items.
-Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
+For P0d, repeat the memory and stress runs separately on integrated graphics and
+macOS. For P1b, use the same multi-step edit and hand change on the same demo for
+each provider. Compare elapsed time, retries, usage and the saved game. Scenario 65
+measures one part of that workflow with scripted calls. Recheck the open prompts in
+4k and the release checklist in section 8. Record evidence and risks in section 9.
 
 ### P0 · Protect work and make performance reproducible
 
@@ -686,8 +694,16 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, cb1c792 and 4e95f3f. Measure 900 chat rows and two simultaneous scripted
     experiments. Check scrolling, older edits, separate editors, saved changes and undo checkpoints.
     Reserve each experiment's hidden editor before it starts (15baa46).
-  - [ ] Add an opt-in hour-long edit, Play and experiment switching memory test.
-    Compare on integrated graphics, a modest laptop and macOS.
+  - [x] 2026-12-12, e776b6a. Add `npm run bench:perf -- --memory` for one hour or
+    `--memory-smoke` for a short check. Verify isolation of edits, frame removal,
+    disposal, World objects, heap after collection and process working sets.
+  - [x] 2026-12-12, 9c01c6a. Isolate the cost of sampling, playing twice in one
+    project and switching twice without Play. Measure the editor process and its
+    backing storage independently. See the [Windows runs](#memory-during-play-and-switching).
+  - [ ] Isolate the remaining growth in Chromium's editor and game processes.
+    Rerun with fewer debugger attachments and collect per-process traces after
+    the last frame leaves. Compare the same number of switches as well as time.
+  - [ ] Compare on integrated graphics, a modest laptop and macOS.
 
 ### P1 · Make iteration fast and check the game
 
@@ -727,7 +743,16 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, 0bb2f0e. Draw 2D shapes by scanline and let scenery build alongside
     animations on editors with at least four hardware threads. Verify identical pixels,
     lighting maps and metadata on five samples. Measure two fresh farm opens below.
-  - [ ] Measure startup and first use on hardware. Six ineffective dynamic imports remain.
+  - [x] 2026-12-12, f1b8508. Defer eight editors until first use. Measure the scripts
+    and preloads in the renderer entry, then test screen switches and focus.
+  - [x] 2026-12-12, 942064d and 8e6e7b4. Reuse the Play engine build and resolve
+    generated behavior imports eight at a time through the ordinary resolver.
+  - [x] 2026-12-12, ad5989d. Build particle pictures once alongside the editor.
+    Verify all bytes against the generated version and test local fallback.
+  - [x] 2026-12-12, 2f25f37. Share one immutable engine build across projects.
+    Keep per-project module bindings, error handling, source maps and fallback.
+    Invalidate on changes to the engine and its dependencies.
+  - [ ] Measure startup and first use on more hardware. Five ineffective dynamic imports remain.
     Reduce navigation and initialization further. Targets remain 500 ms first and 150 ms repeat.
 - [ ] **P1b** Let creators choose Claude or Codex and reduce AI round trips and context.
   - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
@@ -745,8 +770,9 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
       cancellation, sign-out and model discovery. Test with synthetic callbacks. The
       installed client returned an expected browser host and accepted cancellation.
     - [ ] Complete real browser sign-in and verify the signed-in profile across restart.
-    - [ ] Distinguish unavailable workspaces, expired sessions and usage limits when starting
-      a turn. Keep the last sign-in check separate from permission to run a model.
+    - [x] 2026-12-12, 1562a4a. Recognize workspace, expired account, quota and
+      rate-limit errors during setup or a turn. Return fixed advice and keep raw
+      server details out of chat. Synthetic errors only. Unknown cases stay generic.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
     permissions, streaming, Stop, steering, checkpoints and undo as Claude. Keep experiment
     boundaries, file protections and changes made by hand intact.
@@ -774,6 +800,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     the choice and each provider's model. Support switching either way in an existing conversation
     between replies. Show what context goes to the new provider. Keep private session IDs separate.
     Preserve old Claude projects, chat history and an easy return to Claude.
+  - [x] 2026-12-12, 7a831cd. Show time, tool calls, failures, retries and available
+    provider usage under each new reply. Compare full scene summaries with changes
+    since a revision. Group creation and updates in one undo. Scenario 65 measured
+    9,326 versus 1,057 JSON bytes on 80 props and one new box. Bytes are not billed tokens.
   - [ ] **P1b.4 · Prove parity.** Test both directions on Windows and macOS, including sign-out,
     limits, missing installs, restart, cancellation, undo and an edit to a real game. Compare time,
     tokens, tool calls, retries, hand-edit survival and reported usage by provider. See the
@@ -790,8 +820,14 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     and fences out of the route. Check the seed 7 brick house and undo in scenario 52.
   - [x] 2026-12-11, 9869900. Extend the path through the wheat gate, require a front
     approach to bake and check Continue while carrying the pie in scenario 53.
-  - [ ] Review signs, occlusion and visibility of the wheat gate during the pie order. Compare the
-    first view of a generated farm with the hand-placed reference and test imported art.
+  - [x] 2026-12-12, 1d193f0. Mark the wheat gate, fade the obstructing farmhouse
+    and verify the approach from behind and delivery at narrow and wide sizes.
+  - [x] 2026-12-12, e5257a0. Start a fresh farm by the front door and gate at
+    Honeybell's camera scale. Frame the starting point in the 2D editor. Keep
+    96 editable crops in the default fields instead of 508, paint the decorative
+    rows, and verify an imported two-tile porch rug in both Play views.
+  - [ ] Revisit the desert, mine, castle and hedgehog prompts with independent
+    art review. Keep the scripted comparisons separate from live output.
 - [x] **P1d** (2026-12-12) Reusable no-code play tests with assertions on game state, events and persistence (section 5).
   - [x] 2026-12-11, d81172d. Author and reorder timed input and checks for the scene,
     objects, health, inventory counters, score and events. Report the first failure.
@@ -815,20 +851,54 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     Claude and Codex replies in chat. Compare properties and code, preview small PNGs,
     follow direct JSON references, see later edits and focus objects or former locations
     in the open scene. Scenarios 9 and 59 passed.
-  - [ ] Preview and apply individual choices with dependency checks, conflict handling,
-    protection for later edits and grouped undo. Add before/after scene pictures.
-- [ ] **P2b** Persistent art direction across the game, extending the existing palette and looks.
+  - [x] 2026-12-12, ef974f5 and 7c78ef8. Preview independent properties on existing
+    objects, reject a selection, recheck after later edits and undo the group.
+    Include World pictures when the active scene matches the saved file.
+  - [x] 2026-12-12, 41a7693. Try a reply without its changes in a separate copy, select whole objects,
+    art, scripts and settings, and undo the group. Skip this route if files changed
+    again or ownership is uncertain. Check direct JSON dependencies on removal.
+  - [x] 2026-12-12, 455d888. Follow declared behavior names, local module imports and direct game file
+    calls across the reviewed files. Refuse removal of a script still linked by
+    a retained object. Explicitly flag some computed paths for manual testing.
+  - [ ] Check aliases and runtime-computed references against actual Play usage.
+    Keep manual conflict resolution for shared files.
+- [x] **P2b** 2026-12-12, 7c78ef8 and 91e73e0. Save and preview art direction,
+  check pixel art against the guide and tell both providers about it. Try the
+  distinct guides in Honeybell Farm and Kitepost. Scenario 62 checks reopening
+  and a conflicting edit. The notes do not automatically repaint the project.
 - [ ] **P2c** Standalone web export with local preview, validation and an upload-ready ZIP (section 5).
   - [x] 2026-12-11, ad8483a. Desktop, Web only and Both in the dialog and agent tool.
     Root-level index.html, separate ZIPs and byte counts, direct art warnings, loading
     screen and isolated local preview with a nested path. Scenarios 13 and 54 passed.
+  - [x] 2026-12-12, f31aa4f and 1d193f0. Inspect nested assets, filename case,
+    common dynamic references and large downloads. Test the actual 2D and 3D assets,
+    movement and reload under a subdirectory for Kitepost and Tidechime.
   - [ ] Test the actual upload on other browsers and verify host limits and compatibility.
-- [ ] **P2d** Plain-language performance advice with reversible optimization previews.
+- [x] **P2d** 2026-12-12, 7c78ef8. Explain measured frame stages, draft an AI request,
+  compare redraw time and pictures at two quality settings, cancel or apply on
+  the next Play, then undo. Scenario 60 covers the editor and game tool.
 
 ### P3 · Make it easy to revisit a moment
 
 - [ ] **P3a** Record gameplay, replay failures, rewind and verify a fix against the same input.
-- [ ] **P3b** Visual project history, selective recovery and branching from a checkpoint.
+  - [x] 2026-12-12, 7a831cd. Bounded keyboard input, private progress, a seeded
+    replay, a 15-second timeline, collision and event inspection, editable checks
+    and a selected picture for a draft. Test failure and repair in scenario 64.
+  - [x] 2026-12-12, 70be1ac. Compare sustained differences even when the ending
+    matches, identify contacts by object, record the scene revision and build, and
+    include up to two relevant code excerpts in an editable question.
+  - [x] 2026-12-12, da25d2b. Schedule consecutive recorded inputs against one clock. Replay through
+    a selected moment from a private save. Keep the full clip and its check.
+  - [ ] Improve repeatability across varying frame rates and scene loads before
+    offering rewind of a running game. Custom timers and random sources can diverge.
+- [x] **P3b** Visual project history, selective recovery and branching from a checkpoint.
+  - [x] 2026-12-12, 7c78ef8 and 562d227. Show previews, storage and retention.
+    Verify saved blobs before branching and recover an object through the merge
+    screen. Check both folders for stale changes, group map chunks, protect newer
+    edits on undo and roll back a simulated disk failure.
+  - [x] 2026-12-12, 41a7693. Offer to include the restored parent, sprite sheet and image. Keep
+    conflicts manual. Verify a deleted object, its art and grouped Undo in
+    scenario 69. Test interrupted writes and separate changes during rollback.
 
 ### Shipping proof
 
@@ -840,11 +910,97 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [x] 2026-12-11, 94e9773. Take the second order, cut wheat, bake at the farmhouse
     and carry the pie to market. Change the wheat target or set it to zero for one order.
     Stop and continue both harvests, deliver and replay in scenario 53.
+  - [x] 2026-12-12, 1729e4a. Kitepost has three deliveries, optional stamps, a
+    double jump and a checkpoint after each delivery. Scenario 63 falls, continues,
+    wins and replays. Platformer characters now honor the latest checkpoint on falls.
+  - [x] 2026-12-12, 91e73e0. Tidechime uses 19 original models. A route through
+    three islands writes a song to play at the harbor. Scenario 66 stops, continues,
+    retries the wrong song, calls the ferry and starts over. Both games include
+    menus, audio, editable HUDs, game plans and example Play checks.
+  - [x] 2026-12-12, 5797801. Export all five demos to desktop and web on Windows.
+    Check ZIP contents and launch each extracted executable in its own player
+    profile. Exercise the offline network restrictions separately. See the
+    [export test instructions](src/main/export/README.md).
   - [ ] Test a hosted web copy and have another person play through the Windows ZIP on
     a clean machine. Record any confusion, especially the first action and how to return
     to a watered plant. A passing editor test only covers the route it walks.
 - [ ] Ship a complete single-player game before reconsidering multiplayer, framework rewrites or new
   large editing systems. Refactor shared responsibilities incrementally during the work above.
+
+### Play after a code edit
+
+Windows, 2026-12-12. Fresh copies on the same machine, `npm run bench:perf -- --restarts 3`.
+Each run includes one code edit per game. Milliseconds below include the editor detecting
+the edit and the game drawing again. First and repeat measure pressing Play. Repeat is
+the median of three restarts. These local samples describe this machine only.
+
+| Demo | Previous edit | Reuse engine | Also batch imports | Final compiler time | First Play | Repeat |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lantern Hollow | 1,409 | 841 | 725 | 100 | 587 | 379 |
+| Ring Runner | 1,201 | 651 | 554 | 87 | 515 | 205 |
+| Honeybell Farm | 1,219 | 652 | 656 | 65 | 844 | 339 |
+
+A separate trial preloaded static engine chunks. The three repeat medians rose from
+402 / 204 / 340 to 406 / 209 / 354 ms, so we removed that change. All three final runs
+measured 240 fps during active gameplay and zero sampled hitches. The 500 / 150 ms
+Play goals remain open. Compiling is only part of the remaining wait.
+
+For the editor split measured at f1b8508, initial JavaScript fell from 14,779,394 to
+14,005,172 bytes (3,802,598 to 3,632,374 with gzip). Count unique JS sources and
+module preloads in the built renderer index. This measures bytes, not launch time.
+
+With the prebuilt particle atlas (ad5989d), `npm run bench:perf -- --restarts 5`
+gave 554 / 499 / 817 ms on first Play and 309 / 202 / 289 ms median on repeat
+in the same order as above. Editing took 713 / 555 / 619 ms through the new
+frame. All 524,288 emitted bytes matched the engine painter. All 12 starts of
+Lantern Hollow and Honeybell Farm used the atlas. Their repeat effect warm-up
+times were 7–8 ms and 2 ms respectively. Ring Runner requested no atlas.
+All three games reached 240 fps with no hitches in the samples. The editor drew
+0 / 0 / 11 frames in the idle second, consistent with the earlier farm runs.
+First use of Tuning in Ring Runner still varies (150 ms in this run).
+
+A final five-restart run with 2f25f37 (run `1CXlzb` in the local archive) gave
+543 / 492 / 839 ms on first Play, repeat medians of 328 / 193 / 299 ms and
+685 / 556 / 626 ms from editing to the first updated frame. Compare the
+original run `cbdtRp` with three restarts. Both runs measured one edit per game.
+Ring Runner's first Tuning change took 552 ms including dispatch, with only
+1.8 ms in the measured render and no additional programs. Trace the interval
+before the render. The following changes took a median of 12 ms.
+
+### Memory during Play and switching
+
+Windows, 2026-12-12. Run `npm run bench:perf -- --memory` on Ring Runner with
+other tests stopped. The driver edits and plays both copies and returns to the
+main game in every cycle. It checks edits, the number of Play frames, disposal
+and World cleanup. The initial run used three warm-ups and 987 measured cycles
+in 3,600.415 seconds. All 1,980 stops and switches including warm-up succeeded.
+The editor had median counts of 1,567 DOM nodes, 1,381 listeners, 20 textures,
+nine geometries and 46 programs in each third. The editor heap after collection
+had medians of 34.51, 35.98 and 36.39 MiB. Total private memory across the app
+processes had medians of 1,427.59, 1,705.69 and 1,907.22 MiB. Peak sampled
+working sets including active games totaled 2,397.93 MiB. Working sets can count
+shared memory more than once.
+
+With `--memory-control idle`, then `play`, then `switch`, 40 measured cycles per
+fresh editor, the largest short-run rise came from switching without Play. The
+editor reopened projects while the same engine was still being compiled. Holding
+one build for the engine reduced the switch-only private memory medians across
+the three blocks from 937 / 1,114 / 1,248 to 940 / 966 / 978 MiB. The control
+runs have different durations. These samples do not establish a leak or prove
+that every source of growth has been fixed.
+
+After 2f25f37, the next hour completed 1,187 measured cycles in 3,602.799 seconds,
+plus three warm-ups. All 2,380 stops and switches passed the isolation and disposal
+checks. The app completed 20% more cycles per hour. Median total private memory
+still increased across thirds (1,455 / 1,688 / 1,882 MiB) and peak combined working
+sets reached 2,411 MiB. In the editor process, private memory reached 381 MiB.
+The post-collection JS heap ended at 37.08 MiB and backing storage stayed close
+to 14.35 MiB. Chromium's reported embedder heap rose from 4.45 to 31.40 MiB.
+The final GPU resource counts matched the first. Keep native memory growth open.
+The cache helped switch throughput. The two hour runs do not show a clear
+reduction in peak memory. On the measurement PC the raw JSON is archived in
+`%LOCALAPPDATA%/Foliage/benchmarks/2026-12-12-windows-play.zip`. Compare runs
+`SdJK3b` and `uodjXQ`, and switch-only controls `SAy5dz` and `WqOUjO`.
 
 ### Windows baseline · 2026-12-11
 
@@ -1928,3 +2084,22 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   lint and production build passed with six dynamic import warnings. Default suite
   passed 4,771 tests with 36 skipped. UI scenarios 9, 33–35, 48, 50 and 59 passed.
   No live subscription turns or macOS checks.
+- 2026-12-12 · Finish and share a game. See §4l for individual commits and
+  benchmarks. Completed the three reference loops, art direction, frame
+  comparisons, gameplay capture and selective history recovery. Added
+  reply usage, incremental scene reads and an editable replay question.
+  Rechecking individual changes found two defects fixed in f0da917. A
+  previous save could hide an Undo from the file watcher, and character
+  defaults could turn a round trip into a false conflict. Scenarios 59,
+  61 and 69 check on-disk results, later edits and reversible recovery.
+  Scenarios 53, 63 and 66 play the reference games. Two hour-long runs
+  verified 4,360 disposals and switches with warm-ups. Diagnostics and
+  remaining memory growth are recorded above.
+  Windows typecheck, quiet lint and production build passed. Five ineffective
+  dynamic imports remain. Default suite passed 4,888 tests with 38 skipped.
+  The installed Codex client's isolated local test passed. Across successive
+  editor runs, 67 distinct scenarios passed. Scenarios 43 and 45 require a
+  specific owner project or live access and were excluded. Rechecked 14
+  scenarios after the engine cache change. All six opt-in export checks
+  passed again. No paid model turns, hosted publication, external playtest
+  or macOS verification. Resume from §4l.

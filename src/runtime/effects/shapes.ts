@@ -216,6 +216,21 @@ const PAINTERS: Record<string, Painter> = {
 
 let cached: Uint8Array | null = null
 
+/** The editor builds the same atlas ahead of time. An unsupported or
+ * incomplete response leaves the ordinary painter in charge. Never swap
+ * the pixels out from under a material already using them. */
+export async function prepareParticleAtlas(load: () => Promise<Uint8Array>): Promise<boolean> {
+  if (cached) return false
+  try {
+    const bytes = await load()
+    if (cached || bytes.length !== ATLAS_WIDTH * ATLAS_HEIGHT * 4) return false
+    cached = bytes
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The atlas, ATLAS_WIDTH x ATLAS_HEIGHT RGBA (rows from the top). Built once. */
 export function particleAtlas(): Uint8Array {
   if (cached) return cached

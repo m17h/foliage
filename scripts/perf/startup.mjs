@@ -48,6 +48,8 @@ async function firstFrame(app, at, edited = false) {
     studioEnvironmentMs: frame.marks.studio === undefined ? null : elapsed('studio', 'studioReady'),
     atlasPreviewMs: frame.marks.atlasReceived === undefined ? null : elapsed('atlasRequested', 'atlasReceived'),
     atlasPreviewMiss: frame.marks.atlasMiss !== undefined,
+    particleAtlasMs: frame.marks.particlesReady === undefined ? null : elapsed('particlesRequested', 'particlesReady'),
+    particleAtlasMiss: frame.marks.particlesMiss !== undefined,
   }
   const { id, durationMs, marks } = await app.eval(`({
     id: ${play}.build.id, durationMs: ${play}.build.durationMs,

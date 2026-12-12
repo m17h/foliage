@@ -3,6 +3,8 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { particleAtlas } from './src/runtime/effects/shapes'
+import { PARTICLE_ATLAS_FILE } from './src/shared/play'
 
 const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
 
@@ -31,7 +33,16 @@ export default defineConfig(({ command }) => ({
     // classes and fflate from `three/examples/`, and installers leave `examples` folders out.
     build: { externalizeDeps: { exclude: ['three'] } },
     define: { __APP_VERSION__: JSON.stringify(pkg.version), __FOLIAGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
-    plugins: command === 'serve' || devSeams ? [] : [stripDevSeams],
+    plugins: [
+      ...(command === 'serve' || devSeams ? [] : [stripDevSeams]),
+      {
+        // Paint once per editor build. Keep these pixels out of startup JS.
+        name: 'foliage-particle-atlas',
+        generateBundle() {
+          this.emitFile({ type: 'asset', fileName: PARTICLE_ATLAS_FILE, source: particleAtlas() })
+        },
+      },
+    ],
   },
   preload: {
     resolve: { alias },

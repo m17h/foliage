@@ -16,6 +16,8 @@ import type { ControlsDoc } from './controls'
 import type { TraceEntry } from './event-trace'
 import type { Entity as SceneEntity, Vec3 } from './scene'
 
+/** Generated alongside the editor. Bump if particle shapes or packing change. */
+export const PARTICLE_ATLAS_FILE = 'particles-v1.rgba'
 export const GAME_SCHEME = 'age-game'
 export const GAME_ORIGIN = `${GAME_SCHEME}://game`
 /** Folder (project-relative) whose modules define the project's behaviors. */

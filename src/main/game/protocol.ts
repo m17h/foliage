@@ -5,6 +5,7 @@
  *   game.js, game.js.map     the latest successful build (or `?build=<id>`)
  *   play-*.js, play-*.js.map engine modules of the open project only
  *   project/<path>           files of the open project, read only
+ *   engine/particles-v1.rgba   editor's pre-rendered engine particle sprites
  *   engine/decoders/<file>   decoders for compressed models, from the engine (see decoders.ts)
  *   engine/motion-packs/<id>/<file>   files of installed or bundled motion packs, read only (the built-in hero's clips)
  *
@@ -12,10 +13,10 @@
  * no project is open.
  */
 import { createReadStream } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { readFile, realpath, stat } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
-import { GAME_SCHEME } from '@shared/play'
+import { GAME_SCHEME, PARTICLE_ATLAS_FILE } from '@shared/play'
 import { getCurrentProject } from '../project/state'
 import { resolveInProject } from '../project/service'
 import { isInside } from './resolve'
@@ -46,6 +47,7 @@ export type GameRoute =
   | { kind: 'map'; build: number | null }
   | { kind: 'runtime'; name: string; map: boolean }
   | { kind: 'project'; path: string }
+  | { kind: 'particles' }
   | { kind: 'decoder'; name: string }
   | { kind: 'pack'; id: string; file: string }
   | { kind: 'not-found' }
@@ -94,6 +96,7 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path === '/game.js.map') return { kind: 'map', build: buildParam(url) }
   const runtime = /^\/(play-(?:core|three|chunk)-[A-Z0-9]{8}\.js)(\.map)?$/.exec(path)
   if (runtime) return { kind: 'runtime', name: runtime[1]!, map: !!runtime[2] }
+  if (path === '/engine/' + PARTICLE_ATLAS_FILE) return { kind: 'particles' }
   if (path.startsWith(DECODER_ROUTE)) return { kind: 'decoder', name: path.slice(DECODER_ROUTE.length) }
   if (path.startsWith(PACK_ROUTE)) {
     const parts = safeProjectPath(path.slice(PACK_ROUTE.length).split('/'))?.split('/') ?? []
@@ -298,12 +301,28 @@ async function servePackFile(id: string, file: string, request: Request, source:
   return new Response(new Blob([bytes as Uint8Array<ArrayBuffer>]), { status: 200, headers })
 }
 
+// This is the editor's own fixed, project-independent picture. Give each
+// request a fresh stream, including when two Play frames load together.
+let particles: Promise<Blob> | undefined
+async function serveParticles(request: Request): Promise<Response> {
+  try {
+    particles ??= readFile(join(import.meta.dirname, PARTICLE_ATLAS_FILE)).then(bytes => new Blob([bytes]))
+    const atlas = await particles
+    const headers = { ...baseHeaders('application/octet-stream'), 'Content-Length': String(atlas.size) }
+    return new Response(request.method === 'HEAD' ? null : atlas, { headers })
+  } catch {
+    particles = undefined
+    return text(404, 'No particle atlas.')
+  }
+}
+
 /** Handles one request to the game origin. */
 export async function handleGameRequest(request: Request, source: GameProtocolSource): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'Method not allowed.')
   if (!getCurrentProject()) return text(404, 'No project is open.')
   const route = routeGameUrl(request.url)
   switch (route.kind) {
+    case 'particles': return serveParticles(request)
     case 'index': {
       const build = source.getBuild(route.build)
       if (!build) return text(503, 'The game has not been built yet.')

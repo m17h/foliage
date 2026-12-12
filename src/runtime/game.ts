@@ -12,7 +12,7 @@
  */
 import { applyPaletteFile, PALETTE_FILE } from '@shared/kit2d/palette'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
-import type { ErrorOrigin, HostMessage } from '@shared/play'
+import { PARTICLE_ATLAS_FILE, type ErrorOrigin, type HostMessage } from '@shared/play'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
 import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveData, SceneLoadOptions, ScreenTransition, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
@@ -50,6 +50,7 @@ import { TerrainAssets } from './terrain/runtime'
 import { playAtlasPreview } from './tilemap/atlas-cache'
 import { TilemapAssets } from './tilemap/runtime'
 import type { Tilemap } from './tilemap/api'
+import { prepareParticleAtlas } from './effects/shapes'
 import { EffectAssets } from './effects/assets'
 import { EffectsHost } from './effects/host'
 import { ImpactDriver } from './effects/impact'
@@ -920,13 +921,25 @@ export class GameRuntime implements Game {
       const t1 = performance.now()
       // Sprites show (and `auto` colliders fit them) from the first frame.
       const preview = this.options.editor && !this.firstFrameAt ? playAtlasPreview(this.host, this.options.markStartup) : undefined
-      await this.world.preload(doc, preview)
+      const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
+      const loading = this.world.preload(doc, preview)
+      if (this.options.editor && warm.effects.length) {
+        // Overlap a small, local read with the level's other images. The
+        // generated pixels are optional and never part of a shipped game.
+        const mark = this.options.markStartup
+        const atlas = prepareParticleAtlas(async () => {
+          mark?.('particlesRequested')
+          const response = await fetch('engine/' + PARTICLE_ATLAS_FILE, { signal: AbortSignal.timeout(100) })
+          if (!response.ok) throw new Error('No particle atlas')
+          return new Uint8Array(await response.arrayBuffer())
+        }).then(ready => mark?.(ready ? 'particlesReady' : 'particlesMiss'))
+        await Promise.all([loading, atlas])
+      } else await loading
       const t2 = performance.now()
       this.startScene(path, doc)
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
       // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).
-      const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
       await this.effects.warm(warm.effects).catch(() => undefined)
       const carried = warm.effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
       void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)

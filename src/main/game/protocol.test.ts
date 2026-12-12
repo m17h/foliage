@@ -52,6 +52,13 @@ describe('game URL routing', () => {
     expect(routeGameUrl('age-game://game/project/assets/level%201.json')).toEqual({ kind: 'project', path: 'assets/level 1.json' })
   })
 
+  it('matches only the editor particle atlas at its fixed path', () => {
+    expect(routeGameUrl('age-game://game/engine/particles-v1.rgba')).toEqual({ kind: 'particles' })
+    expect(routeGameUrl('age-game://game/engine/particles-v2.rgba').kind).toBe('not-found')
+    expect(routeGameUrl('age-game://game/engine/other.rgba').kind).toBe('not-found')
+    expect(routeGameUrl('age-game://game/project/particles-v1.rgba').kind).toBe('project')
+  })
+
   it('refuses other hosts, schemes, dot segments and encoded separators', () => {
     for (const url of [
       'age-game://other/index.html',

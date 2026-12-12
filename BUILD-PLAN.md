@@ -606,17 +606,17 @@ and [the benchmark guide](README.md#measuring-performance).
 **Next for Codex.** Claude is the only live chat provider. The shared host now runs scripted
 Codex turns through real editor tools. Read [the host notes](src/main/agent/README.md#codex-integration-status)
 and [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
-Settings now checks tool registration in a temporary folder. The shared session checks
-run before scripted prompts and on resume. Next, verify the tools actually available during
-a turn using a disposable Codex home, synthetic instructions and a local mock provider.
-On Windows, Codex 0.177.1 reported an inherited instruction source and an enabled
-`unified_exec` flag despite overrides. Resolve inherited context and prove native commands,
-unrelated integrations and hooks cannot run before enabling subscription chat.
-Keep native file writes off until the file guards and undo tracking cover them.
-Route requests needing consent through the existing approval cards. Cover cancellation
-during an approval, disconnection, a moved project and expired sessions. Verify provider usage
-across multi-step replies. Test an opt-in live edit in a disposable project with a signed-in
-client, then expose provider choice with explicit context handoff and per-provider settings.
+The [local provider test](src/main/agent/README.md#testing-the-installed-client-without-a-subscription-turn)
+now exercises the installed client without using a subscription. On Windows with 0.177.1,
+a global instruction file still reached thread setup with project documents disabled.
+The editor warns and refuses to send a prompt in that case. Next, let a creator with a
+customized Codex home use a separate profile signed in through the official client. Keep
+the existing installation easy to use when compatible. Never copy or read auth files.
+Recheck isolation on resume, model changes and macOS. Cover moved projects, expired
+sessions, unavailable workspaces and session recovery after restart. Keep native writes
+off until file guards and undo cover them. Verify local program conversions stay within
+the correct experiment. Test an opt-in live edit in a disposable project, then expose
+provider choice with explicit context handoff and per-provider settings.
 
 **Next for performance.** Use the game-page CPU
 profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
@@ -675,6 +675,15 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     - [x] 2026-12-11, a9bfad2. After ChatGPT sign-in, offer **Check editor tools**.
       Test registration in a disposable folder with no model turn or editor calls.
       Clear the result on account refresh. Keep sign-in, compatibility and usage separate.
+    - [x] 2026-12-11, f57503c. Warn in Settings if extra instructions loaded. Never display
+      file paths or contents. Keep successful tool registration separate from chat availability.
+    - [ ] Offer a clean Codex profile through the official sign-in flow when needed.
+      Use an app-specific Codex home outside the game, with no changes to the user's usual
+      profile. Leave the default profile selected until the user chooses otherwise.
+      Follow the [app-server account flow](https://developers.openai.com/codex/app-server/).
+      Keep the browser callback and sign-in state with Codex. Test cancellation, closing
+      Settings, sign-in failure and restart. Recheck the chosen profile before dispatch.
+      Never log a sign-in URL or transfer session IDs or permissions between profiles.
     - [ ] Distinguish unavailable workspaces, expired sessions and usage limits when starting
       a turn. Keep the last sign-in check separate from permission to run a model.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
@@ -689,7 +698,13 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     - [x] 2026-12-11, a9bfad2. Disable configured MCP servers for the compatibility check.
       Verify sandbox, environment, approval policy, feature flags, hooks and server status
       for new and resumed sessions. Stop on incomplete results or unexpected tools.
-    - [ ] Complete native tool isolation, permission handling for Codex, live subscription
+    - [x] 2026-12-11, f57503c. Verify tool exposure during a local mock turn with the
+      installed Windows client. Block inherited instruction sources before prompting.
+      Test multi-step token totals and avoid recounting previous replies on resume.
+    - [x] 2026-12-11, f57503c. Route validated editor calls through local program consent
+      without loading remote services. Verify allow, deny, stop, disconnection and early
+      completion. Exercise a declined 3D tools download in the editor.
+    - [ ] Verify isolation across clients and session changes. Complete live subscription
       turns, recovery and per-provider session resumption after restart.
   - [ ] **P1b.3 · Easy switching.** Put the provider picker beside the model in chat. Remember
     the choice and each provider's model. Support switching either way in an existing conversation
@@ -1616,3 +1631,15 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Vitest passed 4,627 tests with 34 skipped. All 42 focused checks passed with the local
   client enabled. UI scenarios 9, 35, 46 and 48 passed. The full UI suite, installer,
   macOS and live model turns were not tested.
+- 2026-12-11 — §4l P1b.1–2 continued in f57503c. The installed Windows Codex client
+  (0.177.1) ran four synthetic steps against a local provider. The editor functions
+  matched all 48 definitions. Codex returned the scene inspection, rejected a native command
+  and file patch, and left the test hook and external integration unused. A separate
+  run with inherited instructions stopped before the first model request. Settings
+  reported the warning without sending a prompt. Codex editor approvals now use local
+  program consent. No live subscription turn was sent.
+  Typecheck, lint, agent import and production build passed with 11 existing dynamic
+  import warnings. Fixed a 1 ms clock race in the Play frame test in 2a905f4.
+  The full rerun passed 4,636 tests with 35 skipped. All 59 focused checks passed with
+  both Codex options enabled. Windows UI scenarios 9, 10, 35, 46, 47, 48 and 49 passed.
+  The full UI suite, installer, macOS, live sign-in flow and provider switching remain open.

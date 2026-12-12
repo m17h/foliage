@@ -153,7 +153,7 @@ function mapperFor(current: Session, buildId: number): StackMapper | null {
     engineFolders: engineFolderLabels(engine),
     runtimeMapper(name) {
       const file = output.runtime?.get(name)
-      if (!file) return null
+      if (!file?.map) return null
       const hit = current.runtimeMappers.get(name)
       if (hit) return hit
       const index = new SourceMapIndex(JSON.parse(new TextDecoder().decode(file.map)))

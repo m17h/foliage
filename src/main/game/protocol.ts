@@ -96,6 +96,7 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path === '/game.js.map') return { kind: 'map', build: buildParam(url) }
   const runtime = /^\/(play-(?:core|three|chunk)-[A-Z0-9]{8}\.js)(\.map)?$/.exec(path)
   if (runtime) return { kind: 'runtime', name: runtime[1]!, map: !!runtime[2] }
+  if (/^\/play-physics-[0-9a-f]{16}\.wasm$/.test(path)) return { kind: 'runtime', name: path.slice(1), map: false }
   if (path === '/engine/' + PARTICLE_ATLAS_FILE) return { kind: 'particles' }
   if (path.startsWith(DECODER_ROUTE)) return { kind: 'decoder', name: path.slice(DECODER_ROUTE.length) }
   if (path.startsWith(PACK_ROUTE)) {
@@ -349,8 +350,8 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     }
     case 'runtime': {
       const file = source.getRuntimeFile?.(route.name)
-      if (!file) return text(404, 'No runtime module.')
-      const body = route.map ? file.map as Uint8Array<ArrayBuffer> : file.js
+      if (!file || (route.map && !file.map)) return text(404, 'No runtime module.')
+      const body = route.map ? file.map as Uint8Array<ArrayBuffer> : file.bytes
       return new Response(body, { status: 200, headers: baseHeaders(mimeType(route.map ? route.name + '.map' : route.name)) })
     }
     case 'project':

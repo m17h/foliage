@@ -31,7 +31,6 @@ export function createGameFrame(url: string, purpose: 'play' | 'inspect'): HTMLI
   frame.name = `age-game-${purpose}-${++frameCount}`
   frame.setAttribute('sandbox', GAME_SANDBOX)
   frame.setAttribute('allow', GAME_ALLOW)
-  frame.allowFullscreen = true
   frame.referrerPolicy = 'no-referrer'
   frame.title = purpose === 'play' ? 'Game' : 'Game code inspector'
   frame.dataset.ageGame = purpose

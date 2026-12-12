@@ -12,6 +12,8 @@
  * hashes only the small game.js, which already names its dependencies by
  * content. Exports use the independent shipping bundler.
  */
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import type { EnginePaths } from './engine-paths'
 import type { Plugin } from 'esbuild'
@@ -21,8 +23,8 @@ import { gamePlugin, gameTsconfig, isEnginePackage } from './resolve'
 import { toBuildMessages } from './messages'
 
 export interface RuntimeFile {
-  js: Blob
-  map: Uint8Array
+  bytes: Blob
+  map?: Uint8Array
 }
 
 export interface PlayRuntime {
@@ -30,6 +32,26 @@ export interface PlayRuntime {
   warnings: BuildMessage[]
   plugin: Plugin
   fallback: boolean
+}
+
+/** The compat package passes its embedded binary to wasm-bindgen. Only
+ * recognize that precise call. Leave other releases, combined builds and
+ * exports alone. A local response lets Chromium compile the same bytes
+ * without decoding 4 MB of base64 on every new Play page. */
+export function splitPhysics(source: string) {
+  const prefix = /module_or_path:[$\w]+\.toByteArray\("AGFzbQ/
+  const start = source.search(prefix)
+  if (start < 0) return
+  const first = source.indexOf('"', start) + 1
+  const end = source.indexOf('"', first)
+  const suffix = '").buffer'
+  if (end < first || !source.startsWith(suffix + '}', end) || prefix.test(source.slice(end))) return
+  const base64 = source.slice(first, end)
+  const binary = Buffer.from(base64, 'base64')
+  if (binary.length < 8 || binary.toString('base64') !== base64 || binary.readUInt32LE(0) !== 0x6d736100 || binary.readUInt32LE(4) !== 1) return
+  const name = 'play-physics-' + createHash('sha256').update(binary).digest('hex').slice(0, 16) + '.wasm'
+  const code = source.slice(0, start) + 'module_or_path:new URL("./' + name + '",import.meta.url)' + source.slice(end + suffix.length)
+  return { name, code, bytes: new Blob([binary]) }
 }
 
 /** Use the engine's root for all its resolution and map paths. A project
@@ -46,6 +68,7 @@ export async function compilePlayRuntime(engine: EnginePaths, engineFolders: Rec
     'export * from "engine"',
     ...Array.from(loaders, ([specifier, name]) => `export const ${name} = () => require("${specifier}")`),
   ].join('\n')
+  const files = new Map<string, RuntimeFile>()
   const result = await build({
     entryPoints: { core: ENTRY_SPECIFIER, three: 'foliage:three' },
     entryNames: 'play-[name]-[hash]',
@@ -70,22 +93,27 @@ export async function compilePlayRuntime(engine: EnginePaths, engineFolders: Rec
     tsconfigRaw: gameTsconfig(engine),
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [{
-      name: 'foliage-three-entry',
+      name: 'foliage-runtime-assets',
       setup(builder) {
+        builder.onLoad({ filter: /[/\\]@dimforge[/\\]rapier3d-compat[/\\]dist[/\\]rapier\.mjs$/, namespace: 'file' }, async ({ path }) => {
+          const physics = splitPhysics(await readFile(path, 'utf8'))
+          if (!physics) return
+          files.set(physics.name, { bytes: physics.bytes })
+          return { contents: physics.code, loader: 'js', resolveDir: dirname(path) }
+        })
         builder.onResolve({ filter: /^foliage:three$/ }, () => ({ path: 'three', namespace: 'three-entry' }))
         builder.onLoad({ filter: /.*/, namespace: 'three-entry' }, () => ({ contents: 'export * from "three"', resolveDir: projectRoot }))
       },
     }, gamePlugin({ engine, projectRoot, entrySource })],
   })
 
-  const files = new Map<string, RuntimeFile>()
   const facades = new Map<string, string>()
   const privateNames = new Set(loaders.values())
   for (const file of result.outputFiles) {
     const name = basename(file.path)
     if (!name.endsWith('.js')) continue
     const map = result.outputFiles.find(other => other.path === file.path + '.map')!
-    files.set(name, { js: new Blob([file.contents as Uint8Array<ArrayBuffer>]), map: map.contents })
+    files.set(name, { bytes: new Blob([file.contents as Uint8Array<ArrayBuffer>]), map: map.contents })
     const meta = result.metafile.outputs[name]!
     if (!meta.entryPoint) continue
     // An explicit re-export keeps esbuild's missing-name diagnostics and

@@ -117,8 +117,22 @@ describe('game request handler', () => {
     expect(await (await get('age-game://game/game.js.map?build=3')).text()).toBe('{"version":3,"names":["🌱"]}')
   })
 
+  it('streams only a known physics binary with the WebAssembly MIME type', async () => {
+    const wasm = 'play-physics-0123456789abcdef.wasm'
+    const bytes = new Blob([new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])])
+    const load = (name: string) => handleGameRequest(new Request('age-game://game/' + name), {
+      ...source, getRuntimeFile: file => file === wasm ? { bytes } : undefined,
+    })
+    const ok = await load(wasm)
+    expect(ok.headers.get('content-type')).toBe('application/wasm')
+    expect(await ok.arrayBuffer()).toEqual(await bytes.arrayBuffer())
+    for (const other of [wasm + '.map', 'play-physics-1123456789abcdef.wasm', 'other.wasm']) {
+      expect((await load(other)).status).toBe(404)
+    }
+  })
+
   it('serves only named runtime JS and maps from the active in-memory build', async () => {
-    const runtime = { js: new Blob(['export const version=2']), map: new TextEncoder().encode('{"version":3}') }
+    const runtime = { bytes: new Blob(['export const version=2']), map: new TextEncoder().encode('{"version":3}') }
     const load = (name: string) => handleGameRequest(new Request('age-game://game/' + name), {
       ...source, getRuntimeFile: file => file === 'play-core-ABCD1234.js' ? runtime : undefined,
     })

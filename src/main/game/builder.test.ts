@@ -113,14 +113,14 @@ describe('Play runtime reuse', () => {
       for (const [name, file] of next.runtime!) {
         expect(name).toMatch(/^play-(core|three|chunk)-[A-Z0-9]{8}\.js$/)
         if (name.startsWith('play-core-')) {
-          const text = await file.js.text()
+          const text = await file.bytes.text()
           const before = text.slice(0, text.indexOf('Edit host loaded too early')).split('\n')
           const index = new SourceMapIndex(JSON.parse(new TextDecoder().decode(file.map)))
           const position = index.lookup(before.length, before.at(-1)!.length + 1)!
           expect(index.sources[position.source]).toMatch(/boot\.ts$/)
           expect(position.line).toBe(4)
         }
-        writeFileSync(join(out, name), new Uint8Array(await file.js.arrayBuffer()))
+        writeFileSync(join(out, name), new Uint8Array(await file.bytes.arrayBuffer()))
       }
       writeFileSync(join(out, 'game.js'), next.js!)
       const stdout = execFileSync(process.execPath, ['game.js'], { cwd: out, encoding: 'utf8', windowsHide: true })
@@ -149,7 +149,7 @@ describe('Play runtime reuse', () => {
       expect(source).toContain('only-player-two')
       expect(source).not.toContain('only-player-one')
       for (const file of b.runtime!.values()) {
-        expect(await file.js.text()).not.toContain('only-player-')
+        expect(await file.bytes.text()).not.toContain('only-player-')
         expect(new TextDecoder().decode(file.map)).not.toContain('only-player-')
       }
       expect((await fallback.run()).runtime).toBeUndefined()
@@ -159,7 +159,7 @@ describe('Play runtime reuse', () => {
       const updated = await fresh.run()
       expect(updated.runtime).toBeDefined()
       expect(updated.runtime).not.toBe(a.runtime)
-      expect((await Promise.all([...updated.runtime!.values()].map(f => f.js.text()))).join('')).toContain('updatedRuntime')
+      expect((await Promise.all([...updated.runtime!.values()].map(f => f.bytes.text()))).join('')).toContain('updatedRuntime')
     } finally {
       cache.clear()
       await Promise.all([first, second, fallback, fresh].map(r => r.dispose()))

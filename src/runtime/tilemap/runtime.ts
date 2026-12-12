@@ -35,6 +35,7 @@ export interface LoadedTilemap {
 export interface TilemapAssetsOptions {
   url(path: string): string
   read?(path: string): Promise<string | null>
+  hasPack?(path: string): boolean
   onChange?(): void
   warn?(message: string): void
 }
@@ -53,7 +54,9 @@ export class TilemapAssets {
     if (this.options.read) return this.options.read(path)
     try {
       const response = await fetch(this.options.url(path), { cache: 'no-store' })
-      return response.ok ? await response.text() : null
+      if (response.ok) return await response.text()
+      await response.body?.cancel()
+      return null
     } catch {
       return null
     }
@@ -72,7 +75,8 @@ export class TilemapAssets {
     }
     const doc = parsed.doc
     // One request for the whole map when the editor wrote a pack; else every chunk file is tried.
-    const pack = await this.text(`${tilemapDataDir(path)}/${PACK_NAME}`)
+    const packPath = `${tilemapDataDir(path)}/${PACK_NAME}`
+    const pack = this.options.hasPack?.(packPath) === false ? null : await this.text(packPath)
     let names: string[] | null = null
     const texts = new Map<string, string>()
     if (pack) {

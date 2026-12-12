@@ -7,7 +7,7 @@
  *
  * The mode and start scene come from the page URL (`?mode=play|inspect&scene=<path>`).
  */
-import { CONTROLS_FILE } from '@shared/controls'
+import { CONTROLS_FILE, DEFAULT_CONTROLS } from '@shared/controls'
 import { SLIDERS_FILE } from '@shared/sliders/format'
 import { useKitPreview, type KitPreview } from '@shared/kit2d/catalog'
 import { applyPaletteFile } from '@shared/kit2d/palette'
@@ -76,12 +76,19 @@ export async function boot(options: GameBootOptions): Promise<void> {
   }) : () => {}
   host.post({ type: 'ready', mode, behaviors: registry.infos })
   if (mode === 'inspect') return
-  const controls = loadControls(projectUrl(CONTROLS_FILE))
-  const sliders = loadSliders(projectUrl(SLIDERS_FILE))
+  // A static host may return a branded error page (even HTTP 200) for
+  // missing files. Only fetch optional settings the exported project has.
+  const optional = options.optionalFiles && new Set(options.optionalFiles)
+  const included = (path: string) => optional?.has(path) ?? true
+  const controls = included(CONTROLS_FILE) ? loadControls(projectUrl(CONTROLS_FILE)) : { doc: DEFAULT_CONTROLS }
+  const sliders = included(SLIDERS_FILE) ? loadSliders(projectUrl(SLIDERS_FILE)) : { doc: null, error: undefined }
   // The game palette (built-in tiles and 2D kit art in the game's colors) before anything draws.
   const palette = applyPaletteFile(async (path) => {
+    if (!included(path)) return null
     const response = await fetch(projectUrl(path), { cache: 'no-store' })
-    return response.ok ? response.text() : null
+    if (response.ok) return response.text()
+    await response.body?.cancel()
+    return null
   })
 
   if (host.connected) forwardConsole(host)
@@ -109,7 +116,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     mark('construct')
     // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
     const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, hasOptionalFile: included, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
     window.__game = runtime
     mark('constructed')
     stopEarlyListener()
@@ -141,7 +148,9 @@ export async function boot(options: GameBootOptions): Promise<void> {
   // Game data (tables, inventories) before any game code: its reads are immediate (runtime/data).
   await runtime.data.load(options.dataFiles ?? [], async (path) => {
     const response = await fetch(projectUrl(path), { cache: 'no-store' })
-    return response.ok ? response.text() : null
+    if (response.ok) return response.text()
+    await response.body?.cancel()
+    return null
   })
   for (const change of early.data) runtime.data.fromHost(change.path, change.doc)
   // Reusable objects first: game.ts and behaviors may spawn them right away.

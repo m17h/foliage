@@ -4,7 +4,7 @@
  * game runs in the editor, and the `Terrain` object game code uses.
  */
 import { Vector3, type Camera, type Object3D, type WebGLRenderer } from 'three'
-import { parseTerrainDoc, parseTilePath, isTerrainPath, terrainDataDir, type TerrainComponent, type TerrainDoc } from '@shared/terrain/format'
+import { TILE_PACK, parseTerrainDoc, parseTilePath, isTerrainPath, terrainDataDir, type TerrainComponent, type TerrainDoc } from '@shared/terrain/format'
 import { tileKey, type TerrainData } from '@shared/terrain/data'
 import { clearTile, decodeTile, loadTerrainData } from '@shared/terrain/tiles'
 import type { PhysicsEntity, PhysicsWorld } from '../physics/world'
@@ -23,6 +23,7 @@ export interface TerrainAssetsOptions {
   url(path: string): string
   /** How files are read (default: fetch through `url`); null for a missing file. */
   read?(path: string): Promise<Uint8Array | null>
+  hasPack?(path: string): boolean
   onChange?(): void
   warn?(message: string): void
 }
@@ -39,10 +40,13 @@ export class TerrainAssets {
   constructor(private readonly options: TerrainAssetsOptions) {}
 
   private async bytes(path: string): Promise<Uint8Array | null> {
+    if (path.endsWith('/' + TILE_PACK) && this.options.hasPack?.(path) === false) return null
     if (this.options.read) return this.options.read(path)
     try {
       const response = await fetch(this.options.url(path), { cache: 'no-store' })
-      return response.ok ? new Uint8Array(await response.arrayBuffer()) : null
+      if (response.ok) return new Uint8Array(await response.arrayBuffer())
+      await response.body?.cancel()
+      return null
     } catch {
       return null
     }

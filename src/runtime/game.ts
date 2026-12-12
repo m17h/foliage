@@ -166,6 +166,7 @@ export interface GameRuntimeOptions {
   /** Isolated replay run, driven only by recorded keyboard input. */
   replay?: boolean
   fixedReplay?: boolean
+  hasOptionalFile?: (path: string) => boolean
   markStartup?(phase: string): void
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
@@ -344,6 +345,7 @@ export class GameRuntime implements Game {
     this.decoders = createModelDecoders({ baseUrl: decoderBaseUrl(), renderer: this.view.renderer })
     this.models = new ModelAssets({
       url: projectUrl,
+      hasSidecar: options.hasOptionalFile,
       decoders: this.decoders,
       packUrl: motionPackUrl,
       onError: (asset) => this.report(new Error(asset.error ?? `Model "${asset.path}" could not be loaded.`), { hook: 'model' }),
@@ -363,8 +365,8 @@ export class GameRuntime implements Game {
       onError: (message) => this.warn(message),
       terrains: () => (this.world ? [...this.world.terrainEntities].filter((e) => e.active && e.terrain).map((e) => ({ uniforms: e.terrain!.view.uniforms, object: e.terrain!.view.object })) : []),
     })
-    this.terrains = new TerrainAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
-    this.tilemaps = new TilemapAssets({ url: projectUrl, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
+    this.terrains = new TerrainAssets({ url: projectUrl, hasPack: options.hasOptionalFile, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
+    this.tilemaps = new TilemapAssets({ url: projectUrl, hasPack: options.hasOptionalFile, onChange: () => (this.needsRender = true), warn: (message) => this.warn(message) })
     this.effectAssets = new EffectAssets({ url: projectUrl, warn: (message) => this.warn(message), onChange: () => (this.needsRender = true) })
     const effectContext = {
       assets: this.effectAssets,
@@ -912,7 +914,10 @@ export class GameRuntime implements Game {
       let text: string
       try {
         const response = await fetch(projectUrl(path))
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        if (!response.ok) {
+          await response.body?.cancel()
+          throw new Error(`HTTP ${response.status}`)
+        }
         text = await response.text()
       } catch (error) {
         throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
@@ -934,7 +939,10 @@ export class GameRuntime implements Game {
         const atlas = prepareParticleAtlas(async () => {
           mark?.('particlesRequested')
           const response = await fetch('engine/' + PARTICLE_ATLAS_FILE, { signal: AbortSignal.timeout(100) })
-          if (!response.ok) throw new Error('No particle atlas')
+          if (!response.ok) {
+            await response.body?.cancel()
+            throw new Error('No particle atlas')
+          }
           return new Uint8Array(await response.arrayBuffer())
         }).then(ready => mark?.(ready ? 'particlesReady' : 'particlesMiss'))
         await Promise.all([loading, atlas])
@@ -1197,7 +1205,9 @@ export class GameRuntime implements Game {
             if (path === PALETTE_FILE) {
               void applyPaletteFile(async (file) => {
                 const response = await fetch(projectUrl(file), { cache: 'no-store' })
-                return response.ok ? response.text() : null
+                if (response.ok) return response.text()
+                await response.body?.cancel()
+                return null
               }).then((problem) => {
                 if (problem) this.warn(problem)
                 this.needsRender = true

@@ -85,6 +85,8 @@ export interface EntryOptions {
   entryFile: string | null
   /** Reusable object files (`*.object.json`), read by the game when it starts. */
   objectFiles?: readonly string[]
+  /** Exports list which optional startup files exist. Play can add them at any time. */
+  optionalFiles?: readonly string[]
   /** Screen filter files (`filters/*.filter.json`), read by the game when it starts. */
   filterFiles?: readonly string[]
   /** Game data files (`data/*.data.json`, `data/*.inventory.json`), read by the game before its code runs. */
@@ -151,7 +153,7 @@ export function generateEntrySource(options: EntryOptions): string {
     `}`,
     `if (__foliageRuntime) {`,
     `  try {`,
-    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.filterFiles?.length ? `, filterFiles: ${JSON.stringify(options.filterFiles)}` : ''}${options.dataFiles?.length ? `, dataFiles: ${JSON.stringify(options.dataFiles)}` : ''}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''}${options.editHost ? `, loadEditHost: () => import(${literal(EDIT_HOST_SPECIFIER)})` : ''} })).catch(__foliageFailed)`,
+    `    Promise.resolve(__foliageRuntime.boot({ projectName: ${literal(options.projectName)}, mainScene: ${literal(options.mainScene)}, modules: __foliageModules, entry: __foliageEntry, objectFiles: ${JSON.stringify(options.objectFiles ?? [])}${options.filterFiles?.length ? `, filterFiles: ${JSON.stringify(options.filterFiles)}` : ''}${options.dataFiles?.length ? `, dataFiles: ${JSON.stringify(options.dataFiles)}` : ''}${options.optionalFiles ? `, optionalFiles: ${JSON.stringify(options.optionalFiles)}` : ''}${options.gameId ? `, gameId: ${literal(options.gameId)}` : ''}${options.editHost ? `, loadEditHost: () => import(${literal(EDIT_HOST_SPECIFIER)})` : ''} })).catch(__foliageFailed)`,
     `  } catch (error) {`,
     `    __foliageFailed(error)`,
     `  }`,

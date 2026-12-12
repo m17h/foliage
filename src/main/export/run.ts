@@ -155,7 +155,8 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     report('building', 'Building the game’s code…', 0.05)
     // The game's own id (made once, kept in the project): its players' saves survive the next export.
     const gameId = await ensureGameId(project.path)
-    const bundle = await buildExportBundle({ projectRoot: project.path, projectName: project.name, mainScene: project.manifest.mainScene, engine: deps.engine, gameId: gameId.id })
+    const collected = await collectProjectFiles(project.path)
+    const bundle = await buildExportBundle({ projectFiles: collected.files, projectRoot: project.path, projectName: project.name, mainScene: project.manifest.mainScene, engine: deps.engine, gameId: gameId.id })
     if (!bundle.ok || bundle.js === null) {
       const first = bundle.errors[0]
       const more = bundle.errors.length > 1 ? ` (and ${bundle.errors.length - 1} more)` : ''
@@ -163,7 +164,6 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     }
 
     report('collecting', 'Choosing the files the game needs…', 0.25)
-    const collected = await collectProjectFiles(project.path)
     const webChecks = web ? await import('./web-checks') : undefined
     const checks = webChecks ? new webChecks.WebChecks(bundle.codeFiles) : undefined
     const corpus = await readCorpus(collected.files, [], checks)

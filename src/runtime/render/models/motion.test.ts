@@ -5,7 +5,7 @@ import { ModelAssets, ModelView } from './index'
 
 const enc = (text: string) => new TextEncoder().encode(text)
 
-function setup(extra: Record<string, Uint8Array | string> = {}) {
+function setup(extra: Record<string, Uint8Array | string> = {}, hasSidecar?: (path: string) => boolean) {
   const files: Record<string, Uint8Array | string> = {
     'assets/motion/basic.glb': buildMotionLibrary(),
     'assets/hero.glb': buildHero(),
@@ -26,11 +26,19 @@ function setup(extra: Record<string, Uint8Array | string> = {}) {
       return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
     },
   }
-  const assets = new ModelAssets({ url: (p) => p, io })
+  const assets = new ModelAssets({ url: (p) => p, io, hasSidecar })
   return { assets, files, reads }
 }
 
 describe('animation libraries on models', () => {
+  it('fetches only exported sidecars while still loading the referenced motion library', async () => {
+    const { assets, reads } = setup({}, path => path === 'assets/hero.motion.json')
+    await assets.whenSettled(['assets/hero.glb', 'assets/stocky.glb'])
+    expect([...reads.keys()].sort()).toEqual(['assets/hero.glb', 'assets/hero.motion.json', 'assets/motion/basic.glb', 'assets/stocky.glb'])
+    expect(assets.get('assets/hero.glb').data?.motion?.libraries).toHaveLength(1)
+    assets.dispose()
+  })
+
   it('attaches libraries from the sidecar, shared by every model that lists them', async () => {
     const { assets, reads } = setup()
     await assets.whenSettled(['assets/hero.glb', 'assets/lanky.glb', 'assets/stocky.glb'])

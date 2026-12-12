@@ -8,6 +8,8 @@
  * game ran: its scene loaded, time passed, nothing tried to reach the network.
  * Leaves screenshot.png, console.log and check.json per demo in the output folder.
  * On Windows, unzip the sendable archives into a clean location and start that copy.
+ * Add FOLIAGE_WINDOWS_E2E=<absolute path to Playwright> to play, close and
+ * relaunch the five demos from their actual extracted executables.
  * Runs on the system it is on (Windows, macOS or Linux).
  */
 import { execFileSync, spawn } from 'node:child_process'
@@ -162,6 +164,11 @@ describe.skipIf(!out)('exported games run on their own', () => {
       expect(windows).toMatchObject({ ProductName: title, FileDescription: title, OriginalFilename: `${title}.exe` })
       expect(windows.CompanyName || null).toBeNull()
       expect(windows.LegalCopyright || null).toBeNull()
+      if (process.env.FOLIAGE_WINDOWS_E2E && which !== 'network-probe') {
+        execFileSync(process.execPath, [join(repo, 'scripts', 'check-windows-zip.mjs'), which, program, checkDir], {
+          stdio: 'inherit', timeout: 150_000,
+        })
+      }
     }
   }, 300_000)
 })

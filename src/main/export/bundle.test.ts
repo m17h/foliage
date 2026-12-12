@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { repoLayout } from '../game/engine-paths'
-import { buildExportBundle, type ExportBundle } from './bundle'
+import { buildExportBundle, optionalExportFiles, type ExportBundle } from './bundle'
 
 const repo = resolve(import.meta.dirname, '../../..')
 const engine = repoLayout(repo)
@@ -29,6 +29,14 @@ async function bundleOf(): Promise<ExportBundle> {
 }
 
 describe('the exported game code', () => {
+  it('lists optional files by their actual paths, without all of the game assets', () => {
+    const optional = ['controls.json', 'sliders.json', 'art/palette.json', 'models/hero.motion.json',
+      'models/hero.animator.json', 'farm.tilemap/chunks.pack', 'hill.terrain/tiles.pack']
+    const paths = ['game.ts', 'boards/hidden.motion.json', 'build/unused.animator.json', ...optional, 'models/hero.glb', 'scenes/main.scene.json', 'farm.tilemap/0-0.chunk']
+    expect(optionalExportFiles(paths.map(path => ({ path })))).toEqual(optional)
+    expect(optionalExportFiles([])).toEqual([])
+  })
+
   let bundle: ExportBundle
   it('keeps 3D navigation out of game.js, in a file loaded on first use', async () => {
     bundle = await bundleOf()

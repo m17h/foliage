@@ -12,12 +12,18 @@ import { statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Message } from 'esbuild'
 import type { BuildMessage } from '@shared/play'
+import { CONTROLS_FILE } from '@shared/controls'
+import { PALETTE_FILE } from '@shared/kit2d/palette'
+import { SLIDERS_FILE } from '@shared/sliders/format'
+import { PACK_NAME } from '@shared/tilemap/pack'
+import { TILE_PACK } from '@shared/terrain/format'
 import type { EnginePaths } from '../game/engine-paths'
 import { engineFolderLabels } from '../game/builder'
 import { ENTRY_SPECIFIER, generateEntrySource, pickEntryFile, scanBehaviorFiles } from '../game/entry'
 import { toBuildMessages } from '../game/messages'
 import { scanDataFiles, scanFilterFiles, scanObjectFiles } from '../game/object-files'
 import { gamePlugin, gameTsconfig } from '../game/resolve'
+import { classifyPath } from './plan'
 
 /** A file of code loaded on demand (`engine/<name>-<hash>.js`, next to game.js). */
 export interface ExportChunk {
@@ -40,8 +46,17 @@ export interface ExportBundle {
   codeFiles: string[]
 }
 
+/** Files that have a fallback when absent. Explicitly list them so a static
+ * host never has to distinguish an intentionally missing file from a typo. */
+export function optionalExportFiles(files: readonly { path: string }[]): string[] {
+  return files.map(file => file.path).filter(path =>
+    path === CONTROLS_FILE || path === PALETTE_FILE || path === SLIDERS_FILE ||
+    /\.(motion|animator)\.json$/i.test(path) || path.endsWith('/' + PACK_NAME) || path.endsWith('/' + TILE_PACK))
+    .filter(path => classifyPath(path) === 'game')
+}
+
 export async function buildExportBundle(
-  options: { projectRoot: string; projectName: string; mainScene: string; engine: EnginePaths; gameId?: string },
+  options: { projectRoot: string; projectName: string; mainScene: string; engine: EnginePaths; gameId?: string; projectFiles?: readonly { path: string }[] },
   load: () => Promise<typeof import('esbuild')> = () => import('esbuild'),
 ): Promise<ExportBundle> {
   const { projectRoot, engine } = options
@@ -59,6 +74,7 @@ export async function buildExportBundle(
     gameId: options.gameId,
     behaviorFiles,
     entryFile,
+    optionalFiles: options.projectFiles && optionalExportFiles(options.projectFiles),
     objectFiles: await scanObjectFiles(projectRoot),
     filterFiles: await scanFilterFiles(projectRoot),
     dataFiles: await scanDataFiles(projectRoot),

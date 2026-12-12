@@ -35,7 +35,10 @@ export interface ModelAssetIO {
 export const browserModelIO: ModelAssetIO = {
   async fetchBinary(url) {
     const response = await fetch(url, { cache: 'no-store' })
-    if (!response.ok) throw new Error(response.status === 404 ? 'file not found' : `HTTP ${response.status}`)
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(response.status === 404 ? 'file not found' : `HTTP ${response.status}`)
+    }
     return response.arrayBuffer()
   },
 }
@@ -116,6 +119,7 @@ export interface ModelAssetsOptions {
   /** URL of a project-relative file. */
   url(path: string): string
   io?: ModelAssetIO
+  hasSidecar?(path: string): boolean
   decoders?: ModelDecoders | null
   onChange?(asset: ModelAsset): void
   onError?(asset: ModelAsset): void
@@ -163,6 +167,7 @@ export class ModelAssets {
 
   /** Bytes of a project file, or null when it does not exist. */
   private async readOptional(path: string, version: number): Promise<Uint8Array | null> {
+    if (/\.(motion|animator)\.json$/i.test(path) && this.options.hasSidecar?.(path) === false) return null
     try {
       return new Uint8Array(await this.io.fetchBinary(withVersion(this.options.url(path), version)))
     } catch (error) {

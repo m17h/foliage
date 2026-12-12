@@ -73,6 +73,8 @@ export interface GameBootOptions {
   entry: Record<string, unknown> | null
   /** Every reusable object file (`*.object.json`) of the project, read before the game starts. */
   objectFiles?: string[]
+  /** Optional startup files included in this export. Missing on editable Play builds. */
+  optionalFiles?: string[]
   /** Every screen filter file (`filters/*.filter.json`), read before the game starts (shared/filters). */
   filterFiles?: string[]
   /** Every game data file (`data/*.data.json` tables and `data/*.inventory.json` inventories), read before game code runs (shared/game-data). */

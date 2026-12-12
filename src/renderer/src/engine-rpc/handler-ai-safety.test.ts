@@ -45,8 +45,10 @@ beforeEach(async () => {
   scene = addEntity(scene, createEntity('box', { id: 'a' }))
   scene = addEntity(scene, createEntity('empty', { id: 'b', parent: 'a' }))
   sceneStore.getState().load(scene, 'main.scene.json', 'raw')
+  // Keep the cold module transform outside the individual response deadline.
+  await import('./methods')
   stop = (await import('./handler')).startEngineRpc()
-  // editor.run looks for toasts and waits a frame or two (after the modules loaded: some listen to the document).
+  // editor.run looks for toasts and waits a frame or two (some tool modules listen to the document on load).
   vi.stubGlobal('document', { querySelectorAll: () => [] })
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 0))
 })

@@ -28,6 +28,8 @@ beforeEach(async () => {
     send,
   } })
   sceneStore.getState().load(createEmptyScene('Test', '2d'), 'main.scene.json', 'raw')
+  // Keep the cold module transform outside the individual response deadline.
+  await import('./methods')
   stop = (await import('./handler')).startEngineRpc()
 })
 afterEach(() => {

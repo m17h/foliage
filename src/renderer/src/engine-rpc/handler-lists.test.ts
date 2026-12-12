@@ -42,6 +42,8 @@ beforeEach(async () => {
   doc = addEntity(doc, { ...a, components: { ...a.components, behaviors: { Spawner: { waves: [{ count: 4 }, { count: 5 }], speed: 3 } } } })
   sceneStore.getState().load(doc, 'main.scene.json', 'raw')
   playStore.setState({ behaviors: [spawner], behaviorsLoaded: true })
+  // Keep the cold module transform outside the individual response deadline.
+  await import('./methods')
   stop = (await import('./handler')).startEngineRpc()
 })
 afterEach(() => {

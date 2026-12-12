@@ -40,6 +40,8 @@ beforeEach(async () => {
     { target: 'door', property: 'sound', keys: [{ time: 0, sound: 'builtin:door' }] },
   ] } } as never })
   sceneStore.getState().load(scene, 'main.scene.json', 'raw')
+  // Keep the cold module transform outside the individual response deadline.
+  await import('./methods')
   stop = (await import('./handler')).startEngineRpc()
   vi.stubGlobal('document', { querySelectorAll: () => [] })
   vi.stubGlobal('requestAnimationFrame', (fn: () => void) => setTimeout(fn, 0))

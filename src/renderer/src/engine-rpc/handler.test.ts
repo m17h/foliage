@@ -30,6 +30,8 @@ beforeEach(async () => {
   doc = addEntity(doc, createEntity('box', { id: 'a' }))
   doc = addEntity(doc, createEntity('empty', { id: 'b', parent: 'a' }))
   sceneStore.getState().load(doc, 'main.scene.json', 'raw')
+  // Keep the cold module transform outside the individual response deadline.
+  await import('./methods')
   stop = (await import('./handler')).startEngineRpc()
 })
 afterEach(() => { stop(); sceneStore.getState().unload(); vi.unstubAllGlobals() })

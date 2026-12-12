@@ -19,7 +19,6 @@ import { editorModelAssets } from '@/lib/model-assets'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { characterTryStore } from '@/viewport/character-try'
-import { characterHandlers } from '@/engine-rpc/character-handlers'
 import { AnimationPicker } from '../motion/AnimationPicker'
 import { previewKey, watchPreview } from '../motion/clip-previews'
 import { useEntitySlice } from '../inspector/edit'
@@ -200,6 +199,7 @@ function MakePlayable({ ids }: { ids: readonly string[] }) {
   const make = (as: CharacterKind) => {
     setBusy(true)
     void run('The character could not be set up', async () => {
+      const { characterHandlers } = await import('@/engine-rpc/character-handlers')
       const results = []
       for (const id of ids) results.push(await characterHandlers['character.setup']({ entity: id, as }))
       const copied = results.reduce((n, r) => n + r.copied.length, 0)

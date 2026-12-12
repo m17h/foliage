@@ -130,7 +130,7 @@ function mapperFor(current: Session, buildId: number): StackMapper | null {
   if (!output || !engine) return null
   let parsed: unknown
   try {
-    parsed = JSON.parse(output.map)
+    parsed = JSON.parse(new TextDecoder().decode(output.map))
   } catch {
     return null
   }

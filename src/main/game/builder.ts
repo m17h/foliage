@@ -29,7 +29,7 @@ export interface RawBuild {
   warnings: BuildMessage[]
   behaviorFiles: string[]
   js: Uint8Array | null
-  map: string | null
+  map: Uint8Array | null
   /** Project-relative paths of every project file in the bundle (forward slashes). */
   inputs: string[]
   /** The live numbers the bundle reads from its table (null: none, or not a Play build). */
@@ -44,7 +44,8 @@ export interface BuildRunner {
 export interface BuildOutput {
   id: number
   js: Blob
-  map: string
+  /** Keep UTF-8 until a stack needs mapping. Most builds never do. */
+  map: Uint8Array
   /** Content hash of `js`; equal hashes mean the game did not change. */
   hash: string
   /** Live numbers of this bundle (Play builds): its shape, the files' hashes and the values as built. */
@@ -146,7 +147,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
         const result = await ctx.rebuild()
         const script = result.outputFiles.find((file) => file.path.endsWith('.js'))
         const js = script?.contents ?? null
-        const map = result.outputFiles.find((file) => file.path.endsWith('.js.map'))?.text ?? null
+        const map = result.outputFiles.find((file) => file.path.endsWith('.js.map'))?.contents ?? null
         const inputs = projectInputs(result.metafile)
         return {
           ok: js !== null,
@@ -156,7 +157,7 @@ export function createEsbuildRunner(options: RunnerOptions, load: () => Promise<
           js,
           map,
           inputs,
-          live: live && script ? live.info(script.text, inputs) : null,
+          live: live && js ? live.info(js, inputs) : null,
         }
       } catch (error) {
         if (!isBuildFailure(error)) throw error
@@ -338,7 +339,7 @@ export class BuildQueue {
         const output = raw.ok && raw.js !== null ? {
           id,
           js: new Blob([raw.js as Uint8Array<ArrayBuffer>]),
-          map: raw.map ?? '{"version":3,"sources":[],"mappings":""}',
+          map: raw.map ?? new TextEncoder().encode('{"version":3,"sources":[],"mappings":""}'),
           hash: createHash('sha1').update(raw.js).digest('hex'),
           live: raw.live ?? null,
         } : null

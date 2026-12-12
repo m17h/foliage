@@ -110,7 +110,7 @@ describe('esbuild runner', () => {
     expect(result.behaviorFiles).toEqual([])
     expect(result.js).toContain('booted')
     expect(result.js).toContain('"scenes/main.scene.json"')
-    const map = JSON.parse(result.map!) as { sources: string[] }
+    const map = JSON.parse(new TextDecoder().decode(result.map!)) as { sources: string[] }
     expect(map.sources.some((s) => s.endsWith('boot.ts'))).toBe(true)
   })
 
@@ -122,7 +122,7 @@ describe('esbuild runner', () => {
     })
     expect(result.errors).toEqual([])
     expect(result.js).not.toMatch(/fake-channel|shadow-channel/)
-    expect(JSON.parse(result.map!).sources).toContainEqual(expect.stringMatching(/shared\/play\.ts$/))
+    expect(JSON.parse(new TextDecoder().decode(result.map!)).sources).toContainEqual(expect.stringMatching(/shared\/play\.ts$/))
   })
 
   it('bundles behaviors, the entry, project imports and engine packages once', async () => {
@@ -136,7 +136,7 @@ describe('esbuild runner', () => {
     expect(result.ok).toBe(true)
     expect(result.behaviorFiles).toEqual(['behaviors/Other.ts', 'behaviors/Spin.ts'])
     expect(result.inputs).toEqual(expect.arrayContaining(['behaviors/Spin.ts', 'behaviors/Other.ts', 'lib/helper.ts', 'game.ts']))
-    const map = JSON.parse(result.map!) as { sources: string[] }
+    const map = JSON.parse(new TextDecoder().decode(result.map!)) as { sources: string[] }
     const threeCopies = new Set(map.sources.filter((s) => /three[\\/]build[\\/]three\.(core|module)\.js$/.test(s)).map((s) => resolve(projectRoot, s).replace(/three\.(core|module)\.js$/, '')))
     expect(threeCopies.size).toBe(1)
     expect([...threeCopies][0]).toContain(join(repo, 'node_modules', 'three'))
@@ -148,7 +148,7 @@ describe('esbuild runner', () => {
     const result = await runner.run().finally(() => runner.dispose())
     expect(result.errors).toEqual([])
     expect(result.ok).toBe(true)
-    const map = JSON.parse(result.map!) as { sources: string[] }
+    const map = JSON.parse(new TextDecoder().decode(result.map!)) as { sources: string[] }
     const wasm = map.sources.filter((s) => /@recast-navigation[\\/]wasm[\\/]dist[\\/]recast-navigation\.wasm-compat\.js$/.test(s))
     expect(wasm).toHaveLength(1)
     // Wrapped to run on first import() (runtime/nav/recast.ts), not when the game starts.
@@ -246,7 +246,7 @@ describe('build queue', () => {
       dispose: vi.fn(async () => undefined),
     }
     const finish = (index: number, js = `js${index}`) =>
-      runs[index]!.resolve({ ok: true, errors: [], warnings: [], behaviorFiles: [], js: new TextEncoder().encode(js), map: '{}', inputs: ['behaviors/A.ts'] })
+      runs[index]!.resolve({ ok: true, errors: [], warnings: [], behaviorFiles: [], js: new TextEncoder().encode(js), map: new TextEncoder().encode('{}'), inputs: ['behaviors/A.ts'] })
     return { runner, runs, finish, maxActive: () => maxActive }
   }
 

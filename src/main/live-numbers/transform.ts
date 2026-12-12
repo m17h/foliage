@@ -188,8 +188,12 @@ const PRINTED_VALUE = String.raw`(?:-?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?
 const READ_CALL = new RegExp(String.raw`\b(${READ_HELPER}\d*)\((\d+), ${PRINTED_VALUE}\)`, 'gi')
 
 /** A hash of the bundle with every live value blanked: two bundles with the same shape differ only in live values. */
-export function liveShape(js: string): string {
-  return createHash('sha1').update(js.replace(READ_CALL, '$1($2,_)')).digest('hex')
+export function liveShape(js: Uint8Array): string {
+  // The helper, delimiters and escapes are ASCII. Use a one-byte string
+  // for the regex and hash the same bytes back, including any UTF-8 text.
+  // This avoids decoding and re-encoding the entire engine for each edit.
+  const bytes = Buffer.from(js.buffer, js.byteOffset, js.byteLength).toString('latin1')
+  return createHash('sha1').update(bytes.replace(READ_CALL, '$1($2,_)'), 'latin1').digest('hex')
 }
 
 // --- the esbuild plugin -----------------------------------------------------------------------------------
@@ -213,7 +217,7 @@ export interface LivePluginOptions {
 export interface LivePlugin {
   plugin: Plugin
   /** What the last build made live (call after it ends, with its output and project inputs). */
-  info(js: string, inputs: readonly string[]): LiveBuildInfo
+  info(js: Uint8Array, inputs: readonly string[]): LiveBuildInfo
 }
 
 /** Scans kept between builds, by file and content (a rebuild only scans what changed). */

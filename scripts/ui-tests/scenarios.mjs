@@ -1631,7 +1631,7 @@ export const scenarios = [
         '',
         '// How fast it slides, in meters per second.',
         'const SPEED = 2',
-        '',
+        'Object.assign(globalThis, { runnerStack: new Error("🌱").stack })',
         'export default defineBehavior({',
         "  name: 'Runner',",
         "  description: 'Slides along X at a speed written in its code.',",
@@ -1663,6 +1663,11 @@ export const scenarios = [
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
       await app.waitForGame('window.__game.running && window.__game.totalFrames > 20', 'the game to run')
+      // Decode the retained map on demand. A live literal above the frame
+      // was rewritten by the bundler, but the stack must use the original file.
+      const stack = await app.gameEval('window.runnerStack')
+      const [mapped] = await app.eval(`window.bridge.invoke('game:mapStacks', ${S}.play.getState().build.id, [${JSON.stringify(stack)}])`)
+      expect(mapped.location?.file === 'behaviors/Runner.ts' && mapped.location.line === 5, 'Wrong source location: ' + mapped.stack)
       // A mark on this run of the game: a restart would lose it.
       await app.gameEval('(window.__liveRun = 1, true)')
       const x = `window.__game.world.getEntity('runner').position.x`

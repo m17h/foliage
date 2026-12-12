@@ -211,7 +211,7 @@ export function gamePageHtml(buildId: number): string {
 export interface ServedBuild {
   id: number
   js: Blob
-  map: string
+  map: Uint8Array
 }
 
 export interface GameProtocolSource {
@@ -314,7 +314,7 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     case 'map': {
       const build = source.getBuild(route.build)
       if (!build) return text(404, 'No build.')
-      return new Response(build.map, { status: 200, headers: baseHeaders('application/json; charset=utf-8') })
+      return new Response(build.map as Uint8Array<ArrayBuffer>, { status: 200, headers: baseHeaders('application/json; charset=utf-8') })
     }
     case 'project':
       return serveProjectFile(route.path, request)

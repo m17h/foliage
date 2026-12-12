@@ -36,8 +36,8 @@ beforeEach(() => {
 })
 
 const builds = new Map([
-  [3, { id: 3, js: new Blob(['console.log("🌱")']), map: '{"version":3}' }],
-  [4, { id: 4, js: new Blob(['console.log(4)']), map: '{"version":3,"v":4}' }],
+  [3, { id: 3, js: new Blob(['console.log("🌱")']), map: new TextEncoder().encode('{"version":3,"names":["🌱"]}') }],
+  [4, { id: 4, js: new Blob(['console.log(4)']), map: new TextEncoder().encode('{"version":3,"v":4}') }],
 ])
 const source = { getBuild: (id: number | null) => (id !== null ? builds.get(id) : undefined) ?? builds.get(4) ?? null }
 const get = (url: string, headers: Record<string, string> = {}, method = 'GET') =>
@@ -107,7 +107,7 @@ describe('game request handler', () => {
     const bundle = await get('age-game://game/game.js?build=1')
     expect(await bundle.text()).toBe('console.log(4)\n//# sourceMappingURL=game.js.map?build=4\n')
     expect(bundle.headers.get('content-type')).toContain('javascript')
-    expect(await (await get('age-game://game/game.js.map?build=3')).text()).toBe('{"version":3}')
+    expect(await (await get('age-game://game/game.js.map?build=3')).text()).toBe('{"version":3,"names":["🌱"]}')
   })
 
   it('serves independent UTF-8 streams for the same build and keeps map URLs separate', async () => {

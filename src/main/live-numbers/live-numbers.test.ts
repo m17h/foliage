@@ -5,6 +5,7 @@
  * by the real esbuild (values change in the running code; errors still point
  * at the file; exported games never get it).
  */
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -313,7 +314,7 @@ async function bundle(root: string, live: boolean) {
   const js = result.outputFiles.find((f) => f.path.endsWith('.js'))!.text
   const map = JSON.parse(result.outputFiles.find((f) => f.path.endsWith('.map'))!.text) as { sources: string[]; sourcesContent: string[]; mappings: string }
   const inputs = Object.keys(result.metafile.inputs).map((p) => p.replaceAll('\\', '/'))
-  return { js, map, info: live ? plugin.info(js, inputs) : null }
+  return { js, map, info: live ? plugin.info(Buffer.from(js), inputs) : null }
 }
 
 interface Game {
@@ -400,7 +401,15 @@ describe('the Play transform', () => {
     expect(a.js).not.toBe(b.js)
     expect(a.info!.shape).toBe(b.info!.shape)
     expect(a.info!.shape).not.toBe(c.info!.shape)
-    expect(liveShape('x(__flv(1, -2.5))')).toBe(liveShape('x(__flv(1, 7))'))
+    expect(liveShape(Buffer.from('x(__flv(1, -2.5))'))).toBe(liveShape(Buffer.from('x(__flv(1, 7))')))
+  })
+
+  it('keeps the UTF-8 hash of untouched code and normalizes only live calls within the byte view', () => {
+    const code = 'let 名 = __flv2(3, "🌱 café"); console.log("ゲーム", 名)'
+    const bytes = Buffer.from('xx' + code + 'xx').subarray(2, -2)
+    const normalized = 'let 名 = __flv2(3,_); console.log("ゲーム", 名)'
+    expect(liveShape(bytes)).toBe(createHash('sha1').update(normalized).digest('hex'))
+    expect(liveShape(Buffer.from(code.replace('ゲーム', '遊び')))).not.toBe(liveShape(bytes))
   })
 
   it('leaves a file with nothing to tune, or a #! line, as it is', () => {

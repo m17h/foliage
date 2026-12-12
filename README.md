@@ -1128,6 +1128,15 @@ Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `-
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
 
+Use `--trace` for separate local Perfetto traces (`.pftrace`) of first Play, the last
+unchanged restart, the code edit and live Tuning. Recording begins before the game frame
+exists. Match `BackgroundCompileTask::Run` and `v8.streamingCompile.complete` against the
+`foliage:entry` and `foliage:engine` marks. Background compilation can overlap transfer.
+Trace recording adds overhead and can include local file paths. Compare speed with tracing off.
+In the normal report, `renderer.webglMs` times the WebGL renderer constructor and
+`renderer.studioEnvironmentMs` times the neutral reflection map, or is null if skipped.
+These are parts of startup, already included in the elapsed times.
+
 The first Play click happens as soon as the editor opens. The build starts in the background
 while the project opens, so part of it can overlap the wait for the first frame. Each restart
 is another Stop and Play with no edits. The driver records the actual click and first frame

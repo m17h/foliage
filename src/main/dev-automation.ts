@@ -49,7 +49,7 @@
  *                      with {"id", ...result}; one JSON object per line. When the runner hangs up,
  *                      the app quits. (Not stdin: Electron's main process cannot read it on Windows.)
  */
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, contentTracing } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { basename, dirname } from 'node:path'
@@ -189,6 +189,18 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
       const file = `${shotPath.replace(/.png$/i, '')}-${(params?.code ?? 'shot').replace(/[^a-z0-9_-]/gi, '_')}.png`
       await writeFile(file, (await window.webContents.capturePage()).toPNG())
       return { file }
+    }
+    // Start before Play creates its iframe. Attaching a profiler to a live
+    // game misses the script stream and background compilation.
+    case 'startupTrace': {
+      if (params?.on === false) {
+        if (!params.code) throw new Error('Missing trace destination.')
+        return { file: await contentTracing.stopRecording(params.code) }
+      }
+      await contentTracing.startRecording({
+        included_categories: ['blink.user_timing', 'devtools.timeline', 'v8', 'v8.compile', 'disabled-by-default-v8.compile'],
+      })
+      return { started: true }
     }
     case 'bundleTimings': return performance.getEntriesByName('foliage:bundle', 'measure').map((entry) => ({
       id: (entry as PerformanceMeasure).detail, at: performance.timeOrigin + entry.startTime, duration: entry.duration,

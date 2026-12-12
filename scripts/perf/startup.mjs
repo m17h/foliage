@@ -38,6 +38,15 @@ async function firstFrame(app, at, edited = false) {
     phases[name + 'Ms'] = Math.round(time - last)
     last = time
   }
+  function elapsed(start, end) {
+    const duration = frame.marks[end] - frame.marks[start]
+    if (!Number.isFinite(duration) || duration < 0) throw new Error('Missing or out-of-order renderer phase: ' + start)
+    return Math.round(duration)
+  }
+  const renderer = {
+    webglMs: elapsed('webgl', 'webglReady'),
+    studioEnvironmentMs: frame.marks.studio === undefined ? null : elapsed('studio', 'studioReady'),
+  }
   const { id, durationMs, marks } = await app.eval(`({
     id: ${play}.build.id, durationMs: ${play}.build.durationMs,
     marks: ['request', 'saved', 'built', 'frame'].map(key =>
@@ -52,7 +61,7 @@ async function firstFrame(app, at, edited = false) {
   }
   return {
     totalMs: Math.round(frame.at - at), buildId: id, buildMs: durationMs,
-    beforeGameMs: Math.round(frame.origin - at), editor, gameMs: Math.round(gameMs), bundle, phases, load: frame.load,
+    beforeGameMs: Math.round(frame.origin - at), editor, gameMs: Math.round(gameMs), bundle, phases, renderer, load: frame.load,
   }
 }
 

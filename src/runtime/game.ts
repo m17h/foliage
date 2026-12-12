@@ -158,6 +158,7 @@ export interface GameRuntimeOptions {
   mainScene?: string
   /** Play in the editor: the editor keeps the save (`saves`), and losing focus doesn't pause. */
   editor?: boolean
+  markStartup?(phase: string): void
   /** Where the save lives (default: the page's storage, one key per game). */
   saves?: SaveBackend
   /** Where the player's settings live (default: the page's storage, one key per game, apart from the save). */
@@ -286,6 +287,7 @@ export class GameRuntime implements Game {
 
     const container = options.container
     this.view = new GameRenderer(container, (width, height) => this.onResize(width, height), {
+      mark: options.markStartup,
       url: projectUrl,
       onChange: () => (this.needsRender = true),
       onError: (message) => this.warn(message),

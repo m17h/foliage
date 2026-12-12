@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * npm run bench:perf [-- --stress --restarts 3]
+ * npm run bench:perf [-- --stress --trace --restarts 3]
  * Fresh demo copies, one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
@@ -21,6 +21,7 @@ import { measureExperiments } from './perf/experiments.mjs'
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
   stress: { type: 'boolean' },
+  trace: { type: 'boolean' },
   restarts: { type: 'string', default: '3' },
 } })
 const restarts = Number(values.restarts)
@@ -32,7 +33,7 @@ const run = mkdtempSync(join(out, 'run-'))
 const report = {
   version: 2, timestamp: new Date().toISOString(), build: basename(build),
   system: { platform: platform(), arch: arch(), cpu: cpus()[0]?.model, ramGiB: Math.round(totalmem() / 2 ** 30) },
-  options: { stress: !!values.stress, restarts }, demos: [],
+  options: { stress: !!values.stress, trace: !!values.trace, restarts }, demos: [],
 }
 const play = 'window.__foliage.play.getState()'
 const selector = '[role=group][aria-label="Play controls"] button'
@@ -135,15 +136,26 @@ async function measure(name) {
       return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
         width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, pixelRatio: devicePixelRatio }
     })()`)
+    async function traced(label, measure) {
+      if (!values.trace) return measure()
+      await app.call('dev:startupTrace', { on: true })
+      try {
+        return await measure()
+      } finally {
+        await app.call('dev:startupTrace', { on: false, code: join(run, name + '-' + label + '.pftrace') })
+      }
+    }
     const starts = []
     let gameplay, edit, boxes, characters, tilemap, effects, terrain
     for (let i = 0; i <= restarts; i++) {
-      starts.push(await start(app, selector))
+      starts.push(i === 0 || i === restarts
+        ? await traced(i === 0 ? 'first' : 'repeat', () => start(app, selector))
+        : await start(app, selector))
       if (i === 0) {
         await enterGameplay(app, name)
         gameplay = await sample(app)
       }
-      if (i === restarts) edit = await editBehavior(app, dir, name)
+      if (i === restarts) edit = await traced('edit', () => editBehavior(app, dir, name))
       await stop(app, name)
     }
     const idle = await app.eval(viewport + '.renderCount')
@@ -180,7 +192,7 @@ async function measure(name) {
       }
     }
     await start(app, selector)
-    const tuning = await tune(app)
+    const tuning = await traced('tuning', () => tune(app))
     await stop(app, name)
     tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
     console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)

@@ -32,6 +32,8 @@ import { frameProfile, STAGE } from '../perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '../perf/renderer'
 
 export interface GameRendererOptions {
+  /** Editor startup timings, recorded once during construction. */
+  mark?(phase: string): void
   /** URL of a project file (sky images). */
   url?(path: string): string
   /** Something the look needs finished loading. */
@@ -113,7 +115,9 @@ export class GameRenderer {
     container.appendChild(canvas)
     this.canvas = canvas
 
+    options.mark?.('webgl')
     const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' })
+    options.mark?.('webglReady')
     configureRenderer(renderer)
     // Things move while playing, so shadow maps update every frame.
     renderer.shadowMap.autoUpdate = true
@@ -130,7 +134,9 @@ export class GameRenderer {
     this.look.captureInterval = 0.1
     // Things move while playing: indoor light's cover map is drawn again at most 4 times a second.
     this.look.indoor.redrawInterval = 0.25
+    options.mark?.('studio')
     this.buildEnvironment()
+    options.mark?.('studioReady')
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.crowd = new CrowdRenderer(this.scene, this.scene)

@@ -54,6 +54,26 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('running Play checks', () => {
+  it('replays recorded steps without waiting for intermediate reports and stops at the selected time', async () => {
+    vi.useFakeTimers()
+    const sendInput = vi.fn(), beforeStop = vi.fn(async () => {})
+    playStore.setState({ sendInput })
+    const result = runPlayCheck({ name: 'Jump', seed: 0, steps: [wait, keys, wait] }, { stopAtMs: 215, beforeStop })
+    await vi.runAllTimersAsync()
+    expect((await result).ok).toBe(true)
+    expect(sendInput.mock.calls.map(([events]) => events[0].down)).toEqual([true, false])
+    expect(fake.input).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
+    expect(beforeStop).toHaveBeenCalledOnce()
+    expect(fake.stop).toHaveBeenCalledOnce()
+  })
+
+  it('refuses partial playback for saved checks with assertions', async () => {
+    const result = await runPlayCheck({ name: 'Count', seed: 0, steps: [wait, keys, scene] }, { stopAtMs: 200, beforeStop: async () => {} })
+    expect(result.ok).toBe(false)
+    expect(fake.start).not.toHaveBeenCalled()
+  })
+
   it('uses the isolated save, sends real commands and queries only the requested reading', async () => {
     const onStep = vi.fn()
     fake.input.mockImplementationOnce(async () => {

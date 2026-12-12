@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { codeForQuestion, relevantSources } from './code'
 import type { GameSnapshot } from '@shared/play'
 import { parsePlayCheck } from '@shared/play-checks'
-import { appendMoment, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, type Run } from './timeline'
+import { appendMoment, chordAt, compareRuns, describeMoment, moment, nearest, replayCheck, replayVerdict, type Run } from './timeline'
 
 const scene = 'scenes/main.scene.json'
 const snapshot: GameSnapshot = {
@@ -50,6 +50,18 @@ describe('gameplay replay', () => {
     expect(text).toContain('seed 42')
     expect(text).toContain('Build abc')
     expect(text).not.toContain('base64')
+  })
+
+  it('compares a replay through a selected moment without using later scores, errors or events', () => {
+    const original = run(), replay = run()
+    original.moments.push(moment(900, { ...snapshot, reading: 11 }, []))
+    original.error = 'later'
+    const clip = { original, replay, check: { name: 'Test', steps: [], seed: 43 } }
+    expect(replayVerdict(clip)?.level).toBe('different')
+    expect(replayVerdict({ ...clip, replayEnd: 1 })?.level).toBe('similar')
+    expect(replayCheck({ ...clip, replayEnd: 1 }).steps).toContainEqual({ kind: 'score', value: 11 })
+    expect(original.moments).toHaveLength(3)
+    expect(original.error).toBe('later')
   })
 
   it('reports sustained mid-run divergence even when the game returns to the recorded endpoint', () => {

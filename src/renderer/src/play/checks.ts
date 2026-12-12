@@ -4,6 +4,7 @@ import type { GameSnapshot, SnapshotReading } from '@shared/play'
 import { playStore } from '@/store/play'
 import { playGame, sendGameInput, stopGame } from './agent'
 import { checkHasSave, closeCheckForReopen, currentSession, playRunToken, reopenCheck, setCheckSpeed } from './controller'
+import { playRecording, type TimedStep } from './replay/keyboard'
 import { useTraceStore } from './trace-store'
 
 type Assertion = Exclude<CheckStep, { kind: 'keys' | 'wait' | 'reopen' }>
@@ -13,6 +14,9 @@ type Options = {
   /** Optional timeline observer in the replay window, after startup and just before Stop. */
   onReady?: () => void
   beforeStop?: () => Promise<void>
+  /** Preview a prefix of a keyboard recording, never a subset of a saved test. */
+  stopAtMs?: number
+  onDrift?: (ms: number) => void
 }
 
 function readingFor(step: Assertion): SnapshotReading | undefined {
@@ -60,7 +64,7 @@ function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<str
   }
 }
 
-export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, beforeStop }: Options = {}): Promise<CheckResult> {
+export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, beforeStop, stopAtMs, onDrift }: Options = {}): Promise<CheckResult> {
   const parsed = parsePlayCheck(input)
   let step = -1
   const failed = (message: string): CheckResult => ({ ok: false, step, message })
@@ -68,6 +72,11 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
   if (signal?.aborted) return failed('Check cancelled.')
   if (playStore.getState().status !== 'stopped') return failed('Stop Play before running a check.')
   const { steps, speed = 1 } = parsed.check
+
+  const recorded = parsed.check.seed !== undefined
+  if (stopAtMs !== undefined && (!recorded || !beforeStop || !Number.isFinite(stopAtMs) || stopAtMs < 0 ||
+      steps.some(s => s.kind !== 'keys' && s.kind !== 'wait'))) return failed('Only a keyboard recording can replay to a moment.')
+  const keyboard = new AbortController()
 
   // Keep only requested event names, even if earlier entries roll out of the trace.
   const wanted = new Set(steps.flatMap((s) => s.kind === 'event' ? [s.name] : []))
@@ -134,6 +143,32 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
         if (speed !== 1) setCheckSpeed(speed)
       } else if (action.kind === 'keys' || action.kind === 'wait') {
         const first = index
+        if (recorded) {
+          const group: TimedStep[] = [action]
+          while (index + 1 < steps.length) {
+            const next = steps[index + 1]!
+            if (next.kind !== 'keys' && next.kind !== 'wait') break
+            group.push(next)
+            index++
+          }
+          const playback = playRecording(group, {
+            signal: keyboard.signal, speed, stopAtMs,
+            enter: offset => { if (offset) select(first + offset) },
+            send: events => {
+              checkRun()
+              playStore.getState().sendInput(events)
+            },
+          })
+          const drift = await Promise.race([playback, cancelled])
+          checkRun()
+          onDrift?.(drift)
+          if (!beforeStop) {
+            const snapshot = await Promise.race([playStore.getState().snapshot(), cancelled])
+            checkRun()
+            if (!snapshot) return failed('The game did not respond after the recorded input.')
+          }
+          continue
+        }
         const commands = [action.kind === 'keys' ? { keys: action.keys, ms: action.ms } : { ms: action.ms }]
         let part = action
         while (part.kind === 'keys' && part.join) {
@@ -167,6 +202,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error))
   } finally {
+    keyboard.abort()
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)
     unsubscribe()

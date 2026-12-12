@@ -17,7 +17,7 @@ import { recordKeys, type KeyRecorder } from '../checks-ui/record-keys'
 import { codeForQuestion } from './code'
 import { observeReplay } from './observe'
 import { clearSharedMoment, shareMoment } from './share'
-import { chordAt, compareRuns, describeMoment, nearest, replayCheck, seconds, type Clip, type Moment, type Run } from './timeline'
+import { chordAt, replayVerdict, describeMoment, nearest, replayCheck, seconds, type Clip, type Moment, type Run } from './timeline'
 
 const clips = new WeakMap<object, Clip>()
 const close = () => shellStore.getState().setReplayOpen(false)
@@ -44,13 +44,14 @@ function Sample({ title, run, point }: { title: string; run: Run; point: Moment 
   )
 }
 
-function Timeline({ clip, index, select }: { clip: Clip; index: number; select: (index: number) => void }) {
+function Timeline({ clip, index, select, toHere }: { clip: Clip; index: number; select: (index: number) => void; toHere?: () => void }) {
   const { original, replay, check } = clip
   const points = original.moments
   const point = points[index]!
-  const other = replay?.moments[nearest(replay.moments, point.ms)]
+  const through = clip.replayEnd
+  const other = through !== undefined && index > through ? undefined : replay?.moments[nearest(replay.moments, point.ms)]
   const keys = chordAt(check.steps, point.ms)
-  const verdict = replay && compareRuns(original, replay)
+  const verdict = replayVerdict(clip)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = list.current
@@ -77,6 +78,8 @@ function Timeline({ clip, index, select }: { clip: Clip; index: number; select: 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
         <span className="flex items-center gap-2">Input <Badge>{keys.join(' + ') || 'No keys'}</Badge></span>
         <span>{check.steps.length} input steps · Seed {check.seed}</span>
+        <Button size="sm" disabled={!toHere || index === points.length - 1} data-testid="replay-to-here"
+          title="Run the recorded keys from the beginning through this moment" onClick={toHere}>Replay to here</Button>
       </div>
       {events.length > 0 && <div ref={list} className="relative max-h-28 overflow-y-auto rounded-md border border-line bg-panel p-1" aria-label="Events and contacts">
         {events.map((event, i) => <button type="button" key={i} onClick={() => select(event.i)}
@@ -92,7 +95,7 @@ function Timeline({ clip, index, select }: { clip: Clip; index: number; select: 
       {original.partial && <p className="text-xs text-warning">Only part of the game state or event history was available.</p>}
       {verdict && <p role="status" data-testid="replay-result" data-verdict={verdict.level}
         className={cn('text-sm [overflow-wrap:anywhere]', verdict.level === 'similar' ? 'text-success' : 'text-warning')}>
-        {verdict.message}
+        {through !== undefined && <strong>Through {seconds(points[through]!.ms)} · </strong>}{verdict.message}
       </p>}
       <p className="text-xs text-fg-subtle">Drag through recorded moments. Replay starts from the beginning. Timers, loading and custom randomness can change the result.</p>
     </div>
@@ -154,7 +157,7 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
     }
   }
 
-  const replay = async () => {
+  const replay = async (through?: number) => {
     if (!clip || busy || scene !== clip.original.scene) return
     setPlaying(true)
     setMessage('')
@@ -162,12 +165,16 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
     const controller = new AbortController()
     operation.current = controller
     try {
-      const result = await runPlayCheck(clip.check, { signal: controller.signal, onReady: observer.onReady, beforeStop: observer.beforeStop })
+      const result = await runPlayCheck(clip.check, {
+        signal: controller.signal, onReady: observer.onReady, beforeStop: observer.beforeStop,
+        stopAtMs: through === undefined ? undefined : clip.original.moments[through]!.ms,
+        onDrift: ms => { if (ms > 50) observer.run.partial = true },
+      })
       if (controller.signal.aborted) return
       if (!result.ok) observer.run.error = result.message
-      const next = { ...clip, replay: observer.run }
+      const next = { ...clip, replay: observer.run, replayEnd: through }
       remember(next)
-      const at = compareRuns(clip.original, observer.run).at
+      const at = replayVerdict(next)?.at
       if (at !== undefined) select(nearest(clip.original.moments, at))
     } catch (error) {
       setMessage(problem(error))
@@ -250,7 +257,8 @@ export default function ReplayDialog({ projectPath }: { projectPath: string }) {
             <Button icon={Play} variant="primary" disabled={busy || scene !== clip.original.scene} data-testid="replay-run" onClick={() => void replay()}>Replay</Button>
           </>}
         </>}>
-        {clip ? <Timeline clip={clip} index={index} select={select} />
+        {clip ? <Timeline clip={clip} index={index} select={select}
+          toHere={busy || scene !== clip.original.scene ? undefined : () => void replay(index)} />
           : <EmptyState icon={Clapperboard} title="Catch a hard-to-repeat problem" description="Play until something goes wrong, then finish recording. Step through the pictures, inspect contacts or share a moment with AI." />}
         {clip && scene !== clip.original.scene && <p className="text-warning">Open {clip.original.scene} to replay this recording.</p>}
         {message && <p role="alert" className="text-sm text-warning">{message}</p>}

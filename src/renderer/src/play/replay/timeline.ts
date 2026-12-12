@@ -33,6 +33,8 @@ export interface Run {
 export interface Clip {
   original: Run
   replay?: Run
+  /** Index of the original moment where the latest replay stopped. */
+  replayEnd?: number
   check: PlayCheck
   path?: string
 }
@@ -162,6 +164,15 @@ export function compareRuns(a: Run, b: Run): Verdict {
   return { level: 'similar', message: 'No difference found in sampled events, scenes, score or tracked positions.' }
 }
 
+/** Compare only the part actually played. A later failure and inputs beyond
+ * the selected point are still available in the original recording. */
+export function replayVerdict(clip: Clip): Verdict | undefined {
+  const { original, replay, replayEnd } = clip
+  if (!replay) return undefined
+  if (replayEnd === undefined || replayEnd >= original.moments.length - 1) return compareRuns(original, replay)
+  return compareRuns({ ...original, moments: original.moments.slice(0, replayEnd + 1), error: undefined }, replay)
+}
+
 /** The saved check can catch the same regression after the clip is gone. */
 export function replayCheck(clip: Clip): PlayCheck {
   const steps = clip.check.steps.slice()
@@ -187,6 +198,7 @@ export function describeMoment(clip: Clip, point: Moment): string {
     ...point.objects.slice(0, 4).map((e) => JSON.stringify({ id: e.id, position: e.position, enabled: e.enabled, behaviors: e.behaviors })),
     ...point.events.slice(-5).map((e) => JSON.stringify({ gameTime: Number(e.at.toFixed(3)), event: e.text })),
     ...(original.error ? [JSON.stringify({ error: original.error })] : []),
-    ...(clip.replay ? [compareRuns(original, clip.replay).message] : []),
+    ...(clip.replayEnd !== undefined ? ['Replay stopped at ' + seconds(original.moments[clip.replayEnd]!.ms) + '.'] : []),
+    ...(clip.replay ? [replayVerdict(clip)!.message] : []),
   ].join('\n')
 }

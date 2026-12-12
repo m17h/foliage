@@ -2887,3 +2887,35 @@ scenarios.push({
     await settledShot(app, 'accounts')
   },
 })
+
+scenarios.push({
+  name: 'Long chat keeps earlier approvals visible and offers only the latest experiment suggestion',
+  async run(t) {
+    const { app } = t
+    await newProject(t, '3d', 'Long chat')
+    const agent = S + '.agent'
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    // Simulate a pending request well above the viewport and two suggestions
+    // separated by several groups. Nothing is sent or approved.
+    await app.eval(`(() => {
+      const items = Array.from({ length: 96 }, (_, n) => ({ kind: 'notice', id: 'info' + n, tone: 'info', text: 'Step ' + n }))
+      items[0] = { kind: 'user', id: 'question', text: 'Change the lighting' }
+      items[1] = { kind: 'tool', id: 'tool', name: 'Edit', title: 'Edit lighting', toolKind: 'edit',
+        input: { file_path: 'lights.ts' }, status: 'running', output: '', permission: { requestId: 'lights', state: 'pending' } }
+      items[2] = { kind: 'text', id: 'first', text: 'Try separately? An older idea.' }
+      items[63] = { kind: 'text', id: 'latest', text: 'Try separately? The latest idea.' }
+      ${agent}.setState(s => ({
+        providers: s.providers.map(p => p.id === 'claude' ? { ...p, installed: true, authenticated: true, problem: null } : p),
+        threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, items } : x)
+      }))
+    })()`)
+    const cards = "document.querySelectorAll('[data-testid=suggested-experiment]')"
+    await app.waitFor(cards + ".length === 1 && " + cards + "[0].parentElement.textContent.includes('latest idea')", 'one suggestion on the latest reply')
+    await app.waitFor("document.querySelector('[data-agent-panel] [role=alert]')?.innerText.includes('Approval needed')", 'the offscreen approval')
+    await app.click({ text: 'Review', selector: '[data-agent-panel] [role=alert] button' })
+    await app.waitFor("document.querySelector('[data-pending-permission=lights]')?.contains(document.activeElement)", 'the focused approval')
+    await app.eval(`${agent}.setState(s => ({ threads: s.threads.map(x => x.id === s.activeThreadId
+      ? { ...x, items: x.items.concat({ kind: 'user', id: 'answer', text: 'Keep this version' }) } : x) }))`)
+    await app.waitFor(cards + '.length === 0', 'the previous suggestion to disappear')
+  },
+})

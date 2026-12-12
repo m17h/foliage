@@ -9,9 +9,20 @@ state; `engine-tools.ts` implements the in-process MCP tools (scene editing and 
 
 ## Codex integration status
 
-Claude is the only live chat provider. Settings checks the local Codex account on demand.
-The editor's Codex reply path is available to scripted automation only. A normal Codex
-send is refused before any prompt, project access or fallback to Claude.
+The chat picker supports Claude Code and experimental Codex editor turns. The main
+process opens a Codex app-server on demand. Scripted automation must have a scripted
+peer and cannot fall through to a subscription turn.
+
+- `codex-profile.ts` uses one Codex home under Electron user data. Account checks,
+  browser sign-in, sign-out, model discovery and turns use that same profile. The CLI
+  handles credentials and the callback. Never copy auth files or log sign-in URLs.
+- A stable working folder keyed by project and conversation keeps game configuration
+  outside the CLI. Editor calls still target the project or experiment through the host.
+  Check the recorded folder with `thread/read` before resuming. Some clients
+  restore a default environment on resume. Clear it and re-read before sending.
+- The picker blocks switching during a reply or save, or when messages are queued.
+  The next message can include the recent text approved in the preview. Scenario 50
+  exercises both directions, starting without Claude and restoring a model.
 
 - `host.ts` owns each local thread, its current provider, permission grants, project or
   experiment directory, editor calls, game lease and before/after checkpoints. An active
@@ -34,15 +45,13 @@ send is refused before any prompt, project access or fallback to Claude.
   Scenario 49 requests a conversion with 3D tools missing. Declining the download
   must dismiss the Codex approval and leave the tools absent. Neither scenario needs
   a model or a Codex installation.
-- **Settings → AI accounts → Check editor tools** runs `codex-check.ts`. To exercise the
-  same check directly, set `FOLIAGE_CODEX_PREFLIGHT=1` for
-  `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. The first process
-  inspects configuration in a temporary directory. The second disables each configured MCP
-  server via process arguments before opening an ephemeral thread. An empty table can
-  merge with existing settings. Require a disabled runtime state and empty inventory
-  for each registration. Only the count, a flag for inherited instructions or a sanitized
-  error goes back to the renderer. The RPC allowlist excludes model turns and there is
-  no handler for editor calls.
+- **Settings → AI accounts → Check editor tools** opens an ephemeral thread in the
+  Foliage profile. The check has neither a model-turn RPC nor an editor callback.
+  A separate developer check can inspect an existing terminal profile with
+  `FOLIAGE_CODEX_PREFLIGHT=1` and
+  `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. That check
+  first discovers configured servers, then disables each in a second process.
+  The editor does not use the terminal profile.
 
 ### Testing the installed client without a subscription turn
 
@@ -53,17 +62,17 @@ Responses endpoint on loopback. The test confirms the fixture provider before se
 any synthetic prompt. It checks that a global instruction file blocks the turn. With
 that file removed it compares the function list with the editor definitions, requests
 a scene description, tries an unavailable command and patch in the temporary project,
-then verifies the reply and total usage. It also checks for an unexpected connection
-or test hook. No credentials or real project are needed.
+then verifies the reply and total usage. It resumes in a fresh process and checks
+for previous context and the usage of just the new reply. No credentials or real project are needed.
 
 On Windows with Codex 0.177.1, `unified_exec` still reported enabled, but with
 `shell_tool` off and no thread environments the client rejected both native calls.
 The client also advertised a question tool that the host declines. Recheck other
 client versions, models, resumed sessions and macOS before assuming the same behavior.
 Codex can still load a global AGENTS.md with a zero project document budget.
-Keep the instruction check and provide a separate official sign-in option for users
-with a customized profile before enabling live chat. Never connect the scripted
-interface to a real account. See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+Keep the instruction check even with an isolated profile. Browser sign-in completion
+and a live subscription edit require separate, explicit verification.
+See [the provider criteria](../../../docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 
 ## Tool definitions have a budget
 

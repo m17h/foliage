@@ -9,7 +9,7 @@ export function threadToMarkdown(thread: AgentThread): string {
         parts.push(`**You**\n\n${item.text}`)
         break
       case 'text':
-        parts.push(item.text)
+        parts.push(`**${item.provider === 'codex' ? 'Codex' : 'Claude'}**\n\n${item.text}`)
         break
       case 'tool':
         parts.push(`- ${item.title}${item.status === 'error' ? ' (failed)' : ''}`)

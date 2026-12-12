@@ -65,8 +65,8 @@ function heldForOther(item: ToolItem): string | null {
 function StatusMark({ item }: { item: ToolItem }) {
   if (item.status === 'running') return <Spinner size={12} label="Running" className="text-fg-subtle" />
   if (item.status === 'ok') return <Icon icon={Check} size={13} className="text-success/70" />
-  if (leftAlone(item)) return <span className="text-2xs text-fg-subtle select-none" title="Claude tried to change something you protected; it was kept as it was">Left alone</span>
-  if (heldForOther(item)) return <span className="text-2xs text-fg-subtle select-none" title="Another conversation is working on the same thing: Claude looks at it again before changing it">Looks again first</span>
+  if (leftAlone(item)) return <span className="text-2xs text-fg-subtle select-none" title="Your protected work stayed unchanged">Left alone</span>
+  if (heldForOther(item)) return <span className="text-2xs text-fg-subtle select-none" title="Another conversation is editing this object. The assistant will check it again before making changes.">Looks again first</span>
   if (item.permission?.state === 'deny') return null
   if (endedWithoutResult(item)) return <span className="text-2xs text-fg-faint select-none">Not run</span>
   return <Icon icon={X} size={13} className="text-danger" />

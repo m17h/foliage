@@ -52,6 +52,19 @@ beforeEach(() => {
 })
 
 describe('conversations that share work are checked together', () => {
+  it('never automatically shares another provider’s chat with a combined review', async () => {
+    const [a, b] = await working('Claude-only note', 'Codex change') as [string, string]
+    agent.agentStore.setState(s => ({ threads: s.threads.map(t => t.id === b ? { ...t, provider: 'codex' } : t) }))
+    await ends(a)
+    await ends(b)
+    expect(sends()).toHaveLength(2)
+    expect(card(a)).toMatchObject({ state: 'ready' })
+    agent.agentStore.setState(s => ({ threads: s.threads.map(t => t.id === b ? { ...t, updatedAt: Date.now() + 1 } : t) }))
+    await (await import('./agent-together')).checkTogether('g1')
+    expect(sends().at(-1)).toMatchObject({ provider: 'codex', review: true })
+    expect(JSON.stringify(sends().at(-1))).not.toContain('Claude-only note')
+  })
+
   it('waits for everyone (queues too), starts one check, and tells each what came of it', async () => {
     const [a, b, c] = await working('Bats', 'Speed', 'Sound') as [string, string, string]
     expect(card(a)).toMatchObject({ state: 'working', things: ['behaviors/Bat.ts'] })

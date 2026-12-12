@@ -52,7 +52,7 @@ export const TogetherCard = memo(function TogetherCard({ threadId, item }: { thr
           <Names threads={others} /> {item.state !== 'working' ? 'worked' : others.length === 1 ? 'works' : 'work'} on {things} too.
         </p>
         <p className="text-xs text-fg-subtle" role="status">
-          {item.state === 'working' ? 'When everyone is done, Claude checks that it all fits together.' : null}
+          {item.state === 'working' ? 'When everyone is done, the assistant checks that it all fits together.' : null}
           {item.state === 'ready' ? 'Not checked together yet.' : null}
           {item.state === 'checking' ? <span className="agent-alive">Checking that it all fits together…</span> : null}
           {item.state === 'checked' ? <span className={asks ? 'text-fg' : 'text-fg-muted'}>{item.check?.result}</span> : null}
@@ -83,7 +83,7 @@ export function CheckIntro({ members }: { members: string[] }) {
     <div className="flex items-start gap-2 rounded-lg border border-line bg-raised/60 px-2.5 py-2 text-sm text-fg-muted">
       <Icon icon={GitMerge} size={14} className="mt-0.5 shrink-0 text-fg-subtle" />
       <p className="min-w-0">
-        {members.map((m) => `“${short(m)}”`).join(members.length > 2 ? ', ' : ' and ')} changed the same things at the same time. Claude checks that the result works as a whole and that nothing got lost.
+        {members.map((m) => `“${short(m)}”`).join(members.length > 2 ? ', ' : ' and ')} changed the same things at the same time. The assistant checks that the result works as a whole and that nothing got lost.
       </p>
     </div>
   )

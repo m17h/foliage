@@ -78,7 +78,7 @@ describe('Codex app-server transport', () => {
 describe('Codex account discovery', () => {
   it('does no work by default, shares simultaneous checks and rechecks after sign-out', async () => {
     const probe = new CodexDiscovery()
-    expect(await probe.status()).toMatchObject({ authenticated: null, supported: false })
+    expect(await probe.status()).toMatchObject({ authenticated: null, supported: true })
     expect(mock.spawn).not.toHaveBeenCalled()
     const first = server()
     const result = probe.status(true)
@@ -86,7 +86,7 @@ describe('Codex account discovery', () => {
     await vi.waitFor(() => expect(first.requests).toHaveLength(1))
     first.answer({ type: 'chatgpt', email: 'private-email', planType: 'private-plan' })
     const checked = await result
-    expect(checked).toMatchObject({ version: '0.177.1', installed: true, authenticated: true, supported: false })
+    expect(checked).toMatchObject({ version: '0.177.1', installed: true, authenticated: true, supported: true })
     expect(JSON.stringify(checked)).not.toContain('private-')
     expect(first.requests.map(r => r.method)).toEqual(['initialize', 'initialized', 'account/read'])
     expect(first.requests[2]?.params).toEqual({ refreshToken: false })
@@ -95,7 +95,7 @@ describe('Codex account discovery', () => {
     const next = probe.status(true)
     await vi.waitFor(() => expect(second.requests).toHaveLength(1))
     second.answer(null)
-    expect(await next).toMatchObject({ authenticated: false, problem: expect.stringContaining('codex login') })
+    expect(await next).toMatchObject({ authenticated: false, problem: expect.stringContaining('ChatGPT') })
     expect(mock.spawn).toHaveBeenCalledTimes(2)
   })
 

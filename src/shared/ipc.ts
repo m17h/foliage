@@ -134,6 +134,9 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
    */
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
+  'agent:logoutCodex': { args: []; result: Result<null> }
+  'agent:loginCodex': { args: []; result: Result<null> }
+  'agent:cancelCodexLogin': { args: []; result: void }
   /** Check editor tool registration in an empty directory without requesting a reply. */
   'agent:checkCodexTools': { args: []; result: Result<CodexCompatibility> }
   /** Refresh Claude on demand. Only inspect Codex when explicitly requested. */
@@ -321,6 +324,9 @@ export const IPC_INVOKE_CHANNELS = [
   'project:removeFiles',
   'project:pickFilesToImport',
   'project:importFiles',
+  'agent:logoutCodex',
+  'agent:loginCodex',
+  'agent:cancelCodexLogin',
   'agent:checkCodexTools',
   'agent:getStatus',
   'agent:send',

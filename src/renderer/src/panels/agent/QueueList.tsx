@@ -24,7 +24,7 @@ export function QueueList({ thread }: { thread: AgentThread }) {
     <Collapse open={thread.queue.length > 0}>
       <section aria-label="Messages waiting" data-testid="agent-queue" className="mx-2 flex flex-col rounded-t-lg border border-b-0 border-line bg-panel px-1 pt-1 pb-1.5">
         <header className="flex h-6 items-center gap-2 px-1.5 text-2xs font-medium text-fg-subtle select-none">
-          <span className="min-w-0 flex-1 truncate">{held ? 'Waiting for you: Claude stopped before these' : 'Up next, when Claude finishes'}</span>
+          <span className="min-w-0 flex-1 truncate">{held ? 'Waiting for you to continue' : 'Up next, after this reply'}</span>
           {held ? <Button size="sm" icon={Play} onClick={() => void store.resumeQueue(thread.id)}>Continue</Button> : null}
         </header>
         <ol className="flex max-h-36 flex-col overflow-y-auto">

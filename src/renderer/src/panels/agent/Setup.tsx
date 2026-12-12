@@ -85,11 +85,11 @@ function Problem({ text }: { text: string }) {
   )
 }
 
-export function CheckingState() {
+export function CheckingState({ codex }: { codex: boolean }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-fg-subtle" role="status">
       <Spinner size={16} label={null} />
-      <span>Looking for Claude Code…</span>
+      <span>Looking for {codex ? 'Codex' : 'Claude Code'}…</span>
     </div>
   )
 }
@@ -164,7 +164,7 @@ const FIRST_STEPS: Record<SceneMode, string[]> = {
   ],
 }
 
-export function EmptyConversation({ threadId }: { threadId: string }) {
+export function EmptyConversation({ threadId, provider }: { threadId: string; provider: string }) {
   const setDraft = useAgentUi((s) => s.setDraft)
   const firstSteps = useSceneStore((s) => (isEmptyWorld(s.doc) ? FIRST_STEPS[s.doc!.mode] : null))
   const fitted = useSuggestions()
@@ -177,8 +177,8 @@ export function EmptyConversation({ threadId }: { threadId: string }) {
           <div className="flex flex-col gap-1">
             <h2 className="text-md font-semibold text-fg">What should we build?</h2>
             <p className="text-sm text-fg-muted">
-              Describe a change and Claude Code makes it in this project. Watch the scene update in the viewport as it
-              works; everything it makes stays yours to change by hand.
+              Describe a change and {provider} makes it in this project. Watch the scene update in the viewport.
+              You can adjust every change by hand.
             </p>
           </div>
         </div>

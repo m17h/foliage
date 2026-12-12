@@ -40,7 +40,7 @@ export function AgentHeader({
   const statusLoading = useAgentStore((s) => s.statusLoading)
   const listOpen = useAgentUi((s) => s.listOpen)
   const setListOpen = useAgentUi((s) => s.setListOpen)
-  const providerLabel = provider?.label ?? 'Claude Code'
+  const providerLabel = provider?.label ?? (thread.provider === 'codex' ? 'Codex' : 'Claude Code')
   const model = thread.activeModel ? prettyModel(thread.activeModel) : null
   const identity = [providerLabel, provider?.version, model].filter(Boolean).join(' · ')
   const inExperiment = useExperiments((s) => experimentOfThread(thread.id, s) !== null)
@@ -94,8 +94,8 @@ export function AgentHeader({
               <DropdownMenuItem icon={MessagesSquare} onSelect={() => openSettings('ai-accounts')}>
                 AI accounts…
               </DropdownMenuItem>
-              <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true)}>
-                Check Claude Code installation
+              <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true, thread.provider === 'codex')}>
+                Check {providerLabel} installation
               </DropdownMenuItem>
               {ready ? (
                 <DropdownMenuCheckboxItem checked={checkTogether} onCheckedChange={(on) => useAgentStore.getState().setCheckTogether(on === true)}>

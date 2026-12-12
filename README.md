@@ -5,17 +5,23 @@ agent; it builds the game in your project folder while you watch and adjust
 the world in a live viewport (3D or 2D), press Play to run it right there,
 and tune its mechanics with sliders instead of code.
 
-The first supported agent is **Claude Code**, driven through the Claude Agent
-SDK using the copy of Claude Code already installed and signed in on your
-machine. The engine never handles credentials.
+Choose **Claude** or **Codex** beside the model in chat. You only need the one
+you want to use. Claude uses your installed, signed-in Claude Code. Codex support
+is experimental and works through Foliage’s editor tools, including scene edits,
+play tests and undo. Direct shell commands and arbitrary file edits are unavailable
+to Codex.
 
-Open **Settings → AI accounts** or **More → AI accounts** in chat to check Claude Code
-and Codex. If you use a ChatGPT subscription, follow the [Codex sign-in guide](https://developers.openai.com/codex/auth/)
-and choose **Check again**. Once signed in, choose **Check editor tools** to see whether
-Codex accepts Foliage’s tool definitions in a temporary folder. Both checks run without
-sending prompts or game files. If Codex loads extra instructions, Foliage shows a warning
-and blocks the reply before sending anything to a model. Neither check measures your
-remaining usage. Chat still uses Claude Code.
+To connect Codex, install the [Codex CLI](https://developers.openai.com/codex/cli/).
+Open **Settings → AI accounts**, choose **Check accounts**, then **Sign in with ChatGPT**.
+Complete sign-in in your browser. Codex keeps a separate profile for Foliage so your
+terminal sign-in and custom instructions stay separate. Use **Check editor tools** to
+test compatibility without sending a prompt or game files. Foliage never falls back
+to API key billing.
+
+Switch between replies once the queue is empty. You can preview and include recent
+messages or start fresh. Your conversation stays visible either way. Switching sends
+nothing. The next message includes the editor context and any history you chose to
+share. Foliage remembers each provider’s model and reasoning settings.
 
 ## Running
 
@@ -36,8 +42,7 @@ Other scripts:
 | `npm run verify` | Typecheck, tests and build |
 | `npm run clean` | Removes build and tool outputs (`.shots`, `out`, `release`, `dist`, `coverage`, caches) and old Foliage temp folders, and prints the space freed. `-- --dry-run` only lists them; `-- --all` also removes `node_modules`. Run it at the end of a work session |
 
-Requirements: Node.js 22.12+ and, for the agent panel, Claude Code
-(`claude --version` should work in a terminal).
+Development requires Node.js 22.12+. For chat, install Claude Code or the Codex CLI.
 
 ## How it fits together
 
@@ -46,8 +51,8 @@ src/shared     Contracts used by every process: scene format, pure scene
                operations, behaviors, play protocol, IPC channels, agent
                events, engine RPC
 src/main       Electron main process: window, project files and watching,
-               building and serving the game, the agent host (Claude Code via
-               the Agent SDK)
+               building and serving the game, the agent host (Claude Agent SDK
+               and Codex app-server)
 src/preload    Sandboxed bridge exposing the typed IPC surface
 src/renderer   The editor UI: shell, viewport (three.js), panels, stores,
                the play controller that hosts the running game

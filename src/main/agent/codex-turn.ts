@@ -8,6 +8,7 @@ import type { EngineInvoker } from './types'
 
 interface Options {
   cwd: string
+  clientCwd?: string
   request: AgentSendRequest
   prompt: string
   instructions: string
@@ -120,7 +121,7 @@ export class CodexTurn {
   private async start() {
     const { peer, options: { request, cwd, session, prompt, instructions, emit } } = this
     const { id, model } = await prepareCodexSession(peer, {
-      cwd, model: request.model, session, instructions, definitions: this.tools.definitions,
+      cwd: this.options.clientCwd ?? cwd, model: request.model, session, instructions, definitions: this.tools.definitions,
     })
     if (this.ended) return
     this.threadId = id

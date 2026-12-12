@@ -20,7 +20,7 @@ export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'
       {item.steer ? (
         <span className="flex items-center gap-1 text-2xs text-fg-subtle select-none" role="status">
           <Icon icon={item.steer === 'read' ? Check : CornerDownRight} size={11} className={item.steer === 'read' ? 'text-success' : undefined} />
-          {item.steer === 'read' ? 'Claude read this' : 'Claude reads this at its next step'}
+          {item.steer === 'read' ? 'Read' : 'Waiting for the next step'}
         </span>
       ) : null}
     </div>
@@ -29,7 +29,10 @@ export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'
 
 export const AssistantText = memo(function AssistantText({ item, check = false }: { item: Of<'text'>; check?: boolean }) {
   // A check's result line is for the conversations it was about.
-  return <Markdown text={check ? withoutResult(item.text) : item.text} />
+  return <>
+    <div className="mb-1 text-2xs font-medium text-fg-subtle select-none">{item.provider === 'codex' ? 'Codex' : 'Claude'}</div>
+    <Markdown text={check ? withoutResult(item.text) : item.text} />
+  </>
 })
 
 function preview(text: string): string {

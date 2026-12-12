@@ -126,7 +126,7 @@ export function ConversationList({ onClose }: { onClose: () => void }) {
         {!working.length && !open.length && !earlier.length ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-sm text-fg-subtle">
             <MessagesSquare size={20} strokeWidth={1.5} aria-hidden className="text-fg-faint" />
-            {query ? 'No conversation matches.' : 'Your conversations with Claude in this project will be listed here.'}
+            {query ? 'No conversation matches.' : 'Your conversations in this project will be listed here.'}
           </div>
         ) : null}
       </div>

@@ -17,7 +17,7 @@
  */
 import { isQuestion, reviewPrompt, reviewResult } from '@shared/agent-review'
 import { bridge } from '@/lib/bridge'
-import { agentStore, createThread, localId } from './agent'
+import { agentStore, createThread, currentProviderItems, localId } from './agent'
 import type { AgentState, AgentThread, ChatItem } from './agent'
 import { flushEditorSaves } from './flush-editor'
 import { takeHandEdits } from './hand-edits'
@@ -44,7 +44,7 @@ export function nextStep(state: AgentState, group: string): 'wait' | 'check' | '
   if (!card || (card.state !== 'working' && card.state !== 'ready')) return 'wait'
   if (members.length < 2) return 'drop'
   if (!members.every(idle)) return 'wait'
-  if (!state.checkTogether || card.manual || members.some((t) => t.outcome !== 'completed')) return card.state === 'ready' ? 'wait' : 'ask'
+  if (members.some(t => t.provider !== members[0]!.provider) || !state.checkTogether || card.manual || members.some((t) => t.outcome !== 'completed')) return card.state === 'ready' ? 'wait' : 'ask'
   return 'check'
 }
 
@@ -52,7 +52,7 @@ export function nextStep(state: AgentState, group: string): 'wait' | 'check' | '
 const byHand = new Map<string, string[]>()
 
 const lastSaid = (thread: AgentThread) => {
-  const item = thread.items.findLast((i) => i.kind === 'text' && i.text.trim() !== '')
+  const item = currentProviderItems(thread).findLast((i) => i.kind === 'text' && i.text.trim() !== '')
   return item?.kind === 'text' ? item.text.trim() : ''
 }
 
@@ -63,8 +63,9 @@ export async function checkTogether(group: string): Promise<void> {
   if (members.length < 2 || cards[0]!.state === 'checking') return
   const { things } = cards[0]!
   const newest = members.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a))
-  const titles = members.map((t) => t.title)
-  const review: AgentThread = { ...createThread('claude', newest.settings), title: `Check: ${titles.map((t) => (t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t)).join(' + ')}`.slice(0, 80), renamed: true, review: group }
+  // A combined review may compare the project files, but another provider's chat is private.
+  const titles = members.map((t, i) => t.provider === newest.provider && !t.previousProviderEnd ? t.title : 'Conversation ' + (i + 1))
+  const review: AgentThread = { ...createThread(newest.provider, newest.settings), title: `Check: ${titles.map((t) => (t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t)).join(' + ')}`.slice(0, 80), renamed: true, review: group }
   agentStore.setState((state) => ({ threads: [...state.threads, review] }))
   updateCards(group, { state: 'checking', check: { threadId: review.id, result: null } })
 
@@ -78,7 +79,11 @@ export async function checkTogether(group: string): Promise<void> {
   const base = before ? await bridge.invoke('agent:prepareReview', before, [...new Set(files)]).catch(() => null) : null
 
   const prompt = reviewPrompt({
-    members: members.map((t) => ({ title: t.title, asks: t.items.flatMap((i) => (i.kind === 'user' ? [i.text] : [])).slice(-4), said: lastSaid(t) })),
+    members: members.map((t, i) => ({
+      title: titles[i]!,
+      asks: t.provider === newest.provider ? currentProviderItems(t).flatMap(item => item.kind === 'user' ? [item.text] : []).slice(-4) : [],
+      said: t.provider === newest.provider ? lastSaid(t) : '',
+    })),
     things: things.map((id) => { const entity = scene.doc?.entities.find((e) => e.id === id); return entity ? `${entity.name} (${id})` : id }),
     base: base ?? null,
     byHand: [...new Set(members.flatMap((t) => byHand.get(t.id) ?? []))].slice(-25),

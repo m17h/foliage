@@ -8,7 +8,8 @@ import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { AgentHost } from './host'
 import { CodexToolCheck } from './codex-check'
-import { CodexDiscovery } from './codex-discovery'
+import { CodexLogin, profileClient } from './codex-profile'
+import { CodexDiscovery, findCodex } from './codex-discovery'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
 import { replyLedger } from './reply-ledger'
@@ -39,11 +40,19 @@ export const checkpointStore = (projectDir: string) => checkpoints().for(project
 // Conversations belong to the open game, also while one of its experiments is in view (main/experiments).
 const agents = new AgentHost({ emit: (event) => { emit('agent:event', event); for (const listener of listeners) listener(event) }, invokeEngine, getProjectDir: currentHome, connections: agentConnections,
   experiments: agentExperiments,
+  async codexClient(project, threadId) {
+    const file = await findCodex()
+    if (!file) throw Error('Codex not installed')
+    return profileClient(app.getPath('userData'), file, project, threadId)
+  },
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 /** The game, or for a conversation of an experiment, its copy. */
 const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
-const codex = new CodexDiscovery()
-const codexTools = new CodexToolCheck()
+const profile = (file: string) => profileClient(app.getPath('userData'), file)
+const accountPeer = (file: string) => profile(file).peer
+const codex = new CodexDiscovery(accountPeer)
+const codexTools = new CodexToolCheck(profile)
+const codexLogin = new CodexLogin(accountPeer, url => shell.openExternal(url))
 let registered = false
 let projectReset: Promise<void> = Promise.resolve()
 /** A restore in progress: a new message waits for it. */
@@ -110,6 +119,12 @@ export function registerAgentIpc(): void {
       void pruneReviews(project.path).catch(() => undefined)
     }
   })
+  handle('agent:logoutCodex', async () => {
+    if (agents.busy()) return { ok: false, error: 'Wait for active replies to finish before signing out.' }
+    return codexLogin.signOut()
+  })
+  handle('agent:loginCodex', () => codexLogin.start())
+  handle('agent:cancelCodexLogin', () => codexLogin.cancel())
   handle('agent:checkCodexTools', () => codexTools.run())
   handle('agent:getStatus', (refresh, checkCodex) => Promise.all([
     agents.status(refresh === true), codex.status(checkCodex === true),
@@ -203,7 +218,7 @@ export function registerAgentIpc(): void {
 
 export async function shutdownAgents(): Promise<void> {
   await projectReset
-  await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown()])
+  await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown(), codexLogin.cancel()])
   await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }

@@ -197,7 +197,7 @@ export class AgentHost implements AgentProvider {
   }
   /** Replies whose end the editor is still saving and checkpointing (turn id): nothing is restored meanwhile. */
   private readonly finishing = new Map<string, { threadId: string; cwd: string; timer: ReturnType<typeof setTimeout> }>()
-  /** A development-only scripted app server. Normal editor sessions have no Codex chat driver yet. */
+  /** Development automation substitutes a scripted peer for exactly one reply. */
   private codexScript?: () => CodexPeer
   scriptCodexTurn(create: () => CodexPeer): void { this.codexScript = create }
   /**
@@ -232,7 +232,10 @@ export class AgentHost implements AgentProvider {
       const parsed = requestSchema.safeParse(request)
       if (!parsed.success) return { ok: false, error: 'Invalid agent message request.' }
       request = parsed.data
-      if (request.provider === 'codex' && !this.codexScript) return { ok: false, error: 'Codex chat is not available yet. Choose Claude Code to send a message.' }
+      if (request.provider === 'codex' && !this.codexScript &&
+        (!this.host.codexClient || process.env.FOLIAGE_AUTOMATION || process.env.FOLIAGE_SCRIPTED_ONLY === '1')) {
+        return { ok: false, error: 'Codex is unavailable for this session. Check AI accounts.' }
+      }
       if (this.closing) return { ok: false, error: 'The agent host is stopping. Try again shortly.' }
       const home = this.host.getProjectDir()
       if (!home) return { ok: false, error: 'Open a project before sending a message.' }
@@ -259,7 +262,7 @@ export class AgentHost implements AgentProvider {
         thread = undefined
         request = { ...request, resume: null }
       }
-      if (request.provider === 'codex') request = { ...request, resume: null }
+      if (request.provider === 'codex' && this.codexScript) request = { ...request, resume: null }
       // Several conversations work at once (conversations.ts keeps them out of each other's way).
       if ([...this.threads.values()].filter((t) => t.turn && !t.turn.finished).length >= MAX_WORKING) return { ok: false, error: `${MAX_WORKING} conversations are working already. Wait for one to finish, or stop one, then send again.` }
       if (!thread) {
@@ -385,13 +388,20 @@ export class AgentHost implements AgentProvider {
       }
       if (turn.abort.signal.aborted) return
       if (thread.provider === 'codex') {
-        if (!openPeer) throw Error('Codex unavailable')
         const { signal } = turn.abort
         const programs = await this.host.connections?.forTurn(request.permissionMode, signal, 'programs')
         if (signal.aborted) return
         const decide = thread.permissions.callback(request.permissionMode, signal, programs?.verdict)
         const note = this.host.experiments?.note(thread.cwd)
-        turn.codex = new CodexTurn(openPeer(), {
+        const client = openPeer ? { peer: openPeer(), cwd: thread.cwd } : await this.host.codexClient!(thread.cwd, request.threadId)
+        if (signal.aborted || !this.dirActive(thread.cwd)) {
+          client.peer.close(true)
+          await client.peer.closed
+          if (signal.aborted) return
+          throw Error('Project closed')
+        }
+        turn.codex = new CodexTurn(client.peer, {
+          clientCwd: client.cwd,
           cwd: thread.cwd, request, session: thread.session, signal: turn.abort.signal,
           prompt: this.prompt(request),
           extra: [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message))],

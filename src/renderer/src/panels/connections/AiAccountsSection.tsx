@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { bridge } from '@/lib/bridge'
 import type { Result } from '@shared/project'
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, RefreshCw } from 'lucide-react'
@@ -7,8 +7,66 @@ import { selectProvider, useAgentStore } from '@/store/agent'
 import type { AgentProviderStatus, CodexCompatibility } from '@shared/agent'
 import { CopyButton } from '@/panels/agent/CopyButton'
 
+function CodexSignIn() {
+  const [waiting, setWaiting] = useState(false)
+  const [error, setError] = useState('')
+  const pending = useRef(false)
+  const refresh = useAgentStore(s => s.refreshStatus)
+  const loading = useAgentStore(s => s.statusLoading)
+  function cancel() {
+    if (!pending.current) return
+    pending.current = false
+    void bridge.invoke('agent:cancelCodexLogin').catch(() => undefined)
+  }
+  useEffect(() => cancel, [])
+  async function signIn() {
+    pending.current = true
+    setWaiting(true)
+    setError('')
+    try {
+      const result = await bridge.invoke('agent:loginCodex')
+      if (!pending.current) return
+      if (!result.ok) setError(result.error)
+      else await refresh(true, true)
+    } catch {
+      setError('Could not sign in. Check accounts and try again.')
+    } finally {
+      pending.current = false
+      setWaiting(false)
+    }
+  }
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {waiting ? (
+          <>
+            <span className="text-xs text-fg-muted" role="status">Complete sign-in in your browser.</span>
+            <Button size="sm" onClick={cancel}>Cancel</Button>
+          </>
+        ) : (
+          <Button size="sm" disabled={loading} trailingIcon={ExternalLink} onClick={() => void signIn()}>
+            Sign in with ChatGPT
+          </Button>
+        )}
+      </div>
+      {error && <p role="alert" className="text-xs text-fg-muted">{error}</p>}
+    </>
+  )
+}
+
 function CodexToolsCheck() {
   const [checking, setChecking] = useState(false)
+  const refresh = useAgentStore(s => s.refreshStatus)
+  async function signOut() {
+    setChecking(true)
+    try {
+      const result = await bridge.invoke('agent:logoutCodex')
+      if (!result.ok) toast.error(result.error)
+      else await refresh(true, true)
+    } catch {
+      toast.error('Could not sign out. Check accounts and try again.')
+    } finally { setChecking(false) }
+  }
   const [result, setResult] = useState<Result<CodexCompatibility> | null>(null)
   async function check() {
     setChecking(true)
@@ -28,11 +86,14 @@ function CodexToolsCheck() {
           Check editor tools
         </Button>
         <p className="text-xs text-fg-muted" role="status">
-          {checking ? 'Checking in a temporary folder…'
+          {checking ? 'Checking editor tools…'
             : result?.ok ? `Codex accepted ${result.value.tools} editor tools. No prompt was sent.`
-            : result?.error ?? 'Test compatibility in a temporary folder without starting a chat.'}
+            : result?.error ?? 'Check compatibility without opening a game or sending a prompt.'}
         </p>
       </div>
+      <Button size="sm" variant="ghost" className="self-start" disabled={checking} onClick={() => void signOut()}>
+        Sign out of Codex in Foliage
+      </Button>
       {result?.ok && result.value.inheritedInstructions && (
         <p className="flex items-start gap-2 text-xs text-fg-muted" role="status">
           <Icon icon={CircleAlert} size={14} className="shrink-0" />
@@ -52,7 +113,7 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
   const title = !checked ? 'Not checked' : signedIn ? (codex ? 'Signed in with ChatGPT' : 'Signed in')
     : !status.installed ? 'Check installation'
     : status.authenticated === false ? 'Sign-in needed' : 'Sign-in unconfirmed'
-  const command = checked && status.installed && status.authenticated === false ? (codex ? 'codex login' : 'claude') : null
+  const command = !codex && checked && status.installed && status.authenticated === false ? 'claude' : null
   return (
     <section aria-label={label} className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-4">
       <div className="flex items-center gap-2">
@@ -74,7 +135,11 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
           <CopyButton text={command} label="Copy sign-in command" />
         </div>
       )}
-      {codex && <p className="text-xs text-fg-subtle">Chat still uses Claude Code.</p>}
+      {codex && <p className="text-xs text-fg-muted">
+        {signedIn ? 'Choose Codex beside the model in chat. Codex can use editor tools only.'
+          : 'Use your ChatGPT subscription. Foliage keeps its Codex sign-in separate from your terminal.'}
+      </p>}
+      {codex && status?.installed && !signedIn && <CodexSignIn />}
       {codex && signedIn && !loading && <CodexToolsCheck />}
     </section>
   )

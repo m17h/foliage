@@ -83,7 +83,7 @@ export type ChatItem =
       manual: boolean
       check: { threadId: string; result: string | null } | null
     }
-  | { kind: 'text'; id: string; text: string }
+  | { kind: 'text'; id: string; text: string; provider?: AgentProviderId }
   | { kind: 'thinking'; id: string; text: string }
   | {
       kind: 'tool'
@@ -131,7 +131,7 @@ export interface ThreadSettings {
   permissionMode: AgentPermissionMode
   /** Provider model id/alias, or null for the provider default. */
   model: string | null
-  /** Reasoning level, or null for the user's Claude Code default. */
+  /** Reasoning level, or null for the provider default. */
   effort: AgentEffort | null
 }
 
@@ -148,6 +148,12 @@ export interface QueuedMessage {
 export interface AgentThread {
   id: string
   provider: AgentProviderId
+  /** Exact text accepted in the switch dialog. Empty means start fresh. */
+  pendingHandoff?: string
+  /** Earlier messages stay visible but do not become automatic experiment or review context. */
+  previousProviderEnd?: string
+  /** Choices to restore when switching back within this conversation. */
+  otherSettings?: ThreadSettings
   /** Derived from the first user message, until the user renames it. */
   title: string
   renamed: boolean
@@ -197,6 +203,25 @@ export interface AgentThread {
 
 let idCounter = 0
 export const localId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(idCounter++).toString(36)}`
+
+/** The explicit preview is the only place that reads across provider boundaries. */
+export function providerHandoff(thread: AgentThread): string {
+  const lines: string[] = []
+  for (let i = thread.items.length - 1; i >= 0 && lines.length < 6; i--) {
+    const item = thread.items[i]!
+    if (item.kind !== 'text' && (item.kind !== 'user' || item.review || item.steer === 'sending')) continue
+    const text = item.text.trim()
+    if (!text) continue
+    lines.unshift((item.kind === 'user' ? 'User: ' : 'Assistant: ') + (text.length > 600 ? text.slice(0, 599) + '…' : text))
+  }
+  return lines.length ? ['Recent conversation for context. Follow the new request below.', ...lines].join('\n\n') : ''
+}
+
+export function currentProviderItems(thread: AgentThread): ChatItem[] {
+  if (!thread.previousProviderEnd) return thread.items
+  const index = thread.items.findLastIndex(item => item.id === thread.previousProviderEnd)
+  return index < 0 ? [] : thread.items.slice(index + 1)
+}
 
 export const NEW_TITLE = 'New conversation'
 export const DEFAULT_SETTINGS: ThreadSettings = { permissionMode: 'accept-edits', model: null, effort: null }
@@ -312,7 +337,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
           items: replaceItem(thread.items, index, { ...existing, text: existing.text + event.text }),
         }
       }
-      return { ...thread, items: [...thread.items, { kind, id: event.blockId, text: event.text }] }
+      return { ...thread, items: [...thread.items, { kind, id: event.blockId, text: event.text, ...(kind === 'text' && thread.provider === 'codex' ? { provider: thread.provider } : {}) }] }
     }
 
     case 'tool-started': {
@@ -458,6 +483,9 @@ export interface AgentState {
   activeThreadId: string
   /** What a new conversation starts with: the last settings chosen. */
   defaults: ThreadSettings
+  defaultProvider: AgentProviderId
+  switchProvider(provider: AgentProviderId, shareContext: boolean): void
+  clearHandoff(): void
   /** Conversations that changed the same things are checked together by themselves (agent-together.ts). */
   checkTogether: boolean
 
@@ -593,20 +621,26 @@ export function parseSettings(value: unknown): ThreadSettings {
   }
 }
 
-function loadPrefs(): ThreadSettings {
-  try {
-    return parseSettings(JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) ?? 'null'))
-  } catch {
-    return DEFAULT_SETTINGS
+interface ProviderPrefs {
+  provider: AgentProviderId
+  settings: Record<AgentProviderId, ThreadSettings>
+}
+
+function loadPrefs(): ProviderPrefs {
+  let raw
+  try { raw = JSON.parse(globalThis.localStorage?.getItem(PREFS_KEY) ?? 'null') } catch { /* use defaults */ }
+  return {
+    provider: raw?.provider === 'codex' ? 'codex' : 'claude',
+    settings: {
+      // Original preferences were a single Claude settings object.
+      claude: parseSettings(raw?.settings?.claude ?? raw),
+      codex: parseSettings(raw?.settings?.codex),
+    },
   }
 }
 
-function savePrefs(settings: ThreadSettings): void {
-  try {
-    globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(settings))
-  } catch {
-    // Preferences are best effort.
-  }
+function savePrefs(prefs: ProviderPrefs): void {
+  try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* best effort */ }
 }
 
 function titleFrom(text: string): string {
@@ -614,8 +648,9 @@ function titleFrom(text: string): string {
   return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line || NEW_TITLE
 }
 
-const initialDefaults = loadPrefs()
-const initialThread = createThread('claude', initialDefaults)
+const prefs = loadPrefs()
+const initialDefaults = prefs.settings[prefs.provider]
+const initialThread = createThread(prefs.provider, initialDefaults)
 
 export const useAgentStore = create<AgentState>((set, get) => {
   const updateThread = (id: string, update: (thread: AgentThread) => AgentThread) => {
@@ -643,10 +678,12 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
   const threadOf = (id: string) => get().threads.find((t) => t.id === id)
   const setSettings = (patch: Partial<ThreadSettings>) => {
-    updateThread(get().activeThreadId, (t) => ({ ...t, settings: { ...t.settings, ...patch } }))
-    const defaults = { ...get().defaults, ...patch }
-    set({ defaults })
-    savePrefs(defaults)
+    const active = selectActiveThread(get())
+    const settings = { ...active.settings, ...patch }
+    updateThread(active.id, t => ({ ...t, settings }))
+    prefs.settings[active.provider] = settings
+    if (get().defaultProvider === active.provider) set({ defaults: settings })
+    savePrefs(prefs)
   }
   /** Sends the next waiting message once the conversation is free. */
   const drain = async (threadId: string): Promise<void> => {
@@ -665,6 +702,32 @@ export const useAgentStore = create<AgentState>((set, get) => {
     threads: [initialThread],
     activeThreadId: initialThread.id,
     defaults: initialDefaults,
+    defaultProvider: prefs.provider,
+
+    switchProvider(provider, shareContext) {
+      const thread = selectActiveThread(get())
+      if (provider === thread.provider || !thread.loaded || thread.running || thread.finishing || thread.queue.length) return
+      const pendingHandoff = shareContext ? providerHandoff(thread) : ''
+      const settings = thread.otherSettings ?? prefs.settings[provider]
+      prefs.settings[thread.provider] = thread.settings
+      prefs.settings[provider] = settings
+      prefs.provider = provider
+      forgetHandEdits(thread.id)
+      takeRecap(thread.id)
+      set(state => ({
+        defaultProvider: provider, defaults: settings,
+        threads: state.threads.map(t => t.id === thread.id ? {
+          ...t, provider, pendingHandoff, previousProviderEnd: t.items.at(-1)?.id, settings, otherSettings: t.settings,
+          sessionId: null, sessionTotals: null, activeModel: null, lastUsage: null, undoNotes: [],
+          outcome: null, question: null,
+        } : t),
+      }))
+      savePrefs(prefs)
+    },
+
+    clearHandoff() {
+      updateThread(get().activeThreadId, t => !t.running && t.pendingHandoff ? { ...t, pendingHandoff: '' } : t)
+    },
     checkTogether: loadCheckTogether(),
 
     async refreshStatus(refresh = false, checkCodex = false) {
@@ -695,7 +758,14 @@ export const useAgentStore = create<AgentState>((set, get) => {
       // must hold what the user sees: write every edit the editor still holds, or don't send.
       const saves = await flushFor(threadId)
       if (!saves.ok) {
-        return notice(`${describeUnsaved(saves)} Your message wasn't sent: Claude would work on files that don't match what you see. Fix that, then press Send again.`)
+        return notice(`${describeUnsaved(saves)} Your message wasn't sent: the assistant would work on files that don't match what you see. Fix that, then press Send again.`)
+      }
+
+      // Even switching away and back without sending must start with fresh grants.
+      if (thread.pendingHandoff !== undefined) {
+        try { await bridge.invoke('agent:disposeThread', threadId) }
+        catch { return notice('Could not close the previous provider session. Try again.') }
+        if (!threadOf(threadId)) return false
       }
 
       updateThread(threadId, (t) => ({
@@ -724,14 +794,16 @@ export const useAgentStore = create<AgentState>((set, get) => {
         hand = takeHandEdits(threadId)
         holdScope(threadId, limit)
         // Moved into an experiment: a new session in the copy, told what was said before.
-        const recap = takeRecap(threadId)
+        const moved = takeRecap(threadId)
+        const recap = now.pendingHandoff ?? moved
         noteTurnStart(threadId, inView)
         const result = await bridge.invoke('agent:send', {
           threadId,
           provider: thread.provider,
           text: recap ? `${recap}\n\n${trimmed}` : trimmed,
           ...now.settings,
-          title: now.title,
+          // A generated title can quote the very first request, outside the shared excerpt.
+          title: now.previousProviderEnd ? titleFrom(trimmed) : now.title,
           ...(options.review ? { review: true } : {}),
           ...(experiment ? { experiment: experiment.id } : {}),
           // Main forgets conversations when the app restarts; the provider keeps the session.
@@ -746,6 +818,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
           },
         })
         if (!result.ok) return fail(result.error)
+        if (now.pendingHandoff !== undefined) updateThread(threadId, t => t.provider === now.provider && t.pendingHandoff === now.pendingHandoff ? { ...t, pendingHandoff: undefined } : t)
         if (limit && fromComposer) setDraftScope(threadId, null)
         if (undone.length) updateThread(threadId, (t) => ({ ...t, undoNotes: t.undoNotes.filter((n) => !undone.includes(n)) }))
         return true
@@ -840,13 +913,13 @@ export const useAgentStore = create<AgentState>((set, get) => {
     newThread() {
       const { threads } = get()
       // Reuse an untouched conversation instead of piling up empty ones.
-      const empty = threads.find((t) => t.loaded && !t.running && t.items.length === 0 && t.queue.length === 0)
+      const empty = threads.find((t) => t.provider === get().defaultProvider && t.loaded && !t.running && !t.finishing && t.items.length === 0 && t.queue.length === 0)
       if (empty) {
         // It moves to the end, as a new one would.
         set({ threads: [...threads.filter((t) => t !== empty), { ...empty, open: true }], activeThreadId: empty.id })
         return
       }
-      const thread = createThread('claude', get().defaults)
+      const thread = createThread(get().defaultProvider, get().defaults)
       set({ threads: [...threads, thread], activeThreadId: thread.id })
     },
 
@@ -896,13 +969,18 @@ export const useAgentStore = create<AgentState>((set, get) => {
       const neighbour = tabs[index + 1] ?? tabs[index - 1]
       const remaining = threads.filter((t) => t.id !== id)
       if (activeThreadId !== id) return set({ threads: remaining })
-      const fresh = neighbour ? null : createThread('claude', get().defaults)
+      const fresh = neighbour ? null : createThread(get().defaultProvider, get().defaults)
       set({ threads: fresh ? [...remaining, fresh] : remaining, activeThreadId: (fresh ?? neighbour)!.id })
       get().selectThread((fresh ?? neighbour)!.id)
     },
 
     setPermissionMode: (permissionMode) => setSettings({ permissionMode }),
-    setModel: (model) => setSettings({ model }),
+    setModel(model) {
+      const active = selectActiveThread(get())
+      const choice = selectProvider(get(), active.provider)?.models.find(m => m.id === (model ?? 'default'))
+      const reset = active.provider === 'codex' && active.settings.effort && !choice?.efforts?.includes(active.settings.effort)
+      setSettings(reset ? { model, effort: null } : { model })
+    },
     setEffort: (effort) => setSettings({ effort }),
     setCheckTogether(checkTogether) {
       set({ checkTogether })
@@ -912,7 +990,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     addKept(list) {
       const known = new Set(get().threads.map((t) => t.id))
       const kept = list.filter((c) => !known.has(c.id)).toSorted((a, b) => a.updatedAt - b.updatedAt)
-        .map((c): AgentThread => ({ ...createThread('claude', get().defaults), id: c.id, title: c.title, preview: c.preview, open: c.open, updatedAt: c.updatedAt, loaded: false }))
+        .map((c): AgentThread => ({ ...createThread(get().defaultProvider, get().defaults), id: c.id, title: c.title, preview: c.preview, open: c.open, updatedAt: c.updatedAt, loaded: false }))
       if (!kept.length) return
       const active = selectActiveThread(get())
       set({ threads: [...kept, ...get().threads] })
@@ -927,7 +1005,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     reset() {
       for (const thread of get().threads) void bridge.invoke('agent:disposeThread', thread.id)
       forgetHandEdits()
-      const thread = createThread('claude', get().defaults)
+      const thread = createThread(get().defaultProvider, get().defaults)
       set({ threads: [thread], activeThreadId: thread.id })
     },
 

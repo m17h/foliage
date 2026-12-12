@@ -50,7 +50,7 @@ function trimItem(item: ChatItem): ChatItem {
   return { ...item, input: trimInput(item.input), output: item.output.length > MAX_OUTPUT ? `${item.output.slice(0, MAX_OUTPUT)}…` : item.output }
 }
 
-type Kept = Pick<AgentThread, 'provider' | 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
+type Kept = Pick<AgentThread, 'provider' | 'otherSettings' | 'previousProviderEnd' | 'pendingHandoff' | 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
 
 /** The conversation as kept. */
 export function toRecord(thread: AgentThread): AgentConversationRecord {
@@ -58,7 +58,10 @@ export function toRecord(thread: AgentThread): AgentConversationRecord {
   return {
     id: thread.id, title, updatedAt: thread.updatedAt, open: thread.open, preview: previewOf(thread.items),
     data: {
-      version: 1, provider: thread.provider, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
+      version: 1, provider: thread.provider,
+      previousProviderEnd: thread.previousProviderEnd, otherSettings: thread.otherSettings,
+      pendingHandoff: thread.pendingHandoff,
+      renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
       // Set while a reply runs: if the app closes now, its changes can still be undone.
       working: thread.running ? { turnId: thread.turnId, checkpoint: thread.checkpoint } : null,
       items: thread.items.slice(-MAX_ITEMS).map(trimItem),
@@ -114,6 +117,9 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
   }
   const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   return {
+    previousProviderEnd: typeof d.previousProviderEnd === 'string' ? d.previousProviderEnd : undefined,
+    otherSettings: isRecord(d.otherSettings) ? settings(d.otherSettings) : undefined,
+    pendingHandoff: typeof d.pendingHandoff === 'string' && d.pendingHandoff.length <= 4000 && !d.sessionId ? d.pendingHandoff : undefined,
     provider, title: record.title, renamed: d.renamed === true, review: typeof d.review === 'string' ? d.review : null, question: typeof d.question === 'string' ? d.question : null, settings: settings(d.settings), items, queue,
     // Nothing is sent by itself after a restart.
     queueHeld: queue.length > 0,

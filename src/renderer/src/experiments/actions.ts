@@ -6,7 +6,7 @@
 import type { MergePart, PartChoice } from '@shared/experiments/merge'
 import type { ExperimentInfo } from '@shared/experiments/types'
 import { toast } from '@/components/ui'
-import { agentStore, createThread, localId } from '@/store/agent'
+import { agentStore, createThread, currentProviderItems, localId } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { shellStore } from '@/shell/shell-store'
 import { addThreads, discardExperiment, experimentName, experimentOfThread, makeExperiment, moveToExperiment, useExperiments, viewExperiment } from '@/store/experiments'
@@ -28,12 +28,12 @@ export const experimentWorking = (e: ExperimentInfo, threads: readonly AgentThre
  */
 export async function sendSeparately(thread: AgentThread, text: string, versions: number): Promise<boolean> {
   const name = experimentName(text)
-  const first = await moveToExperiment(thread.id, name, thread.items)
+  const first = await moveToExperiment(thread.id, name, currentProviderItems(thread))
   if (!first) return false
-  if (thread.items.length) note(thread.id, `Moved into the experiment “${first.name}”: from here on Claude works in a copy of your game.`)
+  if (thread.items.length) note(thread.id, `Moved into the experiment “${first.name}”: from here on ${thread.provider === 'codex' ? 'Codex' : 'Claude'} works in a copy of your game.`)
   const others: AgentThread[] = []
   for (let n = 2; n <= Math.min(3, versions); n++) {
-    const other: AgentThread = { ...createThread('claude', thread.settings), title: `${name} (${n})`, renamed: true }
+    const other: AgentThread = { ...createThread(thread.provider, thread.settings), title: `${name} (${n})`, renamed: true }
     agentStore.setState((state) => ({ threads: [...state.threads, other] }))
     const made = await makeExperiment(name, [other.id])
     if (!made) {
@@ -52,10 +52,10 @@ export async function sendSeparately(thread: AgentThread, text: string, versions
 export async function moveConversation(thread: AgentThread): Promise<ExperimentInfo | null> {
   if (thread.running || thread.finishing || experimentOfThread(thread.id)) return null
   // Named for what was asked last (the change it is moved for).
-  const asked = thread.items.findLast((i) => i.kind === 'user')
+  const asked = currentProviderItems(thread).findLast((i) => i.kind === 'user')
   const name = experimentName(asked?.kind === 'user' ? asked.text : thread.title)
-  const made = await moveToExperiment(thread.id, name, thread.items)
-  if (made) note(thread.id, `Moved into the experiment “${made.name}”: from here on Claude works in a copy of your game. Your game stays as it is.`)
+  const made = await moveToExperiment(thread.id, name, currentProviderItems(thread))
+  if (made) note(thread.id, `Moved into the experiment “${made.name}”: from here on ${thread.provider === 'codex' ? 'Codex' : 'Claude'} works in a copy of your game. Your game stays as it is.`)
   return made
 }
 
@@ -106,10 +106,10 @@ How:
 Then tell the user in one to three plain sentences what you found and did. End with one line, exactly in this form, in at most twelve plain words:
 Result: <what they should know>
 </bring-in-experiment>`
-  const thread: AgentThread = { ...createThread('claude', agentStore.getState().defaults), title: `Bring in: ${e.name}`.slice(0, 80), renamed: true }
+  const thread: AgentThread = { ...createThread(agentStore.getState().defaultProvider, agentStore.getState().defaults), title: `Bring in: ${e.name}`.slice(0, 80), renamed: true }
   agentStore.setState((state) => ({ threads: [...state.threads, thread], activeThreadId: thread.id }))
   const sent = await agentStore.getState().send(prompt, { threadId: thread.id, limit: null, shown: `Make the game work with what was brought in from “${e.name}”` })
-  if (!sent) toast.error('Claude could not start finishing it', { description: 'The parts are in your game. You can ask Claude to check them.' })
+  if (!sent) toast.error('Could not start the final check', { description: 'The parts are in your game. Ask the assistant to check them.' })
 }
 
 /** Adds a conversation to an experiment (a new one started while it is in view). */

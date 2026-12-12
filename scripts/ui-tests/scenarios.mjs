@@ -2866,6 +2866,7 @@ scenarios.push({
 
 scenarios.push({
   name: 'AI accounts opens from chat and distinguishes setup from a working chat provider',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
   async run(t) {
     const { app } = t
     await newProject(t, '2d', 'Accounts')
@@ -2880,12 +2881,13 @@ scenarios.push({
     await app.click('[data-agent-panel] button[aria-label="More"]')
     await app.click({ text: 'AI accounts', selector: '[role=menuitem]' })
     const card = `document.querySelector('[data-settings-section=ai-accounts] section[aria-label=Codex]')`
-    await app.waitFor(card + "?.innerText.includes('codex login')", 'the sign-in command')
+    const signIn = `Array.from(${card}?.querySelectorAll('button') ?? []).some(b => b.textContent.includes('Sign in with ChatGPT'))`
+    await app.waitFor(signIn, 'the Codex sign-in button')
     expect(!(await app.eval(card + ".innerText.includes('Check editor tools')")), 'Tool check requires sign-in.')
     await status(true, null)
     await app.waitFor(card + "?.innerText.includes('Check editor tools')", 'tool check available after sign-in')
     await app.waitFor(card + "?.innerText.includes('Signed in with ChatGPT')", 'ChatGPT sign-in')
-    expect(await app.eval(card + ".innerText.includes('Chat still uses Claude Code') && !" + card + ".querySelector('code')"), 'Setup should show how chat works and hide the sign-in command.')
+    expect(!(await app.eval(signIn)), 'The sign-in button should disappear after sign-in.')
     await settledShot(app, 'accounts')
   },
 })
@@ -2935,7 +2937,7 @@ scenarios.push({
     await app.call('dev:scriptNext', { provider: 'codex', calls: [
       ['describe_scene', {}], ['create_entity', { preset: 'box', name: 'Codex crate' }],
     ] })
-    // Simulate the future provider choice without enabling live turns.
+    // Use a synthetic account and the development reply script.
     await app.eval(`${agent}.setState(s => ({
       providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
       threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex' } : x)
@@ -2977,5 +2979,57 @@ scenarios.push({
     await app.click({ text: 'Not now', selector: '[data-testid=three-d-tools-ask] button' })
     await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'reply ended')
     expect(await app.eval('!' + card + ' && ' + builtIn + ".state === 'absent'"), 'Declined download must stay off')
+  },
+})
+
+scenarios.push({
+  name: 'Switch AI providers in chat with an optional preview and separate models',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    await newProject(t, '3d', 'Provider switch')
+    const agent = S + '.agent'
+    const state = agent + '.getState()'
+    const active = `${state}.threads.find(t => t.id === ${state}.activeThreadId)`
+    await app.waitFor(`${state}.providers && !${state}.statusLoading`, 'initial status')
+    const statuses = claude => app.eval(`${agent}.setState(s => ({ providers: s.providers.map(p => ({
+      ...p, installed: p.id === 'codex' || ${claude}, authenticated: true, supported: true, problem: null,
+      models: [{ id: p.id + '-model', label: p.id + ' model', description: null, efforts: ['medium'] }]
+    })) }))`)
+    const choose = async name => {
+      await app.click('[data-agent-panel] button[aria-label^="AI provider:"]')
+      await app.click({ text: name, selector: '[role=menuitemradio]' })
+    }
+    const send = async (provider, message) => {
+      await app.call('dev:scriptNext', { provider, calls: [] })
+      expect(await app.eval(`${state}.send(${JSON.stringify(message)})`), 'Scripted reply was refused')
+      await app.waitFor(`!${active}.running && !${active}.finishing`, 'the reply checkpoint')
+    }
+    // An installation with only Codex must be able to leave the Claude setup screen.
+    await statuses(false)
+    await app.waitFor("document.body.innerText.includes('Connect Claude Code')", 'Claude setup')
+    await choose('Codex')
+    await app.waitFor(`${active}.provider === 'codex'`, 'Codex selection')
+    await statuses(true)
+    await app.click('[data-agent-panel] button[aria-label^="Model and reasoning"]')
+    await app.click({ text: 'codex model', selector: 'button[role=radio]' })
+    await app.key('Escape')
+    await send('codex', 'Describe the scene')
+    const before = await app.eval(`${active}.items.length`)
+    await choose('Claude')
+    const preview = "document.querySelector('[role=dialog]')?.innerText"
+    await app.waitFor(preview + "?.includes('Scripted Codex reply complete.')", 'handoff preview')
+    await settledShot(app, 'provider-preview')
+    await app.click({ text: 'Include these messages', selector: '[role=dialog] button' })
+    await app.waitFor(`${active}.provider === 'claude' && ${active}.pendingHandoff?.includes('Describe the scene')`, 'staged handoff')
+    expect(await app.eval(`${active}.settings.model === null && ${active}.items.length === ${before}`), 'Switching must not send or reuse the Codex model')
+    await send('claude', 'Keep the scene')
+    await choose('Codex')
+    await app.waitFor(preview + "?.includes('Keep the scene')", 'return preview')
+    await app.click({ text: 'Switch without history', selector: '[role=dialog] button' })
+    await app.waitFor(`${active}.provider === 'codex' && ${active}.pendingHandoff === ''`, 'return without history')
+    expect(await app.eval(`${active}.settings.model === 'codex-model'`), 'Codex model was not restored')
+    await send('codex', 'Continue')
+    expect(await app.eval(`${active}.items.filter(i => i.kind === 'user').length === 3`), 'The conversation should retain all three requests')
   },
 })

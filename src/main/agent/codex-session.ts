@@ -83,17 +83,34 @@ export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
     baseInstructions: 'You are the Foliage game editor assistant. Use only the provided editor tools. Ask questions in your reply.',
     developerInstructions: instructions, config: settings,
   }
+  if (session) {
+    // A saved conversation cannot redirect a resume to another game's session.
+    const previous = await peer.request('thread/read', { threadId: session, includeTurns: false }).catch(() => null)
+    if (!previous || object(previous.thread).cwd !== cwd || object(previous.thread).id !== session) {
+      throw new CodexSetupError('This Codex session is unavailable or the game moved. Start a new conversation to continue.')
+    }
+  }
   const opened = session
     ? await peer.request('thread/resume', { ...setup, threadId: session, excludeTurns: true })
     : await peer.request('thread/start', {
       ...setup, allowProviderModelFallback: false, dynamicTools: definitions, ephemeral: !!ephemeral,
       environments: [], selectedCapabilityRoots: [],
     })
-  const { id, environments } = object(opened.thread)
+  const { id } = object(opened.thread)
+  let environments = object(opened.thread).environments
   const sandbox = object(opened.sandbox)
   if (typeof id !== 'string' || !id || (session && id !== session) || opened.cwd !== cwd ||
-    opened.approvalPolicy !== 'never' || !empty(environments) || opened.modelProvider !== 'openai' ||
+    opened.approvalPolicy !== 'never' || opened.modelProvider !== 'openai' ||
     sandbox.type !== 'readOnly' || sandbox.networkAccess !== false) throw unsafe()
+  // Resuming in a new process can restore the CLI's default environment.
+  // Remove it, then check the running thread again before sending anything.
+  if (session && !empty(environments)) {
+    await peer.request('thread/settings/update', { threadId: id, environments: [] })
+    const current = object((await peer.request('thread/read', { threadId: id, includeTurns: false })).thread)
+    if (current.id !== id || current.cwd !== cwd) throw unsafe()
+    environments = current.environments
+  }
+  if (!empty(environments)) throw unsafe()
   await verifyTools(peer, id, servers)
   // Codex can still load global AGENTS.md even with a zero project document budget.
   // Only the inspection-only peer may report this condition without rejecting setup.

@@ -50,8 +50,8 @@ function localPeer(file: string, root: string, cwd: string, home: string, base: 
   // unless the real client confirmed the loopback fixture thread.
   peer.request = async (method, params) => {
     if (method === 'account/read') return { account: { type: 'chatgpt' }, requiresOpenaiAuth: true }
-    if (method === 'thread/start') {
-      const result = await request(method, { ...params, modelProvider: 'fixture', ephemeral: true })
+    if (method === 'thread/start' || method === 'thread/resume') {
+      const result = await request(method, { ...params, modelProvider: 'fixture' })
       if (result.modelProvider !== 'fixture') throw Error('Unexpected provider')
       approvedId = (result.thread as { id: string }).id
       return { ...result, modelProvider: 'openai' }
@@ -106,11 +106,11 @@ it.skipIf(process.env.FOLIAGE_CODEX_LOCAL !== '1')('checks actual Codex tool exp
     await writeFile(global, 'HOME_CANARY')
     const events: AgentEvent[] = []
     const invoke = vi.fn().mockResolvedValue({ name: 'FixtureScene' })
-    const run = () => {
+    const run = (session?: string) => {
       const peer = localPeer(file, root, cwd, home, base)
       peers.push(peer)
       return new CodexTurn(peer, {
-        cwd, prompt: 'Inspect the fixture.', instructions: 'Use the Foliage tools.',
+        cwd, session, prompt: 'Inspect the fixture.', instructions: 'Use the Foliage tools.',
         signal: new AbortController().signal, invoke: invoke as EngineInvoker, emit: event => events.push(event),
         request: { threadId: 'local', provider: 'codex', permissionMode: 'ask', context: null, model: 'gpt-5.4', text: 'Inspect' },
       }).run()
@@ -144,6 +144,13 @@ it.skipIf(process.env.FOLIAGE_CODEX_LOCAL !== '1')('checks actual Codex tool exp
     expect(invoke).toHaveBeenCalledWith('scene.describe', {})
     expect(requests[1]!.includes('FixtureScene')).toBe(true)
     expect(events).toContainEqual(expect.objectContaining({ type: 'text-delta', text: 'Scene inspected.' }))
+    const saved = events.find(event => event.type === 'session')
+    if (!saved || saved.type !== 'session') throw Error('No session')
+    requests.length = 0
+    const resumed = await run(saved.sessionId)
+    expect(resumed).toMatchObject({ outcome: 'completed', usage: { inputTokens: 415, outputTokens: 48 } })
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(requests[0]!.includes('Scene inspected.')).toBe(true)
   } finally {
     clearTimeout(timeout)
     stop()

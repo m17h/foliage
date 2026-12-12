@@ -1,14 +1,15 @@
 /**
- * Agent conversation panel: talk to the user's own Claude Code installation
- * while it builds in the live editor.
+ * Talk to the selected assistant while it builds in the live editor.
  */
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Appear, ConfirmDialog, Panel, Spinner, isMac } from '@/components/ui'
+import { Appear, Button, ConfirmDialog, Panel, Spinner, isMac, toast } from '@/components/ui'
+import { openSettings } from '@/panels/connections/store'
 import { agentStore, selectActiveThread, selectProvider, useAgentStore } from '@/store/agent'
 import { Composer } from './Composer'
 import { ConversationList } from './ConversationList'
 import { AgentHeader } from './Header'
+import { ProviderMenu, uncheckedCodex } from './ProviderMenu'
 import { CheckingState, EmptyConversation, NotInstalledState, SignInState } from './Setup'
 import { Transcript } from './Transcript'
 import { ExperimentBar } from '@/experiments/ui'
@@ -42,7 +43,7 @@ function DeleteConversation() {
       open={thread !== null}
       onOpenChange={(open) => { if (!open) askDelete(null) }}
       title={`Delete “${thread?.title ?? ''}”?`}
-      description={`${thread?.running ? 'Claude is still working in it and will be stopped. ' : ''}The conversation is removed for good. Everything Claude made in your game stays, but its replies can no longer be undone from here.`}
+      description={`${thread?.running ? 'The current reply will stop. ' : ''}The conversation is removed for good. Your game keeps its changes, but you won’t be able to undo replies from here.`}
       confirmLabel="Delete"
       danger
       onConfirm={() => { if (id) agentStore.getState().deleteThread(id) }}
@@ -53,21 +54,28 @@ function DeleteConversation() {
 export function AgentPanel() {
   const listOpen = useAgentUi((s) => s.listOpen)
   const providers = useAgentStore((s) => s.providers)
-  const provider = useAgentStore((s) => selectProvider(s, 'claude'))
   const thread = useAgentStore(selectActiveThread)
+  const provider = useAgentStore((s) => selectProvider(s, thread.provider))
   const refreshStatus = useAgentStore((s) => s.refreshStatus)
+  const loading = useAgentStore(s => s.statusLoading)
+  const codex = thread.provider === 'codex'
+  const unchecked = codex && uncheckedCodex(provider)
+  const attempted = useRef<typeof thread.provider | null>(null)
 
   useEffect(() => {
-    if (agentStore.getState().providers === null) void refreshStatus()
-  }, [refreshStatus])
+    if (providers && !unchecked) { attempted.current = null; return }
+    if (loading || attempted.current === thread.provider || agentStore.getState().statusLoading) return
+    attempted.current = thread.provider
+    void refreshStatus(codex, codex).catch(() => toast.error('Could not check AI accounts.'))
+  }, [providers, unchecked, loading, codex, thread.provider, refreshStatus])
 
-  // Unknown sign-in state (null) never blocks: the agent reports it if it matters.
+  // Claude can report uncertain sign-in on send. Codex requires confirmed ChatGPT access.
   const state: PanelState =
-    providers === null
+    providers === null || (unchecked && loading)
       ? 'checking'
       : !provider?.installed
         ? 'missing'
-        : provider.authenticated === false
+        : provider.authenticated === false || (codex && provider.authenticated !== true)
           ? 'signin'
           : 'ready'
   const ready = state === 'ready'
@@ -75,16 +83,29 @@ export function AgentPanel() {
   return (
     <Panel className="@container" data-agent-panel="" aria-label="AI" onKeyDown={onPanelKeyDown}>
       <AgentHeader thread={thread} provider={provider} ready={ready} />
-      {state === 'checking' ? <CheckingState /> : null}
-      {state === 'missing' ? <NotInstalledState provider={provider} /> : null}
-      {state === 'signin' && provider ? <SignInState provider={provider} /> : null}
+      {state === 'checking' ? <CheckingState codex={codex} /> : null}
+      {!ready && state !== 'checking' ? (
+        <div className="flex items-center justify-between gap-2 border-b border-line p-2">
+          <ProviderMenu key={thread.id} thread={thread} />
+          <Button variant="ghost" size="sm" onClick={() => openSettings('ai-accounts')}>AI accounts…</Button>
+        </div>
+      ) : null}
+      {codex && !ready && state !== 'checking' ? (
+        <div className="flex flex-col items-start gap-3 p-5 text-sm text-fg-muted">
+          <h2 className="font-semibold text-fg">Connect Codex</h2>
+          <p>{provider?.problem ?? 'Check your Codex installation and sign in with ChatGPT.'}</p>
+          <Button variant="primary" onClick={() => openSettings('ai-accounts')}>Set up Codex</Button>
+        </div>
+      ) : null}
+      {!codex && state === 'missing' ? <NotInstalledState provider={provider} /> : null}
+      {!codex && state === 'signin' && provider ? <SignInState provider={provider} /> : null}
       {ready ? (
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <div key={thread.id} className="ui-swap flex min-h-0 flex-1 flex-col" inert={listOpen}>
             <ExperimentBar thread={thread} />
             {!thread.loaded ? (
               <div className="flex flex-1 items-center justify-center text-fg-subtle"><Spinner size={16} label="Opening the conversation" /></div>
-            ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} /> : <Transcript thread={thread} />}
+            ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} provider={provider?.label ?? 'your assistant'} /> : <Transcript thread={thread} />}
             <Composer thread={thread} provider={provider} />
           </div>
           {listOpen ? <Appear motion="left" className="absolute inset-0 z-10"><ConversationList onClose={() => useAgentUi.getState().setListOpen(false)} /></Appear> : null}

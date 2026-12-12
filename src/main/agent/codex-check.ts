@@ -13,8 +13,7 @@ const allowed = new Set(['initialize', 'account/read', 'config/read', 'thread/st
 
 // Keep this boundary even if the shared session setup changes. No server
 // request handler, project folder, persistent thread or model turn.
-function checkPeer(file: string, cwd: string, servers: string[]): CodexPeer {
-  const peer = openCodex(file, cwd, serverArgs(servers))
+function checkPeer(peer: CodexPeer, cwd: string): CodexPeer {
   const request = peer.request.bind(peer)
   peer.request = (method, params) => {
     if (!allowed.has(method) || (method === 'thread/start' && (params.ephemeral !== true || params.cwd !== cwd))) {
@@ -26,6 +25,7 @@ function checkPeer(file: string, cwd: string, servers: string[]): CodexPeer {
 }
 
 export class CodexToolCheck {
+  constructor(private open?: (file: string) => { peer: CodexPeer; cwd: string }) {}
   private pending?: Promise<Result<CodexCompatibility>>
   private readonly controller = new AbortController()
 
@@ -49,19 +49,27 @@ export class CodexToolCheck {
     try {
       const file = await findCodex()
       if (!file) return { ok: false, error: 'Install the Codex CLI and check accounts again.' }
-      cwd = await mkdtemp(join(tmpdir(), 'foliage-codex-check-'))
       if (signal.aborted || timedOut) throw Error()
-      // Config tables merge. Discover only the names, then disable each server
-      // at process launch before opening any thread. Never rewrite user config.
-      peer = checkPeer(file, cwd, [])
-      await initialize(peer, true)
-      const servers = await configuredServers(peer, cwd, false)
-      peer.close()
-      await peer.closed
-      if (signal.aborted || timedOut) throw Error()
-      peer = checkPeer(file, cwd, servers)
+      let work: string
+      if (this.open) {
+        const client = this.open(file)
+        work = client.cwd
+        peer = checkPeer(client.peer, work)
+      } else {
+        // Standalone developer preflight of an existing CLI installation.
+        cwd = await mkdtemp(join(tmpdir(), 'foliage-codex-check-'))
+        work = cwd
+        if (signal.aborted || timedOut) throw Error()
+        peer = checkPeer(openCodex(file, cwd, serverArgs([])), cwd)
+        await initialize(peer, true)
+        const servers = await configuredServers(peer, cwd, false)
+        peer.close()
+        await peer.closed
+        if (signal.aborted || timedOut) throw Error()
+        peer = checkPeer(openCodex(file, cwd, serverArgs(servers)), cwd)
+      }
       const { definitions } = codexTools(async () => { throw Error('No editor operations allowed') })
-      const { inheritedInstructions } = await prepareCodexSession(peer, { cwd, model: null, instructions: 'Use the editor tools.', definitions, ephemeral: true })
+      const { inheritedInstructions } = await prepareCodexSession(peer, { cwd: work, model: null, instructions: 'Use the editor tools.', definitions, ephemeral: true })
       return { ok: true, value: { tools: definitions.length, inheritedInstructions } }
     } catch (error) {
       return { ok: false, error: timedOut ? 'Codex took too long. Try checking again.'

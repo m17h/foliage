@@ -15,6 +15,7 @@ export class ScriptedCodex implements CodexPeer {
   private end!: () => void
   readonly closed = new Promise<void>(resolve => { this.end = resolve })
   private stopped = false
+  private cwd?: unknown
   constructor(private readonly calls?: [string, unknown][]) {}
 
   notify() {}
@@ -25,7 +26,7 @@ export class ScriptedCodex implements CodexPeer {
     switch (method) {
       case 'initialize': return { userAgent: 'codex/0.177.1' }
       case 'account/read': return { account: { type: 'chatgpt' }, requiresOpenaiAuth: true }
-      case 'config/read': return { config: {
+      case 'config/read': this.cwd = params.cwd; return { config: {
         web_search: 'disabled', notify: [], project_doc_max_bytes: 0,
         skills: { include_instructions: false },
         features: { skip_host_skill_discovery: true, ...Object.fromEntries(disabledFeatures.map(name => [name, false])) },
@@ -33,6 +34,7 @@ export class ScriptedCodex implements CodexPeer {
       case 'experimentalFeature/list': return { data: disabledFeatures.map(name => ({ name, enabled: false })), nextCursor: null }
       case 'hooks/list': return { data: [{ hooks: [], errors: [], warnings: [] }] }
       case 'mcpServerStatus/list': return { data: [], nextCursor: null }
+      case 'thread/read': return { thread: { id: params.threadId, cwd: this.cwd } }
       case 'thread/start':
       case 'thread/resume':
         return { instructionSources: [], thread: { id: params.threadId ?? this.threadId, environments: [] }, approvalPolicy: 'never', cwd: params.cwd, model: 'scripted',

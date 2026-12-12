@@ -28,6 +28,7 @@ import { ToolsDownloadRow } from '@/panels/connections/ToolsDownloadRow'
 import { OptionMenu } from './OptionMenu'
 import type { MenuOption } from './OptionMenu'
 import { ModelMenu } from './ModelMenu'
+import { PendingHandoff, ProviderMenu } from './ProviderMenu'
 import { QueueList } from './QueueList'
 import { useAgentUi } from './lib/ui-store'
 
@@ -74,10 +75,10 @@ function LimitRow({ threadId, scope }: { threadId: string; scope: PixelScope }) 
   return (
     <div className="flex min-w-0 px-2 pt-2">
       <div data-testid="pixel-limit-chip" className="flex max-w-full min-w-0 items-start gap-1 rounded-md border border-accent/40 bg-accent-soft/50 py-0.5 pr-0.5 pl-1.5 text-2xs leading-4 text-fg-muted select-none">
-        <Tooltip content={`Claude’s reply may change only this in ${scope.path}. Everything else stays as it is; new frames may still be added.`}>
+        <Tooltip content={`This reply may change only the selection in ${scope.path}. New frames may still be added.`}>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1">
             <Icon icon={ShieldCheck} size={12} className="shrink-0 text-accent" />
-            <span className="text-fg-subtle">Claude may change:</span>
+            <span className="text-fg-subtle">May change</span>
             {shown.map((part, i) => (
               <span key={part} className="font-medium whitespace-nowrap text-fg">
                 {part}
@@ -86,7 +87,7 @@ function LimitRow({ threadId, scope }: { threadId: string; scope: PixelScope }) 
             ))}
           </span>
         </Tooltip>
-        <Tooltip content="Remove the limit (Claude may change anything)">
+        <Tooltip content="Allow changes outside the selection">
           <button type="button" aria-label="Remove the limit" onClick={() => setDraftScope(threadId, null)} className="flex size-4 shrink-0 items-center justify-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg">
             <X size={12} strokeWidth={2} aria-hidden />
           </button>
@@ -140,7 +141,7 @@ function TrySeparately({ threadId }: { threadId: string }) {
   const on = versions > 0
   return (
     <span className={cn('inline-flex h-6 shrink-0 items-center rounded-md', on && 'bg-accent-soft text-accent')}>
-      <Tooltip content={on ? 'Your message goes to a copy of your game. Your game stays as it is until you bring in what you like.' : 'Try it separately: Claude works in a copy of your game, and you bring in only what you like'}>
+      <Tooltip content={on ? 'Your message goes to a copy of your game. Your game stays as it is until you bring in what you like.' : 'Try changes in a copy of your game and bring in only what you like'}>
         <button type="button" aria-pressed={on} data-testid="try-separately" onClick={() => setSeparately(threadId, on ? 0 : 1)}
           className={cn('inline-flex h-full items-center gap-1 rounded-md px-1.5 text-xs transition-colors duration-100', on ? 'font-medium' : 'text-fg-subtle hover:bg-hover hover:text-fg')}>
           <FlaskConical size={13} strokeWidth={on ? 2 : 1.75} aria-hidden />
@@ -263,6 +264,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
         }}
       >
         <ContextChips />
+        <PendingHandoff thread={thread} />
         <LimitChip threadId={thread.id} />
         <div className="relative">
           <Textarea
@@ -294,8 +296,9 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
             onValueChange={setPermissionMode}
             footer="Scene and viewport changes never ask. The mode applies to your next message."
           />
-          <ModelMenu settings={thread.settings} provider={provider} />
-          <ConnectionsChip />
+          <ProviderMenu thread={thread} />
+          <ModelMenu key={thread.provider} settings={thread.settings} provider={provider} />
+          {thread.provider === 'claude' && <ConnectionsChip />}
           {!running && !thread.finishing && !inExperiment && !joinsViewed ? <TrySeparately threadId={thread.id} /> : null}
           <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
             {running ? (

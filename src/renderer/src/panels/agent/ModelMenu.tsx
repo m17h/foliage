@@ -83,7 +83,7 @@ function EffortPicker({ value, levels, onChange }: { value: AgentEffort | null; 
           </button>
         ))}
       </div>
-      <p className="mt-1.5 min-h-8 text-xs text-fg-subtle">{shown ? EFFORTS[shown].about : 'As set in your Claude Code.'}</p>
+      <p className="mt-1.5 min-h-8 text-xs text-fg-subtle">{shown ? EFFORTS[shown].about : 'Uses the model’s default reasoning level.'}</p>
     </div>
   )
 }
@@ -94,8 +94,9 @@ export function ModelMenu({ settings, provider }: { settings: ThreadSettings; pr
   const listed = provider?.models ?? []
   const models = listed.filter((m) => m.id !== 'default')
   const chosen = listed.find((m) => m.id === (model ?? 'default'))
-  // Null: this model has no reasoning levels. Not known yet: every level is offered.
-  const levels = chosen?.efforts === null ? [] : AGENT_EFFORTS.filter((e) => !chosen?.efforts || chosen.efforts.includes(e))
+  // Only offer reasoning levels that the installed Codex client lists.
+  const levels = chosen?.efforts === null || (provider?.id === 'codex' && !chosen?.efforts)
+    ? [] : AGENT_EFFORTS.filter((e) => !chosen?.efforts || chosen.efforts.includes(e))
   const modelLabel = model ? (chosen?.label ?? prettyModel(model)) : 'Default'
   const effortLabel = effort && levels.includes(effort) ? EFFORTS[effort].label : null
   return (
@@ -113,10 +114,10 @@ export function ModelMenu({ settings, provider }: { settings: ThreadSettings; pr
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent side="top" padded={false} onOpenAutoFocus={(event) => event.preventDefault()} className="flex max-h-(--radix-popover-content-available-height) w-68 max-w-[calc(100vw-16px)] flex-col p-1">
-        {levels.length ? <EffortPicker value={effort && levels.includes(effort) ? effort : null} levels={levels} onChange={store.setEffort} /> : <p className="px-2 py-2 text-xs text-fg-subtle">This model has no reasoning levels.</p>}
+        {levels.length ? <EffortPicker value={effort && levels.includes(effort) ? effort : null} levels={levels} onChange={store.setEffort} /> : <p className="px-2 py-2 text-xs text-fg-subtle">This model uses its default reasoning.</p>}
         <div className="mx-1 border-t border-line-strong" />
         <div role="radiogroup" aria-label="Model" className="mt-1 flex min-h-0 flex-col overflow-y-auto">
-          <ModelRow label="Default model" description="As set in your Claude Code." selected={!model} onPick={() => store.setModel(null)} />
+          <ModelRow label="Default model" description={`As set in ${provider?.label ?? 'your provider'}.`} selected={!model} onPick={() => store.setModel(null)} />
           {models.map((m) => <ModelRow key={m.id} label={m.label} description={m.description} selected={m.id === model} onPick={() => store.setModel(m.id)} />)}
           {model && !models.some((m) => m.id === model) ? <ModelRow label={prettyModel(model)} selected onPick={() => undefined} /> : null}
         </div>

@@ -134,7 +134,7 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
   /** Claude Code's installation and sign-in (checked once per app session; `refresh`: check again now). */
-  'agent:getStatus': { args: [refresh?: boolean]; result: AgentProviderStatus[] }
+  'agent:getStatus': { args: [refresh?: boolean, checkCodex?: boolean]; result: AgentProviderStatus[] }
   /** Resolves once the turn has been accepted; progress arrives as `agent:event`. */
   'agent:send': { args: [request: AgentSendRequest]; result: Result<null> }
   /** Hands a message to the reply in progress. An error when there is none (send it as a message instead). */

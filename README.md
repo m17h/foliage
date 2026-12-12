@@ -9,6 +9,11 @@ The first supported agent is **Claude Code**, driven through the Claude Agent
 SDK using the copy of Claude Code already installed and signed in on your
 machine. The engine never handles credentials.
 
+Open **Settings → AI accounts** or **More → AI accounts** in chat to check Claude Code
+and Codex. If you use a ChatGPT subscription, follow the [Codex sign-in guide](https://developers.openai.com/codex/auth/)
+and choose **Check again**. Foliage checks the local sign-in without sending a prompt or
+game files. This does not verify remaining usage. Chat still uses Claude Code.
+
 ## Running
 
 ```sh

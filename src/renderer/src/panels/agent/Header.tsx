@@ -15,6 +15,7 @@ import {
   PanelHeader,
   toast,
 } from '@/components/ui'
+import { openSettings } from '@/panels/connections/store'
 import { useAgentStore } from '@/store/agent'
 import type { AgentThread } from '@/store/agent'
 import { ConversationTabs } from './ConversationTabs'
@@ -90,6 +91,9 @@ export function AgentHeader({
                   Move to an experiment
                 </DropdownMenuItem>
               ) : null}
+              <DropdownMenuItem icon={MessagesSquare} onSelect={() => openSettings('ai-accounts')}>
+                AI accounts…
+              </DropdownMenuItem>
               <DropdownMenuItem icon={RefreshCw} disabled={statusLoading} onSelect={() => void refreshStatus(true)}>
                 Check Claude Code installation
               </DropdownMenuItem>

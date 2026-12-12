@@ -458,8 +458,8 @@ export interface AgentState {
   /** Conversations that changed the same things are checked together by themselves (agent-together.ts). */
   checkTogether: boolean
 
-  /** Claude Code's installation (`refresh`: check it again now, not the answer kept for the session). */
-  refreshStatus(refresh?: boolean): Promise<void>
+  /** Codex is probed only on an explicit account check in Settings. */
+  refreshStatus(refresh?: boolean, checkCodex?: boolean): Promise<void>
   /** Sends a message (default: in the active conversation). Resolves false if it was not accepted. */
   send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] }; shown?: string }): Promise<boolean>
   /** Hands a message to the reply in progress: Claude reads it at its next step. Without a reply in progress it is sent. */
@@ -664,11 +664,11 @@ export const useAgentStore = create<AgentState>((set, get) => {
     defaults: initialDefaults,
     checkTogether: loadCheckTogether(),
 
-    async refreshStatus(refresh = false) {
+    async refreshStatus(refresh = false, checkCodex = false) {
       if (get().statusLoading) return
       set({ statusLoading: true })
       try {
-        set({ providers: await bridge.invoke('agent:getStatus', refresh) })
+        set({ providers: await bridge.invoke('agent:getStatus', refresh, checkCodex) })
       } finally {
         set({ statusLoading: false })
       }

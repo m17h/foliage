@@ -1,12 +1,13 @@
 import { join } from 'node:path'
 import { app, shell } from 'electron'
-import type { AgentConversationRecord, AgentEvent, AgentProviderStatus, AgentReplyReport, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
+import type { AgentConversationRecord, AgentEvent, AgentReplyReport, AgentRestoreRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { emit, handle } from '../context'
 import { invokeEngine } from '../engine-rpc'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
 import { agentConnections } from '../connections'
 import { ClaudeProvider } from './claude'
+import { CodexDiscovery } from './codex-discovery'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
 import { replyLedger } from './reply-ledger'
@@ -40,8 +41,7 @@ const claude = new ClaudeProvider({ emit: (event) => { emit('agent:event', event
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 /** The game, or for a conversation of an experiment, its copy. */
 const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
-const codex: AgentProviderStatus = { id: 'codex', label: 'Codex', supported: false, installed: false,
-  executablePath: null, version: null, authenticated: null, problem: 'Codex support is coming later.', models: [] }
+const codex = new CodexDiscovery()
 let registered = false
 let projectReset: Promise<void> = Promise.resolve()
 /** A restore in progress: a new message waits for it. */
@@ -108,7 +108,9 @@ export function registerAgentIpc(): void {
       void pruneReviews(project.path).catch(() => undefined)
     }
   })
-  handle('agent:getStatus', async (refresh) => [await claude.status(refresh === true), codex])
+  handle('agent:getStatus', (refresh, checkCodex) => Promise.all([
+    claude.status(refresh === true), codex.status(checkCodex === true),
+  ]))
   handle('agent:send', async (request) => {
     try {
       await projectReset
@@ -198,7 +200,7 @@ export function registerAgentIpc(): void {
 
 export async function shutdownAgents(): Promise<void> {
   await projectReset
-  await claude.shutdown()
+  await Promise.all([claude.shutdown(), codex.shutdown()])
   await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }

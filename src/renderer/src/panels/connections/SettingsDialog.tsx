@@ -1,16 +1,17 @@
 /**
  * Settings (File → Settings…, Mod+,): app-wide preferences that belong to the
  * user, not to a project. Sections are listed on the left: 3D tools (Blender,
- * `ThreeDToolsSection.tsx`) and Connections (online art services). A dialog
+ * `ThreeDToolsSection.tsx`), Connections (art services) and AI accounts. A dialog
  * rather than a screen so it works with or without a project open, and stays
  * reachable from the cover screen.
  */
-import { Box, Plug, ShieldCheck } from 'lucide-react'
+import { Box, MessagesSquare, Plug, ShieldCheck } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { CONNECTIONS } from '@shared/connections'
 import { Dialog, DialogContent, Icon, Skeleton } from '@/components/ui'
 import { cn } from '@/lib/cn'
+import { AiAccountsSection } from './AiAccountsSection'
 import { ConnectionCard } from './ConnectionCard'
 import { ThreeDToolsSection } from './ThreeDToolsSection'
 import { useConnectionsStore, type SettingsSection } from './store'
@@ -18,6 +19,7 @@ import { useConnectionsStore, type SettingsSection } from './store'
 const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: '3d-tools', label: '3D tools', icon: Box },
   { id: 'connections', label: 'Connections', icon: Plug },
+  { id: 'ai-accounts', label: 'AI accounts', icon: MessagesSquare },
 ]
 
 function Loading() {
@@ -117,7 +119,7 @@ export function SettingsDialog() {
           </nav>
           ) : null}
           <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4" data-settings-section={section}>
-            {section === 'connections' ? <ConnectionsSection /> : <ThreeDToolsSection />}
+            {section === 'ai-accounts' ? <AiAccountsSection /> : section === 'connections' ? <ConnectionsSection /> : <ThreeDToolsSection />}
           </div>
         </div>
       </DialogContent>

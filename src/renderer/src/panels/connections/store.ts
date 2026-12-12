@@ -8,7 +8,7 @@ import type { ConnectionId, ConnectionOptions, ConnectionsState, ConnectionStatu
 import { bridge } from '@/lib/bridge'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
 
-export type SettingsSection = '3d-tools' | 'connections'
+export type SettingsSection = '3d-tools' | 'connections' | 'ai-accounts'
 
 interface ConnectionsStore {
   state: ConnectionsState | null

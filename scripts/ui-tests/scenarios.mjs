@@ -2863,3 +2863,27 @@ scenarios.push({
     console.log(looked.facts.join('\n'))
   },
 })
+
+scenarios.push({
+  name: 'AI accounts opens from chat and distinguishes setup from a working chat provider',
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d', 'Accounts')
+    const agent = S + '.agent'
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    // Fake account changes in this disposable renderer. Never log in or send a turn.
+    const status = (authenticated, problem) => app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => p.id === 'codex' ? { ...p, installed: true,
+        authenticated: ${authenticated}, problem: ${JSON.stringify(problem)} } : p)
+    }))`)
+    await status(false, 'Sign in with ChatGPT')
+    await app.click('[data-agent-panel] button[aria-label="More"]')
+    await app.click({ text: 'AI accounts', selector: '[role=menuitem]' })
+    const card = `document.querySelector('[data-settings-section=ai-accounts] section[aria-label=Codex]')`
+    await app.waitFor(card + "?.innerText.includes('codex login')", 'the sign-in command')
+    await status(true, null)
+    await app.waitFor(card + "?.innerText.includes('Signed in with ChatGPT')", 'ChatGPT sign-in')
+    expect(await app.eval(card + ".innerText.includes('Chat still uses Claude Code') && !" + card + ".querySelector('code')"), 'Setup should show how chat works and hide the sign-in command.')
+    await settledShot(app, 'accounts')
+  },
+})

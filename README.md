@@ -22,7 +22,7 @@ Other scripts:
 | --- | --- |
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
-| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, scrolling terrain, meshes and effects |
+| `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in both demos. Add `-- --stress` for sprites, tilemaps, meshes, terrain and effects |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -1124,8 +1124,17 @@ editor (save checks, waiting for a build and frame setup), navigation through mo
 physics, runtime creation, project files, scene load and the first draw. `load` breaks down the
 scene interval. Use the named fields. Some work overlaps, and rounding affects short intervals.
 
+Electron omits game scripts from the browser's resource timing list. In automation, the main
+process records the time to prepare each script response. `bundle.requests` covers the period
+from the game frame's navigation to the first draw. If exactly one request began in that period,
+`bundle.responseToEntryMs` measures the remaining time through transfer, compilation and
+scheduling. A null value means there was no unique request to attribute. Preparation can
+round to 0 ms. The build duration includes hashing and retaining the compiled bytes.
+
 After the last unchanged restart the driver edits a behavior **in the temporary copy**, then
-waits for a new build and a frame that ran the changed code. `edit.editMs` includes file watching
+checks that the changed code rendered and the editor received the updated description.
+`edit.inspections` lists hidden inspection frames mounted after the change. Expect an empty
+list for a normal automatic restart. `edit.editMs` includes file watching
 and automatic restart. In a separate Play, `tuning.commandToDrawMs` records four Tuning tool
 commands through the first render with each new exposure, including local command dispatch.
 `tuning.repeatMs` is the median of the last three. Both edit and Tuning measurements end in the
@@ -1133,8 +1142,10 @@ game frame, independent of how often the driver polls it.
 
 With `--stress`, each workload starts in a new Play. Lantern Hollow draws 256 animated runners
 and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and
-10,000 static boxes without physics in stages, then tests 48 seeded campfires sharing the
-effect light pool. Spawning and warm-up are outside the measured windows. Tilemap chunk and
+10,000 static boxes without physics in stages, flies over a 2,048 × 2,048-cell 3D terrain and
+tests 48 seeded campfires sharing the effect light pool. The flyover checks main-camera ground
+draws and changes in terrain detail. It excludes collision, horizon and terrain shadow casting.
+Spawning and warm-up are outside the measured windows. Tilemap chunk and
 quad counts describe the retained map at the end of the run. Particle counts are a final sample.
 See [the performance plan](docs/design/2026-12-11-finish-and-share.md) for remaining workloads.
 

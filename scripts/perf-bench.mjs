@@ -14,6 +14,7 @@ import { editBehavior, start, tune } from './perf/startup.mjs'
 import { measureCharacters } from './perf/characters.mjs'
 import { measureTilemap } from './perf/tilemap.mjs'
 import { measureEffects } from './perf/effects.mjs'
+import { measureTerrain } from './perf/terrain.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
@@ -133,7 +134,7 @@ async function measure(name) {
         width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, pixelRatio: devicePixelRatio }
     })()`)
     const starts = []
-    let gameplay, edit, boxes, characters, tilemap, effects
+    let gameplay, edit, boxes, characters, tilemap, effects, terrain
     for (let i = 0; i <= restarts; i++) {
       starts.push(await start(app, selector))
       if (i === 0) {
@@ -166,6 +167,8 @@ async function measure(name) {
         tilemap = await workload(measureTilemap)
       } else {
         boxes = await workload(stress)
+        terrain = await workload(measureTerrain)
+        console.log(`  ${terrain.resolution}² terrain  ${terrain.levels} detail levels  ${terrain.peakChunks} peak chunks  ${terrain.fps} fps  ${terrain.hitches} hitches`)
         effects = await workload(measureEffects)
         console.log(`  ${effects.fires} fires  ${effects.particles} particles  ${effects.lights} lights  ${effects.fps} fps  ${effects.hitches} hitches`)
       }
@@ -179,7 +182,7 @@ async function measure(name) {
     await stop(app, name)
     tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
     console.log(`  Tuning command to updated frame ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
-    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, idleDraws, pan }
+    return { name, display, welcomeMs, openMs, buildMs, starts, restartMs, edit, tuning, gameplay, boxes, characters, tilemap, effects, terrain, idleDraws, pan }
   } catch (error) {
     await app.shot('failure').catch(() => {})
     throw error

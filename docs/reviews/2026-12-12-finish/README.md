@@ -52,7 +52,10 @@ for generation and the follow-up, rounded separately.
 
 **No overall winner yet.** The weekly subscription limit interrupted the
 run before any plain villages finished. Up to four sessions ran at once
-and shared machine resources. The starting editor build was
+and shared machine resources. Three Vite servers remained open after
+the plain CLI exited. We stopped those trial servers. Future edits-mode
+runs allow the starter's build and typecheck commands without granting
+broad permission for preview and development servers. The starting editor build was
 `app-d47b639bc9206c94`, before the fixes described here. Treat resumed
 trials on a later build as a separate batch.
 

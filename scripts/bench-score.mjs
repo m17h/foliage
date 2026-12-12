@@ -667,8 +667,12 @@ export function plainSessionSettings(enabledPlugins = []) {
   }
 }
 
-/** Commands the plain arm may run without asking in "edits" mode (what a person would allow for a web game). */
-export const PLAIN_ALLOWED_COMMANDS = ['Bash(npm run:*)', 'Bash(npm install:*)', 'Bash(npx tsc:*)', 'Bash(npx vite:*)']
+// The harness plays the built game. Broad npm run and npx vite permissions
+// left preview servers running after their trial's CLI process exited.
+export const PLAIN_ALLOWED_COMMANDS = [
+  'Bash(npm run build:*)', 'Bash(npm run typecheck:*)', 'Bash(npm install:*)',
+  'Bash(npx tsc:*)', 'Bash(npx vite build:*)',
+]
 
 /**
  * Arguments for one headless plain Claude Code turn: stream-json output, no MCP servers (only the

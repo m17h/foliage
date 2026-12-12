@@ -599,18 +599,26 @@ from the first prompt through shipping. A change made by hand must survive a new
 and export. Keep the current stack. Give each creative feature a hand control and an agent path, keep
 existing projects working, and measure quality alongside latency and usage.
 
-**Handoff · 2026-12-11.** P0a–c are in place. P0d and P1a are underway. Read
+**Handoff · 2026-12-11.** P0a–c are in place. P0d, P1a and P1b are underway. Read
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
-and [the benchmark guide](README.md#measuring-performance). Next, use the game-page CPU
+and [the benchmark guide](README.md#measuring-performance).
+
+**Next for Codex.** Settings checks local sign-in. Chat still runs through Claude. In
+`src/main/agent/index.ts`, give the provider that starts a turn ownership of steering,
+approvals, interruption, project changes, experiment routing and checkpoint completion.
+Test that with fake providers before enabling a second one. Use `codex-discovery.ts` as
+the starting point for the client protocol. Test errors, cancellation and a scripted edit
+through the real permission and undo paths. Keep Claude working throughout. Only enable
+the picker once Codex can handle a turn. Follow the [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+
+**Next for performance.** Use the game-page CPU
 profiler in `src/main/dev-automation.ts` to separate script compilation, engine module setup and
 WebGL creation. Try a reusable engine bundle only if the trace supports it. Preserve project
 isolation, live edits, paused editing, source maps, exports and time to first interaction.
-Start P1b with Codex account discovery and the shared provider contract below. Keep Claude
-working throughout. For P0d, add long synthetic chat and simultaneous experiment workloads
-with no live AI calls.
-Keep the hour-long memory test and hardware coverage separate. Begin the P1b workflow
-measurements against the same synthetic conversations. Use the reference games to guide
-P1b–d. Keep 4k's unfinished visual work with P1c and section 5's other open items.
+For P0d, keep the hour-long memory test and hardware coverage separate from the short
+stress run. Begin the P1b workflow measurements with scripted conversations and experiments.
+Use the reference games to guide P1b–d. Keep 4k's unfinished visual work with P1c and
+section 5's other open items.
 Record actual checks and remaining risks in section 9 and refresh this paragraph at each handoff.
 
 ### P0 · Protect work and make performance reproducible
@@ -625,7 +633,10 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
     campfires with pooled lighting. Verify draws and activity. Isolate each workload from ordinary Play.
   - [x] 2026-12-11, 0b82f03. Fly over a 2,048 × 2,048-cell 3D terrain in a separate Ring Runner
     Play. Check main-camera draws, travel and changes in the distribution of detail levels.
-  - [ ] Add long synthetic conversations, simultaneous experiments and hour-long memory tests.
+  - [x] 2026-12-11, cb1c792 and 4e95f3f. Measure 900 chat rows and two simultaneous scripted
+    experiments. Check scrolling, older edits, separate editors, saved changes and undo checkpoints.
+    Reserve each experiment's hidden editor before it starts (15baa46).
+  - [ ] Add an opt-in hour-long edit, Play and experiment switching memory test.
     Compare on integrated graphics, a modest laptop and macOS.
 
 ### P1 · Make iteration fast and check the game
@@ -651,6 +662,11 @@ Record actual checks and remaining risks in section 9 and refresh this paragraph
   - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
     guide setup and recheck readiness. Keep credentials with Codex. Never silently use a paid
     API key or another provider. Show understandable errors and a way to recover.
+    - [x] 2026-12-11, 05277ce. Settings → AI accounts and chat → More → AI accounts. Detect
+      the local client, check ChatGPT sign-in on request, explain setup and allow rechecking.
+      Do not send a prompt. Tested with installed clients on Windows and simulated failures.
+    - [ ] Distinguish unavailable workspaces, expired sessions and usage limits when starting
+      a turn. Keep the last sign-in check separate from permission to run a model.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
     permissions, streaming, Stop, steering, checkpoints and undo as Claude. Keep experiment
     boundaries, file protections and changes made by hand intact.
@@ -771,6 +787,21 @@ The separate stress run over 4,194,304 terrain cells recorded 896 main-camera dr
 warm-up. The camera travelled 959 m horizontally. The scene used five levels of detail at the
 end and at most 64 visible chunks. The measured windows reached 240 fps with a worst p95 of
 4.4 ms and zero hitches. This measures rendering without terrain physics, horizon or cast shadows.
+
+#### Long conversations and simultaneous experiments
+
+On the same PC, a 1200 × 800 editor rendered 300 user, tool and assistant exchanges. In three
+runs of 60 updates each, median time from a store change to the corresponding DOM update
+was 2.4, 2.2 and 2.2 ms initially, then 1.5, 1.5 and 1.5 ms after skipping unchanged groups
+of rows. First display still takes 158–193 ms in those runs. All messages stay available
+for scrolling, selection and approvals. Timings exclude model latency and painting.
+
+In the combined `npm run bench:perf -- --stress --restarts 1` run, the chat median was
+1.5 ms and p95 was 1.9 ms. Two scripted experiments took 1,966 ms together from Send to
+both undo checkpoints. Each editor had a different process and copy. The two editors
+reported 729 and 732 MB after completion. This sample does not measure peak memory.
+The first trial had exposed two concurrent replies sharing a starting editor. The benchmark
+now checks process separation as well as both saved scenes and the unchanged original.
 
 ---
 
@@ -1536,3 +1567,12 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   or Mac run. See the §4l measurements and handoff for the next work.
 - 2026-12-11 — Owner added subscription-based Codex support and easy switching with Claude to
   P1b. Share the workflow and measurements across providers. Preserve existing Claude sessions.
+- 2026-12-11 — §4l P1b and P0d continued in 05277ce, 15baa46, cb1c792 and 4e95f3f.
+  Verified AI accounts twice on Windows with Claude Code 2.1.346 and Codex 0.177.1.
+  No live prompts. Claude remains the only chat provider. Added long chat and simultaneous
+  experiments to the stress run, reduced work per streamed update and fixed a race when
+  starting hidden editors. Both demos passed with one restart and all stress workloads.
+  Rechecked chat and concurrent experiments after making editor reassignment a single
+  operation. Typecheck, lint and build passed with 11 existing dynamic import warnings.
+  Vitest passed 4,591 tests with 33 skipped. UI scenarios 9, 12, 33, 35, 46 and 47 passed.
+  The full UI suite, installer, macOS, hour-long run and live provider switching remain untested.

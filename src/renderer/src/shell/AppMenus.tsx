@@ -13,6 +13,7 @@ import {
   Ban,
   Blocks,
   Box,
+  CircleArrowUp,
   Eraser,
   ClipboardPaste,
   ListChecks,
@@ -377,6 +378,7 @@ function HelpMenu() {
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuSeparator />
+      <CommandItem id="app.updates" icon={CircleArrowUp} />
       <DropdownMenuItem icon={Info} onSelect={() => shellStore.getState().setAboutOpen(true)}>
         About Foliage
       </DropdownMenuItem>

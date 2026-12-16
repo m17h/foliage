@@ -5,7 +5,7 @@
  */
 import { aboutBytes, formatBytes, type BuiltInStatus } from '@shared/blender'
 import type { ProgramStatus } from '@shared/connections'
-import { cn } from '@/lib/cn'
+import { ProgressBar as Bar } from '@/components/ui'
 
 /** Foliage's own copy can be downloaded here and isn't yet (also while downloading or after a failed try). */
 export function canGetBuiltIn(status: ProgramStatus | undefined): boolean {
@@ -35,22 +35,12 @@ export function downloadSentence(b: BuiltInStatus): string {
 
 /** A thin bar; while unpacking it pulses (no percent to show). */
 export function ProgressBar({ builtIn, className }: { builtIn: BuiltInStatus; className?: string }) {
-  const installing = builtIn.state === 'installing'
-  const pct = Math.round(downloadFraction(builtIn) * 100)
   return (
-    <div
-      className={cn('h-1 w-full overflow-hidden rounded-full bg-app', className)}
-      role="progressbar"
-      aria-label="Download of Foliage’s 3D tools"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={installing ? undefined : pct}
-      aria-valuetext={progressText(builtIn)}
-    >
-      <div
-        className={cn('h-full rounded-full bg-accent transition-[width] duration-300 ease-out', installing && 'animate-pulse')}
-        style={{ width: installing ? '100%' : `${Math.max(2, pct)}%` }}
-      />
-    </div>
+    <Bar
+      className={className}
+      value={builtIn.state === 'installing' ? null : Math.round(downloadFraction(builtIn) * 100)}
+      label="Download of Foliage’s 3D tools"
+      valueText={progressText(builtIn)}
+    />
   )
 }

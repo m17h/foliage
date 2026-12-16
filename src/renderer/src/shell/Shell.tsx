@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
-import { SettingsDialog } from '@/panels/connections'
+import { SettingsDialog, startUpdates } from '@/panels/connections'
 import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
@@ -84,6 +84,7 @@ export function Shell() {
 
   useEffect(() => {
     loadAppInfo()
+    startUpdates()
     void projectStore.getState().refreshRecent()
   }, [])
 

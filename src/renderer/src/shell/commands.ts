@@ -35,6 +35,7 @@ import { worldUndoTarget } from '@/terrain/store'
 import { getViewportHandle } from '@/viewport/handle'
 import { importWithPicker } from '@/panels/assets/import'
 import { openSettings } from '@/panels/connections/store'
+import { checkForUpdates } from '@/panels/connections/updates'
 import { clearWorldFocus, layoutStore, toggleWorldFocus } from './layout-store'
 import { shellStore } from './shell-store'
 import { WORLD_COMMANDS } from '@/world/commands'
@@ -909,6 +910,11 @@ export const COMMANDS = {
     keys: ['Mod+/'],
     global: true,
     run: () => shellStore.getState().setShortcutsOpen(true),
+  },
+  'app.updates': {
+    label: 'Check for updates…',
+    category: 'Help',
+    run: checkForUpdates,
   },
 } satisfies Record<string, Command>
 

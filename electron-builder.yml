@@ -94,6 +94,9 @@ npmRebuild: false
 # The editor's text is English; other Chromium languages only add size.
 electronLanguages: [en-US]
 afterPack: scripts/dist-check.mjs
+# Nothing here uploads: scripts/dist.mjs always builds with `--publish never`, and
+# scripts/release.mjs does the publishing. Only Windows installs its own updates
+# (win.publish); macOS opens the release's page, so it needs no update files.
 publish: null
 
 win:
@@ -102,6 +105,13 @@ win:
       arch: [x64]
   icon: resources/icons/icon.ico
   executableName: Foliage
+  # Where installed copies look for updates. Makes resources/app-update.yml (read by
+  # src/main/updates), and latest.yml and the .blockmap next to the installer.
+  # The same repository as RELEASES in src/shared/updates.ts (checked by scripts/dist-check.mjs).
+  publish:
+    provider: github
+    owner: m17h
+    repo: foliage
   # Windows code signing (not set up yet; see docs/INSTALL.md): add
   # `signtoolOptions` or `azureSignOptions` here once there is a certificate.
 
@@ -113,6 +123,9 @@ nsis:
   # admin rights, no UAC prompt. installer.nsh skips the "for whom" page.
   perMachine: false
   allowElevation: false
+  # Without this helper an update never asks for an administrator password either: if Windows
+  # refuses to start its installer, Foliage opens again as it was (src/main/updates/source.ts).
+  packElevateHelper: false
   allowToChangeInstallationDirectory: true
   createStartMenuShortcut: true
   createDesktopShortcut: false # offered as a checkbox instead

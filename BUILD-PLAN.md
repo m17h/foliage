@@ -282,7 +282,7 @@ engine-wide, verified on many setups, existing projects keep working.
 
 ## 4e. Pixel art: ideas brought in from pixel-art-gen (2026-11-30)
 
-The owner's separate prototype (`C:\Users\owner\.t3\projects\pixel-art-gen`, ~2k lines) was
+The owner's separate prototype (`pixel-art-gen`, ~2k lines) was
 compared with Pixel Studio (~14k lines). Pixel Studio is ahead almost everywhere; three pieces
 are worth porting. Not ported: dual-grid tilesets (tile maps just stabilised), the Unity
 importer (Foliage is the engine), the QuickJS sandbox (ours is stronger), its exporters and history.
@@ -860,6 +860,10 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
     limits, missing installs, restart, cancellation, undo and an edit to a real game. Compare time,
     tokens, tool calls, retries, hand-edit survival and reported usage by provider. See the
     [acceptance criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
+- [x] **P1d · Public releases and updates.** (2026-12-16) The repository is public. Foliage checks its
+  GitHub releases 1 second after opening and shows a toast; Settings › Updates checks again,
+  downloads and installs. Work is saved before it closes. `npm run release` publishes a version and
+  `scripts/check-update.mjs` updates a real installation. Open: code signing, a Mac download.
 - [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
   games below and use their real production problems to prioritize fixes.
   - [x] 2026-12-11, 8330475. Pick from the actual fitting buildings, keep residential plots
@@ -2416,3 +2420,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   `package.json`, experiments that could not be brought in, hand-placed packages cleared away,
   `.vscode` in old restore points, leftover Windows processes, silent gaps in Undo and wrong
   exit codes. See the [host notes](src/main/agent/README.md#what-undo-covers).
+- 2026-12-16 — §4l P1d updates and the first public release, 0.4.0 (Windows). electron-updater starts its
+  installer before the app may ask about unsaved work, so `main/updates` saves and shuts down
+  first. The real check (install 0.0.1, update to 0.0.2, also with a damaged download, a
+  missing or refused installer, another open window and an edit being typed) passed. GitHub
+  Actions had not run for weeks because of the account's billing, not the code.

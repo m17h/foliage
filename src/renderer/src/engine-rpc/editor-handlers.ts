@@ -51,6 +51,7 @@ const INSTEAD: Record<string, string> = {
   'file.openProject': 'Creating, opening and closing projects is the user\'s: ask them.',
   'file.closeProject': 'Creating, opening and closing projects is the user\'s: ask them.',
   'app.settings': 'Settings (connections, tokens, programs) are the user\'s: ask them.',
+  'app.updates': 'Updating Foliage is the user\'s choice: they find it in Settings › Updates.',
   'file.import': 'Import copies files from outside the project: ask the user to use Import…, or write the files into the project yourself.',
   'add:import': 'Import copies files from outside the project: ask the user to use Import…, or write the files into the project yourself.',
   'file.newPixelArt': 'Use pixel_create, then editor_command("file.open", {path}) to show it in Pixel Studio.',

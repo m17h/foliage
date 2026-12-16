@@ -10,15 +10,16 @@
  * Checked: the app archive and that its code is a normal build (no
  * development automation), esbuild's program unpacked for the target chip,
  * the engine files games are built from (runtime, shared, three, Rapier, zod,
- * model decoders), the motion packs, and that no Claude Code program
- * was bundled.
+ * model decoders), the motion packs, that no Claude Code program
+ * was bundled, and (Windows installers) that the app knows where its updates are.
  */
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire, isBuiltin } from 'node:module'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 /** electron-builder's Arch enum. */
 const ARCH_NAMES = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64', 4: 'universal' }
 
@@ -49,8 +50,44 @@ async function packageImports(code) {
   return [...found]
 }
 
-/** Problems found in a packed app (empty: all good). */
-export async function checkPackedApp(appOutDir, platform = process.platform, arch = process.arch) {
+/** The file a package's `exports` gives for a path such as "./client/index.js" (how Node's `import` picks it), or null. */
+function exportTarget(exports, path) {
+  const pick = (entry) => {
+    if (typeof entry === 'string' || !entry) return entry ?? null
+    if (Array.isArray(entry)) return entry.map(pick).find(Boolean) ?? null
+    const key = Object.keys(entry).find((condition) => ['import', 'node', 'module-sync', 'default'].includes(condition) && pick(entry[condition]))
+    return key ? pick(entry[key]) : null
+  }
+  if (!exports) return null
+  if (typeof exports === 'string' || !Object.keys(exports).some((key) => key.startsWith('.'))) return path === '.' ? pick(exports) : null
+  if (path in exports) return pick(exports[path])
+  for (const [key, entry] of Object.entries(exports)) {
+    const [head, tail] = key.split('*')
+    if (tail !== undefined && path.startsWith(head) && path.endsWith(tail) && path.length >= key.length) {
+      return pick(entry)?.replaceAll('*', path.slice(head.length, path.length - tail.length)) ?? null
+    }
+  }
+  return null
+}
+
+/**
+ * Why a packed app could not find its updates, or null. Without resources/app-update.yml it would
+ * never offer any, and nobody would notice until the next release.
+ */
+function updateFeedProblem(resources) {
+  const file = join(resources, 'app-update.yml')
+  if (!existsSync(file)) return 'The app does not know where its updates are (app-update.yml; see win.publish in electron-builder.yml)'
+  const feed = require('js-yaml').load(readFileSync(file, 'utf8')) ?? {}
+  if (feed.updaterCacheDirName !== 'foliage-updater') return `Updates would be kept in "${feed.updaterCacheDirName}"; the uninstaller removes "foliage-updater" (installer.nsh)`
+  // The two builds of scripts/check-update.mjs read from this computer.
+  if (feed.provider === 'generic' && /^http:\/\/127\.0\.0\.1:\d+$/.test(feed.url)) return null
+  const [, owner, repo] = /RELEASES = \{ owner: '([^']+)', repo: '([^']+)' \}/.exec(readFileSync(join(root, 'src', 'shared', 'updates.ts'), 'utf8')) ?? []
+  return feed.provider === 'github' && owner && feed.owner === owner && feed.repo === repo ? null
+    : `The app would look for updates in ${JSON.stringify(feed)}, not in the repository of src/shared/updates.ts (${owner}/${repo})`
+}
+
+/** Problems found in a packed app (empty: all good). `updates`: it goes into a Windows installer, so it must know where its updates are. */
+export async function checkPackedApp(appOutDir, platform = process.platform, arch = process.arch, { updates = false } = {}) {
   const problems = []
   const resources = resourcesDir(appOutDir, platform)
   const need = (path, what) => {
@@ -64,11 +101,14 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
     if (!files.includes('/out/main/index.js')) problems.push('The compiled app (out/main/index.js) is not in the archive')
     if (!files.some((f) => f.startsWith('/out/renderer/'))) problems.push('The editor page (out/renderer) is not in the archive')
     if (files.some((f) => /\/claude-agent-sdk-[^/]+\//.test(f))) problems.push('A Claude Code program was bundled; Foliage must use the user\'s own Claude Code')
-    for (const name of ['esbuild', 'resedit', 'chokidar', 'zod', '@anthropic-ai/claude-agent-sdk']) {
+    for (const name of ['esbuild', 'resedit', 'chokidar', 'zod', '@anthropic-ai/claude-agent-sdk', 'electron-updater']) {
       if (!files.includes(`/node_modules/${name}/package.json`)) problems.push(`The package ${name} is not in the archive`)
     }
     const main = !files.includes('/out/main/index.js') ? '' : asar.extractFile(join(resources, 'app.asar'), join('out', 'main', 'index.js')).toString('utf8')
     if (main.includes('FOLIAGE_ENGINE_CALLS')) problems.push('The app was built with development automation (VITE_FOLIAGE_DEV_HOOKS); run a normal `npm run build` first')
+    // The version the app shows comes from the compile, the one updates compare from package.json.
+    const { version } = JSON.parse(asar.extractFile(join(resources, 'app.asar'), 'package.json').toString('utf8'))
+    if (main && !main.includes(JSON.stringify(version))) problems.push(`The app was not compiled as version ${version}`)
     // Every package the compiled main code imports must be in the archive (installers leave
     // some folders out of packages, such as `examples`).
     for (const file of files.filter((f) => /^\/out\/main\/[^/]+\.js$/.test(f))) {
@@ -77,7 +117,10 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
         const parts = spec.split('/')
         const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0]
         const sub = spec.slice(name.length)
-        const target = /\.[cm]?js$|\.json$/.test(sub) ? `/node_modules/${spec}` : `/node_modules/${name}/package.json`
+        const manifest = `/node_modules/${name}/package.json`
+        const { exports } = files.includes(manifest) ? JSON.parse(asar.extractFile(join(resources, 'app.asar'), join(...manifest.split('/').filter(Boolean))).toString('utf8')) : {}
+        const mapped = exportTarget(exports, `.${sub}`)
+        const target = mapped ? `/node_modules/${name}/${mapped.replace(/^\.\//, '')}` : /\.[cm]?js$|\.json$/.test(sub) ? `/node_modules/${spec}` : manifest
         if (!files.includes(target)) problems.push(`${file.slice(1)} imports "${spec}", which is not in the archive`)
       }
     }
@@ -88,6 +131,9 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
     const program = platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild'
     need(`app.asar.unpacked/node_modules/@esbuild/${platform}-${a}/${program}`, `esbuild's program for ${platform}-${a} (game code cannot be built without it; install @esbuild/${platform}-${a})`)
   }
+
+  const feedProblem = updates ? updateFeedProblem(resources) : null
+  if (feedProblem) problems.push(feedProblem)
 
   need('engine/runtime/boot.ts', 'The engine runtime')
   need('engine/runtime/index.ts', 'The engine runtime')
@@ -121,7 +167,9 @@ export async function checkPackedApp(appOutDir, platform = process.platform, arc
 export default async function afterPack(context) {
   const platform = context.electronPlatformName
   const arch = ARCH_NAMES[context.arch] ?? process.arch
-  const problems = await checkPackedApp(context.appOutDir, platform, arch)
+  // electron-builder writes app-update.yml before this hook, and only when it makes an installer (not for --dir).
+  const updates = platform === 'win32' && context.targets.some((target) => target.name === 'nsis')
+  const problems = await checkPackedApp(context.appOutDir, platform, arch, { updates })
   if (problems.length) throw new Error(`The packed app is incomplete:\n- ${problems.join('\n- ')}`)
   console.log(`  • Foliage package check passed (${platform}-${arch})`)
 }

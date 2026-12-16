@@ -3,7 +3,7 @@
 Date: 2026-11-17. Scope: the Foliage arm of the live bench, `foliage-platformer-1`: visual bugs, their root causes, and how efficient Claude's build was. Movement and feel are covered by a separate review.
 
 **Sources used**
-- The full Claude Code session log: `~/.claude/projects/C--Users-owner-AppData-Local-Temp-foliage-live-bench-foliage-foliage-platformer-1/68c837e9-….jsonl`. It has every tool input, every result and the images Claude saw. (The JSONL logs each tool_use twice, which is a logging artifact. The real build was 45 calls.)
+- The full Claude Code session log: `~/.claude/projects/C--…-foliage-live-bench-foliage-foliage-platformer-1/68c837e9-….jsonl`. It has every tool input, every result and the images Claude saw. (The JSONL logs each tool_use twice, which is a logging artifact. The real build was 45 calls.)
 - The bench transcript, `.shots/live-bench/transcripts/foliage-platformer-1.json`.
 - Reproductions on a copy at `%TEMP%\foliage-diag\proj`, plus `proj2`, a second copy with the camera start reset. They were run with `scripts/shot.mjs --name diagvis` and `FOLIAGE_ENGINE_CALLS` making `tool:` calls only (no `dev:agent` or `dev:chat`). Pictures are saved in `%TEMP%\foliage-diag\shots\run1|run2`, zoomed crops in `%TEMP%\foliage-diag\crops`, and the call lists in `shots\calls1.json` and `calls2.json`.
 

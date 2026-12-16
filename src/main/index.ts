@@ -2,7 +2,7 @@ import { app, BrowserWindow, Menu, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import type { AppInfo } from '@shared/ipc'
 import { playShortcut } from './app-shortcuts'
-import { registerAgentIpc, shutdownAgents } from './agent'
+import { registerAgentIpc, repliesRunning, shutdownAgents } from './agent'
 import { registerConnectionsIpc } from './connections'
 import { emit, handle, listen, setMainWindow } from './context'
 import { DEV_SEAMS } from './dev-seams'
@@ -22,6 +22,7 @@ import { migrateUserData } from './user-data-migration'
 import { LEGACY } from '@shared/naming'
 import { setupPackagedApp } from './packaged'
 import { ThumbCache } from './thumbs'
+import { registerUpdates } from './updates'
 import { hideHostWindow, hostAddress, prepareHostApp, runHost } from './experiments/host-main'
 
 declare const __APP_VERSION__: string
@@ -236,6 +237,7 @@ void app.whenReady().then(() => {
   registerPixelIpc()
   registerMotionIpc()
   registerMyEffectsIpc()
+  registerUpdates({ hidden: Boolean(editorHost), busy: repliesRunning, leave })
 
   const open = () => {
     const window = createMainWindow()
@@ -258,16 +260,22 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
+/** Saves the user's work, shuts everything down, then calls `then`. False when they chose to keep working, or Foliage is quitting already. */
+async function leave(then: () => void): Promise<boolean> {
+  if (quitting) return false
+  quitting = true
+  if (await closeHandshake.request() === 'cancel') {
+    quitting = false
+    return false
+  }
+  shutdownPaintSandbox()
+  await Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()])
+  then()
+  return true
+}
+
 app.on('before-quit', (event) => {
   if (quitting) return
-  quitting = true
   event.preventDefault()
-  void closeHandshake.request().then((outcome) => {
-    if (outcome === 'cancel') {
-      quitting = false
-      return
-    }
-    shutdownPaintSandbox()
-    void Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()]).finally(() => app.quit())
-  })
+  void leave(() => app.quit())
 })

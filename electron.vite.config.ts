@@ -7,6 +7,8 @@ import { particleAtlas } from './src/runtime/effects/shapes'
 import { PARTICLE_ATLAS_FILE } from './src/shared/play'
 
 const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8')) as { version: string }
+/** The version the app shows. Only scripts/check-update.mjs sets another one, for the two builds it makes. */
+const appVersion = process.env.FOLIAGE_BUILD_VERSION || pkg.version
 
 const alias = {
   '@shared': resolve('src/shared'),
@@ -32,7 +34,7 @@ export default defineConfig(({ command }) => ({
     // three is bundled, not loaded from node_modules: the main process only needs a few math
     // classes and fflate from `three/examples/`, and installers leave `examples` folders out.
     build: { externalizeDeps: { exclude: ['three'] } },
-    define: { __APP_VERSION__: JSON.stringify(pkg.version), __FOLIAGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
+    define: { __APP_VERSION__: JSON.stringify(appVersion), __FOLIAGE_DEV_SEAMS__: JSON.stringify(command === 'serve' || devSeams) },
     plugins: [
       ...(command === 'serve' || devSeams ? [] : [stripDevSeams]),
       {

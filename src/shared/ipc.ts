@@ -19,6 +19,7 @@ import type {
 } from './agent'
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
+import type { UpdateState } from './updates'
 import type { LiveBuildInfo, LiveScan, LiveWriteRequest, LiveWriteResult } from './live-numbers/format'
 import type { ModelConversion, ModelConversionsState } from './model-convert'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
@@ -93,6 +94,15 @@ export interface MappedStack {
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
 export interface IpcInvokeMap extends ExperimentInvokeMap {
   'app:getInfo': { args: []; result: AppInfo }
+
+  /** Foliage's own updates (main/updates). Each answers with the state it led to; `updates:changed` tells the steps between. */
+  'updates:getState': { args: []; result: UpdateState }
+  /** `automatic`: the check after opening (once per start, silent when it fails). */
+  'updates:check': { args: [automatic?: boolean]; result: UpdateState }
+  'updates:download': { args: []; result: UpdateState }
+  'updates:cancel': { args: []; result: void }
+  /** Saves the user's work, closes Foliage, installs and opens it again. */
+  'updates:install': { args: []; result: UpdateState }
 
   'project:listRecent': { args: []; result: RecentProject[] }
   'project:removeRecent': { args: [path: string]; result: RecentProject[] }
@@ -267,6 +277,7 @@ export interface IpcEventMap extends ExperimentEventMap {
   'project:fileChanged': FileChangeEvent
   'agent:event': AgentEvent
   'connections:changed': ConnectionsState
+  'updates:changed': UpdateState
   'engine-rpc:request': EngineRpcRequest
   /** Main gave up on a request (the turn was stopped, or it timed out): the editor must not apply it if it has not yet. */
   'engine-rpc:cancel': EngineRpcCancel
@@ -313,6 +324,11 @@ export type IpcSendChannel = keyof IpcSendMap
 export const IPC_INVOKE_CHANNELS = [
   ...EXPERIMENT_INVOKE_CHANNELS,
   'app:getInfo',
+  'updates:getState',
+  'updates:check',
+  'updates:download',
+  'updates:cancel',
+  'updates:install',
   'project:listRecent',
   'project:removeRecent',
   'project:pickDirectory',
@@ -411,6 +427,7 @@ export const IPC_EVENT_CHANNELS = [
   'project:fileChanged',
   'agent:event',
   'connections:changed',
+  'updates:changed',
   'engine-rpc:request',
   'engine-rpc:cancel',
   'app:closeRequested',

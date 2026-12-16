@@ -24,7 +24,13 @@ nothing. The next message includes the editor context and any history you chose 
 share. Foliage remembers each provider’s model and reasoning settings.
 Developers can [check sign-in and run a disposable switching test](src/main/agent/README.md#live-subscription-checks).
 
-## Running
+## Installing
+
+Get the Windows installer from the [latest release](https://github.com/m17h/foliage/releases/latest)
+and follow [Installing Foliage](docs/INSTALL.md). Foliage looks for a new version each time it
+opens; download and install it in **Settings → Updates**. There is no Mac download yet.
+
+## Running from the source
 
 ```sh
 npm install

@@ -264,6 +264,9 @@ export function registerAgentIpc(): void {
   })
 }
 
+/** A reply is running in any game. */
+export const repliesRunning = (): boolean => agents.busy()
+
 export async function shutdownAgents(): Promise<void> {
   await projectReset
   await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown(), codexLogin.cancel()])

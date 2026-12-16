@@ -23,6 +23,26 @@ It goes to `AppData\Local\Programs\Foliage` and adds Foliage to the Start menu.
 
 The macOS build has not been tested on a Mac yet.
 
+## Updates
+
+**Windows:** Foliage looks for a new version each time it opens and tells you when
+there is one. Nothing is downloaded or installed until you choose to:
+
+1. Open **Help › Check for updates** (or **Settings › Updates**).
+2. Click **Download update**. You can keep working. Only the parts that changed are
+   downloaded when possible.
+3. Click **Restart and install**. Foliage saves your work, closes, installs the new
+   version in the same folder and opens again, in about a minute.
+
+Your projects, settings and shortcuts stay as they are. The "Windows protected your
+PC" message belongs to an installer you download yourself, so updating this way
+normally doesn't show it. You can also download the newest installer from
+[the releases page](https://github.com/m17h/foliage/releases) and run it over the
+version you have.
+
+**macOS:** Foliage tells you about a new version and opens its download page. Quit
+Foliage, then drag the new one into **Applications** and choose **Replace**.
+
 ## The first start
 
 Foliage works without an internet connection: you can make projects, build
@@ -64,12 +84,49 @@ macOS: drag Foliage from Applications to the Trash. Projects stay in Documents.
 | --- | --- |
 | `npm run dist` | The installer for this system: Windows `.exe` (NSIS) or macOS `.dmg` |
 | `npm run dist:mac` | The macOS `.dmg` for this Mac's chip (run on a Mac) |
+| `npm run release -- --notes <file>` | Publishes the version in `package.json` on GitHub (see below) |
 | `npm run dist:dir` | Just the unpacked app, for a quick look |
 | `node scripts/check-installed.mjs` | Windows: installs the built installer into a temp folder, uses the app (new project, Pixel Studio, demo, Play, export, runs the exported game), uninstalls, and checks projects were not touched. Screenshots in `.shots/installed/` |
+| `node scripts/check-update.mjs` | Windows: updates an installed app for real (see below). Screenshots in `.shots/update/` |
 
 Output goes to `release/<version>/`. The version comes from `package.json`.
 The setup is in `electron-builder.yml`; `scripts/dist-check.mjs` runs after
 packing and stops the build if anything the app needs at runtime is missing.
+
+### Releasing a version
+
+Installed copies read the latest release of `github.com/m17h/foliage`. Once a
+version is published there, everyone is offered it.
+
+1. Raise `version` in `package.json` (three numbers, such as `0.4.0`), then commit and
+   push to `main`.
+2. Write what is new in a Markdown file outside the repository.
+3. Try it without uploading: `npm run release -- --notes <file> --dry-run`.
+4. Publish: `npm run release -- --notes <file>`. Add `--use-built` to take the installer
+   that is already in `release/<version>/`, for example after checking it with
+   `check-installed.mjs`. It must be built from the same commit.
+
+The script needs the GitHub program `gh`, signed in. It refuses when something is not
+committed or pushed, or the version is not new. It uploads to a draft that nobody
+sees, checks that every file arrived complete, and only then publishes. If it stops
+halfway, it says how to remove the draft.
+
+A release needs three files, all made by `npm run dist`: the installer, its
+`.blockmap` (lets an update download only what changed) and `latest.yml` (version,
+size and checksum; a download that doesn't match is refused). Never replace a file
+of a published release: publish a higher version instead. `npm run dist` itself never
+uploads anything.
+
+For macOS, add the disk images to the release afterwards, or Macs are not told about
+it: `gh release upload v<version> release/<version>/Foliage-<version>-arm64.dmg`.
+
+**Testing updates:** `node scripts/check-update.mjs` (about 5 minutes) builds
+versions 0.0.1 and 0.0.2 that look for updates on this computer, installs the old one
+in a temp folder and updates it with its own buttons. It also tries a cancelled and a
+damaged download, an installer that is missing or refused by Windows, and an edit
+that is still being typed. It needs Foliage closed and not installed. Your settings
+folder is set aside meanwhile and put back afterwards. Run it when something in
+`src/main/updates`, `electron-builder.yml` or the installer changes.
 
 **Both Mac chips:** a `.dmg` needs esbuild's program for its chip. On Apple
 silicon, `npm run dist:mac -- --x64` first needs

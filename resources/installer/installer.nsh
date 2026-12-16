@@ -39,7 +39,7 @@
   !insertmacro MUI_PAGE_FINISH
 !macroend
 
-; The desktop shortcut is ours (not electron-builder's), so remove it ourselves.
+; The desktop shortcut and the updater's folder are ours to remove (electron-builder leaves them).
 ; Updates keep it. Projects and exports in Documents are never touched.
 !macro customUnInstall
   ${IfNot} ${isUpdated}
@@ -47,5 +47,8 @@
       WinShell::UninstShortcut "$DESKTOP\${SHORTCUT_NAME}.lnk"
       Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
     ${EndIf}
+    ; The installer keeps a copy of itself here so the next update only downloads what
+    ; changed, and updates are downloaded here (updaterCacheDirName in app-update.yml).
+    RMDir /r "$LOCALAPPDATA\foliage-updater"
   ${EndIf}
 !macroend

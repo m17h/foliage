@@ -73,6 +73,7 @@ toast('Saved') · toast.success / info / warning / error(message, { description,
 <Field label hint htmlFor alignTop accessory>control</Field>   <FieldRow>{two or more controls}</FieldRow>   // label width: --field-label-width (default 80px)
 <EmptyState icon title description action />   <Separator orientation />   <ScrollArea axis />   <Badge variant="neutral|accent|success|warning|danger|info" size dot />
 <Spinner size label />   <Skeleton className="h-3 w-24" />   <Icon icon={Box} size={14} />
+<ProgressBar value={42} label="Download of the update" valueText="120 MB of 387 MB" />   // value null: pulses, nothing to measure
 ```
 
 Class recipes for custom controls: `fieldClass(state)`, `buttonFieldSurface`, `floatingSurface`, `buttonClassName({ variant, size })`, `menuItemClass`, `menuContentClass`, `controlHeight`, `controlIconSize`, `ICON_STROKE`.

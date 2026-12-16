@@ -10,40 +10,27 @@
  *   npm run dist -- --keep   also keep the compiled app and the unpacked app
  *
  * The compiled app goes to release/app-build (not out/), so a running
- * `npm run dev` is never disturbed. Output: release/<version>/.
+ * `npm run dev` is never disturbed. Output: release/<version>/: on Windows the
+ * installer with its .blockmap and latest.yml (what installed copies read to
+ * update themselves), and built-from.json (the commit, for scripts/release.mjs).
+ * Never uploads anything: that is scripts/release.mjs.
  *
  * Cleans up after a successful package: release/app-build and the unpacked app
  * (win-unpacked, mac...) are removed unless --keep (or --dir, which asks for the
  * unpacked app), and other versions' folders under release/ are removed, so only
  * the newest installer stays.
  */
-import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { cleanupOnExit, formatBytes, removeTree } from './lib/housekeeping.mjs'
+import { formatBytes, removeTree } from './lib/housekeeping.mjs'
+import { compileApp, packageApp } from './lib/package-app.mjs'
+import { checkReleaseFiles } from './lib/release-files.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const APP_BUILD_DIR = join(root, 'release', 'app-build')
 const RELEASE_DIR = join(root, 'release')
-
-function run(script, args, env) {
-  return new Promise((done, fail) => {
-    const child = spawn(process.execPath, [script, ...args], { cwd: root, stdio: 'inherit', env })
-    const stop = cleanupOnExit(() => {
-      if (child.exitCode === null) child.kill()
-    })
-    child.on('error', (error) => {
-      stop()
-      fail(error)
-    })
-    child.on('exit', (code) => {
-      stop()
-      if (code === 0) done()
-      else fail(new Error(`${script} exited with ${code}`))
-    })
-  })
-}
 
 /** electron-builder's unpacked app folders: win-unpacked, win-arm64-unpacked, linux-unpacked, mac, mac-arm64, mac-universal... */
 const isUnpacked = (name) => /-unpacked$/.test(name) || /^mac(-[a-z0-9]+)?$/.test(name)
@@ -61,7 +48,7 @@ function tidyRelease(version, { keepUnpacked }) {
   if (!keepUnpacked && existsSync(current)) {
     for (const name of readdirSync(current)) if (isUnpacked(name)) drop(join(current, name))
   }
-  // Keep this version's folder and, if it has no installer (--dir), the folder with the newest one.
+  // Keep this version's folder (installer, .blockmap, latest.yml) and, if it has no installer (--dir), the folder with the newest one.
   const versions = existsSync(RELEASE_DIR) ? readdirSync(RELEASE_DIR).filter((name) => /^\d+\.\d+\.\d+/.test(name) && statSync(join(RELEASE_DIR, name)).isDirectory()) : []
   const newestInstaller = versions
     .flatMap((name) => readdirSync(join(RELEASE_DIR, name)).filter(isInstaller).map((file) => ({ name, time: statSync(join(RELEASE_DIR, name, file)).mtimeMs })))
@@ -79,15 +66,22 @@ function tidyRelease(version, { keepUnpacked }) {
 const ownFlags = ['--keep']
 const keep = process.argv.includes('--keep')
 const builderArgs = process.argv.slice(2).filter((arg) => !ownFlags.includes(arg))
-const env = { ...process.env }
-// The installed app must never carry the automation hooks.
-delete env.VITE_FOLIAGE_DEV_HOOKS
 const started = Date.now()
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8', windowsHide: true }).stdout?.trim() ?? ''
+const commit = () => ({ commit: git('rev-parse', 'HEAD'), clean: git('status', '--porcelain') === '' })
+const before = commit()
 removeTree(APP_BUILD_DIR)
 console.log('Compiling Foliage...')
-await run(join(root, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), ['build', '--outDir', APP_BUILD_DIR, '--logLevel', 'warn'], env)
+await compileApp(root, APP_BUILD_DIR)
 console.log('Packaging...')
-await run(join(root, 'node_modules', 'electron-builder', 'cli.js'), builderArgs, env)
+await packageApp(root, builderArgs)
+if (process.platform === 'win32' && !builderArgs.some((arg) => ['--dir', '--mac', '--linux'].includes(arg))) {
+  const out = join(RELEASE_DIR, version)
+  const { problems } = await checkReleaseFiles(out, version)
+  if (problems.length) throw new Error(`The files for updates are not right:\n- ${problems.join('\n- ')}`)
+  const after = commit()
+  writeFileSync(join(out, 'built-from.json'), `${JSON.stringify({ commit: before.commit, clean: before.clean && after.clean && before.commit === after.commit })}\n`)
+}
 if (!keep) tidyRelease(version, { keepUnpacked: builderArgs.includes('--dir') })
 console.log(`Done in ${Math.round((Date.now() - started) / 1000)} s. Output: release/${version}/`)

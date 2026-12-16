@@ -10,6 +10,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { App } from './driver.mjs'
@@ -2790,7 +2791,7 @@ scenarios.push({
 })
 
 /** The owner's own baked hero (a Blender model with motion packs), copied into a test project; skipped elsewhere. */
-const OWNER_HERO = process.env.FOLIAGE_OWNER_HERO ?? 'C:/Users/owner/Documents/Foliage Projects/newtest'
+const OWNER_HERO = process.env.FOLIAGE_OWNER_HERO ?? join(homedir(), 'Documents/Foliage Projects/newtest')
 scenarios.push({
   name: 'Gear on a baked hero made in Blender (a copy of the owner\'s newtest hero, side view): a helmet and a shield on the far arm in every animation (skipped when that project is not on this machine)',
   timeoutMs: 1_200_000,
@@ -4018,5 +4019,77 @@ scenarios.push({
     await app.click({ text: 'Undo', selector: '[data-testid=bring-in] button' })
     await untilFile(scene, s => !s.includes('sunrise.sprite.json'), 'undo the object')
     for (const file of art) expect(!existsSync(at(file)), 'Undo left ' + file)
+  },
+})
+
+scenarios.push({
+  name: 'Updates: a toast after opening, download and install from Settings, nothing newer, offline',
+  env: { FOLIAGE_FAKE_UPDATE: '0.9.0' },
+  async run(t) {
+    const section = `document.querySelector('[data-testid=updates]')`
+    const toast = `[...document.querySelectorAll('section[aria-label=Notifications] [role=status]')].find((e) => e.dataset.state === 'open' && e.innerText.includes('Foliage 0.9.0 is available'))`
+    const phase = (want) => t.app.waitFor(`${section}?.dataset.phase === '${want}'`, `Updates to be ${want}`)
+    const button = (text) => t.app.click({ text, selector: '[data-testid=updates] button' })
+    const says = (text) => t.app.waitFor(`${section}?.innerText.includes(${JSON.stringify(text)})`, `Updates to say "${text}"`)
+    const openFromHelp = async () => {
+      await t.app.click({ text: 'Help', selector: 'nav button' })
+      await t.app.click({ text: 'Check for updates', selector: '[role=menuitem]' })
+    }
+    const restart = async (fake) => {
+      await t.app.quit()
+      t.app = new App({ ...t.app.options, env: { FOLIAGE_FAKE_UPDATE: fake }, logFile: t.app.options.logFile.replace(/\.log$/, `-${fake}.log`) })
+      await t.app.start()
+    }
+
+    // 1. Nothing is asked of the user: the toast comes by itself, and its action leads to the section.
+    await t.app.waitFor(toast, 'the toast about the new version', 10_000)
+    await settledShot(t.app, 'toast')
+    await t.app.click({ text: 'See update', selector: 'section[aria-label=Notifications] button' })
+    await phase('available')
+    await t.app.waitFor(`!(${toast})`, 'the toast to go')
+    await says('178 MB')
+    expect(await t.app.eval(`${section}.querySelector('a')?.href.endsWith('/releases/tag/v0.9.0')`), 'What’s new does not open the page of this version.')
+    await settledShot(t.app, 'available')
+
+    // 2. Download, cancel, download again.
+    await button('Download update')
+    await t.app.waitFor(`Number(${section}.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow')) > 20`, 'the download to get going')
+    await t.app.shot('downloading')
+    await button('Cancel')
+    await phase('available')
+    expect(await t.app.eval(`!${section}.querySelector('[role=alert]')`), 'Cancel is shown as a problem.')
+    await button('Download update')
+    await phase('ready')
+    await settledShot(t.app, 'ready')
+
+    // 3. Restart and install: the stand-in installer does nothing, so Foliage stays here, saved and shut down.
+    await button('Restart and install')
+    await phase('installing')
+    await settledShot(t.app, 'installing')
+
+    // 4. Nothing newer: no toast; Help looks again and says so.
+    await restart('none')
+    await t.app.waitFor(`window.bridge.invoke('updates:getState').then((s) => s.phase === 'current')`, 'the check after opening')
+    expect(!(await t.app.eval(toast)), 'A toast without a new version.')
+    await openFromHelp()
+    await says('Foliage is up to date')
+    await settledShot(t.app, 'up-to-date')
+
+    // 5. Offline: silent after opening; asked by hand, it says why and can be tried again.
+    await restart('offline')
+    await t.app.eval('new Promise((r) => setTimeout(r, 1500))')
+    expect(await t.app.eval(`!document.querySelector('section[aria-label=Notifications] [role=status], section[aria-label=Notifications] [role=alert]')`), 'The check after opening did not fail silently.')
+    await openFromHelp()
+    await says('Check your internet connection')
+    await settledShot(t.app, 'offline')
+    await button('Check for updates')
+    await says('Check your internet connection')
+
+    // 6. A copy that doesn't update itself offers nothing to press.
+    await restart('')
+    await openFromHelp()
+    await says('doesn’t update itself')
+    expect(await t.app.eval(`!${section}.querySelector('button, a')`), 'A development copy offers buttons that do nothing.')
+    await settledShot(t.app, 'development-copy')
   },
 })

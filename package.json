@@ -1,7 +1,7 @@
 {
   "name": "foliage",
   "productName": "Foliage",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "An AI-first game engine and editor driven by coding agents.",
   "author": "Foliage",
   "private": true,
@@ -21,6 +21,7 @@
     "dist:win": "node scripts/dist.mjs --win",
     "dist:mac": "node scripts/dist.mjs --mac",
     "dist:dir": "node scripts/dist.mjs --dir",
+    "release": "node scripts/release.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "@recast-navigation/core": "^0.44.0",
     "@recast-navigation/generators": "^0.44.0",
     "chokidar": "^6.0.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
     "meshoptimizer": "^1.3.0",
     "resedit": "^3.1.1",

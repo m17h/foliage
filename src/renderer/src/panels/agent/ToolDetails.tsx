@@ -15,6 +15,7 @@ import {
   keyValues,
   splitPath,
   todosOf,
+  subAgentTasks,
 } from './lib/tools'
 import type { KeyValue, ToolItem } from './lib/tools'
 
@@ -237,6 +238,15 @@ export function ToolDetails({ item }: { item: ToolItem }) {
       )
     }
     case 'task': {
+      const tasks = subAgentTasks(item.input)
+      if (tasks.length) {
+        return (
+          <div className="flex flex-col gap-2">
+            {tasks.map((t, i) => <OutputBlock key={i} text={t.task} label={t.title} />)}
+            {output ? <OutputBlock text={output} tone={isError ? 'error' : 'default'} label={isError ? 'Error' : 'Reports'} /> : null}
+          </div>
+        )
+      }
       return (
         <div className="flex flex-col gap-2">
           <KeyValueList rows={keyValues(item.input, ['prompt'])} />

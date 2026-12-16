@@ -283,6 +283,16 @@ describe('the user’s own changes and messages between conversations', () => {
     expect(c.leftover('a')).toEqual([])
   })
 
+  it('tells a sub-agent what the user changed without keeping it from the conversation itself', () => {
+    const { c } = pair()
+    c.userChanged('a', ['Door (door-1): recolored'])
+    expect(c.clash('a', [], ['door-1'], 'helper-1')).toContain('recolored')
+    expect(c.clash('a', [], ['door-1'], 'helper-1')).toBeNull()
+    expect(c.clash('a', [], ['door-1'], 'helper-2')).toContain('recolored')
+    expect(c.clash('a', [], ['door-1'])).toContain('recolored')
+    expect(c.news('a')).toBeNull()
+  })
+
   it('finds the conversation a message is for by its name, a working one first', () => {
     const { c } = pair()
     c.begin('b', { cwd, title: 'Make the title screen prettier and…', ask: 'x' })

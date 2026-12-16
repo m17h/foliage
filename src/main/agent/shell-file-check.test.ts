@@ -1,4 +1,5 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import { heldBack } from '../project/file-event-hold'
 import { noteEditorWrite, resetEditorWrites } from '../project/editor-writes'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck, listCheckable, takeSnapshot } from './shell-file-check'
 import { CheckpointStore } from './checkpoints'
+import { OUTPUT_LIMIT } from '../project/folders'
 import { ReplyLedger } from './reply-ledger'
 
 let dir = ''
@@ -53,6 +55,21 @@ describe('the file check after a shell command', () => {
     expect(await readFile(join(dir, manifest), 'utf8')).toBe(original)
     expect(await readFile(join(dir, '.foliage/types/index.d.ts'), 'utf8')).toBe('generated')
   })
+
+  it('says when a command makes a folder too big for Undo, and still finds the files it changed there', async () => {
+    await put('dist/page.html', 'mine')
+    await put('dist/gone.html', 'mine')
+    const check = new ShellFileCheck(dir)
+    await check.start('export')
+    await put('dist/page.html', 'changed')
+    await rm(join(dir, 'dist/gone.html'))
+    for (let i = 0; i <= OUTPUT_LIMIT.files; i++) writeFileSync(join(dir, 'dist', `${i}.txt`), '')
+    const result = await check.finish('export')
+    expect(result.changed).toEqual(['dist/gone.html', 'dist/page.html'])
+    expect(result.notice).toContain('dist is now too big for Undo')
+    await check.start('next')
+    expect((await check.finish('next')).notice).toBeNull()
+  }, 60_000)
 
   it('does not attribute a concurrent Blender record to an ordinary command or a different conversation', async () => {
     const check = new ShellFileCheck(dir, undefined, undefined, () => false)

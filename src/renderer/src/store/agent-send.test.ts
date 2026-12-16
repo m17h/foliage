@@ -388,6 +388,30 @@ describe('switching providers', () => {
     expect(threadOf(store().activeThreadId)).toMatchObject({ provider: 'codex', settings: { model: 'codex-test', effort: 'medium' } })
   })
 
+  it('keeps which tools a Codex session has, with a recap of only what Codex was told', async () => {
+    const id = store().activeThreadId
+    await store().send('Only for Claude')
+    await ends(id)
+    store().switchProvider('codex', false)
+    await store().send('Build a tower')
+    event({ threadId: id, type: 'session', sessionId: 'codex-session', model: null, tools: 'abc' })
+    event({ threadId: id, type: 'text-delta', blockId: 'tower', text: 'Tower built.' })
+    await ends(id)
+    const { toRecord, fromRecord } = await import('./agent-persist')
+    expect(fromRecord(toRecord(threadOf(id)), agent.parseSettings)!.sessionTools).toBe('abc')
+    invoke.mockClear()
+    await store().send('Make it taller')
+    const { resume, text } = sends()[0]!
+    expect(text).toBe('Make it taller')
+    expect(resume).toMatchObject({ sessionId: 'codex-session', tools: 'abc' })
+    expect(resume!.recap).toMatch(/Build a tower[^]*Tower built\./)
+    expect(resume!.recap).not.toContain('Claude')
+    expect(resume!.recap).not.toContain('taller')
+    await ends(id)
+    store().switchProvider('claude', false)
+    expect(threadOf(id).sessionTools).toBeUndefined()
+  })
+
   it('retains a preview on failure and can remove it before retrying, even after a double switch', async () => {
     const id = store().activeThreadId
     await store().send('Do not share this')

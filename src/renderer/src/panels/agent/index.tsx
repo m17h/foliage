@@ -11,6 +11,7 @@ import { ConversationList } from './ConversationList'
 import { AgentHeader } from './Header'
 import { ProviderMenu, uncheckedCodex } from './ProviderMenu'
 import { CheckingState, EmptyConversation, NotInstalledState, SignInState } from './Setup'
+import { SubAgents } from './SubAgents'
 import { Transcript } from './Transcript'
 import { ExperimentBar } from '@/experiments/ui'
 import { answerPermission, useAgentUi } from './lib/ui-store'
@@ -106,6 +107,7 @@ export function AgentPanel() {
             {!thread.loaded ? (
               <div className="flex flex-1 items-center justify-center text-fg-subtle"><Spinner size={16} label="Opening the conversation" /></div>
             ) : thread.items.length === 0 ? <EmptyConversation threadId={thread.id} provider={provider?.label ?? 'your assistant'} /> : <Transcript thread={thread} />}
+            <SubAgents thread={thread} />
             <Composer thread={thread} provider={provider} />
           </div>
           {listOpen ? <Appear motion="left" className="absolute inset-0 z-10"><ConversationList onClose={() => useAgentUi.getState().setListOpen(false)} /></Appear> : null}

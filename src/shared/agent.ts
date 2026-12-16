@@ -189,6 +189,9 @@ export interface AgentSendRequest {
 
 export interface AgentResume {
   sessionId: string
+  /** Codex: the tools it was started with (the `session` event's). With other tools now, a new session starts, told `recap`. */
+  tools?: string
+  recap?: string | null
   /** The session's totals when it was last used (its next result counts them again). */
   totals?: AgentSessionTotals | null
 }
@@ -353,6 +356,9 @@ export interface ReplyAction {
   at: number
 }
 
+/** stopped: the reply ended or was stopped first. */
+export type AgentSubAgentState = 'working' | 'done' | 'failed' | 'stopped'
+
 export type AgentPermissionDecision = 'allow' | 'allow-always' | 'deny'
 
 export interface AgentPermissionResponse {
@@ -376,7 +382,7 @@ export type AgentEvent = { threadId: string } & (
    */
   | { type: 'checkpoint'; turnId: string; checkpointId: string | null; error: string | null }
   /** The provider session backing this thread was created or resumed. */
-  | { type: 'session'; sessionId: string; model: string | null }
+  | { type: 'session'; sessionId: string; model: string | null; /** Codex: which tools it has (AgentResume). */ tools?: string }
   | { type: 'text-delta'; blockId: string; text: string }
   | { type: 'thinking-delta'; blockId: string; text: string }
   | {
@@ -396,6 +402,11 @@ export type AgentEvent = { threadId: string } & (
       /** Plain-text output, truncated by the host to a reasonable size. */
       output: string
     }
+  /**
+   * A sub-agent the reply started: sent when it starts and when it ends (`id` stays).
+   * Its own steps are not reported. One may go on again after it ended.
+   */
+  | { type: 'sub-agent'; id: string; title: string; state: AgentSubAgentState }
   | {
       type: 'permission-request'
       requestId: string

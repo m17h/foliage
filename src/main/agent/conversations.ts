@@ -275,6 +275,9 @@ export class Conversations {
     if (!c.hand.length) return null
     const lines = c.hand
     c.hand = []
+    return this.handText(lines)
+  }
+  private handText(lines: readonly string[]): string {
     return `The user changed this by hand just now, while you work. Keep it: don't put it back, and build on it.\n- ${lines.join('\n- ')}`
   }
 
@@ -374,20 +377,24 @@ export class Conversations {
   /**
    * Before this conversation changes these files and objects: the message when another conversation
    * that is working now changed one of them in its current reply. Said once per thing and reply.
+   * `helper`: one of its sub-agents makes the change. It is told for itself; the conversation's own AI still hears it.
    */
-  clash(id: string, files: readonly string[], objects: readonly string[] = []): string | null {
+  clash(id: string, files: readonly string[], objects: readonly string[] = [], helper?: string): string | null {
     const me = this.all.get(id)
     if (!me) return null
     // The user's own change comes first, always: it is read before anything touches the same thing.
-    if (me.hand.some((line) => objects.some((o) => line.includes(`(${o})`)) || files.some((f) => line.includes(f)))) return `Not done yet: ${this.takeHand(me)}\nIf your change is still right with that, make the same call again.`
+    const by = helper ? `|${helper}` : ''
+    const mine = me.hand.filter((line) => (objects.some((o) => line.includes(`(${o})`)) || files.some((f) => line.includes(f))) && !(helper && me.warned.has(`hand|${line}${by}`)))
+    if (helper) for (const line of mine) me.warned.add(`hand|${line}${by}`)
+    if (mine.length) return `Not done yet: ${helper ? this.handText(mine) : this.takeHand(me)}\nIf your change is still right with that, make the same call again.`
     const found: string[] = []
     let who: Conversation | null = null
     for (const c of this.others(id)) {
       if (!c.working) continue
       const check = (map: Map<string, Touched>, key: string, label: string) => {
         const theirs = map.get(key)
-        if (!theirs || theirs.at < c.startedAt || me.warned.has(`${c.id}|${label}`)) return
-        me.warned.add(`${c.id}|${label}`)
+        if (!theirs || theirs.at < c.startedAt || me.warned.has(`${c.id}|${label}${by}`)) return
+        me.warned.add(`${c.id}|${label}${by}`)
         found.push(`${label} (changed ${Math.max(1, Math.round((this.now() - theirs.at) / 1000))} s ago)`)
         who ??= c
       }

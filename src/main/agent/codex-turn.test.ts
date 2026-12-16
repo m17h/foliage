@@ -46,12 +46,12 @@ describe('Codex turns through the shared editor host', () => {
       notice: { connection: 'blender' as const, service: '3D tools', action: 'Open model',
         subject: null, spends: false, changesLibrary: false, estimate: null },
     }))
-    const forTurn = vi.fn(async () => ({ verdict, tools: [], guide: 'PRIVATE_GUIDE', servers: {} }))
+    const forTurn = vi.fn(async () => ({ verdict, tools: [], guide: 'PROGRAM_GUIDE', servers: {} }))
     const { host, peer, events, invoke, started, finished } = harness(new ScriptedCodex(), { forTurn, redact: value => value })
     await host.send(request)
     await started()
-    expect(forTurn).toHaveBeenCalledWith('ask', expect.any(AbortSignal), 'programs')
-    expect(JSON.stringify(peer.requests)).not.toContain('PRIVATE_GUIDE')
+    expect(forTurn).toHaveBeenCalledWith('ask', expect.any(AbortSignal), true)
+    expect(JSON.stringify(peer.requests)).toContain('PROGRAM_GUIDE')
     const ids = { threadId: peer.threadId, turnId: peer.turnId }
     const call = (callId: string, preset: string) => peer.onRequest!('item/tool/call', {
       ...ids, callId, tool: 'create_entity', arguments: { preset, ignored: 'stripped' },
@@ -195,6 +195,84 @@ describe('Codex turns through the shared editor host', () => {
     expect(invoke).toHaveBeenCalledOnce()
   })
 
+  const twoParts = { agents: [{ title: 'Trees', task: 'Plant trees in the north' }, { title: 'Houses', task: 'Build houses in the south' }] }
+  it('runs sub-agents with the editor tools, reports each and adds their usage', async () => {
+    const peer = new ScriptedCodex([['run_sub_agents', twoParts]], { calls: [['create_entity', { preset: 'box' }]] })
+    const { host, events, invoke, finished } = harness(peer)
+    await host.send({ ...request, permissionMode: 'auto', model: 'gpt-test' })
+    await finished()
+    expect(events.at(-1)).toMatchObject({ outcome: 'completed' })
+    const states = events.filter(e => e.type === 'sub-agent')
+    expect(states.map(e => [e.title, e.state])).toEqual([['Trees', 'working'], ['Houses', 'working'], ['Trees', 'done'], ['Houses', 'done']])
+    expect(new Set(states.map(e => e.id)).size).toBe(2)
+    expect(invoke).toHaveBeenCalledTimes(2)
+    // Their steps aren't listed; the call that started them is, once.
+    expect(events.filter(e => e.type === 'tool-started')).toMatchObject([{ name: 'Agent', kind: 'task', title: '2 sub-agents: Trees, Houses' }])
+    const report = peer.answers.at(-1)!
+    expect(report).toMatchObject({ success: true, contentItems: [{ text: expect.stringContaining('## Houses: done\nScripted part 2 finished.') }] })
+    const [main, ...parts] = peer.requests.filter(r => r.method === 'thread/start').map(r => r.params)
+    expect(parts).toHaveLength(2)
+    const tools = (p: Params) => (p.dynamicTools as { name: string }[]).map(t => t.name)
+    expect(tools(main!)).toContain('run_sub_agents')
+    for (const part of parts) {
+      // Restricted exactly like the conversation, and unable to start more.
+      expect(part).toMatchObject({ ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', environments: [], model: 'gpt-test', config: main!.config })
+      expect(tools(part)).not.toContain('run_sub_agents')
+      expect(tools(part)).toContain('create_entity')
+      expect(part.developerInstructions).toMatch(/^You are a sub-agent/)
+    }
+    expect(peer.requests.filter(r => r.method === 'experimentalFeature/list')).toHaveLength(3)
+  })
+
+  it('asks before starting sub-agents, as for Claude', async () => {
+    const peer = new ScriptedCodex([['run_sub_agents', twoParts]])
+    const { host, events, finished } = harness(peer)
+    await host.send({ ...request, permissionMode: 'accept-edits' })
+    await vi.waitFor(() => expect(events.at(-1)?.type).toBe('permission-request'))
+    const card = events.at(-1)!
+    if (card.type !== 'permission-request') throw Error('Missing approval')
+    expect(card).toMatchObject({ kind: 'task', input: twoParts })
+    host.respondPermission({ requestId: card.requestId, decision: 'deny' })
+    await finished()
+    expect(events.some(e => e.type === 'sub-agent')).toBe(false)
+    expect(peer.helperTurns.size).toBe(0)
+  })
+
+  it('counts a sub-agent’s tokens, refuses its late calls and says which part failed', async () => {
+    const peer = new ScriptedCodex()
+    const { host, events, started, finished } = harness(peer)
+    await host.send({ ...request, permissionMode: 'auto' })
+    await started()
+    const ids = { threadId: peer.threadId, turnId: peer.turnId }
+    peer.helper.manual = true
+    const answer = peer.onRequest!('item/tool/call', { ...ids, callId: 'a', tool: 'run_sub_agents', arguments: twoParts })
+    await vi.waitFor(() => expect(peer.requests.filter(r => r.method === 'turn/start')).toHaveLength(3))
+    const [trees, houses] = [...peer.helperTurns].map(([threadId, turnId]) => ({ threadId, turnId }))
+    const finish = (part: typeof trees, status: string, error?: unknown) => peer.onEvent!('turn/completed', { threadId: part!.threadId, turn: { id: part!.turnId, status, error } })
+    const tokens = (part: Params, inputTokens: number) => peer.onEvent!('thread/tokenUsage/updated', { ...part, tokenUsage: { total: { inputTokens, outputTokens: 1 }, last: { inputTokens, outputTokens: 1 } } })
+    tokens(trees!, 40)
+    tokens(trees!, 70)
+    finish(trees, 'completed')
+    finish(houses, 'failed', { codexErrorInfo: 'usageLimitExceeded', message: 'private-identifier' })
+    expect(await peer.onRequest!('item/tool/call', { ...trees, callId: 'late', tool: 'describe_scene', arguments: {} })).toMatchObject({ success: false })
+    expect(await answer).toMatchObject({ success: true, contentItems: [{ text: expect.stringMatching(/## Trees: done[^]*## Houses: not finished\n.*limit to reset/) }] })
+    tokens(ids, 100)
+    peer.onEvent!('turn/completed', { ...ids, turn: { id: peer.turnId, status: 'completed' } })
+    await finished()
+    expect(events.filter(e => e.type === 'sub-agent').map(e => e.state)).toEqual(['working', 'working', 'done', 'failed'])
+    expect(events.at(-1)).toMatchObject({ usage: { inputTokens: 170, outputTokens: 2 } })
+    expect(JSON.stringify(events)).not.toContain('private-identifier')
+  })
+
+  it('stops sub-agents with the reply', async () => {
+    const peer = new ScriptedCodex([['run_sub_agents', twoParts]], { manual: true })
+    const { host, events } = harness(peer)
+    await host.send({ ...request, permissionMode: 'auto' })
+    await vi.waitFor(() => expect(peer.requests.filter(r => r.method === 'turn/start')).toHaveLength(3))
+    await host.interrupt(request.threadId)
+    expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'interrupted' })
+  })
+
   it('steers only the active reply, interrupts once, and never falls through to another provider', async () => {
     const { host, peer, events, started } = harness()
     expect((await host.send(request)).ok).toBe(true)
@@ -210,6 +288,23 @@ describe('Codex turns through the shared editor host', () => {
     expect(events.at(-1)).toMatchObject({ type: 'turn-finished', outcome: 'interrupted' })
     expect(events.filter(e => e.type === 'turn-finished')).toHaveLength(1)
     expect((await host.send(request)).ok).toBe(false)
+  })
+
+  it('lists what it looked up on the web, like Claude\'s searches', async () => {
+    const { host, peer, events, started } = harness()
+    await host.send(request)
+    await started()
+    expect(peer.requests.find(r => r.method === 'thread/start')!.params.config).toMatchObject({ web_search: 'live', 'features.shell_tool': false })
+    const ids = { threadId: peer.threadId, turnId: peer.turnId }
+    const look = (item: Params) => peer.onEvent!('item/completed', { ...ids, item: { type: 'webSearch', id: 'w', ...item } })
+    look({ query: 'simplex noise', action: { type: 'search', query: 'simplex noise', queries: null } })
+    look({ query: '', action: { type: 'search', query: null, queries: ['a', 'b'] } })
+    look({ query: '', action: { type: 'openPage', url: 'https://example.com/docs' } })
+    look({ query: '', action: null })
+    expect(events.filter(e => e.type === 'tool-started').map(e => [e.name, e.kind, e.title])).toEqual([
+      ['WebSearch', 'web', 'Search web simplex noise'], ['WebSearch', 'web', 'Search web a, b'], ['WebFetch', 'web', 'Fetch https://example.com/docs'], ['WebSearch', 'web', 'Search web '],
+    ])
+    expect(events.filter(e => e.type === 'tool-finished' && e.ok)).toHaveLength(4)
   })
 
   it('isolates sessions, ignores foreign text and counts each streamed item once', async () => {
@@ -306,7 +401,7 @@ describe('Codex turns through the shared editor host', () => {
     ['native environment', 'thread/start', { thread: { id: 'ok', environments: [{}] } }],
     ['missing environments', 'thread/start', { thread: { id: 'ok' } }],
     ['native approvals', 'thread/start', { approvalPolicy: 'on-request' }],
-    ['web search', 'config/read', { web_search: 'live' }],
+    ['other web access', 'config/read', { web_search: 'indexed' }],
     ['external notification', 'config/read', { notify: ['never-log'] }],
     ['active integration', 'config/read', { mcp_servers: { local: {} } }],
     ['hooks', 'hooks/list', { data: [{ hooks: ['never-log'], errors: [], warnings: [] }] }],

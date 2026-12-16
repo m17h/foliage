@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { inputCache, type AgentUsage } from '@shared/agent'
 import type { ReplyEnd } from '@/store/agent'
+import { subAgentSummary } from './lib/sub-agents'
+import { SubAgentList } from './SubAgents'
 import { formatCost, formatDuration, formatTokens, prettyModel } from './lib/format'
 
 export function ReplyUsage({ usage }: { usage: AgentUsage }) {
@@ -21,10 +23,11 @@ export function ReplyUsage({ usage }: { usage: AgentUsage }) {
 export function ReplyMetrics({ item }: { item: ReplyEnd }) {
   const [open, setOpen] = useState(false)
   if (!item.metrics) return null
-  const { elapsed, usage, calls, failures, model, retried } = item.metrics
+  const { elapsed, usage, calls, failures, model, retried, subAgents } = item.metrics
   const provider = item.provider === 'codex' ? 'Codex' : 'Claude'
   const summary = [
     provider, elapsed > 0 && formatDuration(elapsed), calls + (calls === 1 ? ' tool call' : ' tool calls'),
+    subAgents && subAgents.length + (subAgents.length === 1 ? ' sub-agent' : ' sub-agents'),
     usage && formatTokens(usage.inputTokens + usage.outputTokens) + ' tokens',
   ].filter(Boolean).join(' · ')
   return <div className="mt-1 text-2xs text-fg-muted tabular">
@@ -35,6 +38,7 @@ export function ReplyMetrics({ item }: { item: ReplyEnd }) {
     {open && <div className="selectable mt-1 space-y-1 rounded-md border border-line bg-panel p-2">
       {typeof model === 'string' && <p className="break-all">{prettyModel(model)}</p>}
       <p>{failures} failed calls · {retried} repeats of a failed tool</p>
+      {subAgents && <div><p>{subAgentSummary(subAgents)}</p><div className="-mx-1.5"><SubAgentList agents={subAgents} /></div></div>}
       {usage ? <ReplyUsage usage={usage} /> : <p>No usage figures reported for this reply.</p>}
     </div>}
   </div>

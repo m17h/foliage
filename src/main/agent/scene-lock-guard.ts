@@ -353,7 +353,8 @@ export class SceneWriteGuard {
     for (const id of [...this.pending.keys()]) this.drop(id)
   }
 
-  private drop(toolUseId: string): void {
+  /** Lets go of one call that will not run. */
+  drop(toolUseId: string): void {
     this.pending.get(toolUseId)?.release()
     this.pending.delete(toolUseId)
   }

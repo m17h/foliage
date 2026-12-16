@@ -7,9 +7,9 @@ and tune its mechanics with sliders instead of code.
 
 Choose **Claude** or **Codex** beside the model in chat. You only need the one
 you want to use. Claude uses your installed, signed-in Claude Code. Codex support
-is experimental and works through Foliage’s editor tools, including scene edits,
-play tests and undo. Direct shell commands and arbitrary file edits are unavailable
-to Codex.
+is experimental and works through Foliage’s own tools. Both can build scenes, write
+game code, play-test, search the web, run commands, add packages, use connected
+services and start sub-agents, with the same approvals and Undo.
 
 To connect Codex, install the [Codex CLI](https://developers.openai.com/codex/cli/).
 Open **Settings → AI accounts**, choose **Check accounts**, then **Sign in with ChatGPT**.
@@ -88,6 +88,15 @@ hands over items. Both settings carry across when you make the HUD your own.
 The Counters widget lets you change them again. On **GameRules**, set **Lives
 picture** to a small image in your project or a built-in icon like `gem`.
 Leave it blank to keep the original character.
+
+### Add a package
+
+Game code can use npm packages that run in a browser. Ask the AI for one, or choose
+**File → Packages…**, type its name and press **Add**. You don't need Node or npm.
+Packages come from the public npm library and land in the game's own `package.json` and
+`node_modules`, so `npm install` works on the same folder. Their install scripts never
+run. Foliage downloads only what you agreed to on this computer: for a game from someone
+else, choose **Download missing** in the same window.
 
 ### Review an AI reply
 

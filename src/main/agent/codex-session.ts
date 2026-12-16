@@ -5,7 +5,8 @@ import type { codexTools } from './codex-tools'
 import { object } from './mapping'
 
 // Keep these off both at process launch and when loading a thread's configuration.
-// A read-only sandbox alone still allows commands and external tools.
+// A read-only sandbox alone still allows commands and external tools. Web search
+// stays on: OpenAI runs it, and it can't touch this computer.
 export const disabledFeatures = [
   'apps', 'plugins', 'hooks', 'multi_agent', 'multi_agent_v2', 'shell_tool', 'shell_snapshot',
   'memories', 'view_image', 'image_generation', 'browser_use', 'computer_use', 'in_app_browser',
@@ -13,7 +14,7 @@ export const disabledFeatures = [
 ]
 const settings = {
   'skills.include_instructions': false, 'skills.bundled.enabled': false, 'features.skip_host_skill_discovery': true,
-  web_search: 'disabled', notify: [], project_doc_max_bytes: 0, 'features.unified_exec': false,
+  web_search: 'live', notify: [], project_doc_max_bytes: 0, 'features.unified_exec': false,
   ...Object.fromEntries(disabledFeatures.map(name => ['features.' + name, false])),
 }
 const empty = (list: unknown) => Array.isArray(list) && list.length === 0
@@ -34,7 +35,7 @@ export function serverArgs(servers: string[]) {
 
 export async function configuredServers(peer: CodexPeer, cwd: string, requireDisabled: boolean) {
   const { config } = await peer.request('config/read', { cwd, includeLayers: false })
-  if (!record(config) || config.web_search !== 'disabled' || !empty(config.notify) ||
+  if (!record(config) || config.web_search !== 'live' || !empty(config.notify) ||
     object(config.skills).include_instructions !== false || object(config.features).skip_host_skill_discovery !== true ||
     config.project_doc_max_bytes !== 0 || disabledFeatures.some(name => object(config.features)[name] !== false)) throw unsafe()
   const servers = config.mcp_servers ?? {}
@@ -63,7 +64,7 @@ async function verifyTools(peer: CodexPeer, threadId: string, servers: string[])
     Object.keys(s.tools).length || !empty(s.resources) || !empty(s.resourceTemplates)) || unchecked.size) throw unsafe()
 }
 
-interface Setup {
+export interface CodexSetup {
   cwd: string
   model: string | null
   instructions: string
@@ -73,15 +74,21 @@ interface Setup {
 }
 
 // Neither the compatibility check nor this shared setup accepts a user prompt.
-export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
-  const { cwd, model, instructions, definitions, session, ephemeral } = options
+export async function prepareCodexSession(peer: CodexPeer, options: CodexSetup) {
+  const { cwd } = options
   await initialize(peer, true)
   const account = codexAccount(await peer.request('account/read', { refreshToken: false }))
   if (account.authenticated !== true) throw new CodexSetupError(account.problem ?? 'Sign in to Codex with ChatGPT.')
-  const servers = await configuredServers(peer, cwd, true)
+  return openCodexThread(peer, options, await configuredServers(peer, cwd, true))
+}
+
+// One thread with the editor restrictions confirmed. A reply's sub-agents each
+// get their own on the same client, checked exactly like the conversation's.
+export async function openCodexThread(peer: CodexPeer, options: CodexSetup, servers: string[]) {
+  const { cwd, model, instructions, definitions, session, ephemeral } = options
   const setup = {
     cwd, model, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only',
-    baseInstructions: 'You are the Foliage game editor assistant. Use only the provided editor tools. Ask questions in your reply.',
+    baseInstructions: 'You are the Foliage game editor assistant. Use only the provided editor tools and web search. Ask questions in your reply.',
     developerInstructions: instructions, config: settings,
   }
   if (session) {
@@ -123,5 +130,5 @@ export async function prepareCodexSession(peer: CodexPeer, options: Setup) {
   if (inheritedInstructions && !ephemeral) {
     throw new CodexSetupError('Codex loaded additional instructions. Use a clean Codex profile. No prompt was sent.')
   }
-  return { id, inheritedInstructions, model: typeof opened.model === 'string' ? opened.model : null }
+  return { id, servers, inheritedInstructions, model: typeof opened.model === 'string' ? opened.model : null }
 }

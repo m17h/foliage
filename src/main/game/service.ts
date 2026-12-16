@@ -10,6 +10,7 @@ import type { ProjectInfo } from '@shared/project'
 import { emit } from '../context'
 import { onProjectFileChanged } from '../project/service'
 import { getCurrentProject, onCurrentProjectChanged } from '../project/state'
+import { installMissing, PackageError } from '../project/packages'
 import { BuildQueue, createPlayRunner, engineFolderLabels, type BuildOutput, type BuildTrigger } from './builder'
 import { getEnginePaths } from './engine-paths'
 import type { RuntimeFile } from './play-runtime'
@@ -117,7 +118,17 @@ export async function buildGame(options: { force?: boolean } = {}): Promise<Game
     current.latest = info(current, failed(current.setupError ?? 'Game code cannot be built.'), null, 'request')
     return current.latest
   }
-  const result = await current.queue.request({ force: options.force === true })
+  let result = await current.queue.request({ force: options.force === true })
+  // Packages the game lists but that were not copied with it (an experiment, another computer, an undo).
+  if (!result.ok && session === current) {
+    try {
+      if (await installMissing(current.project.path, result.errors)) result = await current.queue.request({ force: true })
+    } catch (error) {
+      if (!(error instanceof PackageError)) throw error
+      result = { ...result, errors: [{ text: `The game's packages are not here yet. ${error.message}` }, ...result.errors] }
+      return info(current, result, null, 'request')
+    }
+  }
   if (session !== current) throw new Error('The project was closed during the build.')
   if (current.latest?.result.id === result.id) return current.latest
   return info(current, result, current.outputs.find((o) => o.id === result.id)?.hash ?? null, 'request')

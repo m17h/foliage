@@ -33,6 +33,7 @@ interface ShellState {
   demoPrompt: { demo: DemoId; copy: DemoCopy } | null
   shortcutsOpen: boolean
   historyOpen: boolean
+  packagesOpen: boolean
   replayOpen: boolean
   playChecksOpen: boolean
   aboutOpen: boolean
@@ -62,6 +63,7 @@ export const useShellStore = create<ShellState>((set, get) => ({
   demoPrompt: null,
   shortcutsOpen: false,
   historyOpen: false,
+  packagesOpen: false,
   replayOpen: false,
   playChecksOpen: false,
   aboutOpen: false,

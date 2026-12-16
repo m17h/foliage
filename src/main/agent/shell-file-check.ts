@@ -33,6 +33,7 @@ import { checkProjectFile, keepsHandRecord, projectFileKind } from '../../shared
 import { handBaselines } from './hand-baselines'
 import { PROJECT_DATA_DIR, PROJECT_DATA_DIRS } from '../../shared/project'
 import { MANIFEST_PATH } from '../blender/outputs'
+import { comparable, follow, isOutputFolder, isToolFolder, outputTooBig } from '../project/folders'
 import { holdFileEvents } from '../project/file-event-hold'
 import { editorWriteSeq, lastEditorWrite, sha256Hex } from '../project/editor-writes'
 import { guardLockedScene, isScenePath, lockedScene } from './scene-lock-guard'
@@ -44,7 +45,6 @@ export const SHELL_TOOLS = /^(?:Bash|PowerShell|BashOutput)$/
 /** Tools whose call is listed before it runs. */
 export const SHELL_START_TOOLS = /^(?:Bash|PowerShell)$/
 
-const SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', '.idea', '.vscode', '.vs', 'target', 'build', 'dist', 'out', 'bin', 'obj', '__pycache__', '.venv', '.cache', ...PROJECT_DATA_DIRS])
 const MAX_ENTRIES = 50_000
 const MAX_DEPTH = 24
 const TEMP_FILE = /\.[0-9a-f]{16}\.tmp$/i
@@ -58,16 +58,20 @@ const MAX_HAND_FILE = 256 * 1024
 type Stamps = Map<string, string>
 const lower = (name: string) => (process.platform === 'win32' || process.platform === 'darwin' ? name.toLowerCase() : name)
 
-/** Size and modification time of every project file (by project path); `checkable`: only the ones the editor reads (by kind). */
-export async function listCheckable(root: string, checkable = true): Promise<Stamps> {
+/**
+ * Size and modification time of every project file a restore point saves (by project path).
+ * `checkable`: only the ones the editor reads (by kind); `onCut`: there are too many to list all;
+ * `big` is filled with output folders too big to save, where only the `earlier` files are followed.
+ */
+export async function listCheckable(root: string, checkable = true, onCut?: () => void, big: { skipped: string[]; absent: string[]; earlier?: Iterable<string> } = { skipped: [], absent: [] }): Promise<Stamps> {
   const out: Stamps = new Map()
   let visited = 0
-  const walk = async (dir: string, depth: number): Promise<void> => {
+  const walk = async (dir: string, depth: number, inOutput = false): Promise<void> => {
     if (depth > MAX_DEPTH) return
     let entries
     try { entries = await readdir(dir, { withFileTypes: true }) } catch { return }
     for (const entry of entries) {
-      if (++visited > MAX_ENTRIES) return
+      if (++visited > MAX_ENTRIES) { onCut?.(); return }
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
         // Only this record is project state in checkpoints. Avoid descending
@@ -75,7 +79,15 @@ export async function listCheckable(root: string, checkable = true): Promise<Sta
         if (!checkable && depth === 0 && lower(entry.name) === PROJECT_DATA_DIR) {
           const s = await lstat(join(root, MANIFEST_PATH)).catch(() => null)
           if (s?.isFile()) out.set(MANIFEST_PATH, `${s.size}:${s.mtimeMs}`)
-        } else if (!SKIP_DIRS.has(lower(entry.name))) await walk(full, depth + 1)
+          continue
+        }
+        if (isToolFolder(entry.name) || (PROJECT_DATA_DIRS as readonly string[]).includes(lower(entry.name))) continue
+        const output = !inOutput && isOutputFolder(entry.name)
+        if (output && await outputTooBig(full)) {
+          const folder = relative(root, full).split(sep).join('/')
+          big.skipped.push(folder)
+          await follow(root, folder, big.earlier ?? [], (path, s) => { if (!checkable || projectFileKind(path)) out.set(path, `${s.size}:${s.mtimeMs}`) }, big.absent)
+        } else await walk(full, depth + 1, inOutput || output)
       } else if (entry.isFile()) {
         const path = relative(root, full).split(sep).join('/')
         if (checkable ? !projectFileKind(path) : TEMP_FILE.test(entry.name)) continue
@@ -116,8 +128,11 @@ export async function checkChangedFiles(root: string, before: Stamps, after: Sta
 }
 
 interface Snapshot {
-  /** Every project file (outside dependency, build and engine folders). */
+  /** Every project file (outside dependency and engine folders). */
   stamps: Stamps
+  /** Output folders too big to save: only files of the list before are in this one, or in `absent` when they are gone. */
+  skipped: string[]
+  absent: string[]
   /** Scenes holding locks: their exact bytes, by project path. */
   locked: Map<string, Buffer>
   /** Scenes whose locks could not be found out (unreadable, or past the memory limit). */
@@ -131,10 +146,11 @@ interface Snapshot {
 }
 
 /** The list, and the scenes in it that hold locks. */
-export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Promise<Snapshot> {
+export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES, earlier?: Pick<Snapshot, 'stamps' | 'absent'>): Promise<Snapshot> {
   const since = editorWriteSeq()
   const at = Date.now()
-  const stamps = await listCheckable(root, false)
+  const big = { skipped: [] as string[], absent: [] as string[], earlier: earlier && [...earlier.stamps.keys(), ...earlier.absent] }
+  const stamps = await listCheckable(root, false, undefined, big)
   const locked = new Map<string, Buffer>()
   const unchecked: string[] = []
   const hand = new Map<string, string>()
@@ -160,7 +176,7 @@ export async function takeSnapshot(root: string, maxKept = MAX_KEPT_BYTES): Prom
     if (read > maxKept) { unchecked.push(path); continue }
     if (lockedScene(bytes.toString('utf8'))) locked.set(path, bytes)
   }
-  return { stamps, locked, unchecked, hand, since, at }
+  return { stamps, skipped: big.skipped, absent: big.absent, locked, unchecked, hand, since, at }
 }
 
 const say = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -246,7 +262,7 @@ export class ShellFileCheck {
     this.pending.delete(toolUseId)
     try {
       const before = await (started ?? this.last)
-      const after = takeSnapshot(this.root, this.maxKept).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
+      const after = takeSnapshot(this.root, this.maxKept, before && !(before instanceof Error) ? before : undefined).catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
       this.last = after
       const now = await after
       if (!before) return { message: null, notice: null, changed: [], keptAside: [] }
@@ -272,6 +288,12 @@ export class ShellFileCheck {
         messages.push(`This command changed ${unchecked.join(', ')}, whose locks could not be checked (unreadable before, or too many scenes to keep). Tell the user to check them.`)
         notices.push(`Couldn't check your locks in ${unchecked.join(', ')} around a command that changed ${unchecked.length === 1 ? 'it' : 'them'}. Check ${unchecked.length === 1 ? 'it' : 'them'}.`)
       }
+      const outgrown = now.skipped.filter((folder) => !before.skipped.includes(folder))
+      if (outgrown.length) {
+        const are = outgrown.length === 1 ? 'is' : 'are'
+        messages.push(`${outgrown.join(', ')} ${are} now too big for Undo: files this command added there stay when the reply is undone. Delete them if they are not needed.`)
+        notices.push(`${outgrown.join(', ')} ${are} now too big for Undo. New files there stay if you undo this reply.`)
+      }
       const all = [...messages, ...(problems ? [problems] : []), ...(types ? [types] : [])]
       return { message: all.length ? all.join('\n\n') : null, notice: notices.length ? notices.join(' ') : null, changed: await this.changedByCommand(before, now, blender), keptAside }
     } finally {
@@ -290,8 +312,10 @@ export class ShellFileCheck {
   /** Files that differ between the lists, except ones holding exactly what the editor saved meanwhile. */
   private async changedByCommand(before: Snapshot, now: Snapshot, blender: boolean): Promise<string[]> {
     const out: string[] = []
-    const paths = new Set([...before.stamps.keys(), ...now.stamps.keys()])
-    for (const path of paths) {
+    // In a folder that outgrew what is saved, or shrank back, only followed files tell what changed.
+    const listed = comparable(...[before, now].map(({ stamps, skipped, absent }) => ({ has: (path: string) => stamps.has(path), skipped, absent })))
+    for (const path of new Set([...before.stamps.keys(), ...now.stamps.keys()])) {
+      if (!listed(path)) continue
       if (before.stamps.get(path) === now.stamps.get(path)) continue
       if (!blender && lower(path) === MANIFEST_PATH) continue
       if (this.others(path, before.at)) continue

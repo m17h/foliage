@@ -826,6 +826,23 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
       local mock provider. Restore empty environments and check before sending.
     - [ ] Verify live turns, recovery, isolation across clients and per-provider session
       resumption after an editor restart.
+    - [x] 2026-12-16. Sub-agents for both providers, with a live count in chat (working, done)
+      and the list in the reply's details. Claude replies now wait for background sub-agents,
+      which were cut off before, and give them the Foliage guide. Codex starts up to six with
+      the editor tools. Codex also gets the game's own notes and a correct list of its tools.
+      Claude in an experiment is told so. Tested with both installed clients on loopback
+      services and an editor scenario with exact Undo. No live subscription turn yet.
+    - [x] 2026-12-16. Codex reads, searches, writes, edits and deletes project files (game code)
+      through Foliage's own tools, with Claude's locks, approvals, file and type checks and
+      Undo, and makes 3D models with Blender. Its sub-agents too. Older Codex chats get new
+      tools by themselves. Tested with the installed client on a loopback service and in the
+      editor (write, catch a mistake, fix, play, exact Undo). No live subscription turn yet.
+    - [x] 2026-12-16. Undo covers `build`, `dist`, `target` and the like for both providers and for
+      commands, up to 5,000 files or 200 MB a folder. Both providers' file tools refuse what
+      Undo can't cover. Older restore points never take these folders for deleted.
+    - [x] 2026-12-16. Codex searches the web, runs commands and uses PixelLab. Both providers add npm
+      packages (`install_packages`), as does File › Packages by hand. Not tried in a live
+      subscription turn or on macOS yet.
   - [x] **P1b.3 · Easy switching.** (2026-12-11, d897a34, scripted scenario 50) Put the provider picker beside the model in chat. Remember
     the choice and each provider's model. Support switching either way in an existing conversation
     between replies. Show what context goes to the new provider. Keep private session IDs separate.
@@ -2385,3 +2402,17 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   `%LOCALAPPDATA%/Foliage/benchmarks/2026-12-12-finish/` in `measurements`,
   `trial-results` and `playtest-final` (five Windows and five web ZIPs,
   SHA-256 hashes and the [playtest guide](docs/PLAYTEST.md)).
+- 2026-12-16 — §4l P1b.2 sub-agents. Codex's own sub-agents get none of the editor tools in
+  0.177.1, so Foliage runs them on the reply's client. Claude Code's run in the background by
+  default and Foliage ended the reply at the first result, stopping them. Both are fixed and
+  covered by opt-in tests with the installed clients. See the
+  [host notes](src/main/agent/README.md#sub-agents).
+- 2026-12-16 — §4l P1b.2 Codex writes game code. Its native file tools stay off because they skip
+  locks, approvals and Undo. Foliage's own replace them, and both providers' writes now go
+  through one guard (`file-writes.ts`). See the [host notes](src/main/agent/README.md#files-for-codex).
+- 2026-12-16 — §4l P1b.2 web, commands, packages and services for Codex, packages for Claude, and
+  Undo in output folders. An independent review found eight faults, all fixed with tests: a hand
+  edit lost in a folder that outgrew the limit, packages downloaded without asking through
+  `package.json`, experiments that could not be brought in, hand-placed packages cleared away,
+  `.vscode` in old restore points, leftover Windows processes, silent gaps in Undo and wrong
+  exit codes. See the [host notes](src/main/agent/README.md#what-undo-covers).

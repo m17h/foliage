@@ -349,8 +349,8 @@ and the sheets' \`pixelsPerUnit\`, whole-number scales.`
 export const CODE_CORE = `## Game code
 
 TypeScript on the engine's runtime (three.js, Rapier). Imports: \`'engine'\`,
-\`'three'\`, \`'@dimforge/rapier3d-compat'\`, relative files; no npm or
-network. **At runtime angles are RADIANS and vectors THREE.Vector3.** Write
+\`'three'\`, \`'@dimforge/rapier3d-compat'\`, relative files, npm
+via \`install_packages\`; no network. **At runtime angles are RADIANS and vectors THREE.Vector3.** Write
 code only for what no engine behavior does; \`check_game_code\` with
 \`behaviors: true\` lists them with their parameters. Code is type-checked
 against the engine's API after each write: a reported type error is usually a

@@ -1,5 +1,5 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
+import { existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { relatedChoices } from '../../shared/experiments/merge'
 import { CheckpointManager } from '../agent/checkpoints'
 import { ExperimentRegistry } from './registry'
 import { bringIn, experimentChanges } from './merge-files'
+import { OUTPUT_LIMIT } from '../project/folders'
 
 const scene = (entities: { id: string; name: string; color?: string }[]) => JSON.stringify({
   format: 'foliage.scene', version: 1, name: 'Main', mode: '2d', environment: { background: '#000000' },
@@ -141,6 +142,26 @@ describe('experiments', () => {
     await expect(bringIn(e, store, { [parts[0]!.id]: 'experiment' }, revision, async () => (await store.create('experiment')).id)).rejects.toThrow(/changed after the preview/)
     expect(await readFile(join(game, path), 'utf8')).toContain(side === 'home' ? 'speed = 9' : 'speed = 2')
   })
+
+  it.each(['started before output folders were saved', 'with an output folder that became too big'])('brings parts in from an experiment %s', async (kind) => {
+    await put(game, 'build/notes.txt', 'mine')
+    const store = manager.for(game)
+    const e = await registry.create(game, 'Try', [])
+    await put(e.dir, 'behaviors/enemy.ts', 'export const speed = 5\n')
+    let used = store
+    if (kind.startsWith('started')) {
+      const file = join(store.dir, 'checkpoints', `${e.base}.json`)
+      const { skipped: _, ...old } = JSON.parse(await readFile(file, 'utf8'))
+      delete old.files['build/notes.txt']
+      await writeFile(file, JSON.stringify(old))
+      used = new CheckpointManager(join(root, 'user-data', 'checkpoints')).for(game)
+    } else for (let i = 0; i <= OUTPUT_LIMIT.files; i++) writeFileSync(join(e.dir, 'build', `${i}.txt`), '')
+    const { parts, revision } = await experimentChanges(e, used)
+    expect(parts.map((p) => p.file)).toEqual(['behaviors/enemy.ts'])
+    const result = await bringIn(e, used, { [parts[0]!.id]: 'experiment' }, revision, async () => (await used.create('experiment')).id)
+    expect(result.written).toEqual(['behaviors/enemy.ts'])
+    expect(await readFile(join(game, 'build/notes.txt'), 'utf8')).toBe('mine')
+  }, 60_000)
 
   it('marks a new hand-drawn chunk as a conflict when recovering an old map', async () => {
     const store = manager.for(game)

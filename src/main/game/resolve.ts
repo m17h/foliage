@@ -154,7 +154,7 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
         const result = known ?? await again(args.path, args.resolveDir || projectRoot)
         if (result.errors.length) {
           if (name) {
-            return { errors: [{ text: `Package "${name}" was not found. Install it in the project's own node_modules folder, or use a package the engine provides (${PROVIDED}).` }] }
+            return { errors: [{ text: `Package "${name}" was not found. Add it to the game (File › Packages, or install_packages), or use a package the engine provides (${PROVIDED}).` }] }
           }
           return { errors: result.errors.map((e) => ({ text: e.text })) }
         }
@@ -164,7 +164,7 @@ export function gamePlugin(options: GamePluginOptions): Plugin {
           return {
             errors: [{
               text: name
-                ? `Package "${name}" was not found in the project's node_modules folder. Install it there, or use a package the engine provides (${PROVIDED}).`
+                ? `Package "${name}" was not found in the project's node_modules folder. Add it to the game (File › Packages, or install_packages), or use a package the engine provides (${PROVIDED}).`
                 : `Import "${args.path}" leaves the project folder. Game code can only import files inside the project.`,
             }],
           }

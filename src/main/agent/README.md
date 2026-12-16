@@ -36,8 +36,9 @@ peer and cannot fall through to a subscription turn.
   Zod inputs and handlers as the engine MCP server. Provider IDs never authorize a restore.
   For usage, the client reports thread totals and the last step. On resume, subtract
   the history before the first step and ignore duplicate or regressing totals.
-- The host loads local program decisions without reading remote connection tokens or
-  exposing extra program tools. It checks parsed editor inputs through the same
+- `codex-files.ts` gives Codex and its sub-agents the game's files (next section).
+- The host loads local programs (Blender) with their guide, tools and decisions. What a program changes is listed and recorded as for
+  Claude. It checks parsed editor inputs through the same
   `ThreadPermissions` as Claude before running a handler. Stop, disconnection and premature
   completion cancel pending approvals. Native permission requests remain unsupported.
 - `scripted-codex.ts` stands in for the app server in UI scenario 48. Run
@@ -52,6 +53,86 @@ peer and cannot fall through to a subscription turn.
   `npx vitest run src/main/agent/codex-install.test.ts --maxWorkers=4`. That check
   first discovers configured servers, then disables each in a second process.
   The editor does not use the terminal profile.
+
+### What each AI is told
+
+`turn-guide.ts` builds a reply's instructions for both providers: the engine guide, when
+to use sub-agents, and the experiment's note. Codex also gets the game's AGENTS.md and
+CLAUDE.md (at most 32 KB each) as text, because it runs outside the project, and a section on what
+its tools are called. Claude Code reads the project's notes itself.
+
+### Files for Codex
+
+Codex's own shell and file tools stay off: they know nothing of locks, permission modes or
+Undo. Foliage offers `find_files`, `search_files`, `read_file`, `write_file`, `edit_file` and
+`delete_file` instead (`codex-files.ts`). `file-writes.ts` holds what happens around every
+write, for Claude's hooks and these tools alike: locks, held files, the reply's record, the
+file and type checks. Change it there, never for one provider.
+
+- They go by Claude's tool names (`Write`, `MultiEdit`...) in permissions, chat and the
+  reply's record. `Delete` is always asked about except in Full auto, and uses the system trash.
+- A path is followed to the real file first. Outside the game folder, version history,
+  dependencies, `.foliage` and other programs' folders are never written. Both providers'
+  file tools refuse folders no restore point covers, where Undo couldn't help (next section).
+- A change is worked out before the user is asked and again right before writing. Replacing
+  a whole file requires having read all of its current version. The last comparison and the
+  replacement happen in the file's turn (`project/write-turn.ts`), shared with the editor's saves.
+- Search and file name patterns run with a time limit, since some would never end.
+- A sub-agent is told of the user's hand edits for itself. The main AI still hears of them.
+- `thread/resume` can't add tools, so the session keeps a hash of its tool names (`tools` in
+  the `session` event). When they differ, the next message starts a fresh session with a
+  short recap of what was said to Codex.
+
+### What Undo covers
+
+`project/folders.ts` decides for restore points, the check after commands and both
+providers' file tools, so they always agree.
+
+- Dependencies, caches and version history are never saved.
+- `build`, `dist`, `out`, `bin`, `obj` and `target` are saved like any other folder, up to
+  5,000 files or 200 MB each. In a bigger one, files saved before it grew are still
+  followed one by one, and the chat says that new ones are not covered.
+- A restore point knows which paths it can tell about. Compare two only through
+  `comparable`: what one of them never listed is unknown, not deleted. Restore points from
+  before output folders were saved have no `skipped` list.
+
+### Commands, web, packages and services for Codex
+
+- **Commands** (`commands.ts`, `run_command`): PowerShell on Windows, the login shell on
+  macOS. They go by Claude Code's names, so approvals, locks, the file check and Undo are
+  the same. Stop, the time limit and the end of the command end everything it started,
+  also when the parent is gone (a Windows job object, a process group on macOS).
+- **Web**: Codex's own search (`web_search: live`), shown in chat like Claude's.
+- **Packages** (`package-tool.ts`, both providers): `install_packages` runs npm's installer
+  library (`project/packages.ts`) without Node on the computer. Names from the public
+  registry only, no install scripts. It asks first except in Full auto. `package.json`
+  alone never starts a download: Play fetches missing packages only if the user agreed to
+  them on this computer (`approved.json` beside the download cache), and otherwise says so.
+- **Connected services** (`service-tools.ts`): Codex finds and calls PixelLab's tools
+  through `find_service_tools` and `use_service_tool`, with the same spending approvals as
+  Claude. The token stays in Foliage's main process.
+
+### Sub-agents
+
+Both providers can split a big task. `sub-agent` events carry each one's name and state
+(working, done, failed, stopped). The chat counts them above the composer while the reply
+runs and keeps the list in the reply's details. Their own steps are not listed. Starting
+them asks first except in Full auto. They share the reply's turn, so locks, checkpoints,
+Stop and Undo cover their edits.
+
+- **Claude** uses its own `Agent` tool. Sub-agents run in the background by default, so
+  Claude Code reports a result while they still work. `host.ts` keeps the reply open until
+  none is left and Claude has read their reports. They don't inherit the appended system
+  prompt. A `SubagentStart` hook gives them the guide.
+- **Codex** has its own multi-agent features, but with 0.177.1 those sub-agents get no
+  dynamic tools, so they can't reach the editor. They stay disabled. Foliage offers
+  `run_sub_agents` instead: up to six ephemeral threads on the reply's client, each
+  checked like the conversation's own thread, with the same tools and no way to start
+  more. The call returns when all have ended.
+
+`FOLIAGE_CLAUDE_LOCAL=1 npx vitest run src/main/agent/claude-local.test.ts --maxWorkers=1`
+runs the installed Claude Code against a synthetic service on loopback, without sign-in or
+tokens. The Codex equivalent is in `codex-local.test.ts` (below).
 
 ### Live subscription checks
 

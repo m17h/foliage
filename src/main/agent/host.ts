@@ -2,28 +2,32 @@ import { randomUUID } from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Options, Query, SdkMcpToolDefinition, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AGENT_EFFORTS, AGENT_PROVIDERS } from '../../shared/agent'
 import type { GuideContext } from './art-guide'
+import { CodexFiles } from './codex-files'
+import type { CodexProgram } from './codex-tools'
+import { commandTool, SHELL_NAME } from './commands'
+import { PACKAGE_TOOL, packageTool } from './package-tool'
+import { serviceTools } from './service-tools'
 import { CodexTurn } from './codex-turn'
 import type { CodexPeer } from './codex-rpc'
+import { projectNotes, SERVICE_TOOLS_GUIDE, turnGuides } from './turn-guide'
 import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse, AgentSendRequest, AgentSteerRequest, AgentUsage } from '../../shared/agent'
 import type { Result } from '../../shared/project'
 import { buildAgentSystemGuide } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
-import { addUsage, createMappingState, friendlyError, insideProject, mapMessage, object, resultTotals, turnUsage, userPrompt } from './mapping'
+import { addUsage, createMappingState, friendlyError, mapMessage, object, plainToolOutput, resultTotals, turnUsage, userPrompt } from './mapping'
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
-import { checkWrittenFile, WriteBefore } from './file-check-hook'
+import { FileWrites } from './file-writes'
 import { typeReportAfterChange } from '../game/type-report'
 import { SHELL_START_TOOLS, SHELL_TOOLS, ShellFileCheck } from './shell-file-check'
-import { SceneWriteGuard } from './scene-lock-guard'
 import { replyLedger } from './reply-ledger'
 import { BLENDER_TOOL } from '../../shared/blender'
 import { editorWriteSeq } from '../project/editor-writes'
-import { relative, resolve, sep } from 'node:path'
 import { Conversations, EngineGate, GameLease, engineChanges, engineTargets } from './conversations'
 import { conversationTool } from './conversation-tool'
 import { isolationOptions } from './session-options'
@@ -97,6 +101,8 @@ const requestSchema = z.object({
   experiment: z.string().min(1).max(100).nullable().optional(),
   resume: z.object({
     sessionId: z.string().regex(/^[A-Za-z0-9-]{8,100}$/),
+    tools: z.string().max(64).optional(),
+    recap: z.string().max(10_000).nullable().optional(),
     totals: z.object({
       input: z.number().min(0), output: z.number().min(0), cost: z.number().min(0),
       cacheReadInputTokens: z.number().int().nonnegative().optional(),
@@ -134,12 +140,6 @@ function namedObjects(params: unknown): string[] {
   for (const key of ['ids', 'entities']) if (Array.isArray(o[key])) for (const v of o[key] as unknown[]) if (typeof v === 'string') out.push(v)
   return [...new Set(out)].slice(0, 100)
 }
-/** A project file Claude's Write / Edit names, project-relative (null: outside the project). */
-function writtenPath(toolInput: unknown, cwd: string): string | null {
-  const file = object(toolInput).file_path
-  if (typeof file !== 'string' || !file || !insideProject(file, cwd)) return null
-  return relative(resolve(cwd), resolve(cwd, file)).split(sep).join('/')
-}
 const SYSTEM_GUIDE = buildAgentSystemGuide()
 
 interface Turn {
@@ -158,11 +158,15 @@ interface Turn {
   wake: () => void
   /** Messages handed over that Claude has not read yet (ids). */
   unread: Set<string>
+  /** Calls the user was asked about (tool use ids): a sub-agent's is only shown because of that, and ends like any other. */
+  asked: Set<string>
 }
 interface Thread {
   cwd: string
   provider: AgentSendRequest['provider']
   session?: string
+  /** Codex: the tools that session was started with (codex-turn.ts). */
+  sessionTools?: string
   /** The session was kept from an earlier run of the app and has not answered yet. */
   reopened: boolean
   totals: UsageTotals
@@ -228,7 +232,10 @@ export class AgentHost implements AgentProvider {
   private emit(event: AgentEvent): void {
     if (event.type === 'permission-request') {
       const owner = this.threads.get(event.threadId)
-      if (owner?.turn && !owner.turn.finished) this.approvals.set(event.requestId, owner.permissions)
+      if (owner?.turn && !owner.turn.finished) {
+        this.approvals.set(event.requestId, owner.permissions)
+        if (event.toolCallId) owner.turn.asked.add(event.toolCallId)
+      }
     } else if (event.type === 'permission-resolved') this.approvals.delete(event.requestId)
     this.conversations.follow(event)
     // Renderer teardown must never break the SDK or leave a permission parked.
@@ -274,12 +281,12 @@ export class AgentHost implements AgentProvider {
       // Several conversations work at once (conversations.ts keeps them out of each other's way).
       if ([...this.threads.values()].filter((t) => t.turn && !t.turn.finished).length >= MAX_WORKING) return { ok: false, error: `${MAX_WORKING} conversations are working already. Wait for one to finish, or stop one, then send again.` }
       if (!thread) {
-        thread = { cwd, provider: request.provider, ...(request.resume ? { session: request.resume.sessionId } : {}), reopened: !!request.resume,
+        thread = { cwd, provider: request.provider, ...(request.resume ? { session: request.resume.sessionId, sessionTools: request.resume.tools } : {}), reopened: !!request.resume,
           totals: request.resume?.totals ?? { input: 0, output: 0, cost: 0 }, disposed: false,
           permissions: new ThreadPermissions(request.threadId, cwd, (e) => this.emit(e)) }
         this.threads.set(request.threadId, thread)
       }
-      const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false, inbox: [], wake: () => undefined, unread: new Set() }
+      const turn: Turn = { id: randomUUID(), abort: new AbortController(), interrupted: false, finished: false, inbox: [], wake: () => undefined, unread: new Set(), asked: new Set() }
       thread.turn = turn
       this.turnDirs.set(turn.id, cwd)
       while (this.turnDirs.size > 500) this.turnDirs.delete(this.turnDirs.keys().next().value!)
@@ -399,10 +406,13 @@ export class AgentHost implements AgentProvider {
         const artDirection = await this.host.readGuideContext?.(thread.cwd)
         if (turn.abort.signal.aborted) return
         const { signal } = turn.abort
-        const programs = await this.host.connections?.forTurn(request.permissionMode, signal, 'programs')
+        const connections = await this.host.connections?.forTurn(request.permissionMode, signal, true)
         if (signal.aborted) return
-        const decide = thread.permissions.callback(request.permissionMode, signal, programs?.verdict)
-        const note = this.host.experiments?.note(thread.cwd)
+        const decide = thread.permissions.callback(request.permissionMode, signal, connections?.verdict)
+        const services = connections && serviceTools(connections, signal, (value) => this.host.connections!.redact(value))
+        // Claude Code reads the project's notes itself; Codex runs outside the project.
+        const guides = turnGuides('codex', SYSTEM_GUIDE, [this.host.experiments?.note(thread.cwd), services?.programs.length ? SERVICE_TOOLS_GUIDE : null, connections?.guide, await projectNotes(thread.cwd)])
+        if (signal.aborted) return
         const client = openPeer ? { peer: openPeer(), cwd: thread.cwd } : await this.host.codexClient!(thread.cwd, request.threadId)
         if (signal.aborted || !this.dirActive(thread.cwd)) {
           client.peer.close(true)
@@ -410,12 +420,24 @@ export class AgentHost implements AgentProvider {
           if (signal.aborted) return
           throw Error('Project closed')
         }
+        const writes = this.fileWrites(request.threadId, thread, turn)
+        const commands = this.commandCheck(request.threadId, thread)
         turn.codex = new CodexTurn(client.peer, {
+          files: new CodexFiles(thread.cwd, writes, signal, async (path) => {
+            if (!this.host.trashFile) throw Error('No trash')
+            await this.host.trashFile(path)
+          }),
+          programs: [
+            { tool: this.watchedTool(request.threadId, turn, commands, commandTool(thread.cwd, signal), SHELL_NAME), shown: (input) => ({ name: SHELL_NAME, input }) },
+            ...[packageTool(thread.cwd, signal), ...(connections?.tools ?? [])].map((t): CodexProgram => ({ tool: this.watchedTool(request.threadId, turn, commands, t) })),
+            ...services?.programs ?? [],
+          ],
+          sessionTools: thread.sessionTools, recap: request.resume?.recap,
           clientCwd: client.cwd,
           cwd: thread.cwd, request, session: thread.session, signal: turn.abort.signal,
           prompt: this.prompt(request, artDirection),
           extra: [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message))],
-          news: () => this.conversations.news(request.threadId),
+          news: (tool) => this.newsAfter(request.threadId, tool),
           cancelTools: () => turn.abort.abort(),
           authorize: async (name, input, toolCallId) => {
             if (!this.dirActive(thread.cwd)) return 'Project closed.'
@@ -424,15 +446,23 @@ export class AgentHost implements AgentProvider {
             if (decision.behavior !== 'allow') return decision.message
             return this.dirActive(thread.cwd) ? null : 'Project closed.'
           },
-          instructions: [SYSTEM_GUIDE, note].filter(Boolean).join('\n\n'),
+          instructions: guides.main, helperInstructions: guides.helper,
           invoke: this.engineInvoker(request.threadId, thread, turn),
+          helperInvoke: (helper) => this.engineInvoker(request.threadId, thread, turn, helper),
           emit: event => {
             if (turn.finished || turn.abort.signal.aborted) return
-            if (event.type === 'session') thread.session = event.sessionId
+            if (event.type === 'session') {
+              thread.session = event.sessionId
+              thread.sessionTools = event.tools
+            }
             this.emit(event)
           },
         })
-        const result = await turn.codex.run()
+        const result = await turn.codex.run().finally(() => {
+          writes.dispose()
+          commands.dispose()
+          void services?.close()
+        })
         this.finish(request.threadId, turn, result.outcome, result.error, result.usage)
         return
       }
@@ -459,9 +489,8 @@ export class AgentHost implements AgentProvider {
     let state = createMappingState(request.threadId, turn.id, thread.cwd)
     // Project file checks after writes and commands; scenes the user locked things in are guarded (scene-lock-guard.ts).
     // Game code it changes is type-checked against the engine's API too (game/type-report.ts).
-    const shellCheck = new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange, (path, since) => this.conversations.changedByOther(request.threadId, path, since))
-    const writesBefore = new WriteBefore()
-    const sceneWrites = new SceneWriteGuard(thread.cwd, (kept) => this.notice(request.threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info'))
+    const shellCheck = this.commandCheck(request.threadId, thread)
+    const writes = this.fileWrites(request.threadId, thread, turn)
     let releaseInput!: () => void
     const inputDone = new Promise<void>((r) => { releaseInput = r })
     try {
@@ -473,12 +502,13 @@ export class AgentHost implements AgentProvider {
       const connections = await this.host.connections?.forTurn(request.permissionMode, turn.abort.signal).catch(() => null) ?? null
       if (turn.abort.signal.aborted) return
       const canUseTool = thread.permissions.callback(request.permissionMode, turn.abort.signal, connections?.verdict)
-      // Blender and connected services write project files in their own ways: what they change is
+      // Blender, package installs and connected services write project files in their own ways: what they change is
       // found like a command's (listed before and after), and recorded as theirs.
-      const watched = [BLENDER_TOOL, ...(connections?.tools ?? []).map((t) => `mcp__engine__${t.name}`)].map(escapeRegex)
+      const watched = [BLENDER_TOOL, `mcp__engine__${PACKAGE_TOOL}`, ...(connections?.tools ?? []).map((t) => `mcp__engine__${t.name}`)].map(escapeRegex)
       const watchedServers = Object.keys(connections?.servers ?? {}).map((name) => `mcp__${escapeRegex(name)}__.*`)
       const WATCHED = `^(?:${[...watched, ...watchedServers].join('|')})$`
-      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message)), ...(connections?.tools ?? [])])
+      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])])
+      const guides = turnGuides('claude', SYSTEM_GUIDE, [this.host.experiments?.note(thread.cwd), connections?.guide])
       const options: Options = {
         cwd: thread.cwd, pathToClaudeCodeExecutable: status.executablePath,
         ...(thread.session ? { resume: thread.session } : {}),
@@ -491,7 +521,7 @@ export class AgentHost implements AgentProvider {
         // connectors, MCP servers, plugins or skills (session-options.ts).
         ...isolationOptions(childEnvironment()),
         // The core only: the rest of the engine reference is read on demand from .foliage/ENGINE_GUIDE.md.
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: [SYSTEM_GUIDE, ...(connections?.guide ? [connections.guide] : [])].join('\n\n') },
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: guides.main },
         permissionMode: request.permissionMode === 'auto' ? 'bypassPermissions' : 'default',
         allowDangerouslySkipPermissions: request.permissionMode === 'auto',
         // Full access still routes connection calls that need consent (spending credits) to the user.
@@ -502,7 +532,10 @@ export class AgentHost implements AgentProvider {
         // Default mode alone auto-allows safe commands and settings allow-rules.
         // Force an ask via the SDK callback for EVERY non-read action our mode
         // requires, even if a user/project permission rule otherwise allows it.
-        hooks: { PreToolUse: [{ onFailure: 'block', hooks: [async (input) => {
+        hooks: {
+        // Sub-agents don't get the instructions above by themselves.
+        SubagentStart: [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: guides.helper } })] }],
+        PreToolUse: [{ onFailure: 'block', hooks: [async (input) => {
           if (input.hook_event_name !== 'PreToolUse') return {}
           const connection = connections?.verdict(input.tool_name, input.tool_input) ?? null
           if (connection) {
@@ -531,32 +564,15 @@ export class AgentHost implements AgentProvider {
           return {}
         }] },
         // A write to a scene that would change what the user locked is refused before it touches the disk.
-        // A scene whose locks can't be checked is refused too (never let through unchecked).
         { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PreToolUse') return {}
-          // A UI document's text before the write: what the user set by hand must survive it (file-check.ts).
-          await writesBefore.before(input.tool_use_id, input.tool_name, input.tool_input, thread.cwd).catch(() => undefined)
-          let refusal: string | null
-          try {
-            refusal = await sceneWrites.before(input.tool_use_id, input.tool_name, input.tool_input)
-          } catch (error) {
-            const why = error instanceof Error ? error.message : String(error)
-            refusal = `Not done: the user's locks in this scene could not be checked (${why}), so the write was refused. Try again; if it keeps failing, tell the user.`
-            this.notice(request.threadId, `Claude's change to a scene was refused because your locks in it couldn't be checked (${why}).`)
-          }
-          // A file another conversation is working on: held once, so the change is made knowingly.
-          const target = writtenPath(input.tool_input, thread.cwd)
-          refusal ??= target ? this.conversations.clash(request.threadId, [target]) : null
+          const refusal = await writes.before({ id: input.tool_use_id, name: input.tool_name, input: input.tool_input, helper: input.agent_id })
           return refusal ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: refusal } } : {}
         }] }],
         // A project file the agent just wrote that the editor cannot read (or reads with changes) is said right there.
         PostToolUse: [{ matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUse') return {}
-          const written = writtenPath(input.tool_input, thread.cwd)
-          if (written) this.wrote(request.threadId, turn, written, input)
-          // One that got through anyway (its result could not be worked out beforehand): what it did to locked things is put back.
-          const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
-          const problem = refused ?? await checkWrittenFile(input.tool_name, input.tool_input, thread.cwd, typeReportAfterChange, writesBefore.take(input.tool_use_id)).catch(() => null)
+          const problem = await writes.after({ id: input.tool_use_id, name: input.tool_name, input: input.tool_input })
           return problem ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: problem } } : {}
         }] },
         // The same check for project files a command changed (a script rewriting a scene, ...).
@@ -573,8 +589,9 @@ export class AgentHost implements AgentProvider {
         // After any tool: what the other conversations started, finished or plan, as soon as there is something to say.
         { hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUse') return {}
-          const unfinished = /__(?:play_game|check_game_code)$/.test(input.tool_name) ? this.conversations.unfinishedCode(request.threadId) : null
-          const said = [this.conversations.news(request.threadId), unfinished].filter(Boolean).join('\n\n')
+          // Once, to Claude itself: a sub-agent would keep it to itself.
+          if (input.agent_id) return {}
+          const said = this.newsAfter(request.threadId, input.tool_name)
           return said ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: said } } : {}
         }] }],
         // A command that failed may still have changed files.
@@ -590,9 +607,7 @@ export class AgentHost implements AgentProvider {
         }] },
         { matcher: 'Write|Edit|MultiEdit', hooks: [async (input) => {
           if (input.hook_event_name !== 'PostToolUseFailure') return {}
-          const written = writtenPath(input.tool_input, thread.cwd)
-          if (written) this.wrote(request.threadId, turn, written, input)
-          const refused = await this.lockedAfterWrite(request.threadId, sceneWrites, input.tool_use_id)
+          const refused = await writes.failed({ id: input.tool_use_id, name: input.tool_name, input: input.tool_input })
           return refused ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: refused } } : {}
         }] }] },
         spawnClaudeCodeProcess: (opts) => {
@@ -658,6 +673,12 @@ export class AgentHost implements AgentProvider {
       let assistantError: string | undefined
       let usage: AgentUsage | null = null
       let grace: ReturnType<typeof setTimeout> | undefined
+      // Sub-agents work in the background by default: Claude may answer while they do, and goes on by
+      // itself when one reports. The reply is over only when none works and Claude has read the reports.
+      let working = 0
+      let reports = false
+      let held = false
+      const endSoon = () => { grace = setTimeout(() => { this.finish(request.threadId, turn, 'completed', null, usage); turn.abort.abort() }, STEER_GRACE_MS) }
       for await (const message of turn.query) {
         clearTimeout(grace)
         if (turn.finished || turn.abort.signal.aborted) break
@@ -672,9 +693,21 @@ export class AgentHost implements AgentProvider {
         if (message.type === 'assistant' && !message.parent_tool_use_id && message.error) {
           assistantError = `${message.error}: ${message.message.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ')}`
         }
+        if (message.type === 'user' && message.parent_tool_use_id && Array.isArray(message.message.content)) {
+          for (const b of message.message.content) {
+            if (b.type === 'tool_result' && turn.asked.delete(b.tool_use_id)) this.emit({ threadId: request.threadId, type: 'tool-finished', toolCallId: b.tool_use_id, ok: !b.is_error, output: plainToolOutput(b.content) })
+          }
+        }
         const mapped = mapMessage(state, message)
         state = mapped.state
         for (const event of mapped.events) this.emit(event)
+        if (message.type === 'system') {
+          if (message.subtype === 'background_tasks_changed') working = message.tasks.filter((t) => t.task_type === 'local_agent' && !t.ambient).length
+          else if (message.subtype === 'task_notification' && state.subAgents.get(message.task_id)?.background) reports = true
+          // The next request carries every report so far.
+          else if (message.subtype === 'status' && message.status === 'requesting') reports = held = false
+        } else if (message.type === 'stream_event' && !message.parent_tool_use_id && message.event.type === 'message_start') held = false
+        if (held && !working) endSoon()
         if (message.type === 'result') {
           if (!thread.reopened) thread.session = message.session_id
           const total = resultTotals(message)
@@ -685,9 +718,10 @@ export class AgentHost implements AgentProvider {
           const error = message.is_error ? ('errors' in message ? message.errors.join('\n') : message.result) : assistantError
           this.steerRead(request.threadId, turn, message.user_message_uuids ?? [])
           // A message arrived just as Claude finished: it goes on with that one in the same reply.
-          if (!error && !message.is_error && !turn.interrupted && turn.unread.size) {
-            const soFar = usage
-            grace = setTimeout(() => { this.finish(request.threadId, turn, 'completed', null, soFar); turn.abort.abort() }, STEER_GRACE_MS)
+          // Or sub-agents still work: the reply waits for them (Stop ends them too).
+          if (!error && !message.is_error && !turn.interrupted && (turn.unread.size || working || reports)) {
+            held = true
+            if (!working) endSoon()
             continue
           }
           if (error && this.lostSession(request.threadId, thread, turn, error)) {
@@ -715,15 +749,42 @@ export class AgentHost implements AgentProvider {
       releaseInput()
       thread.permissions.denyPending()
       shellCheck.dispose()
-      sceneWrites.dispose()
+      writes.dispose()
       try { turn.query?.close() } catch { /* still reap our child */ }
       await this.reap(turn)
     }
   }
-  /** A file Claude's own tools wrote: recorded for the reply's undo, and for the other conversations. */
-  private wrote(threadId: string, turn: Turn, path: string, input: { tool_use_id: string; tool_name: string }): void {
-    replyLedger.noteClaudeWrites(turn.id, [path], input.tool_use_id, input.tool_name)
-    this.conversations.touchFiles(threadId, [path], 'own')
+  /** The files this reply writes itself: guarded, recorded for its undo and told to the other conversations (file-writes.ts). */
+  private fileWrites(threadId: string, thread: Thread, turn: Turn): FileWrites {
+    return new FileWrites(thread.cwd, {
+      ai: thread.provider === 'codex' ? 'Codex' : 'Claude',
+      notice: (text, tone) => this.notice(threadId, text, tone),
+      clash: (path, helper) => this.conversations.clash(threadId, [path], [], helper),
+      wrote: (path, call) => {
+        replyLedger.noteClaudeWrites(turn.id, [path], call.id, call.name)
+        this.conversations.touchFiles(threadId, [path], 'own')
+      },
+    })
+  }
+  /** The files of a reply that commands, Blender and connected services change (shell-file-check.ts). */
+  private commandCheck(threadId: string, thread: Thread): ShellFileCheck {
+    return new ShellFileCheck(thread.cwd, undefined, typeReportAfterChange, (path, since) => this.conversations.changedByOther(threadId, path, since))
+  }
+  /** What the other conversations have to say after a tool call, or null. */
+  private newsAfter(threadId: string, tool: string): string | null {
+    const unfinished = /(?:^|__)(?:play_game|check_game_code)$/.test(tool) ? this.conversations.unfinishedCode(threadId) : null
+    return [this.conversations.news(threadId), unfinished].filter(Boolean).join('\n\n') || null
+  }
+  /** A tool for Codex that changes files its own way (a command, Blender, art from a service): what it changes is found and recorded as Claude Code's hooks do for Claude. */
+  private watchedTool(threadId: string, turn: Turn, check: ShellFileCheck, program: SdkMcpToolDefinition<any>, name = `mcp__engine__${program.name}`): SdkMcpToolDefinition<any> {
+    return { ...program, handler: async (args, extra) => {
+      const call = { tool_use_id: (extra as { callId?: string }).callId ?? randomUUID(), tool_name: name, tool_input: args }
+      this.conversations.commandStarted(threadId, call.tool_use_id)
+      await check.start(call.tool_use_id)
+      let problem: string | null = null
+      const result = await Promise.resolve(program.handler(args, extra)).finally(async () => { problem = await this.afterCommand(threadId, turn.id, check, call) })
+      return problem ? { ...result, content: [...result.content, { type: 'text' as const, text: problem }] } : result
+    } }
   }
   /**
    * Engine calls of one reply. Each carries the turn's identity and its own (the editor stamps its
@@ -731,7 +792,7 @@ export class AgentHost implements AgentProvider {
    * are kept apart: calls of two replies never overlap, the game is one's at a time, and the first
    * change to something another is working on is held (conversations.ts).
    */
-  private engineInvoker(threadId: string, thread: Thread, turn: Turn): EngineInvoker {
+  private engineInvoker(threadId: string, thread: Thread, turn: Turn, helper?: string): EngineInvoker {
     const { signal } = turn.abort
     return async (method, params) => {
       const active = () => { if (turn.finished || signal.aborted || !this.dirActive(thread.cwd)) throw new Error('The project or turn is no longer active.') }
@@ -751,7 +812,7 @@ export class AgentHost implements AgentProvider {
         const opens = method === 'editor.run' && object(params).id === 'file.open' ? object(object(params).args).path : null
         const openScene = typeof opens === 'string' && opens.toLowerCase().endsWith('.scene.json') ? opens : null
         const targets = engineTargets(method, params)
-        const held = moved ?? (openScene ? this.conversations.sceneInUse(threadId, openScene) : null) ?? this.conversations.clash(threadId, targets.files, targets.objects)
+        const held = moved ?? (openScene ? this.conversations.sceneInUse(threadId, openScene) : null) ?? this.conversations.clash(threadId, targets.files, targets.objects, helper)
         if (held) throw new Error(held)
         const result = await call()
         const changed = engineChanges(method, params, result)
@@ -778,7 +839,7 @@ export class AgentHost implements AgentProvider {
     const canUseTool = thread.permissions.callback(mode, turn.abort.signal, connections?.verdict)
     // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
     type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
-    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message)), ...(connections?.tools ?? [])]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
     const toolCall = server.instance.server._requestHandlers.get('tools/call')
     let id = 0
     for (const [method, params] of calls) {
@@ -786,7 +847,7 @@ export class AgentHost implements AgentProvider {
       try {
         if (method.startsWith('tool:') && toolCall) {
           const name = `mcp__engine__${method.slice(5)}`
-          if (connections?.verdict(name, params)) {
+          if (connections?.verdict(name, params) || thread.permissions.needsApproval(name, params, mode)) {
             const allowed = await canUseTool(name, params as Record<string, unknown>, { signal: turn.abort.signal, toolUseID: `scripted-${id + 1}`, suggestions: [] } as never)
             if (allowed?.behavior === 'deny') { results.push({ isError: true, denied: true, text: allowed.message }); continue }
           }
@@ -813,16 +874,6 @@ export class AgentHost implements AgentProvider {
     }
     await turn.treeKill
   }
-  /** After a Write / Edit that could not be checked beforehand: the message about locked things put back, or that they could not be checked. */
-  private async lockedAfterWrite(threadId: string, guard: SceneWriteGuard, toolUseId: string): Promise<string | null> {
-    try {
-      return await guard.after(toolUseId)
-    } catch (error) {
-      const why = error instanceof Error ? error.message : String(error)
-      this.notice(threadId, `Couldn't check whether Claude's last write changed things you locked (${why}). Check that scene.`)
-      return `Whether this write changed things the user locked could not be checked (${why}). Tell the user, and check the scene.`
-    }
-  }
   /**
    * After a command (or Blender, a connected service): the files it changed are Claude's, recorded as
    * this action; the message for Claude; the user hears of locks that could not be checked.
@@ -837,7 +888,7 @@ export class AgentHost implements AgentProvider {
       // Two conversations' commands at once: either may have changed these, so neither claims them alone.
       this.conversations.touchFiles(threadId, result.changed, shared ? 'unsure' : 'own')
       if (result.notice) this.notice(threadId, result.notice)
-      for (const kept of result.keptAside) this.notice(threadId, `Claude's version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info')
+      for (const kept of result.keptAside) this.notice(threadId, `${this.threads.get(threadId)?.provider === 'codex' ? 'Codex' : 'Claude'}'s version of a scene that touched your locked things was kept in ${kept} (you can open or delete it).`, 'info')
       return result.message
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)

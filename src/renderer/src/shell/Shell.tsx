@@ -36,6 +36,7 @@ import './shell.css'
 startLayoutPersistence()
 
 const ArtDirectionDialog = lazy(() => import('@/palette/ArtDirectionDialog'))
+const PackagesDialog = lazy(() => import('./PackagesDialog'))
 const HistoryDialog = lazy(() => import('@/history/HistoryDialog'))
 const ReplayDialog = lazy(() => import('@/play/replay/ReplayDialog'))
 const PlayChecksDialog = lazy(() => import('@/play/checks-ui/PlayChecksDialog'))
@@ -61,6 +62,7 @@ export function Shell() {
   const editor = !!projectPath
   const directionOpen = useDirectionDialog((s) => s.open)
   const historyOpen = useShellStore((s) => s.historyOpen)
+  const packagesOpen = useShellStore((s) => s.packagesOpen)
   const replayOpen = useShellStore((s) => s.replayOpen)
   const playChecksOpen = useShellStore((s) => s.playChecksOpen)
   useGlobalShortcuts()
@@ -117,6 +119,7 @@ export function Shell() {
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
       {editor && directionOpen && <Suspense fallback={null}><ArtDirectionDialog key={projectPath} /></Suspense>}
+      {editor && packagesOpen && <Suspense fallback={null}><PackagesDialog key={projectPath} /></Suspense>}
       {editor && historyOpen && <Suspense fallback={null}><HistoryDialog key={projectPath} home={projectPath} /></Suspense>}
       {editor && replayOpen && <Suspense fallback={null}><ReplayDialog key={projectPath} projectPath={projectPath} /></Suspense>}
       {editor && playChecksOpen && <Suspense fallback={null}><PlayChecksDialog key={projectPath} projectPath={projectPath} /></Suspense>}

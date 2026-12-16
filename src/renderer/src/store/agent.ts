@@ -28,6 +28,7 @@ import type {
   AgentRestorePlan,
   AgentRestoreRequest,
   AgentSessionTotals,
+  AgentSubAgentState,
   AgentToolKind,
   AgentUndoNote,
   AgentUsage,
@@ -51,7 +52,7 @@ import { sceneStore } from './scene'
 import { editorStateContext } from './agent-editor-state'
 import { forgetHandEdits, startHandEdits, takeHandEdits, type HandEditsTaken } from './hand-edits'
 import { bindTurn, draftScope, endTurn, holdScope, releaseScope, setDraftScope } from './pixel-scope'
-import { dirOfThread, experimentOfThread, noteTurnStart, takeRecap, threadInView, turnWasAway, useExperiments } from './experiments'
+import { dirOfThread, experimentOfThread, noteTurnStart, recapOf, takeRecap, threadInView, turnWasAway, useExperiments } from './experiments'
 
 // --- chat model -------------------------------------------------------------
 
@@ -64,6 +65,13 @@ export interface ToolPermission {
   state: PermissionState
   /** The call goes to a connected service (PixelLab, ...): what it does and whether it spends credits. */
   connection?: AgentConnectionNotice
+}
+
+/** A sub-agent a reply started (its own steps are not followed). */
+export interface SubAgent {
+  id: string
+  title: string
+  state: AgentSubAgentState
 }
 
 export type ChatItem =
@@ -122,6 +130,8 @@ export interface ReplyEnd {
     failures: number
     retried: number
     usage: AgentUsage | null
+    /** The sub-agents it started, as they ended; missing when there were none. */
+    subAgents?: SubAgent[]
   }
   id: string
   turnId: string
@@ -200,8 +210,12 @@ export interface AgentThread {
   undoNotes: AgentUndoNote[]
   turnId: string | null
   sessionId: string | null
+  /** Codex: the tools that session was started with (AgentResume). */
+  sessionTools?: string
   /** Model reported by the provider for this session. */
   activeModel: string | null
+  /** Sub-agents of the running reply, in the order they started. */
+  subAgents: SubAgent[]
   /** Usage of the most recent turn, and running totals for the thread. */
   lastUsage: AgentUsage | null
   totalCostUsd: number
@@ -262,6 +276,7 @@ export function createThread(provider: AgentProviderId = 'claude', settings: Thr
     turnId: null,
     sessionId: null,
     activeModel: null,
+    subAgents: [],
     lastUsage: null,
     totalCostUsd: 0,
     totalTokens: 0,
@@ -289,6 +304,9 @@ function findItem(items: ChatItem[], kind: ChatItem['kind'], id: string): number
 export const needsApproval = (thread: AgentThread): boolean =>
   thread.running && thread.items.some((item) => item.kind === 'tool' && item.permission?.state === 'pending')
 
+/** Nothing goes on after its reply. */
+const endedSubAgent = (agent: SubAgent): SubAgent => agent.state === 'working' ? { ...agent, state: 'stopped' } : agent
+
 function replyMetrics(thread: AgentThread, items: ChatItem[], usage: AgentUsage | null): NonNullable<ReplyEnd['metrics']> {
   const start = items.findLastIndex(item => item.kind === 'reply-end' || (item.kind === 'user' && !item.steer))
   let calls = 0, failures = 0, retried = 0
@@ -301,6 +319,7 @@ function replyMetrics(thread: AgentThread, items: ChatItem[], usage: AgentUsage 
     if (row.status === 'error') { failures++; failed.add(row.name) }
   }
   return { model: thread.activeModel ?? thread.settings.model, calls, failures, retried, usage,
+    ...(thread.subAgents.length ? { subAgents: thread.subAgents.map(endedSubAgent) } : {}),
     elapsed: thread.startedAt === null ? usage?.durationMs ?? 0 : Math.max(0, Date.now() - thread.startedAt) }
 }
 
@@ -308,7 +327,7 @@ function replyMetrics(thread: AgentThread, items: ChatItem[], usage: AgentUsage 
 export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThread {
   switch (event.type) {
     case 'turn-started':
-      return { ...thread, running: true, turnId: event.turnId, startedAt: thread.startedAt ?? Date.now() }
+      return { ...thread, running: true, subAgents: [], turnId: event.turnId, startedAt: thread.startedAt ?? Date.now() }
 
     case 'checkpoint':
       return {
@@ -321,7 +340,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
       }
 
     case 'session':
-      return { ...thread, sessionId: event.sessionId, activeModel: event.model ?? thread.activeModel }
+      return { ...thread, sessionId: event.sessionId, sessionTools: event.tools, activeModel: event.model ?? thread.activeModel }
 
     case 'steer': {
       const index = findItem(thread.items, 'user', event.id)
@@ -399,6 +418,12 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
           output: event.output,
         }),
       }
+    }
+
+    case 'sub-agent': {
+      const { id, title, state } = event
+      const known = thread.subAgents.findIndex((a) => a.id === id)
+      return { ...thread, subAgents: known < 0 ? [...thread.subAgents, { id, title, state }] : thread.subAgents.with(known, { id, title, state }) }
     }
 
     case 'permission-request': {
@@ -481,6 +506,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
         checkpoint: null,
         items,
         running: false,
+        subAgents: thread.subAgents.map(endedSubAgent),
         startedAt: null,
         outcome: event.outcome,
         updatedAt: Date.now(),
@@ -746,7 +772,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         defaultProvider: provider, defaults: settings,
         threads: state.threads.map(t => t.id === thread.id ? {
           ...t, provider, pendingHandoff, previousProviderEnd: t.items.at(-1)?.id, settings, otherSettings: t.settings,
-          sessionId: null, sessionTotals: null, activeModel: null, lastUsage: null, undoNotes: [],
+          sessionId: null, sessionTools: undefined, sessionTotals: null, activeModel: null, lastUsage: null, undoNotes: [],
           outcome: null, question: null,
         } : t),
       }))
@@ -835,7 +861,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
           ...(options.review ? { review: true } : {}),
           ...(experiment ? { experiment: experiment.id } : {}),
           // Main forgets conversations when the app restarts; the provider keeps the session.
-          ...(now.sessionId && !recap ? { resume: { sessionId: now.sessionId, totals: now.sessionTotals } } : {}),
+          ...(now.sessionId && !recap ? { resume: { sessionId: now.sessionId, totals: now.sessionTotals,
+            ...(now.provider === 'codex' ? { tools: now.sessionTools, recap: recapOf(currentProviderItems(thread), 'This goes on from a conversation that had other tools. What was said before:') } : {}) } } : {}),
           context: {
             // What the user looks at is told only when it is what this conversation works in.
             ...(options.context ?? (inView ? editorContext() : { scenePath: null, selection: [] })),

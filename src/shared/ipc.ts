@@ -130,6 +130,9 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:removeFiles': { args: [paths: string[], folders: string[], origin?: EditOrigin | null]; result: Result<null> }
   /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
   'project:pickFilesToImport': { args: []; result: string[] }
+  /** The npm packages the open game uses, and adding or removing some (File › Packages). */
+  'project:packages': { args: []; result: import('./packages').GamePackage[] }
+  'project:changePackages': { args: [change: import('./packages').PackageChange]; result: Result<{ packages: import('./packages').GamePackage[]; notes: string[] }> }
   /**
    * Copies files from this computer (absolute paths, from the picker or a drop)
    * into a project folder: never overwriting, files already in the project are
@@ -331,6 +334,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:makeFiles',
   'project:removeFiles',
   'project:pickFilesToImport',
+  'project:packages',
+  'project:changePackages',
   'project:importFiles',
   'agent:logoutCodex',
   'agent:loginCodex',

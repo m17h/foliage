@@ -313,6 +313,12 @@ export const COMMANDS = {
     editor: true,
     run: () => shellStore.setState({ historyOpen: true }),
   },
+  'file.packages': {
+    label: 'Packages…',
+    category: 'File',
+    editor: true,
+    run: () => shellStore.setState({ packagesOpen: true }),
+  },
   'file.reveal': {
     label: 'Show project folder',
     category: 'File',

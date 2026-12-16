@@ -250,8 +250,12 @@ export const GAME_CODE_GUIDE = `## Game code
 Games are TypeScript on the engine's runtime (three.js rendering, Rapier
 physics). Pressing Play bundles the project; build errors show in the
 editor console. Imports: \`'engine'\`, \`'three'\` (and \`three/addons/...\`),
-\`'@dimforge/rapier3d-compat'\`, and relative project files. No npm packages,
-Node APIs or network.
+\`'@dimforge/rapier3d-compat'\`, and relative project files. No Node APIs or network.
+Packages: \`install_packages({ packages: ["simplex-noise"] })\` adds npm packages
+(the user is asked), then import them by name; they are bundled into Play and
+exports. Never run npm yourself: the computer may not have it. Look in the engine
+first (tweens, pathfinding, physics, particles, UI and saving are built in),
+pick small, maintained packages with a free license, and tell the user what you added.
 
 Type checking: \`tsconfig.json\` points at the engine's types in
 \`.foliage/types/\`, so \`check_game_code\`, the check after each write and

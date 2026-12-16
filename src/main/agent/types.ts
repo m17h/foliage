@@ -26,6 +26,8 @@ export interface AgentHostDependencies {
   }
   /** Optional outside services (PixelLab, ...); absent in tests and smoke runs. */
   connections?: AgentConnections
+  /** Moves a file to the system trash (Codex's delete_file). */
+  trashFile?(path: string): Promise<void>
   /** Saves a restore point of the project before each turn; resolves its id. Absent in tests and smoke runs. */
   checkpoints?: { create(projectDir: string): Promise<string> }
 }

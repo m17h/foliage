@@ -5,6 +5,7 @@ import type { CanUseTool, PermissionResult } from '@anthropic-ai/claude-agent-sd
 import type { AgentEvent, AgentPermissionMode, AgentPermissionResponse } from '../../shared/agent'
 import type { ConnectionVerdict } from '../connections/agent-types'
 import { insideProject, object, toolLabel } from './mapping'
+import { PACKAGE_TOOL } from './package-tool'
 
 const READ_ONLY = new Set([
   'Read', 'Glob', 'Grep', 'LS', 'LSP', 'ToolSearch', 'WebSearch', 'WebFetch',
@@ -14,7 +15,9 @@ const READ_ONLY = new Set([
 ])
 const FILE_EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 export function needsApproval(name: string, input: unknown, mode: AgentPermissionMode, cwd: string): boolean {
-  if (mode === 'auto' || name.startsWith('mcp__engine__') || READ_ONLY.has(name)) return false
+  if (mode === 'auto' || READ_ONLY.has(name)) return false
+  // Engine tools change what the user sees and can undo. Other people's code from the internet is asked about.
+  if (name.startsWith('mcp__engine__')) return name === `mcp__engine__${PACKAGE_TOOL}`
   if (mode === 'accept-edits' && FILE_EDITS.has(name)) {
     const p = object(input)
     const path = p.file_path ?? p.notebook_path

@@ -1,7 +1,9 @@
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { OUTPUT_LIMIT } from '../project/folders'
 import { CheckpointError, CheckpointManager, CheckpointStore, scanProject } from './checkpoints'
 
 let root = ''
@@ -199,7 +201,7 @@ describe('checkpoints of a project (Undo Claude’s changes)', () => {
   it('leaves out what is not the user’s work and never touches .git', async () => {
     await put('node_modules/pkg/index.js', 'x')
     await put('.git/config', '[core]')
-    await put('dist/game.js', 'built')
+    await put('tools/__pycache__/a.pyc', 'built')
     await put('.foliage/ENGINE_GUIDE.md', '# guide')
     await put('.foliage/blender.json', '{"version":1,"scripts":{}}')
     await put('scenes/main.scene.json.0123456789abcdef.tmp', 'partial')
@@ -215,6 +217,71 @@ describe('checkpoints of a project (Undo Claude’s changes)', () => {
     expect(await read('.git/HEAD')).toBe('ref: refs/heads/main')
     expect(await read('node_modules/pkg/index.js')).toBe('changed')
   })
+
+  it('undoes changes in folders named like build output', async () => {
+    await put('src/target/enemy.ts', 'mine')
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const before = (await store.create('before-reply')).id
+    await put('src/target/enemy.ts', 'theirs')
+    await put('dist/new.ts', 'new')
+    const after = (await store.create('after-reply')).id
+    expect(await store.changes(before, after)).toEqual(['dist/new.ts', 'src/target/enemy.ts'])
+    await store.restore(undoOf(before, after))
+    expect(await read('src/target/enemy.ts')).toBe('mine')
+    expect(await scanProject(project).then((s) => s.files.has('dist/new.ts'))).toBe(false)
+  })
+
+  it('never takes a folder it did not save for a change', async () => {
+    await put('build/level.json', '1')
+    await put('.vscode/settings.json', '{}')
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const before = (await store.create('before-reply')).id
+    // As saved by a version that left output folders out.
+    const manifest = join(store.dir, 'checkpoints', `${before}.json`)
+    const { skipped: _, ...old } = JSON.parse(await readFile(manifest, 'utf8'))
+    delete old.files['build/level.json']
+    delete old.files['.vscode/settings.json']
+    await writeFile(manifest, JSON.stringify(old))
+    const again = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const now = await again.create('after-reply')
+    expect(now.reused).toBe(false)
+    expect(await again.changes(before, now.id)).toEqual([])
+    await again.restore({ target: before, from: before, to: null, expected: null })
+    expect([await read('build/level.json'), await read('.vscode/settings.json')]).toEqual(['1', '{}'])
+    // One that grows too big to save.
+    for (let i = 0; i <= OUTPUT_LIMIT.files; i++) writeFileSync(join(project, 'build', `${i}.txt`), '')
+    const big = await again.create('after-reply')
+    expect(await again.changes(now.id, big.id)).toEqual([])
+    await again.restore(undoOf(now.id, big.id))
+    expect(await read('build/level.json')).toBe('1')
+  }, 30_000)
+
+  it('still follows saved files in a folder that outgrows the limit', async () => {
+    await put('dist/page.html', 'mine')
+    await put('dist/old.html', 'old')
+    const store = new CheckpointStore({ dir: storeDir, projectDir: project })
+    const before = (await store.create('before-reply')).id
+    const grow = () => { for (let i = 0; i <= OUTPUT_LIMIT.files; i++) writeFileSync(join(project, 'dist', `${i}.txt`), '') }
+    await put('dist/page.html', 'theirs')
+    await put('dist/new.html', 'new')
+    const after = (await store.create('after-reply')).id
+    // A hand edit, then an export that makes the folder too big: the edit is in the copy Undo takes.
+    await put('dist/page.html', 'by hand')
+    grow()
+    const plan = await store.plan(undoOf(before, after))
+    const undone = await store.restore({ ...undoOf(before, after), seen: plan.seen })
+    if (undone.stale) throw new Error('stale')
+    expect([await read('dist/page.html'), undone.restored]).toEqual(['mine', ['dist/new.html', 'dist/page.html']])
+    expect((await store.read(undone.savedAs, 'dist/page.html'))?.toString()).toBe('by hand')
+    // A reply that changes and deletes files there itself.
+    const start = (await store.create('before-reply')).id
+    await put('dist/page.html', 'theirs')
+    await rm(join(project, 'dist/old.html'))
+    const end = (await store.create('after-reply')).id
+    expect(await store.changes(start, end)).toEqual(['dist/old.html', 'dist/page.html'])
+    await store.restore(undoOf(start, end))
+    expect([await read('dist/page.html'), await read('dist/old.html')]).toEqual(['mine', 'old'])
+  }, 60_000)
 
   it('keeps the newest checkpoints and deletes contents no kept checkpoint uses', async () => {
     const store = new CheckpointStore({ dir: storeDir, projectDir: project, maxCheckpoints: 3 })

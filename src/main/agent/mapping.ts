@@ -48,6 +48,19 @@ function playLabel(p: Record<string, unknown>): string {
   return p.input ? 'Play and test game' : 'Play game'
 }
 
+/** Claude starts one per call (`description`), Codex several (`agents`, codex-turn.ts). */
+function subAgentsTitle(p: Record<string, unknown>): string {
+  const names = Array.isArray(p.agents) ? p.agents.map((a) => str(object(a).title)).filter(Boolean) : []
+  if (names.length) return `${names.length === 1 ? 'Sub-agent' : `${names.length} sub-agents`}: ${names.join(', ')}`
+  return str(p.description) || 'Run sub-agent'
+}
+
+function packagesTitle(p: Record<string, unknown>): string {
+  const names = (value: unknown) => Array.isArray(value) ? value.filter((v) => typeof v === 'string').join(', ') : ''
+  const [add, remove] = [names(p.packages), names(p.remove)]
+  return [add && `Add ${add}`, remove && `${add ? 'remove' : 'Remove'} ${remove}`].filter(Boolean).join(', ') || 'Download the game’s packages'
+}
+
 export function toolLabel(name: string, input: unknown, cwd: string): { kind: AgentToolKind; title: string } {
   const p = object(input)
   const file = displayPath(str(p.file_path ?? p.notebook_path ?? p.path), cwd)
@@ -55,11 +68,12 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
   let title = name
   if (name === 'Read') { kind = 'read'; title = `Read ${file}` }
   else if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) { kind = 'edit'; title = `${name === 'Write' ? 'Write' : 'Edit'} ${file}` }
+  else if (name === 'Delete') { kind = 'edit'; title = `Delete ${file}` }
   else if (['Bash', 'PowerShell', 'BashOutput', 'KillShell'].includes(name)) { kind = 'command'; title = `Run ${str(p.command ?? p.description) || name}` }
   else if (['Grep', 'Glob'].includes(name)) { kind = 'search'; title = `Search ${JSON.stringify(str(p.pattern ?? p.query))}` }
   // Claude Code loading deferred tool definitions; not a search the user asked for.
   else if (name === 'ToolSearch') { title = 'Load tools' }
-  else if (['Agent', 'Task'].includes(name)) { kind = 'task'; title = str(p.description) || 'Run sub-agent' }
+  else if (['Agent', 'Task'].includes(name)) { kind = 'task'; title = subAgentsTitle(p) }
   else if (['WebSearch', 'WebFetch'].includes(name)) { kind = 'web'; title = `${name === 'WebSearch' ? 'Search web' : 'Fetch'} ${str(p.query ?? p.url)}` }
   else if (name.startsWith('mcp__engine__')) {
     kind = 'engine'
@@ -85,6 +99,8 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
       run_blender: blenderToolTitle(p), blender_reference: '3D model · Read the helper reference',
       other_conversations: typeof p.message === 'string' ? `Pass on to “${String(p.to ?? '')}”: ${p.message}` : typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
+      install_packages: packagesTitle(p),
+      find_service_tools: 'Look up what a connected service can do', use_service_tool: 'Use a connected service',
       engine_reference: `Read the reference: ${Array.isArray(p.topics) ? p.topics.map(String).join(', ') : ''}` }
     title = labels[action] ?? action
   }
@@ -106,6 +122,8 @@ export function plainToolOutput(content: unknown): string {
   return text.length > 4000 ? text.slice(0, 3999) + '…' : text
 }
 
+/** A sub-agent Claude Code runs (its task), by task id. */
+interface SubAgent { title: string; toolId: string | null; background: boolean; working: boolean }
 interface PendingTool { id: string; name: string; input: unknown; json: string }
 export interface MappingState {
   threadId: string
@@ -116,9 +134,10 @@ export interface MappingState {
   started: Set<string>
   finished: Set<string>
   tools: Map<number, PendingTool>
+  subAgents: Map<string, SubAgent>
 }
 export function createMappingState(threadId: string, turnId: string, cwd: string): MappingState {
-  return { threadId, turnId, cwd, messageId: turnId, streamed: new Set(), started: new Set(), finished: new Set(), tools: new Map() }
+  return { threadId, turnId, cwd, messageId: turnId, streamed: new Set(), started: new Set(), finished: new Set(), tools: new Map(), subAgents: new Map() }
 }
 
 /** Pure reducer: no I/O or mutation of the caller's state/message. Message id
@@ -127,6 +146,7 @@ export function mapMessage(previous: MappingState, message: SDKMessage): { state
   const state: MappingState = { ...previous,
     streamed: new Set(previous.streamed), started: new Set(previous.started), finished: new Set(previous.finished),
     tools: new Map([...previous.tools].map(([index, tool]) => [index, { ...tool }])),
+    subAgents: new Map([...previous.subAgents].map(([id, agent]) => [id, { ...agent }])),
   }
   const events: AgentEvent[] = []
   const push = (event: EventPayload) => events.push({ ...event, threadId: state.threadId })
@@ -138,6 +158,24 @@ export function mapMessage(previous: MappingState, message: SDKMessage): { state
   if ('parent_tool_use_id' in message && message.parent_tool_use_id) return { state, events }
   if (message.type === 'system' && message.subtype === 'init') {
     push({ type: 'session', sessionId: message.session_id, model: message.model })
+  } else if (message.type === 'system' && message.subtype === 'task_started') {
+    if (message.task_type !== 'local_agent' || message.ambient || message.skip_transcript) return { state, events }
+    const title = (message.description || 'Sub-agent').replace(/\s+/g, ' ').slice(0, 80)
+    state.subAgents.set(message.task_id, { title, toolId: message.tool_use_id ?? null, background: message.is_backgrounded === true, working: true })
+    push({ type: 'sub-agent', id: message.task_id, title, state: 'working' })
+  } else if (message.type === 'system' && message.subtype === 'task_updated') {
+    const agent = state.subAgents.get(message.task_id)
+    if (agent && message.patch.is_backgrounded) agent.background = true
+  } else if (message.type === 'system' && message.subtype === 'task_notification') {
+    const agent = state.subAgents.get(message.task_id)
+    if (!agent?.working) return { state, events }
+    agent.working = false
+    push({ type: 'sub-agent', id: message.task_id, title: agent.title, state: message.status === 'completed' ? 'done' : message.status })
+    // In the background its call was answered at once with a note for Claude; the row ends with the sub-agent.
+    if (agent.background && agent.toolId && state.started.has(agent.toolId) && !state.finished.has(agent.toolId)) {
+      state.finished.add(agent.toolId)
+      push({ type: 'tool-finished', toolCallId: agent.toolId, ok: message.status === 'completed', output: plainToolOutput(message.summary) })
+    }
   } else if (message.type === 'stream_event') {
     const e = message.event
     if (e.type === 'message_start') { state.messageId = e.message.id; state.tools.clear() }
@@ -179,6 +217,7 @@ export function mapMessage(previous: MappingState, message: SDKMessage): { state
   } else if (message.type === 'user' && Array.isArray(message.message.content)) {
     for (const b of message.message.content) {
       if (b.type === 'tool_result' && state.started.has(b.tool_use_id) && !state.finished.has(b.tool_use_id)) {
+        if ([...state.subAgents.values()].some((a) => a.toolId === b.tool_use_id && a.background && a.working)) continue
         state.finished.add(b.tool_use_id)
         push({ type: 'tool-finished', toolCallId: b.tool_use_id, ok: !b.is_error, output: plainToolOutput(b.content) })
       }

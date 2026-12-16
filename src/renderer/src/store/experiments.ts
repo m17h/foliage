@@ -130,13 +130,13 @@ export async function makeExperiment(name: string, threads: string[], source?: s
   }
 }
 
-/** What was said in a conversation, short, for Claude in the copy (it starts a new session there). */
-export function recapOf(items: readonly { kind: string; text?: string }[]): string | null {
+/** What was said in a conversation, short, for the AI in a new session (by default: in the copy). `why`: what is different now. */
+export function recapOf(items: readonly { kind: string; text?: string }[], why = 'This conversation was moved into an experiment (a copy of the game). What was said before, in the game itself:'): string | null {
   const said = items.flatMap((i) => (i.kind === 'user' ? [`The user: ${i.text}`] : i.kind === 'text' && i.text?.trim() ? [`You: ${i.text}`] : []))
   if (!said.length) return null
   let text = said.join('\n\n')
   if (text.length > 6000) text = `…${text.slice(-6000)}`
-  return `<earlier-in-this-conversation>\nThis conversation was moved into an experiment (a copy of the game). What was said before, in the game itself:\n\n${text}\n</earlier-in-this-conversation>`
+  return `<earlier-in-this-conversation>\n${why}\n\n${text}\n</earlier-in-this-conversation>`
 }
 
 /**

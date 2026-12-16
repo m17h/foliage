@@ -9,9 +9,9 @@ export type GuideContext = ArtGuide & { worldColors?: Record<string, string> }
 
 /** Both known files are direct children of art/. Bound the read, check file
  * identity after opening and skip links and other special files. */
-async function readSmall(path: string): Promise<string | null> {
+export async function readSmall(path: string, limit = 32 * 1024): Promise<string | null> {
   const info = await lstat(path)
-  if (!info.isFile() || info.size > 32 * 1024) return null
+  if (!info.isFile() || info.size > limit) return null
   const file = await open(path, 'r')
   try {
     const now = await file.stat()

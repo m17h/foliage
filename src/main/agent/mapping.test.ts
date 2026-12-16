@@ -46,6 +46,31 @@ describe('normalized stream', () => {
     expect(mapMessage(s, msg({ type: 'assistant', parent_tool_use_id: 'task', message: { content: [{ type: 'text', text: 'hidden' }] } }))).toEqual([])
     expect(mapMessage(s, msg({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'task', is_error: true, content: 'failed' }] } }))[0]).toMatchObject({ toolCallId: 'task', ok: false })
   })
+  const system = (subtype: string, rest: object) => msg({ type: 'system', subtype, ...rest })
+  const start = (s: { value: MappingState }, background: boolean) => {
+    mapMessage(s, msg({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm', content: [{ type: 'tool_use', id: 'call', name: 'Agent', input: { description: 'Build trees' } }] } }))
+    return mapMessage(s, system('task_started', { task_id: 'a', tool_use_id: 'call', description: 'Build trees', task_type: 'local_agent', is_backgrounded: background }))
+  }
+  const answered = msg({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'call', content: 'internal note' }] } })
+  it('follows a background sub-agent to its end, not to the note that it started', () => {
+    const s = trackedState('t', 'u', cwd)
+    expect(start(s, true)).toEqual([{ threadId: 't', type: 'sub-agent', id: 'a', title: 'Build trees', state: 'working' }])
+    expect(mapMessage(s, answered)).toEqual([])
+    const end = system('task_notification', { task_id: 'a', status: 'completed', summary: 'Ten trees' })
+    expect(mapMessage(s, end)).toEqual([
+      { threadId: 't', type: 'sub-agent', id: 'a', title: 'Build trees', state: 'done' },
+      { threadId: 't', type: 'tool-finished', toolCallId: 'call', ok: true, output: 'Ten trees' },
+    ])
+    expect(mapMessage(s, end)).toEqual([])
+  })
+  it('ends a waited-for sub-agent with its call, and ignores commands in the background', () => {
+    const s = trackedState('t', 'u', cwd)
+    start(s, false)
+    expect(mapMessage(s, system('task_notification', { task_id: 'a', status: 'failed', summary: 'No' }))).toMatchObject([{ type: 'sub-agent', state: 'failed' }])
+    expect(mapMessage(s, answered)).toMatchObject([{ type: 'tool-finished', toolCallId: 'call' }])
+    expect(mapMessage(s, system('task_started', { task_id: 'b', description: 'npm run dev', task_type: 'local_bash', is_backgrounded: true }))).toEqual([])
+    expect(mapMessage(s, system('task_notification', { task_id: 'b', status: 'completed', summary: '' }))).toEqual([])
+  })
   it('falls back to non-streamed blocks and emits init sessions', () => {
     const s = trackedState('t', 'u', cwd)
     expect(mapMessage(s, msg({ type: 'system', subtype: 'init', session_id: 's', model: 'haiku' }))[0]).toMatchObject({ type: 'session', sessionId: 's', model: 'haiku' })

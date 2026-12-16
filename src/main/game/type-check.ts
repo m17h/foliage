@@ -242,7 +242,7 @@ export function explainTypeError(message: TypeErrorMessage, runtimeDir: string |
   if (missingModule && !missingModule.startsWith('.')) {
     const hint = /^(engine\/|@shared\/|@runtime\/)/.test(missingModule)
       ? 'Game code imports the engine API from "engine" only.'
-      : `Packages the engine provides: ${ENGINE_PACKAGES.join(', ')}; other packages go in the project's own node_modules.`
+      : `Packages the engine provides: ${ENGINE_PACKAGES.join(', ')}; others are added to the game first (File › Packages, or install_packages).`
     return { ...message, text: `${message.text} ${hint}` }
   }
   const missingExport = message.code === 2305 || message.code === 2724 ? /'"engine"' has no exported member (?:named )?'([\w$]+)'/.exec(message.text)?.[1] : undefined

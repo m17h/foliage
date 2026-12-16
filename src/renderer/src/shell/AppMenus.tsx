@@ -11,6 +11,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Ban,
+  Blocks,
   Box,
   Eraser,
   ClipboardPaste,
@@ -152,6 +153,7 @@ function FileMenu({ editor }: { editor: boolean }) {
           <CommandItem id="file.newPixelArt" icon={Brush} />
           <CommandItem id="file.newCharacter" icon={PersonStanding} />
           <CommandItem id="file.history" icon={Clock} />
+          <CommandItem id="file.packages" icon={Blocks} />
           <CommandItem id="file.reveal" inset label={`Show in ${fileManagerName(platform)}`} />
           <DropdownMenuSeparator />
           <CommandItem id="game.export" icon={Package} />

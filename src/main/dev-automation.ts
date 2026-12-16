@@ -403,9 +403,9 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
     // engine calls instead of Claude's; repeated, the replies after it too.
     if ((method as string) === 'dev:scriptNext') {
       const { devScriptNextTurn, devScriptCodexTurn } = await import('./agent')
-      const p = (params ?? {}) as { provider?: string; calls?: [string, unknown][] }
+      const p = (params ?? {}) as { provider?: string; calls?: [string, unknown][]; helper?: Parameters<typeof devScriptCodexTurn>[1] }
       const calls = Array.isArray(p.calls) ? p.calls : []
-      if (p.provider === 'codex') await devScriptCodexTurn(calls)
+      if (p.provider === 'codex') await devScriptCodexTurn(calls, p.helper)
       else devScriptNextTurn(calls)
       return { method, ms: 0, result: true }
     }

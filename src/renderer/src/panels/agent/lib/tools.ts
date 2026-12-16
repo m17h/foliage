@@ -99,6 +99,24 @@ export function splitPath(path: string): { dir: string; base: string } {
   return { dir: path.slice(0, index + 1), base: path.slice(index + 1) }
 }
 
+/** The sub-agents a call starts, when it starts them by name (Codex: several in one call). */
+export function subAgentTasks(input: unknown): { title: string; task: string }[] {
+  const agents = asRecord(input)?.agents
+  if (!Array.isArray(agents)) return []
+  return agents.flatMap((a) => {
+    const title = str(asRecord(a)?.title)
+    return title ? [{ title, task: str(asRecord(a)?.task) ?? '' }] : []
+  })
+}
+
+/** The npm packages a call adds and removes; null for any other call. */
+export function packageChange(item: ToolItem): { add: string[]; remove: string[] } | null {
+  if (item.name !== 'mcp__engine__install_packages') return null
+  const input = asRecord(item.input)
+  const names = (value: unknown) => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
+  return { add: names(input?.packages), remove: names(input?.remove) }
+}
+
 // --- edits -----------------------------------------------------------------
 
 export interface EditPreview {

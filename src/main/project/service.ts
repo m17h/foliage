@@ -39,6 +39,7 @@ import { emit, getMainWindow } from '../context'
 import { manifestPathOf, migrateProject } from './migrate'
 import { upgradeProject } from './upgrade'
 import { getCurrentProject, setCurrentProject } from './state'
+import { writeTurn } from './write-turn'
 import { buildDemoFiles, buildTemplateFiles } from './templates'
 import { isExperimentDir } from '../experiments'
 import { hostAddress } from '../experiments/host-main'
@@ -593,8 +594,6 @@ export async function writeProjectBytes(relativePath: string, base64: string, or
   return writeProjectData(relativePath, Buffer.from(base64, 'base64'), editOrigin(origin))
 }
 
-// A second save to this path must see what the first one actually wrote.
-const writing = new Map<string, Promise<void>>()
 const changedFile = new Error('The file changed or was removed. Save a copy to keep both versions.')
 
 async function writeProjectData(relativePath: string, text: string | Buffer, origin: EditOrigin | null = null, expected?: FileVersion): Promise<FileWriteResult> {
@@ -606,16 +605,10 @@ async function writeProjectData(relativePath: string, text: string | Buffer, ori
   }
   // Write to a sibling temp file and rename so readers never see a partial file.
   const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`
-  const key = process.platform === 'darwin' ? target.toLowerCase() : pathKey(target)
-  const previous = writing.get(key)
-  let release!: () => void
-  const pending = new Promise<void>((resolve) => { release = resolve })
-  writing.set(key, pending)
+  // A second save to this path must see what the first one actually wrote.
+  const release = await writeTurn(target)
   try {
-    if (previous) {
-      await previous
-      checkPath()
-    }
+    checkPath()
     if (!expected) {
       await mkdir(dirname(target), { recursive: true })
       checkPath()
@@ -655,7 +648,6 @@ async function writeProjectData(relativePath: string, text: string | Buffer, ori
     return fail(`Could not write ${relativePath}: ${message(err)}`)
   } finally {
     release()
-    if (writing.get(key) === pending) writing.delete(key)
   }
 }
 

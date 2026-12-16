@@ -166,7 +166,7 @@ export const x = [Enemy, defineBehaviour, parseScene, thing, lodash]
     expect(text("'defineBehaviour'")).toMatch(/defineBehavior/)
     expect(text("'@shared/scene'")).toContain('from "engine" only')
     expect(text("'engine/runtime'")).toContain('from "engine" only')
-    expect(text("'lodash'")).toContain("project's own node_modules")
+    expect(text("'lodash'")).toContain('File › Packages')
   })
 
   it('keeps the project\'s own tsconfig.json, uses its options, and checks with the engine\'s settings when it does not extend them', async () => {

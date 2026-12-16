@@ -23,6 +23,8 @@ function run(events: Array<WithoutThread<AgentEvent>>) {
   return thread
 }
 
+const nextReply = (thread: ReturnType<typeof run>) => agent.reduceThread(thread, { threadId: thread.id, type: 'turn-started', turnId: 't2' }).subAgents
+
 describe('reduceThread', () => {
   it('appends deltas to their block and keeps blocks in arrival order', () => {
     const thread = run([
@@ -36,6 +38,18 @@ describe('reduceThread', () => {
     expect(thread.running).toBe(true)
     expect(thread.items.map((i) => i.kind)).toEqual(['thinking', 'text', 'tool', 'text'])
     expect(thread.items[1]).toMatchObject({ kind: 'text', text: 'Hello' })
+  })
+
+  it('counts the sub-agents of one reply and keeps how they ended with it', () => {
+    const agent = (id: string, state: 'working' | 'done') => ({ type: 'sub-agent' as const, id, title: 'Part ' + id, state })
+    const events = [
+      { type: 'turn-started' as const, turnId: 't1' }, { type: 'checkpoint' as const, turnId: 't1', checkpointId: 'c', error: null },
+      agent('a', 'working'), agent('b', 'working'), agent('a', 'done'),
+    ]
+    expect(run(events).subAgents.map((a) => [a.id, a.state])).toEqual([['a', 'done'], ['b', 'working']])
+    const ended = run([...events, { type: 'turn-finished', turnId: 't1', outcome: 'interrupted', error: null, usage: null }])
+    expect(ended.items.at(-1)).toMatchObject({ kind: 'reply-end', metrics: { subAgents: [{ id: 'a', state: 'done' }, { id: 'b', state: 'stopped' }] } })
+    expect(nextReply(ended)).toEqual([])
   })
 
   it('tracks a tool call through permission and completion', () => {

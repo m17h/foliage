@@ -20,6 +20,7 @@ import { pruneReviews, writeReviewFiles } from './review-files'
 import { pruneRefused } from './scene-lock-guard'
 import { editorWriteSeq, pathKey } from '../project/editor-writes'
 import { agentExperiments, currentHome, registerExperimentsIpc, shutdownExperiments } from '../experiments'
+import { syncPackages } from '../project/packages'
 import { samePath } from '../experiments/registry'
 
 /** Local listeners of agent events (the development live benchmark); the chat panel gets them over IPC. */
@@ -54,6 +55,7 @@ const agents = new AgentHost({ readGuideContext, emit: (event) => { emit('agent:
     if (!file) throw Error('Codex not installed')
     return profileClient(accountRoot(), file, project, threadId)
   },
+  trashFile: (path) => shell.trashItem(path),
   checkpoints: { create: async (projectDir) => (await checkpoints().for(projectDir).create('before-reply')).id } })
 /** The game, or for a conversation of an experiment, its copy. */
 const projectOf = (experiment?: string | null): string | null => (experiment ? agentExperiments.dirOf(experiment) : currentHome())
@@ -253,6 +255,8 @@ export function registerAgentIpc(): void {
       const outcome = await store.restore(request, scopeOf(request))
       // What "Bring them back" restores: exactly what this undo put back.
       if (!outcome.stale && request.reply) replyLedger.setUndone(request.reply, request.redo ? null : outcome.restored)
+      // Installed packages follow the restored list, as far as the user agreed to them. If that fails, the next Play tries again or says so (game/service.ts).
+      if (!outcome.stale && project && outcome.restored.some((path) => path === 'package.json' || path === 'package-lock.json')) void syncPackages(project).catch(() => undefined)
       return outcome
     })
     restoring = result
@@ -383,9 +387,10 @@ export async function devScriptedChatTurn(page: DevPage, text: string, calls: [s
 }
 
 /** Development only: replay app-server calls without starting a model. */
-export async function devScriptCodexTurn(calls: [string, unknown][]): Promise<void> {
+/** `helper`: what its sub-agents do, and how long each takes (scripted-codex.ts). */
+export async function devScriptCodexTurn(calls: [string, unknown][], helper?: { calls?: [string, unknown][]; waitMs?: number }): Promise<void> {
   const { ScriptedCodex } = await import('./scripted-codex')
-  agents.scriptCodexTurn(() => new ScriptedCodex(calls))
+  agents.scriptCodexTurn(() => new ScriptedCodex(calls, helper))
 }
 
 export function devScriptNextTurn(calls: [string, unknown][]): void {

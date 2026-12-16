@@ -10,7 +10,7 @@ import { Button, Icon, Tooltip } from '@/components/ui'
 import { ConnectionGlyph } from '@/panels/connections/ConnectionGlyph'
 import { useBlenderStatus, useConnectionsStore } from '@/panels/connections/store'
 import { CommandBlock, EditCard, KeyValueList } from './ToolDetails'
-import { commandOf, editPreview, keyValues } from './lib/tools'
+import { commandOf, editPreview, keyValues, packageChange, subAgentTasks } from './lib/tools'
 import type { ToolItem } from './lib/tools'
 import { answerPermission, useAgentUi } from './lib/ui-store'
 
@@ -26,10 +26,17 @@ function question(item: ToolItem): string {
   if (connection) {
     return connection.spends ? `Use ${connection.service} credits?` : connection.changesLibrary ? `Change your ${connection.service} library?` : `Allow this ${connection.service} action?`
   }
+  const packages = packageChange(item)
+  if (packages) {
+    const { add, remove } = packages
+    const these = (names: string[]) => names.length === 1 ? 'this package' : 'these packages'
+    return add.length ? remove.length ? 'Change your game’s packages?' : `Add ${these(add)}?` : remove.length ? `Remove ${these(remove)}?` : 'Download your game’s packages?'
+  }
   switch (item.toolKind) {
     case 'command':
       return 'Run this command?'
     case 'edit':
+      if (item.name === 'Delete') return 'Delete this file?'
       return editPreview(item)?.isWrite ? 'Write this file?' : 'Apply this edit?'
     case 'read':
       return 'Read this file?'
@@ -38,7 +45,10 @@ function question(item: ToolItem): string {
     case 'web':
       return item.name === 'WebSearch' ? 'Search the web?' : 'Fetch this page?'
     case 'task':
-      return 'Start a sub-agent?'
+    {
+      const many = subAgentTasks(item.input).length
+      return many > 1 ? `Start ${many} sub-agents?` : 'Start a sub-agent?'
+    }
     default:
       return 'Allow this action?'
   }
@@ -122,6 +132,34 @@ function Detail({ item }: { item: ToolItem }) {
         </div>
       )
     }
+  }
+  const packages = packageChange(item)
+  if (packages) {
+    const { add, remove } = packages
+    return (
+      <div className="flex flex-col gap-1.5">
+        {[['Add', add], ['Remove', remove]].map(([label, names]) => names!.length ? (
+          <p key={label as string} className="text-sm break-words text-fg">{add.length && remove.length ? `${label as string} ` : ''}<span className="font-mono text-xs">{(names as string[]).join(', ')}</span></p>
+        ) : null)}
+        {add.length || !remove.length ? <p className="text-xs text-fg-muted">Free code by other people, from the public npm library. It runs inside your game; nothing of it runs while it is added.</p> : null}
+      </div>
+    )
+  }
+  const tasks = subAgentTasks(item.input)
+  if (tasks.length) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs text-fg-muted">{tasks.length === 1 ? 'It works on one part of the task and uses' : 'They work at the same time, each on one part, and all use'} your Codex limit.</p>
+        <ul className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
+          {tasks.map((t, i) => (
+            <li key={i} className="text-sm text-fg">
+              {t.title}
+              <p className="line-clamp-2 text-xs text-fg-muted" title={t.task}>{t.task}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
   }
   if (item.toolKind === 'edit' && editPreview(item)) return <EditCard item={item} maxHeight="max-h-48" />
   const rows = keyValues(item.input)

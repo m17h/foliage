@@ -9,6 +9,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { applyEntries, applyScene, filePart, isEntryDoc, isScene, partFileOf, partsOfFile, type MergePart, type PartChoice } from '../../shared/experiments/merge'
 import type { BringInResult, ExperimentChanges } from '../../shared/experiments/types'
 import { scanProject, type CheckpointStore, type FileEntry } from '../agent/checkpoints'
+import { comparable } from '../project/folders'
 import { ProjectReferences, SCRIPT } from '../project/references'
 import type { StoredExperiment } from './registry'
 
@@ -24,26 +25,31 @@ const abs = (root: string, path: string) => {
 
 /** Only used for explicit comparisons and merges. A length/time cache cannot
  * detect a same-size edit with a preserved modification time. */
-async function scan(root: string) {
-  const { files, complete } = await scanProject(root)
+async function scan(root: string, earlier: Iterable<string>) {
+  const { files, complete, skipped, absent } = await scanProject(root, earlier)
   if (!complete) throw new Error('Some files could not be listed. Check that both project folders are available and try again.')
   const out = new Map<string, { size: number; hash: string | null }>()
   for (const [path, stamp] of files) {
     const hash = stamp.size > READ_LIMIT ? null : sha(await readFile(abs(root, path)))
     out.set(path, { size: stamp.size, hash })
   }
-  return out
+  return { files: out, listing: { has: (path: string) => out.has(path), skipped, absent } }
 }
 
 interface Sides {
   base: Record<string, FileEntry>
   exp: Map<string, { size: number; hash: string | null }>
   mine: Map<string, { size: number; hash: string | null }>
+  /** Paths all three know about; the others stay as they are in the game. */
+  listed: (path: string) => boolean
 }
 
 async function sides(experiment: StoredExperiment, store: CheckpointStore): Promise<Sides> {
-  const [base, exp, mine] = await Promise.all([store.files(experiment.base), scan(experiment.dir), scan(experiment.home)])
-  return { base, exp, mine }
+  const base = await store.files(experiment.base)
+  const [baseListing, exp, mine] = await Promise.all([store.listing(experiment.base), scan(experiment.dir, Object.keys(base)), scan(experiment.home, Object.keys(base))])
+  const listed = comparable(baseListing, exp.listing, mine.listing)
+  const only = <T>(entries: Iterable<[string, T]>) => [...entries].filter(([path]) => listed(path))
+  return { base: Object.fromEntries(only(Object.entries(base))), exp: new Map(only(exp.files)), mine: new Map(only(mine.files)), listed }
 }
 
 const hashOf = (entry: { hash: string | null; size: number } | undefined): string | null => (entry ? entry.hash ?? `size:${entry.size}` : null)
@@ -208,7 +214,7 @@ export async function bringIn(experiment: StoredExperiment, store: CheckpointSto
   const before = await checkpoint()
   const saved = await store.files(before)
   const { parts, sides: s, revision } = await experimentChanges(experiment, store)
-  if (revision !== expected || Object.keys(saved).length !== s.mine.size ||
+  if (revision !== expected || Object.keys(saved).filter(s.listed).length !== s.mine.size ||
     [...s.mine].some(([path, entry]) => !Object.hasOwn(saved, path) || (entry.hash && saved[path]!.hash !== entry.hash))) {
     throw new Error('The game or experiment changed after the preview. Reopen Bring into my game to review the latest changes.')
   }

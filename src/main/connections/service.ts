@@ -218,16 +218,15 @@ export class ConnectionsService implements AgentConnections {
 
   // --- the agent ----------------------------------------------------------------
 
-  async forTurn(mode: AgentPermissionMode, signal?: AbortSignal, scope?: 'programs'): Promise<AgentConnectionsTurn | null> {
+  async forTurn(mode: AgentPermissionMode, signal?: AbortSignal, strict?: boolean): Promise<AgentConnectionsTurn | null> {
     const parts: AgentConnectionsTurn[] = []
     for (const program of this.deps.programs ?? []) {
       try { parts.push(await program.turn(mode, signal)) } catch (error) {
         // Codex depends on these decisions even for built-in engine tools.
-        if (scope === 'programs') throw error
+        if (strict) throw error
       }
     }
-    // A local program check must never load a service token.
-    for (const info of scope === 'programs' ? [] : CONNECTIONS) {
+    for (const info of CONNECTIONS) {
       const saved = await this.deps.store.get(info.id)
       if (!saved.token || !saved.enabled) continue
       const { token } = await this.deps.store.readToken(info.id)

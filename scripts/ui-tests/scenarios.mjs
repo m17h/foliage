@@ -2975,6 +2975,167 @@ scenarios.push({
 })
 
 scenarios.push({
+  name: 'Codex writes and fixes game code after asking, the game runs it, and Undo takes it all back',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '3d', 'Codex code')
+    const scene = join(dir, 'scenes', 'main.scene.json')
+    const file = join(dir, 'behaviors', 'Spinner.ts')
+    const before = readFileSync(scene, 'utf8')
+    const agent = S + '.agent'
+    const code = "import { defineBehavior } from 'engine'\n\nexport default defineBehavior({\n  name: 'Spinner',\n  params: {},\n  setup({ entity }) {\n    return { update(dt) { entity.rotatoin.y += dt } }\n  },\n})\n"
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    await app.call('dev:scriptNext', { provider: 'codex', calls: [
+      ['find_files', { pattern: '*.scene.json' }],
+      ['write_file', { file_path: 'behaviors/Spinner.ts', content: code }],
+      ['edit_file', { file_path: 'behaviors/Spinner.ts', edits: [{ old_string: 'rotatoin', new_string: 'rotation' }] }],
+      ['check_game_code', { behaviors: true }],
+      ['create_entity', { preset: 'box', name: 'Spinning crate', components: { behaviors: { Spinner: {} } } }],
+      ['play_game', { capture: true, stop: true }],
+    ] })
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex', settings: { ...x.settings, permissionMode: 'ask' } } : x)
+    }))`)
+    expect(await app.eval(agent + ".getState().send('Make a crate that spins')"), 'Scripted Codex turn was refused')
+    await app.waitFor("document.body.innerText.includes('Write this file?')", 'the question about the new file')
+    expect(!existsSync(file), 'The file was written before it was allowed')
+    await settledShot(app, 'codex-code-write')
+    await app.click({ text: 'Allow', selector: '[data-pending-permission] button' })
+    await app.waitFor("document.body.innerText.includes('Apply this edit?')", 'the question about the fix')
+    await settledShot(app, 'codex-code-edit')
+    await app.click({ text: 'Allow', selector: '[data-pending-permission] button' })
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the end of the reply')
+    await app.waitFor("document.body.innerText.includes('Scripted Codex reply complete.')", 'every call to succeed')
+    const outputs = JSON.parse(await app.eval(`JSON.stringify(${agent}.getState().threads.flatMap(t => t.items).filter(i => i.kind === 'tool').map(i => [i.name, i.output]))`))
+    const output = (name) => outputs.find(([n]) => n === name)?.[1] ?? ''
+    expect(output('Glob').includes('scenes/main.scene.json'), 'The scene was not found')
+    expect(output('Write').includes('rotatoin'), `The mistake was not reported with the write: ${output('Write')}`)
+    expect(!output('MultiEdit').includes('error'), `The fixed file was still reported: ${output('MultiEdit')}`)
+    expect(output('mcp__engine__check_game_code').includes('Spinner'), 'The new behavior was not found')
+    expect(!/behavior .*(not found|missing)/i.test(output('mcp__engine__play_game')), output('mcp__engine__play_game'))
+    expect(readFileSync(file, 'utf8') === code.replace('rotatoin', 'rotation'), 'The code on disk is not what was allowed')
+    await settledShot(app, 'codex-code-done')
+    const dialog = 'section[aria-label="Undo Codex’s changes"]'
+    await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
+    await app.waitFor(`document.querySelector('${dialog}')`, 'undo confirmation')
+    await app.click({ text: 'Undo changes', selector: dialog + ' button' })
+    await app.waitFor("document.body.innerText.includes('Codex’s changes from this reply were undone')", 'the restored game')
+    expect(!existsSync(file) && readFileSync(scene, 'utf8') === before, 'Undo left some of the reply’s work.')
+  },
+})
+
+scenarios.push({
+  name: 'Codex asks before commands and packages, Undo covers a build folder, and File › Packages lists and removes one',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    const dir = await newProject(t, '3d', 'Codex commands')
+    // A package as npm would have put it there: this test never goes online.
+    const own = join(dir, 'node_modules', 'tiny-names')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(own, 'package.json'), JSON.stringify({ name: 'tiny-names', version: '1.2.0', license: 'MIT', description: 'Makes up names for places and people', main: 'index.js' }))
+    writeFileSync(join(own, 'index.js'), "export const place = () => 'Honeybell'\n")
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'tiny-names': '^1.2.0' } }))
+    writeFileSync(join(dir, 'game.ts'), "import { defineGame } from 'engine'\nimport { place } from 'tiny-names'\n\nexport default defineGame(() => { console.log('Welcome to ' + place()) })\n")
+    mkdirSync(join(dir, 'build'))
+    const file = join(dir, 'build', 'level.txt')
+    writeFileSync(file, 'mine')
+    const agent = S + '.agent'
+    const command = process.platform === 'win32' ? 'Set-Content build/level.txt theirs -NoNewline' : 'printf theirs > build/level.txt'
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    await app.call('dev:scriptNext', { provider: 'codex', calls: [
+      ['run_command', { command, description: 'Make the level harder' }],
+      ['play_game', { stop: true }],
+      ['install_packages', { packages: ['simplex-noise', 'alea'] }],
+    ] })
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex', settings: { ...x.settings, permissionMode: 'accept-edits' } } : x)
+    }))`)
+    expect(await app.eval(agent + ".getState().send('Make it harder')"), 'Scripted Codex turn was refused')
+    await app.waitFor("document.body.innerText.includes('Run this command?')", 'the question about the command')
+    expect(readFileSync(file, 'utf8') === 'mine', 'The command ran before it was allowed')
+    await settledShot(app, 'codex-command')
+    await app.click({ text: 'Allow', selector: '[data-pending-permission] button' })
+    await app.waitFor("document.body.innerText.includes('Add these packages?')", 'the question about packages')
+    expect(readFileSync(file, 'utf8') === 'theirs', 'The command did not run')
+    await settledShot(app, 'codex-packages')
+    await app.click({ text: 'Deny', selector: '[data-pending-permission] button' })
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the end of the reply')
+    const outputs = JSON.parse(await app.eval(`JSON.stringify(${agent}.getState().threads.flatMap(t => t.items).filter(i => i.kind === 'tool').map(i => [i.name, i.output]))`))
+    const played = outputs.find(([n]) => n === 'mcp__engine__play_game')?.[1] ?? ''
+    expect(played.includes('Welcome to Honeybell'), `The game did not use its package: ${played}`)
+    const dialog = 'section[aria-label="Undo Codex’s changes"]'
+    await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
+    await app.waitFor(`document.querySelector('${dialog}')`, 'undo confirmation')
+    await app.click({ text: 'Undo changes', selector: dialog + ' button' })
+    await app.waitFor("document.body.innerText.includes('Codex’s changes from this reply were undone')", 'the restored file')
+    expect(readFileSync(file, 'utf8') === 'mine', 'Undo did not bring the file in the build folder back')
+
+    await app.eval(S + '.shell.setState({ packagesOpen: true })')
+    const packages = '[data-testid="packages"]'
+    await app.waitFor(`document.querySelector('${packages}')?.innerText.includes('tiny-names')`, 'the list of packages')
+    await settledShot(app, 'packages')
+    await app.click(packages + ' button[aria-label="Remove tiny-names"]')
+    await app.waitFor(`document.querySelector('${packages}')?.innerText.includes('No packages yet')`, 'the package to be removed', 60_000)
+    expect(!existsSync(own) && !readFileSync(join(dir, 'package.json'), 'utf8').includes('tiny-names'), 'The package is still there')
+    await settledShot(app, 'packages-empty')
+  },
+})
+
+scenarios.push({
+  name: 'Sub-agents ask to start, show how many work and are done, and stay with the reply',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    const file = join(await newProject(t, '3d', 'Sub-agents'), 'scenes', 'main.scene.json')
+    const before = readFileSync(file, 'utf8')
+    const agent = S + '.agent'
+    const strip = '[data-testid="sub-agents"]'
+    const says = (text) => `document.querySelector('${strip}')?.innerText.includes(${JSON.stringify(text)})`
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    await app.call('dev:scriptNext', { provider: 'codex', helper: { waitMs: 3000, calls: [['create_entity', { preset: 'box', name: 'Part' }]] }, calls: [
+      ['run_sub_agents', { agents: [
+        { title: 'Village houses', task: 'Build four small timber houses around the square at 0, 0, 0. Warm brown walls, red roofs.' },
+        { title: 'Trees and flowers', task: 'Plant a loose ring of trees 20 m from the square, with flowers by the paths.' },
+        { title: 'Market stalls', task: 'Three stalls along the south side of the square, each with its own goods.' },
+      ] }],
+    ] })
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, provider: 'codex' } : x)
+    }))`)
+    expect(await app.eval(agent + ".getState().send('Build me a village')"), 'Scripted Codex turn was refused')
+    await app.waitFor("document.body.innerText.includes('Start 3 sub-agents?')", 'the question')
+    expect(!(await app.eval(`!!document.querySelector('${strip}')`)), 'Counted sub-agents before they were allowed')
+    await settledShot(app, 'sub-agents-ask')
+    await app.click({ text: 'Allow', selector: '[data-pending-permission] button' })
+    await app.waitFor(says('3 sub-agents working'), 'all three at work')
+    await app.waitFor(says('2 sub-agents working · 1 done'), 'one done')
+    await app.click(strip + ' button')
+    await app.waitFor(says('Market stalls'), 'their names')
+    await settledShot(app, 'sub-agents-working')
+    await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the end of the reply')
+    await app.waitFor(`!document.querySelector('${strip}')`, 'the count to go with the reply')
+    const metrics = '[data-testid="reply-metrics"]'
+    expect(await app.eval(`document.querySelector('${metrics}').innerText.includes('3 sub-agents')`), 'The reply does not say it used sub-agents')
+    await app.click(metrics)
+    await app.waitFor("document.body.innerText.includes('3 sub-agents done')", 'how they ended')
+    await settledShot(app, 'sub-agents-done')
+    const parts = entityNames(readFileSync(file, 'utf8')).filter(n => n.startsWith('Part'))
+    expect(parts.length === 3, `Their work is not in the saved scene (${parts.length} of 3)`)
+    const dialog = 'section[aria-label="Undo Codex’s changes"]'
+    await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
+    await app.waitFor(`document.querySelector('${dialog}')`, 'undo confirmation')
+    await app.click({ text: 'Undo changes', selector: dialog + ' button' })
+    await app.waitFor("document.body.innerText.includes('Codex’s changes from this reply were undone')", 'the restored scene')
+    expect(readFileSync(file, 'utf8') === before, 'Undo left some of the sub-agents’ work.')
+  },
+})
+
+scenarios.push({
   name: 'Codex asks before downloading 3D tools and respects Not now',
   env: { FOLIAGE_SCRIPTED_ONLY: '1', FOLIAGE_BLENDER_FAKE: 'missing', FOLIAGE_BLENDER_FAKE_DOWNLOAD: '1' },
   async run(t) {

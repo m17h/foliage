@@ -3,6 +3,12 @@ import { explainIssues, slimSchema } from './compact-tools'
 import { engineTools } from './engine-tools'
 import type { EngineInvoker } from './types'
 
+/** A tool of Foliage's own for Codex. `shown`: as which tool of Claude Code the user is asked about it and sees it (default: an editor tool). */
+export interface CodexProgram {
+  tool: ReturnType<typeof engineTools>[number]
+  shown?(args: Record<string, unknown>): { name: string; input: unknown }
+}
+
 type Output = { type: 'inputText'; text: string } | { type: 'inputImage'; imageUrl: string }
 export interface ToolAnswer { success: boolean; contentItems: Output[] }
 export const refused = (text: string): ToolAnswer => ({ success: false, contentItems: [{ type: 'inputText', text }] })
@@ -16,7 +22,7 @@ export function codexTools(invoke: EngineInvoker, extra: ReturnType<typeof engin
     inputSchema: slimSchema(z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' })),
   }))
   async function call(name: string, input: unknown, signal: AbortSignal,
-    authorize?: (args: Record<string, unknown>) => Promise<string | null>): Promise<ToolAnswer> {
+    authorize?: (args: Record<string, unknown>) => Promise<string | null>, callId?: string): Promise<ToolAnswer> {
     const entry = tools.get(name)
     if (!entry) return refused('Unknown editor tool.')
     if (signal.aborted) return refused('Reply stopped.')
@@ -25,7 +31,7 @@ export function codexTools(invoke: EngineInvoker, extra: ReturnType<typeof engin
     const denial = await authorize?.(parsed.data)
     if (denial !== undefined && denial !== null) return refused(denial)
     if (signal.aborted) return refused('Reply stopped.')
-    const result = await entry.tool.handler(parsed.data, { signal })
+    const result = await entry.tool.handler(parsed.data, { signal, callId })
     const contentItems: Output[] = []
     for (const part of result.content) {
       if (part.type === 'text') contentItems.push({ type: 'inputText', text: part.text })

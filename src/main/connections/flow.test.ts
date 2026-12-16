@@ -95,7 +95,6 @@ describe('PixelLab end to end (local fake)', () => {
     expect(states.some((s) => JSON.stringify(s).includes('"checking"'))).toBe(true)
     expect(await readFile(join(userData, CONNECTIONS_FILE), 'utf8')).not.toContain(TOKEN)
     expect(fake.calls.find((c) => c.path === '/v2/balance')?.authorized).toBe(true)
-    expect(await service.forTurn('ask', undefined, 'programs')).toBeNull()
   })
 
   it('explains a wrong token, an offline service and empty input without echoing the token', async () => {

@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { mkdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { app, shell } from 'electron'
 import { handle } from '../context'
 import { getCurrentProject } from './state'
@@ -8,6 +9,7 @@ import { importEffectPackageFile, isEffectPackagePath } from '../my-effects'
 import { importFiles } from './import'
 import { makeFiles, removeFiles } from './make-files'
 import { openInEditor } from './open-in-editor'
+import { changePackages, gamePackages, PackageError, setPackageCache } from './packages'
 import {
   closeProject,
   copyDemo,
@@ -100,5 +102,18 @@ export function registerProjectIpc(): void {
   handle('project:makeFiles', (files, replacing, origin) => makeFiles(files, replacing, origin))
   handle('project:removeFiles', (paths, folders, origin) => removeFiles(paths, folders, origin))
   handle('project:pickFilesToImport', () => pickFilesToImport())
+  setPackageCache(join(app.getPath('userData'), 'npm-cache'))
+  handle('project:packages', async () => {
+    const project = getCurrentProject()
+    return project ? gamePackages(project.path) : []
+  })
+  handle('project:changePackages', async (change) => {
+    const project = getCurrentProject()
+    if (!project) return { ok: false, error: 'Open a project first.' }
+    const names = (value: unknown) => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').slice(0, 20) : undefined
+    try { return { ok: true, value: await changePackages(project.path, { add: names(change?.add), remove: names(change?.remove) }) } } catch (error) {
+      return { ok: false, error: error instanceof PackageError ? error.message : 'The packages could not be changed.' }
+    }
+  })
   handle('project:importFiles', (paths, folder) => importWithEffects(paths, folder))
 }

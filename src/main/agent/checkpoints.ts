@@ -36,6 +36,7 @@ import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
 import type { CheckpointReason, HistoryPicture, ProjectHistory } from '../../shared/project-history'
 import { imageSize } from '../connections/files/image'
+import { comparable, follow, isOutputFolder, isToolFolder, outputTooBig, type Listing } from '../project/folders'
 import { buildReplyReview } from './reply-review'
 import { PROJECT_DATA_DIRS } from '../../shared/project'
 import type { AgentRestoreConflict, AgentRestorePlan, AgentRestoreRequest } from '../../shared/agent'
@@ -43,8 +44,6 @@ import type { AgentRestoreConflict, AgentRestorePlan, AgentRestoreRequest } from
 const gzipAsync = promisify(gzip)
 const gunzipAsync = promisify(gunzip)
 
-/** Folders that are not the user's work (same as the project watcher and the Assets panel). */
-const SKIP_DIRS = new Set(['node_modules', '.git', '.hg', '.svn', '.idea', '.vscode', '.vs', 'target', 'build', 'dist', 'out', 'bin', 'obj', '__pycache__', '.venv', '.cache'])
 const DATA_DIRS = new Set(PROJECT_DATA_DIRS.map((d) => d.toLowerCase()))
 /** Engine files in `.foliage/` that are the project's state (the rest is regenerated, like the engine reference). */
 const DATA_FILES_KEPT = new Set(['blender.json'])
@@ -85,6 +84,10 @@ interface Manifest {
   picture?: HistoryPicture
   /** False when the project had more files than a checkpoint lists: it can't be restored from. */
   complete: boolean
+  /** Output folders too big to save whole: only files saved before are in them (missing: made when no output folder was saved). */
+  skipped?: string[]
+  /** Files followed in those folders that were gone. */
+  absent?: string[]
   files: Record<string, FileEntry>
 }
 
@@ -163,6 +166,14 @@ export function changedPaths(from: Record<string, FileEntry>, to: Record<string,
   return [...out].sort()
 }
 
+type Saved = Pick<Manifest, 'files' | 'skipped' | 'absent'>
+const listingOf = ({ files, skipped, absent }: Saved): Listing => ({ has: (path) => Object.hasOwn(files, path), skipped, absent })
+
+/** The same between restore points: what one of them did not save is not a change. `others` must know it too. */
+function changedBetween(from: Saved, to: Saved, ...others: Saved[]): string[] {
+  return changedPaths(from.files, to.files).filter(comparable(...[from, to, ...others].map(listingOf)))
+}
+
 async function hashFile(path: string): Promise<string | null> {
   return new Promise((resolveHash) => {
     const hash = createHash('sha256')
@@ -189,11 +200,16 @@ async function renameRetry(from: string, to: string): Promise<void> {
   }
 }
 
-/** Every file of the project a checkpoint lists: project-relative POSIX path -> size and time. */
-export async function scanProject(root: string): Promise<{ files: Map<string, { size: number; mtimeMs: number }>; complete: boolean }> {
+/**
+ * Every file of the project a checkpoint lists: project-relative POSIX path -> size and time.
+ * `skipped`: output folders too big to save, in which only the `earlier` files are listed (`absent`: the ones gone).
+ */
+export async function scanProject(root: string, earlier: Iterable<string> = []): Promise<{ files: Map<string, { size: number; mtimeMs: number }>; complete: boolean; skipped: string[]; absent: string[] }> {
   const files = new Map<string, { size: number; mtimeMs: number }>()
+  const skipped: string[] = []
+  const absent: string[] = []
   let complete = true
-  const walk = async (dir: string, depth: number, inData: boolean): Promise<void> => {
+  const walk = async (dir: string, depth: number, inData: boolean, inOutput = false): Promise<void> => {
     if (depth > MAX_DEPTH) { complete = false; return }
     let entries
     try { entries = await readdir(dir, { withFileTypes: true }) } catch { complete = false; return }
@@ -202,8 +218,15 @@ export async function scanProject(root: string): Promise<{ files: Map<string, { 
       const full = join(dir, entry.name)
       const name = lower(entry.name)
       if (entry.isDirectory()) {
-        if (inData || SKIP_DIRS.has(name)) continue
-        await walk(full, depth + 1, depth === 0 && DATA_DIRS.has(name))
+        if (inData || isToolFolder(name)) continue
+        const output = !inOutput && isOutputFolder(name)
+        if (output && await outputTooBig(full)) {
+          const folder = posix(relative(root, full))
+          skipped.push(folder)
+          await follow(root, folder, earlier, (path, s) => files.set(path, { size: s.size, mtimeMs: s.mtimeMs }), absent)
+          continue
+        }
+        await walk(full, depth + 1, depth === 0 && DATA_DIRS.has(name), inOutput || output)
       } else if (entry.isFile()) {
         if (TEMP_FILE.test(entry.name) || (inData && !DATA_FILES_KEPT.has(name))) continue
         try {
@@ -214,7 +237,7 @@ export async function scanProject(root: string): Promise<{ files: Map<string, { 
     }
   }
   await walk(root, 0, false)
-  return { files, complete }
+  return { files, complete, skipped: skipped.sort(), absent: absent.sort() }
 }
 
 export class CheckpointStore {
@@ -461,11 +484,16 @@ export class CheckpointStore {
 
   // --- checkpoints ------------------------------------------------------------------------------
 
+  /** Files the latest and the given restore points tell about: followed even when their folder has become too big. */
+  private earlier(...manifests: (Manifest | undefined)[]): string[] {
+    return [this.sorted().at(-1), ...manifests].flatMap((m) => (m ? [...Object.keys(m.files), ...m.absent ?? []] : []))
+  }
+
   private async createLocked(reason: CheckpointReason, protect: Set<string> = new Set()): Promise<CheckpointInfo> {
     await this.load()
     const readAt = Date.now()
-    const scan = await scanProject(this.projectDir)
-    const { files } = scan
+    const scan = await scanProject(this.projectDir, this.earlier(...[...protect].map((id) => this.manifests!.get(id))))
+    const { files, skipped, absent } = scan
     let complete = scan.complete
     const entries: Record<string, FileEntry> = {}
     const racy = new Set<string>()
@@ -482,9 +510,9 @@ export class CheckpointStore {
     this.racy = racy
     // Nothing changed since the latest checkpoint: it already is this one.
     const latest = this.sorted().at(-1)
-    if (latest && latest.complete === complete && changedPaths(latest.files, entries).length === 0) return { id: latest.id, reused: true }
+    if (latest && latest.complete === complete && latest.skipped?.join('\n') === skipped.join('\n') && (latest.absent ?? []).join('\n') === absent.join('\n') && changedPaths(latest.files, entries).length === 0) return { id: latest.id, reused: true }
     const createdAt = Math.max(Date.now(), (latest?.createdAt ?? 0) + 1)
-    const manifest: Manifest = { version: 1, id: `${createdAt.toString(36)}-${randomBytes(4).toString('hex')}`, createdAt, reason, complete, files: entries }
+    const manifest: Manifest = { version: 1, id: `${createdAt.toString(36)}-${randomBytes(4).toString('hex')}`, createdAt, reason, complete, skipped, ...(absent.length && { absent }), files: entries }
     await this.saveManifest(manifest)
     await this.prune(new Set([...protect, manifest.id]))
     return { id: manifest.id, reused: false }
@@ -517,7 +545,7 @@ export class CheckpointStore {
       const bytes = [...this.objects!.values()].reduce((sum, size) => sum + size, 0)
       const points = this.sorted().map((m, i, all) => {
         const previous = all[i - 1]
-        const paths = previous ? changedPaths(previous.files, m.files) : null
+        const paths = previous ? changedBetween(previous, m) : null
         const entries = Object.values(m.files)
         return {
           id: m.id, reason: m.reason, createdAt: m.createdAt, count: entries.length,
@@ -539,9 +567,11 @@ export class CheckpointStore {
       if (reply) {
         // Start with today's project. Revert only files the ledger attributes
         // exclusively to this reply. Never copy a partially reversed reply.
-        const before = this.manifestOf(reply.from).files
-        const after = this.manifestOf(reply.to).files
-        const { claude: owned, conflicts } = reply.scope(changedPaths(before, after), p => Object.hasOwn(before, p))
+        const start = this.manifestOf(reply.from)
+        const end = this.manifestOf(reply.to)
+        const before = start.files
+        const after = end.files
+        const { claude: owned, conflicts } = reply.scope(changedBetween(start, end, this.manifestOf(id)), p => Object.hasOwn(before, p))
         if (!owned.length || conflicts.length) throw new CheckpointError('The reply shares edits or its ownership is uncertain. Use Project history to inspect an earlier version.')
         for (const path of owned) {
           if (!sameEntry(files[path], after[path]) || after[path]?.hash === null) {
@@ -599,6 +629,14 @@ export class CheckpointStore {
     })
   }
 
+  /** Which paths it knows about (project/folders.ts `comparable`). */
+  listing(id: string): Promise<Listing> {
+    return this.serial(async () => {
+      await this.load()
+      return listingOf(this.manifestOf(id))
+    })
+  }
+
   /** True while the checkpoint is still kept. */
   has(id: string): Promise<boolean> {
     return this.serial(async () => { await this.load(); return this.manifests!.has(id) })
@@ -628,7 +666,7 @@ export class CheckpointStore {
       await this.load()
       const before = this.manifestOf(from).files
       const after = this.manifestOf(to).files
-      const changes = scope(changedPaths(before, after), (path) => Object.hasOwn(before, path))
+      const changes = scope(changedBetween(this.manifestOf(from), this.manifestOf(to)), (path) => Object.hasOwn(before, path))
       const result = await buildReplyReview(before, after, changes, (path) => this.safeTarget(path), (entry) => this.readKept(entry))
       for (const file of result.files) {
         const old = this.manifestOf(from).picture
@@ -643,7 +681,7 @@ export class CheckpointStore {
   changes(from: string, to: string): Promise<string[]> {
     return this.serial(async () => {
       await this.load()
-      return changedPaths(this.manifestOf(from).files, this.manifestOf(to).files)
+      return changedBetween(this.manifestOf(from), this.manifestOf(to))
     })
   }
 
@@ -652,7 +690,7 @@ export class CheckpointStore {
     return this.serial(async () => {
       await this.load()
       const start = this.manifestOf(from)
-      return scope(changedPaths(start.files, this.manifestOf(to).files), (path) => !!start.files[path])
+      return scope(changedBetween(start, this.manifestOf(to)), (path) => !!start.files[path])
     })
   }
 
@@ -670,34 +708,38 @@ export class CheckpointStore {
    * be now; any that differ were changed again since, and those later changes
    * are lost too.
    */
-  private async planLocked(request: AgentRestoreRequest, now: Record<string, FileEntry> | null, scope?: RestoreScope): Promise<{ plan: AgentRestorePlan; target: Manifest; now: Map<string, FileEntry | 'other' | null> }> {
+  private async planLocked(request: AgentRestoreRequest, saved: Manifest | null, scope?: RestoreScope): Promise<{ plan: AgentRestorePlan; target: Manifest; now: Map<string, FileEntry | 'other' | null> }> {
     await this.load()
     const target = this.manifestOf(request.target)
     const from = this.manifestOf(request.from)
     const to = request.to ? this.manifestOf(request.to) : null
     const expected = request.expected ? this.manifestOf(request.expected) : null
+    const now = saved?.files
     let paths: string[]
     const states = new Map<string, FileEntry | 'other' | null>()
-    if (to) paths = changedPaths(from.files, to.files)
+    if (to) paths = changedBetween(from, to, target)
     else {
       // No checkpoint after the reply: everything changed since `from`.
-      const current = now ?? Object.fromEntries((await scanProject(this.projectDir)).files)
-      paths = changedPaths(from.files, Object.fromEntries(await Promise.all(Object.keys(current).map(async (p) => {
-        const c = now ? now[p]! : await this.current(p)
+      const scan = now ? null : await scanProject(this.projectDir, this.earlier(target, from, ...(expected ? [expected] : [])))
+      paths = changedBetween(from, saved ?? { skipped: scan!.skipped, absent: scan!.absent, files: Object.fromEntries(await Promise.all([...scan!.files.keys()].map(async (p) => {
+        const c = await this.current(p)
         return [p, c && c !== 'other' ? c : { size: -1, mtimeMs: -1, hash: null }] as const
-      }))))
+      }))) }, target)
     }
     const scoped = scope ? scope(paths, (path) => !!from.files[path]) : { claude: paths, conflicts: [], kept: [] }
     const plan: AgentRestorePlan = { revert: [], recreate: [], remove: [], laterEdits: [], unavailable: [], conflicts: [], kept: scoped.kept, seen: {} }
     /** What restoring `path` does: a change, 'same' (already as wanted) or 'unavailable'. */
+    const keptNow = saved ? comparable(listingOf(saved)) : () => true
     const evaluate = async (path: string): Promise<{ change: 'same' | 'unavailable' | 'remove' | 'recreate' | 'revert'; later: boolean }> => {
-      const state = now ? (now[path] ?? null) : await this.current(path)
+      // Not in the copy taken just before: never replaced, it could not be brought back.
+      const kept = keptNow(path)
+      const state = now && kept ? (now[path] ?? null) : await this.current(path)
       states.set(path, state)
       plan.seen[path] = seenOf(state)
       const want = target.files[path]
       const later = !!expected && (state === 'other' || !sameEntry(state, expected.files[path]))
       if (state !== 'other' && sameEntry(state, want)) return { change: 'same', later }
-      if (state === 'other' || (want && !want.hash)) return { change: 'unavailable', later }
+      if (!kept || state === 'other' || (want && !want.hash)) return { change: 'unavailable', later }
       return { change: !want ? 'remove' : !state ? 'recreate' : 'revert', later }
     }
     for (const path of scoped.claude) {
@@ -731,8 +773,9 @@ export class CheckpointStore {
       const pinned = new Set([request.target, request.from, request.to, request.expected].filter((id): id is string => !!id))
       for (const id of pinned) this.manifestOf(id)
       const saved = await this.createLocked('before-undo', pinned)
-      const savedFiles = this.manifests!.get(saved.id)!.files
-      const { plan, target } = await this.planLocked(request, savedFiles, scope)
+      const now = this.manifests!.get(saved.id)!
+      const savedFiles = now.files
+      const { plan, target } = await this.planLocked(request, now, scope)
       if (request.seen) {
         const seen = request.seen
         const covered = new Set([...Object.keys(plan.seen), ...Object.keys(seen)])

@@ -50,18 +50,18 @@ function trimItem(item: ChatItem): ChatItem {
   return { ...item, input: trimInput(item.input), output: item.output.length > MAX_OUTPUT ? `${item.output.slice(0, MAX_OUTPUT)}…` : item.output }
 }
 
-type Kept = Pick<AgentThread, 'provider' | 'otherSettings' | 'previousProviderEnd' | 'pendingHandoff' | 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
+type Kept = Pick<AgentThread, 'provider' | 'otherSettings' | 'previousProviderEnd' | 'pendingHandoff' | 'review' | 'question' | 'title' | 'renamed' | 'settings' | 'items' | 'queue' | 'queueHeld' | 'undoNotes' | 'sessionId' | 'sessionTools' | 'sessionTotals' | 'activeModel' | 'lastUsage' | 'totalCostUsd' | 'totalTokens' | 'updatedAt' | 'preview'>
 
 /** The conversation as kept. */
 export function toRecord(thread: AgentThread): AgentConversationRecord {
-  const { title, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens } = thread
+  const { title, renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTools, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens } = thread
   return {
     id: thread.id, title, updatedAt: thread.updatedAt, open: thread.open, preview: previewOf(thread.items),
     data: {
       version: 1, provider: thread.provider,
       previousProviderEnd: thread.previousProviderEnd, otherSettings: thread.otherSettings,
       pendingHandoff: thread.pendingHandoff,
-      renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
+      renamed, review, question, settings, queue, queueHeld, undoNotes, sessionId, sessionTools, sessionTotals, activeModel, lastUsage, totalCostUsd, totalTokens,
       // Set while a reply runs: if the app closes now, its changes can still be undone.
       working: thread.running ? { turnId: thread.turnId, checkpoint: thread.checkpoint } : null,
       items: thread.items.slice(-MAX_ITEMS).map(trimItem),
@@ -125,6 +125,7 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
     queueHeld: queue.length > 0,
     undoNotes: Array.isArray(d.undoNotes) ? (d.undoNotes as AgentThread['undoNotes']) : [],
     sessionId: typeof d.sessionId === 'string' ? d.sessionId : null,
+    sessionTools: typeof d.sessionTools === 'string' ? d.sessionTools : undefined,
     sessionTotals: isRecord(d.sessionTotals) ? {
       input: number(d.sessionTotals.input), output: number(d.sessionTotals.output), cost: number(d.sessionTotals.cost),
       ...inputCache(number(d.sessionTotals.input), d.sessionTotals.cacheReadInputTokens, d.sessionTotals.cacheCreationInputTokens),

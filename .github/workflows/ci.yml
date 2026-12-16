@@ -20,10 +20,11 @@ permissions:
   contents: read
 
 env:
-  # Electron and electron-builder download caches (also restored by actions/cache below).
-  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
-  electron_config_cache: ${{ github.workspace }}/.cache/electron
-  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+  # Electron and electron-builder download caches (also restored by actions/cache below). Outside the
+  # repository: its package.json would make electron-builder's own CommonJS tools fail as ES modules.
+  ELECTRON_CACHE: ${{ github.workspace }}/../foliage-cache/electron
+  electron_config_cache: ${{ github.workspace }}/../foliage-cache/electron
+  ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/../foliage-cache/electron-builder
   # Never look for signing certificates on CI runners (builds are unsigned for now).
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
   NO_COLOR: '1'
@@ -45,8 +46,8 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-          path: .cache
-          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          path: ${{ github.workspace }}/../foliage-cache
+          key: downloads2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
@@ -66,8 +67,8 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-          path: .cache
-          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          path: ${{ github.workspace }}/../foliage-cache
+          key: downloads2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npm run test:ui
       - name: Keep failure screenshots and app logs
@@ -90,8 +91,8 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-          path: .cache
-          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          path: ${{ github.workspace }}/../foliage-cache
+          key: downloads2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npm run dist
       - name: Install it, use it, uninstall it
@@ -124,8 +125,8 @@ jobs:
           cache: npm
       - uses: actions/cache@v4
         with:
-          path: .cache
-          key: downloads-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          path: ${{ github.workspace }}/../foliage-cache
+          key: downloads2-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm ci
       - run: npm run dist:mac
       - uses: actions/upload-artifact@v4

@@ -4,7 +4,7 @@
  * the end-to-end check, see the report). Launching the result is not part of
  * unit tests.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -297,7 +297,7 @@ describe('export game', () => {
     }
     const result = await exportGame({ zip: false }, d)
     if (!result.ok) throw new Error(result.error)
-    expect(asked).toEqual([join(project.path, 'icon.png')])
+    expect(asked).toEqual([realpathSync.native(join(project.path, 'icon.png'))])
     if (!result.summary.appPath || !result.summary.program) throw new Error('Missing desktop program')
     const app = join(result.summary.appPath, 'resources', 'app')
     expect(readFileSync(join(app, 'icon.png')).equals(red(256))).toBe(true)

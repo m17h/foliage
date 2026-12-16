@@ -2425,3 +2425,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   first. The real check (install 0.0.1, update to 0.0.2, also with a damaged download, a
   missing or refused installer, another open window and an edit being typed) passed. GitHub
   Actions had not run for weeks because of the account's billing, not the code.
+- 2026-12-16 — §4l P1d released 0.4.0 and updated an installed copy to it from GitHub
+  (`scripts/check-release.mjs`). 72 of 73 UI scenarios passed in the full run. Scenario 26 once found a
+  "screen is not in the project" warning after Undo and then passed four times: a rare race
+  between the file going and the rules changing, still open.

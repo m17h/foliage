@@ -129,7 +129,8 @@ try {
   await cdp.waitFor(`document.querySelector('header')?.textContent.includes('Lantern Hollow')`, 'the demo in the title bar', 60_000)
   step('Opens the Lantern Hollow demo', existsSync(demoScene), relative(documents, demoCopy))
   // A click in the very moment the demo opens is lost.
-  await sleep(1500)
+  await cdp.waitFor(`!document.querySelector('[data-testid=project-loading]')`, 'the loading screen to go', 90_000)
+  await sleep(500)
   await cdp.click({ text: 'Play', selector: `[aria-label='Play controls'] button` })
   await cdp.waitFor(`document.querySelector("[aria-label='Play controls'] button")?.getAttribute('aria-label') === 'Stop'`, 'Play to start', 120_000)
   let frames

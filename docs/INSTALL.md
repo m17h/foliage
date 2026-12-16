@@ -120,6 +120,9 @@ uploads anything.
 For macOS, add the disk images to the release afterwards, or Macs are not told about
 it: `gh release upload v<version> release/<version>/Foliage-<version>-arm64.dmg`.
 
+After publishing, `node scripts/check-release.mjs` (about 3 minutes) installs an old build and
+updates it to the release on GitHub, as a user would.
+
 **Testing updates:** `node scripts/check-update.mjs` (about 5 minutes) builds
 versions 0.0.1 and 0.0.2 that look for updates on this computer, installs the old one
 in a temp folder and updates it with its own buttons. It also tries a cancelled and a

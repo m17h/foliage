@@ -245,7 +245,8 @@ export async function serveGameFile(root: string, target: string, request: Reque
   let size: number
   try {
     target = await realpath(target)
-    if (!isInside(root, target)) return text(404, 'Not found.')
+    // The folder too: it can be a link, or a Windows short name (RUNNER~1).
+    if (!isInside(await realpath(root), target)) return text(404, 'Not found.')
     const info = await stat(target)
     if (!info.isFile()) return text(404, 'Not found.')
     size = info.size

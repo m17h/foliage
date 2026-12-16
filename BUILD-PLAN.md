@@ -613,7 +613,7 @@ The owner deferred macOS. For scope see
 [the implementation brief](docs/design/2026-12-11-finish-and-share.md), [Windows measurements](#windows-baseline--2026-12-11)
 and [the benchmark guide](README.md#measuring-performance).
 
-**Next for Codex.** Experimental editor-tool chat and switching are wired in d897a34.
+**Next for Codex.** Experimental editor-tool chat and switching are wired in dd479c3.
 Read [the host notes](src/main/agent/README.md#codex-integration-status) and
 [switching criteria](docs/design/2026-12-11-finish-and-share.md#codex-and-claude).
 Use one dedicated Codex home with official ChatGPT sign-in. Personal CLI settings
@@ -692,29 +692,29 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
 
 ### P0 · Protect work and make performance reproducible
 
-- [x] **P0a** (2026-12-11, 20db839) Block incomplete saves. Exercise failed HUD and game-data writes, retries, deletes and
+- [x] **P0a** (2026-12-11, b5e3f92) Block incomplete saves. Exercise failed HUD and game-data writes, retries, deletes and
   independent files. Check Play, export, project switching and AI restore points.
-- [x] **P0b** (2026-12-11, d66f26e) Query watched objects directly in play tests. Cover the 200-object boundary and large worlds.
-- [x] **P0c** (2026-12-11, 5184383, tested on Windows) Check in a Windows/macOS benchmark for both demos, first and repeated Play, editor idle,
+- [x] **P0b** (2026-12-11, e4a0e94) Query watched objects directly in play tests. Cover the 200-object boundary and large worlds.
+- [x] **P0c** (2026-12-11, 39c8291, tested on Windows) Check in a Windows/macOS benchmark for both demos, first and repeated Play, editor idle,
   frame timing and increasing object counts. Publish commands and a local baseline.
 - [ ] **P0d** Broaden performance coverage.
-  - [x] 2026-12-11, b43fbe7. Scroll 524,288 tiles, animate 256 lit sprites and render 48 seeded
+  - [x] 2026-12-11, f83108f. Scroll 524,288 tiles, animate 256 lit sprites and render 48 seeded
     campfires with pooled lighting. Verify draws and activity. Isolate each workload from ordinary Play.
-  - [x] 2026-12-11, 0b82f03. Fly over a 2,048 × 2,048-cell 3D terrain in a separate Ring Runner
+  - [x] 2026-12-11, 9f97b50. Fly over a 2,048 × 2,048-cell 3D terrain in a separate Ring Runner
     Play. Check main-camera draws, travel and changes in the distribution of detail levels.
-  - [x] 2026-12-11, cb1c792 and 4e95f3f. Measure 900 chat rows and two simultaneous scripted
+  - [x] 2026-12-11, c37ad06 and 7a215e3. Measure 900 chat rows and two simultaneous scripted
     experiments. Check scrolling, older edits, separate editors, saved changes and undo checkpoints.
-    Reserve each experiment's hidden editor before it starts (15baa46).
-  - [x] 2026-12-12, e776b6a. Add `npm run bench:perf -- --memory` for one hour or
+    Reserve each experiment's hidden editor before it starts (8ce83ba).
+  - [x] 2026-12-12, 8dc1ef6. Add `npm run bench:perf -- --memory` for one hour or
     `--memory-smoke` for a short check. Verify isolation of edits, frame removal,
     disposal, World objects, heap after collection and process working sets.
-  - [x] 2026-12-12, 9c01c6a. Isolate the cost of sampling, playing twice in one
+  - [x] 2026-12-12, dde39cf. Isolate the cost of sampling, playing twice in one
     project and switching twice without Play. Measure the editor process and its
     backing storage independently. See the [Windows runs](#memory-during-play-and-switching).
-  - [x] 2026-12-12, 0d9b03d and 899b604. Separate collection frequency from
+  - [x] 2026-12-12, 9c1238e and 013dc1d. Separate collection frequency from
     switching. Compare retained response objects and release unread optional
     responses, including missing palettes and sliders. See [the measurements](#memory-during-play-and-switching).
-  - [x] 2026-12-12, 81945c8, 26ba99b and b3353a7. Bound character previews,
+  - [x] 2026-12-12, dba1664, 2196951 and ba9978d. Bound character previews,
     release unused responses and WebGL contexts, wait for shader linking before
     disposal and sample each process through 12 seconds of idle without attaching
     the editor debugger.
@@ -728,57 +728,57 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
 ### P1 · Make iteration fast and check the game
 
 - [ ] **P1a** Profile builds, load less at startup and speed up Play. Track cold/warm times independently.
-  - [x] 2026-12-11, cf85acc. Share engine module lookups within each build. Keep project resolution
+  - [x] 2026-12-11, a2a415f. Share engine module lookups within each build. Keep project resolution
     independent and clear the cache on rebuild. Test import vs require and freshness.
-  - [x] 2026-12-11, b8432e0. Use native esbuild paths for shared modules in Play and exports.
+  - [x] 2026-12-11, 0637e7d. Use native esbuild paths for shared modules in Play and exports.
     Retain engine-only access and package checks. Verify matching output on both demos.
-  - [x] 2026-12-11, b43fbe7. Separate save checks, build wait, navigation, module evaluation, physics,
+  - [x] 2026-12-11, f83108f. Separate save checks, build wait, navigation, module evaluation, physics,
     runtime, project files, scene loading and first draw. Time automatic code restarts and live Tuning.
-  - [x] 2026-12-11, 2950dc0. Pack rig sheets once, yield between clips by elapsed work, and fetch
+  - [x] 2026-12-11, 52a422e. Pack rig sheets once, yield between clips by elapsed work, and fetch
     sprite colors and normals together. Test output parity and missing normals.
-  - [x] 2026-12-11, 3efa6d4. Time game script response preparation separately from the remaining
+  - [x] 2026-12-11, 59880e7. Time game script response preparation separately from the remaining
     trip to bundle entry. Retain the compiler's UTF-8 bytes and give each frame its own stream.
-  - [x] 2026-12-11, 61f9f02. Use the starting game's behavior registry during automatic
+  - [x] 2026-12-11, d35b264. Use the starting game's behavior registry during automatic
     restarts. Fall back to a separate inspector if needed. Test pause, cancellation, errors,
     waiting callers, stale responses and project closure.
-  - [x] 2026-12-11, eecea24. Load Pixel Studio on first picture. Preserve the shared styles,
+  - [x] 2026-12-11, 9ee583e. Load Pixel Studio on first picture. Preserve the shared styles,
     store and save lifecycle. Paired production builds differed by 259,374 fewer initial
     JavaScript bytes (58,466 gzip) and four more initial chunks. The new studio chunk
     was 263,504 bytes. Scenario 8 verified opening, drawing, undo, redo and autosave.
-  - [x] 2026-12-11, e307137. Trace Play before the game frame exists. Measure WebGL and
+  - [x] 2026-12-11, d4df73f. Trace Play before the game frame exists. Measure WebGL and
     the studio reflection map separately. Capture first Play, repeat, editing and Tuning.
-  - [x] 2026-12-11, 5eb3615. Skip studio reflections for plain 2D and sky-lit scenes
+  - [x] 2026-12-11, 2bfefa4. Skip studio reflections for plain 2D and sky-lit scenes
     while keeping the map for lit meshes, including a 3D portal in a 2D game and a
     late spawn. Check custom game code. A real WebGL context loss still needs testing.
-  - [x] 2026-12-11, 2a53b43. Keep Play source maps in UTF-8 and avoid re-encoding the
+  - [x] 2026-12-11, 15f1018. Keep Play source maps in UTF-8 and avoid re-encoding the
     game to compare live values. Check byte parity, non-ASCII text, real stack locations,
     adjusting a speed without restarting, paused editing, undo and export.
-  - [x] 2026-12-11, dfb9f01. Record draw, lighting and program counts on each Tuning
+  - [x] 2026-12-11, f9ae7c5. Record draw, lighting and program counts on each Tuning
     change. Verify the report during a combined trace and stress run.
-  - [x] 2026-12-11, 393b655 and 36c2c9b. Benchmark Honeybell Farm and reuse rendered
+  - [x] 2026-12-11, 04a5523 and 75858d2. Benchmark Honeybell Farm and reuse rendered
     2D kit sheets on Play when art version and palette match. Cut the measured first click
     to first frame from 7,944 to 2,551 ms. Repeat median went from 317 to 339 ms.
-  - [x] 2026-12-11, bdaf486. Reuse one ready built-in tile atlas on a cold cache miss.
+  - [x] 2026-12-11, 26e74d3. Reuse one ready built-in tile atlas on a cold cache miss.
     Two fresh farm runs measured 866 and 880 ms to first Play. No transfer on six restarts.
-  - [x] 2026-12-11, 0bb2f0e. Draw 2D shapes by scanline and let scenery build alongside
+  - [x] 2026-12-11, 4adacf6. Draw 2D shapes by scanline and let scenery build alongside
     animations on editors with at least four hardware threads. Verify identical pixels,
     lighting maps and metadata on five samples. Measure two fresh farm opens below.
-  - [x] 2026-12-12, f1b8508. Defer eight editors until first use. Measure the scripts
+  - [x] 2026-12-12, 18ebd9c. Defer eight editors until first use. Measure the scripts
     and preloads in the renderer entry, then test screen switches and focus.
-  - [x] 2026-12-12, 942064d and 8e6e7b4. Reuse the Play engine build and resolve
+  - [x] 2026-12-12, 01ffc6b and 6b18048. Reuse the Play engine build and resolve
     generated behavior imports eight at a time through the ordinary resolver.
-  - [x] 2026-12-12, ad5989d. Build particle pictures once alongside the editor.
+  - [x] 2026-12-12, 4d01dc4. Build particle pictures once alongside the editor.
     Verify all bytes against the generated version and test local fallback.
-  - [x] 2026-12-12, 2f25f37. Share one immutable engine build across projects.
+  - [x] 2026-12-12, 676d2eb. Share one immutable engine build across projects.
     Keep per-project module bindings, error handling, source maps and fallback.
     Invalidate on changes to the engine and its dependencies.
-  - [x] 2026-12-12, 0a0e361, c6865e1, 68686e0 and 71c6a18. Measure Tuning
+  - [x] 2026-12-12, e519575, 718335f, aeed8f5 and 2492582. Measure Tuning
     creation and first drag, submit lighting shaders together, strip Play-only
     whitespace and load compatible physics bytes separately. Keep maps and fallback.
-  - [x] 6178bca, b4202c0 and 670aa5c. Measure first input separately. Load tool
+  - [x] 706e6fb, 3aa41a7 and 96c393a. Measure first input separately. Load tool
     implementations on the first request, build validators once and reject stale calls
     during loading. Resolve each Windows path ancestor through the native API.
-  - [x] 2026-12-12, 76e3529, 30c6585, 2e7239d and 24630b0. Remove three
+  - [x] 2026-12-12, 88ac815, 747a6cc, d3050ea and ac57c80. Remove three
     ineffective dynamic imports, resolve game files asynchronously within the
     project, reuse atlas data, upload pixel sprites directly and defer cloud noise.
   - [ ] Bring repeat Play under 150 ms, keep first Play below 500 ms across runs
@@ -788,40 +788,40 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
   - [ ] **P1b.1 · Subscription access.** Detect the local Codex installation and ChatGPT sign-in,
     guide setup and recheck readiness. Keep credentials with Codex. Never silently use a paid
     API key or another provider. Show understandable errors and a way to recover.
-    - [x] 2026-12-11, 05277ce. Settings → AI accounts and chat → More → AI accounts. Detect
+    - [x] 2026-12-11, c11b01f. Settings → AI accounts and chat → More → AI accounts. Detect
       the local client, check ChatGPT sign-in on request, explain setup and allow rechecking.
       Do not send a prompt. Tested with installed clients on Windows and simulated failures.
-    - [x] 2026-12-11, a9bfad2. After ChatGPT sign-in, offer **Check editor tools**.
+    - [x] 2026-12-11, c8a06c5. After ChatGPT sign-in, offer **Check editor tools**.
       Test registration in a disposable folder with no model turn or editor calls.
       Clear the result on account refresh. Keep sign-in, compatibility and usage separate.
-    - [x] 2026-12-11, f57503c. Warn in Settings if extra instructions loaded. Never display
+    - [x] 2026-12-11, f4e9e50. Warn in Settings if extra instructions loaded. Never display
       file paths or contents. Keep successful tool registration separate from chat availability.
-    - [x] 2026-12-11, d897a34. Use a Foliage-only Codex profile with browser sign-in,
+    - [x] 2026-12-11, dd479c3. Use a Foliage-only Codex profile with browser sign-in,
       cancellation, sign-out and model discovery. Test with synthetic callbacks. The
       installed client returned an expected browser host and accepted cancellation.
     - [ ] Complete real browser sign-in and verify the signed-in profile across restart.
-    - [x] 2026-12-12, 1562a4a. Recognize workspace, expired account, quota and
+    - [x] 2026-12-12, 4d7a630. Recognize workspace, expired account, quota and
       rate-limit errors during setup or a turn. Return fixed advice and keep raw
       server details out of chat. Synthetic errors only. Unknown cases stay generic.
   - [ ] **P1b.2 · Editor integration.** Connect Codex to the same project context, engine tools,
     permissions, streaming, Stop, steering, checkpoints and undo as Claude. Keep experiment
     boundaries, file protections and changes made by hand intact.
-    - [x] 2026-12-11, 92357b9. Share turn ownership, project gates, editor tool handlers,
+    - [x] 2026-12-11, e45bc1f. Share turn ownership, project gates, editor tool handlers,
       permissions routing and checkpoints. Verify Codex streaming, steering, cancellation,
       tool validation and experiment routing with a scripted server. Check the installed
       app server accepts a temporary thread with editor tools without starting a model turn.
-    - [x] 2026-12-11, be821f3. Save provider attribution, preserve legacy Claude records and
+    - [x] 2026-12-11, cd1f673. Save provider attribution, preserve legacy Claude records and
       verify that a scripted Codex edit in a 3D project undoes to the exact original scene.
-    - [x] 2026-12-11, a9bfad2. Disable configured MCP servers for the compatibility check.
+    - [x] 2026-12-11, c8a06c5. Disable configured MCP servers for the compatibility check.
       Verify sandbox, environment, approval policy, feature flags, hooks and server status
       for new and resumed sessions. Stop on incomplete results or unexpected tools.
-    - [x] 2026-12-11, f57503c. Verify tool exposure during a local mock turn with the
+    - [x] 2026-12-11, f4e9e50. Verify tool exposure during a local mock turn with the
       installed Windows client. Block inherited instruction sources before prompting.
       Test multi-step token totals and avoid recounting previous replies on resume.
-    - [x] 2026-12-11, f57503c. Route validated editor calls through local program consent
+    - [x] 2026-12-11, f4e9e50. Route validated editor calls through local program consent
       without loading remote services. Verify allow, deny, stop, disconnection and early
       completion. Exercise a declined 3D tools download in the editor.
-    - [x] 2026-12-11, d897a34. Connect the provider to the editor host. Bind each session
+    - [x] 2026-12-11, dd479c3. Connect the provider to the editor host. Bind each session
       to its game and conversation. Exercise a resumed turn with a fresh CLI process and
       local mock provider. Restore empty environments and check before sending.
     - [ ] Verify live turns, recovery, isolation across clients and per-provider session
@@ -843,15 +843,15 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
     - [x] 2026-12-16. Codex searches the web, runs commands and uses PixelLab. Both providers add npm
       packages (`install_packages`), as does File › Packages by hand. Not tried in a live
       subscription turn or on macOS yet.
-  - [x] **P1b.3 · Easy switching.** (2026-12-11, d897a34, scripted scenario 50) Put the provider picker beside the model in chat. Remember
+  - [x] **P1b.3 · Easy switching.** (2026-12-11, dd479c3, scripted scenario 50) Put the provider picker beside the model in chat. Remember
     the choice and each provider's model. Support switching either way in an existing conversation
     between replies. Show what context goes to the new provider. Keep private session IDs separate.
     Preserve old Claude projects, chat history and an easy return to Claude.
-  - [x] 2026-12-12, 7a831cd. Show time, tool calls, failures, retries and available
+  - [x] 2026-12-12, 9aaac30. Show time, tool calls, failures, retries and available
     provider usage under each new reply. Compare full scene summaries with changes
     since a revision. Group creation and updates in one undo. Scenario 65 measured
     9,326 versus 1,057 JSON bytes on 80 props and one new box. Bytes are not billed tokens.
-  - [x] 2026-12-12, 4d45758, 825f777 and d347891. Separate cached input where
+  - [x] 2026-12-12, 0d17826, 8bf8f82 and e95d43a. Separate cached input where
     supplied. Omit overlapping reference sections in one answer. Check real Claude
     edits and restart with a disposable project. Both Opus 5.5 turns used two tools
     with zero errors in 5,108 and 4,398 ms. A hand rename and the first box survived
@@ -866,123 +866,123 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
   `scripts/check-update.mjs` updates a real installation. Open: code signing, a Mac download.
 - [ ] **P1c** Finish 4k's art follow-ups and improve composition across genres. Start the three reference
   games below and use their real production problems to prioritize fixes.
-  - [x] 2026-12-11, 8330475. Pick from the actual fitting buildings, keep residential plots
+  - [x] 2026-12-11, 0083989. Pick from the actual fitting buildings, keep residential plots
     for homes and respect explicit landmarks. Skip doorstep props if placement fails.
     Check 64 seeds and real Populate with undo and redo. Existing objects stay in place.
-  - [x] 2026-12-11, c4b3d78 and bdbb74b. Add a cross-gabled farmhouse and pumpkin
+  - [x] 2026-12-11, 5bae6df and b84d40a. Add a cross-gabled farmhouse and pumpkin
     blossom and fruit to the kit. Keep storage beside the corner of a house where space
     allows. Check the opening and harvest views, then walk the full path to the stall.
-  - [x] 2026-12-11, b6ad380. Connect front steps to generated village roads. Keep props
+  - [x] 2026-12-11, 845354c. Connect front steps to generated village roads. Keep props
     and fences out of the route. Check the seed 7 brick house and undo in scenario 52.
-  - [x] 2026-12-11, 9869900. Extend the path through the wheat gate, require a front
+  - [x] 2026-12-11, b373544. Extend the path through the wheat gate, require a front
     approach to bake and check Continue while carrying the pie in scenario 53.
-  - [x] 2026-12-12, 1d193f0. Mark the wheat gate, fade the obstructing farmhouse
+  - [x] 2026-12-12, f681fd6. Mark the wheat gate, fade the obstructing farmhouse
     and verify the approach from behind and delivery at narrow and wide sizes.
-  - [x] 2026-12-12, e5257a0. Start a fresh farm by the front door and gate at
+  - [x] 2026-12-12, f98d519. Start a fresh farm by the front door and gate at
     Honeybell's camera scale. Frame the starting point in the 2D editor. Keep
     96 editable crops in the default fields instead of 508, paint the decorative
     rows, and verify an imported two-tile porch rug in both Play views.
   - [x] 2026-12-12. Four real Claude builds, 17 captures each, independent
     Astra review. See [live games and separate replay experiments](docs/reviews/2026-12-12-live-art/README.md).
-    Reproduced and fixed blank frames during Continue (8c6506f) and false errors
-    from automatic restarts cancelled by Stop (6b2dd45). d5e35b5 bounds waits
+    Reproduced and fixed blank frames during Continue (61ba584) and false errors
+    from automatic restarts cancelled by Stop (b2238ef). 7b0ccd8 bounds waits
     while the editor is hidden and allows longer cold character setup.
-  - [x] edb2e3b and f59f616. Estimate projected character size for new angled
+  - [x] 6f7e460 and f367572. Estimate projected character size for new angled
     pixel scenes. Allow optional X/Z limits that keep the hero in frame.
-    846ba25 adds painted shore foam and matches adjacent grass density.
-  - [x] 8a44593 and 7144e7e. Let creators label counters, preserve hidden totals
+    4510aaa adds painted shore foam and matches adjacent grass density.
+  - [x] 5e59dec and 2cfd4bb. Let creators label counters, preserve hidden totals
     in a custom HUD and choose a picture for remaining lives. Verified a delivery
     before and after in copies of the live oasis game.
-  - [x] 2026-12-12, 9965973 and 24630b0. Add visible stock and signs to shops
+  - [x] 2026-12-12, 737c0d8 and ac57c80. Add visible stock and signs to shops
     and flag possible low contrast or HUD cover in game captures. Check two
     Blender models and replay four archived games. See [pictures](docs/reviews/2026-12-12-finish/README.md).
-  - [x] 2026-12-12, bca26b2. Trace stray sparks in the knight scene to looping
+  - [x] 2026-12-12, 382cc5c. Trace stray sparks in the knight scene to looping
     effects starting before their parent transforms were applied. Compare 48
     [castle frames with three spark settings](docs/reviews/2026-12-12-finish/README.md#why-the-castle-paving-sparkled)
     and test particle positions before the first draw.
   - [ ] Check repeatability on fresh creations. Watch for dark enemies on noisy floors,
     blank storefronts and hazards behind the HUD.
 - [x] **P1d** (2026-12-12) Reusable no-code play tests with assertions on game state, events and persistence (section 5).
-  - [x] 2026-12-11, d81172d. Author and reorder timed input and checks for the scene,
+  - [x] 2026-12-11, 393896d. Author and reorder timed input and checks for the scene,
     objects, health, inventory counters, score and events. Report the first failure.
     Isolate progress and settings. Limit each run to 50 steps, 60 s of input and waits,
     and 90 s overall. Keep test files out of exports.
-  - [x] 2026-12-11, 43791ed. Rerun saved checks with `play_game` and include a working
+  - [x] 2026-12-11, 7bf07bf. Rerun saved checks with `play_game` and include a working
     example in Ring Runner. Test broken mechanics and repairs with the same checks.
-  - [x] 2026-12-12, 0295f41. Serialize editor writes to the same file, compare after
+  - [x] 2026-12-12, bedafae. Serialize editor writes to the same file, compare after
     staging and on retries, then offer Save as copy if another edit changed the file.
     External processes can still write between the last filesystem check and rename.
-  - [x] 2026-12-12, a5f92de and 65d1a24. Verify saves, restart with in-memory
+  - [x] 2026-12-12, c14ccf1 and c3a162c. Verify saves, restart with in-memory
     progress, and count stacked and equipped items without creating inventories.
     Record overlapping keyboard input as editable steps. Run at 1×, 1.5× or 2×.
-  - [x] 2026-12-12, 4455f3e. Include a first-harvest check in Honeybell Farm.
+  - [x] 2026-12-12, 7e27615. Include a first-harvest check in Honeybell Farm.
     Verify Continue and deliberately skip it. Record and replay a sprint in Ring Runner.
 
 ### P2 · Give creators better decisions and an easier release
 
 - [x] **P2a** Visual AI change review with per-change acceptance, conflicts, previews and undo.
-  - [x] 2026-12-12, 31fe974, a451dd4, 8708132 and 1c3be4f. Review completed
+  - [x] 2026-12-12, a8bff5f, 3f93eb3, 9e43a03 and b4261d4. Review completed
     Claude and Codex replies in chat. Compare properties and code, preview small PNGs,
     follow direct JSON references, see later edits and focus objects or former locations
     in the open scene. Scenarios 9 and 59 passed.
-  - [x] 2026-12-12, ef974f5 and 7c78ef8. Preview independent properties on existing
+  - [x] 2026-12-12, b191a22 and b1de07e. Preview independent properties on existing
     objects, reject a selection, recheck after later edits and undo the group.
     Include World pictures when the active scene matches the saved file.
-  - [x] 2026-12-12, 41a7693. Try a reply without its changes in a separate copy, select whole objects,
+  - [x] 2026-12-12, a2134d5. Try a reply without its changes in a separate copy, select whole objects,
     art, scripts and settings, and undo the group. Skip this route if files changed
     again or ownership is uncertain. Check direct JSON dependencies on removal.
-  - [x] 2026-12-12, 455d888. Follow declared behavior names, local module imports and direct game file
+  - [x] 2026-12-12, 4533654. Follow declared behavior names, local module imports and direct game file
     calls across the reviewed files. Refuse removal of a script still linked by
     a retained object. Explicitly flag some computed paths for manual testing.
-  - [x] 2026-12-12, df64393. Record successful project reads in the latest Play
+  - [x] 2026-12-12, 9fd05a6. Record successful project reads in the latest Play
     frame. Review and recovery flag loaded paths, including computed ones. Up to
     4,096 paths in each of four recent projects. This is advisory. Unvisited paths
     can still matter. Shared-file conflicts remain manual.
-- [x] **P2b** 2026-12-12, 7c78ef8 and 91e73e0. Save and preview art direction,
+- [x] **P2b** 2026-12-12, b1de07e and de3e571. Save and preview art direction,
   check pixel art against the guide and tell both providers about it. Try the
   distinct guides in Honeybell Farm and Kitepost. Scenario 62 checks reopening
   and a conflicting edit. The notes do not automatically repaint the project.
 - [ ] **P2c** Standalone web export with local preview, validation and an upload-ready ZIP (section 5).
-  - [x] 2026-12-11, ad8483a. Desktop, Web only and Both in the dialog and agent tool.
+  - [x] 2026-12-11, eaadf6a. Desktop, Web only and Both in the dialog and agent tool.
     Root-level index.html, separate ZIPs and byte counts, direct art warnings, loading
     screen and isolated local preview with a nested path. Scenarios 13 and 54 passed.
-  - [x] 2026-12-12, f31aa4f and 1d193f0. Inspect nested assets, filename case,
+  - [x] 2026-12-12, c5f18fc and f681fd6. Inspect nested assets, filename case,
     common dynamic references and large downloads. Test the actual 2D and 3D assets,
     movement and reload under a subdirectory for Kitepost and Tidechime.
-  - [x] 2026-12-12, 33f4121, 20e35de, ef21fd0 and c9b0c5f. Check itch.io limits
+  - [x] 2026-12-12, e8f1b31, 7c06549, 3649e11 and 45790d4. Check itch.io limits
     while counting the archive. Isolate exported games from editor messages.
     All 18 direct and embedded tests passed on Chrome, Edge and Firefox on
     Windows, including audio output in the browser, input and checkpoint reload.
-  - [x] 2026-12-12, e6027a6. Compare downloaded script and art with the ZIP,
+  - [x] 2026-12-12, a01f1e8. Compare downloaded script and art with the ZIP,
     including [a separately served URL](docs/WEB-EXPORT.md#check-an-existing-upload-against-a-tested-zip).
     Test the URL mode on loopback directly and embedded.
   - [ ] Check acceptance and delivery on the intended public host. Publishing stays a separate creator action.
-- [x] **P2d** 2026-12-12, 7c78ef8. Explain measured frame stages, draft an AI request,
+- [x] **P2d** 2026-12-12, b1de07e. Explain measured frame stages, draft an AI request,
   compare redraw time and pictures at two quality settings, cancel or apply on
   the next Play, then undo. Scenario 60 covers the editor and game tool.
 
 ### P3 · Make it easy to revisit a moment
 
 - [x] **P3a** Record gameplay, replay failures, rewind and verify a fix against the same input.
-  - [x] 2026-12-12, 7a831cd. Bounded keyboard input, private progress, a seeded
+  - [x] 2026-12-12, 9aaac30. Bounded keyboard input, private progress, a seeded
     replay, a 15-second timeline, collision and event inspection, editable checks
     and a selected picture for a draft. Test failure and repair in scenario 64.
-  - [x] 2026-12-12, 70be1ac. Compare sustained differences even when the ending
+  - [x] 2026-12-12, 117065b. Compare sustained differences even when the ending
     matches, identify contacts by object, record the scene revision and build, and
     include up to two relevant code excerpts in an editable question.
-  - [x] 2026-12-12, da25d2b. Schedule consecutive recorded inputs against one clock. Replay through
+  - [x] 2026-12-12, a440baa. Schedule consecutive recorded inputs against one clock. Replay through
     a selected moment from a private save. Keep the full clip and its check.
-  - [x] 2026-12-12, e3206d0. Record and replay keyboard input on fixed 60 Hz ticks.
+  - [x] 2026-12-12, cfdd5eb. Record and replay keyboard input on fixed 60 Hz ticks.
     **Play from here** replays up to a minute, checks revision, build, events and
     periodic game samples, then lets you try a new move in private. It preserves the
     original and regular saves. Hidden state, wall clocks and custom random sources
     can still diverge. This does not restore an arbitrary JavaScript heap.
 - [x] **P3b** Visual project history, selective recovery and branching from a checkpoint.
-  - [x] 2026-12-12, 7c78ef8 and 562d227. Show previews, storage and retention.
+  - [x] 2026-12-12, b1de07e and bc58033. Show previews, storage and retention.
     Verify saved blobs before branching and recover an object through the merge
     screen. Check both folders for stale changes, group map chunks, protect newer
     edits on undo and roll back a simulated disk failure.
-  - [x] 2026-12-12, 41a7693. Offer to include the restored parent, sprite sheet and image. Keep
+  - [x] 2026-12-12, a2134d5. Offer to include the restored parent, sprite sheet and image. Keep
     conflicts manual. Verify a deleted object, its art and grouped Undo in
     scenario 69. Test interrupted writes and separate changes during rollback.
 
@@ -990,24 +990,24 @@ measures one part of that workflow with scripted calls. Recheck the open prompts
 
 - [ ] Finish a top-down farming/adventure game, a side-view platformer and a small 3D exploration game.
   Use the release checklist in the brief for each. Repeat section 8 with the current engine.
-  - [x] 2026-12-11, bdbb74b. Honeybell Farm is the first playable top-down reference.
+  - [x] 2026-12-11, b84d40a. Honeybell Farm is the first playable top-down reference.
     One short order with title, pause, sound, checkpoints, an editable HUD and replay.
     Windows and web exports created. Windows executable launched locally.
-  - [x] 2026-12-11, 94e9773. Take the second order, cut wheat, bake at the farmhouse
+  - [x] 2026-12-11, f6b0c50. Take the second order, cut wheat, bake at the farmhouse
     and carry the pie to market. Change the wheat target or set it to zero for one order.
     Stop and continue both harvests, deliver and replay in scenario 53.
-  - [x] 2026-12-12, 1729e4a. Kitepost has three deliveries, optional stamps, a
+  - [x] 2026-12-12, 0071674. Kitepost has three deliveries, optional stamps, a
     double jump and a checkpoint after each delivery. Scenario 63 falls, continues,
     wins and replays. Platformer characters now honor the latest checkpoint on falls.
-  - [x] 2026-12-12, 91e73e0. Tidechime uses 19 original models. A route through
+  - [x] 2026-12-12, de3e571. Tidechime uses 19 original models. A route through
     three islands writes a song to play at the harbor. Scenario 66 stops, continues,
     retries the wrong song, calls the ferry and starts over. Both games include
     menus, audio, editable HUDs, game plans and example Play checks.
-  - [x] 2026-12-12, 5797801. Export all five demos to desktop and web on Windows.
+  - [x] 2026-12-12, 66e7971. Export all five demos to desktop and web on Windows.
     Check ZIP contents and launch each extracted executable in its own player
     profile. Exercise the offline network restrictions separately. See the
     [export test instructions](src/main/export/README.md).
-  - [x] 2026-12-12, cbf5cb3 and d8fbd15. Quit and relaunch all five extracted
+  - [x] 2026-12-12, 87da79f and 16ab38a. Quit and relaunch all five extracted
     Windows games in their own profiles. Recover the farm crop, Lantern Hollow gem,
     Kitepost stamp and Tidechime marker. Ring Runner resets its score by design.
     Export a list of optional files to avoid unnecessary 404s.
@@ -1027,20 +1027,20 @@ Use `npm run bench:perf -- --restarts 5` for an ordinary run. The figures here
 are observations of individual runs. Tracing, memory sampling, UI tests and
 subscription builds can change timings. Keep separate copies of the results.
 
-- 68686e0 reduced the eager engine JavaScript from 11,953,640 to 9,374,485 bytes
-  before the physics change. 71c6a18 serves the same 3,082,103 WebAssembly bytes
+- aeed8f5 reduced the eager engine JavaScript from 11,953,640 to 9,374,485 bytes
+  before the physics change. 2492582 serves the same 3,082,103 WebAssembly bytes
   without base64 decoding on every new page. In runs secCXo and gMo8rp, the
   median time navigating to the entry script for five repeats moved from
   66 to 49 ms in Lantern Hollow, 65 to 45 ms in Ring Runner and 65 to 48 ms
   in Honeybell Farm. These two runs overlapped other work.
-- 670aa5c kept the path checks on every read and write. In alternating Windows
+- 96c393a kept the path checks on every read and write. In alternating Windows
   builds with ten unchanged restarts per variant, the Lantern Hollow median
   moved from 373 to 326 ms. Asset preload fell from 125 to 80 ms. Honeybell's
   preload moved only from 74.6 to 73.2 ms. Keep the narrower claim.
-- c6865e1 submits the lighting passes together when the first HDR control
+- 718335f submits the lighting passes together when the first HDR control
   changes the scene. A small three-run comparison went from 451 to 389 ms
   median. The first move can still wait for rendering. Check `--trace`.
-- b4202c0 defers the tool implementations and builds request validators once.
+- 3aa41a7 defers the tool implementations and builds request validators once.
   Production renderer entry and module preloads went from 14,013,770 bytes
   in 77 scripts to 13,746,635 in 101 before later HUD and terrain work.
   Watch the extra requests and first tool latency on slower machines.
@@ -1097,11 +1097,11 @@ A separate trial preloaded static engine chunks. The three repeat medians rose f
 measured 240 fps during active gameplay and zero sampled hitches. The 500 / 150 ms
 Play goals remain open. Compiling is only part of the remaining wait.
 
-For the editor split measured at f1b8508, initial JavaScript fell from 14,779,394 to
+For the editor split measured at 18ebd9c, initial JavaScript fell from 14,779,394 to
 14,005,172 bytes (3,802,598 to 3,632,374 with gzip). Count unique JS sources and
 module preloads in the built renderer index. This measures bytes, not launch time.
 
-With the prebuilt particle atlas (ad5989d), `npm run bench:perf -- --restarts 5`
+With the prebuilt particle atlas (4d01dc4), `npm run bench:perf -- --restarts 5`
 gave 554 / 499 / 817 ms on first Play and 309 / 202 / 289 ms median on repeat
 in the same order as above. Editing took 713 / 555 / 619 ms through the new
 frame. All 524,288 emitted bytes matched the engine painter. All 12 starts of
@@ -1111,7 +1111,7 @@ All three games reached 240 fps with no hitches in the samples. The editor drew
 0 / 0 / 11 frames in the idle second, consistent with the earlier farm runs.
 First use of Tuning in Ring Runner still varies (150 ms in this run).
 
-A final five-restart run with 2f25f37 (run `1CXlzb` in the local archive) gave
+A final five-restart run with 676d2eb (run `1CXlzb` in the local archive) gave
 543 / 492 / 839 ms on first Play, repeat medians of 328 / 193 / 299 ms and
 685 / 556 / 626 ms from editing to the first updated frame. Compare the
 original run `cbdtRp` with three restarts. Both runs measured one edit per game.
@@ -1139,7 +1139,7 @@ Keep tracking runtime creation, the studio lighting map in 3D, scene preload,
 shader compilation and the first draw. The three runs were aYzMAg, jMKe8J
 and HhCc6o. These timings predate the particle placement correction.
 
-After bca26b2 with all other tests stopped, cYJjAH recorded 470 / 446 / 500 ms
+After 382cc5c with all other tests stopped, cYJjAH recorded 470 / 446 / 500 ms
 on first Play, 251 / 159 / 217 ms on repeat and 606 / 518 / 525 ms from a
 code edit through the next draw, in the game order above. All three samples
 reported 240 fps and zero hitches. The first Ring Runner Tuning move took
@@ -1198,7 +1198,7 @@ the three blocks from 937 / 1,114 / 1,248 to 940 / 966 / 978 MiB. The control
 runs have different durations. These samples do not establish a leak or prove
 that every source of growth has been fixed.
 
-After 2f25f37, the next hour completed 1,187 measured cycles in 3,602.799 seconds,
+After 676d2eb, the next hour completed 1,187 measured cycles in 3,602.799 seconds,
 plus three warm-ups. All 2,380 stops and switches passed the isolation and disposal
 checks. The app completed 20% more cycles per hour. Median total private memory
 still increased across thirds (1,455 / 1,688 / 1,882 MiB) and peak combined working
@@ -1215,7 +1215,7 @@ The next switch-only probe used 80 measured cycles and `--gc-every 80`.
 Comparing the first and last post-warm-up samples in ieboCe, the editor
 retained 18 then 334 FetchRequestData objects and the same counts of
 RawResource. Missing optional files were returned without consuming their
-response bodies. After 899b604, neither type exceeded the reporting
+response bodies. After 013dc1d, neither type exceeded the reporting
 threshold of ten in WnqFVK. The corresponding embedder heap readings
 went from 5,191,392 → 6,752,776 bytes before to 4,688,136 → 4,961,800
 after. This only diagnoses one path through the editor. Keep checking
@@ -1239,7 +1239,7 @@ disposals and switches including warm-ups. Peak sampled working sets reached
 | Combined private | 1,356.67 | 1,566.21 | 1,503.55 |
 
 The embedder heap ended at 4.55 MiB and peaked at 5.13 MiB. Per-process
-breakdowns use c7d3d04 on the saved samples. There were three distinct
+breakdowns use 4418a91 on the saved samples. There were three distinct
 non-editor renderers. One persisted across 585 samples and reached 956 MiB.
 The next started near 101 MiB. Renderer reuse and replacement can hide
 growth in the combined median. Investigate a long-lived renderer by process
@@ -1277,11 +1277,11 @@ reached 142 fps at 10,000. Repeat measurements before setting budgets. Still nee
 
 #### Follow-up with native shared imports and single-pass rig packing
 
-Same PC and command. Isolated Node builds compared the resolver before and after b8432e0 with
+Same PC and command. Isolated Node builds compared the resolver before and after 0637e7d with
 source held fixed, two fresh builds and two rebuilds per demo per version. Median milliseconds
 fell from 894 to 435 for Lantern Hollow and 884 to 425 for Ring Runner. JavaScript hashes matched
 for each demo. These timings exclude Electron. A small sample of unchanged Lantern Hollow restarts
-before and after 2950dc0 put median scene asset preload at 109 and 104 ms. Total repeat Play
+before and after 52a422e put median scene asset preload at 109 and 104 ms. Total repeat Play
 was 432 and 435 ms in those runs. Treat the preload difference as tentative.
 
 A full Windows stress run after both changes gave the following times in milliseconds. Both builds
@@ -1305,7 +1305,7 @@ with 5,965 particles at the final check and four pooled lights. No measured hitc
 The first Tuning tool change took 39 / 349 ms. The driver now records three more changes to
 distinguish the cost of the first update. These times include local tool dispatch and drawing.
 
-The next full run (34220f9) measured Tuning at 33, 12, 13, 9 ms for Lantern Hollow and 16, 13, 14, 8 ms
+The next full run (3a4e4cb) measured Tuning at 33, 12, 13, 9 ms for Lantern Hollow and 16, 13, 14, 8 ms
 for Ring Runner. The 349 ms first update did not recur. Check for occasional slow first updates over
 more launches. Repeat Play medians were 401 / 213 ms and edit to draw was 1,525 / 1,240 ms. First Play
 took 623 ms with Lantern Hollow ready and 843 ms with Ring Runner still building at the click.
@@ -1349,11 +1349,11 @@ Windows, same PC. With `npm run bench:perf -- --trace`, the background compile t
 97 / 90 ms on first Play and 87 / 95 ms after an edit (Lantern Hollow / Ring Runner).
 It overlaps script transfer. Neither final unchanged restart had the same long task.
 In the traced repeat, engine initialization took 29 / 23 ms, WebGL construction 8 / 6 ms
-and neutral reflections 37 / 33 ms. The latter moved out of the constructor in 5eb3615.
+and neutral reflections 37 / 33 ms. The latter moved out of the constructor in 2bfefa4.
 The new empty 2D project skips the map. Both demos still need it. Lantern Hollow's
 glowing portal uses a 3D material. Keep the same lighting for mixed games.
 
-2a53b43 keeps the ~18 MB source map as bytes until a stack needs mapping. Each script is
+15f1018 keeps the ~18 MB source map as bytes until a stack needs mapping. Each script is
 ~13 MB. In isolated Node builds with the same game and renderer sources, run the previous,
 new, new and previous runners in order, two rebuilds per runner after initial compilation.
 Across four warm samples per version, median build time fell from 431.5 to 361 ms for
@@ -1361,7 +1361,7 @@ Lantern Hollow and 424 to 352 ms for Ring Runner. JavaScript, map and live shape
 matched in every pair. Times exclude the queue, editor and game.
 
 In separate Windows editor runs (`npm run bench:perf -- --restarts 5`, one before
-5eb3615 and one after 2a53b43), code edit to first draw changed from 1,485 to 1,440 ms
+2bfefa4 and one after 15f1018), code edit to first draw changed from 1,485 to 1,440 ms
 and 1,148 to 1,118 ms. First Play changed from 616 to 608 ms and 558 to 672 ms.
 Repeat medians changed from 404 to 361 ms and 200 to 204 ms. Both runs reached 240 fps
 with zero hitches in steady gameplay and zero idle draws. Opening and first Play still
@@ -1376,7 +1376,7 @@ tested. Keep the existing single file until a complete prototype wins.
 
 A separate first Tuning trace caught a 499 ms command. The game animation callback ran
 for 495 ms, with just 1.1 ms of V8 code compilation recorded. The trace did not identify
-the slow rendering stage. After dfb9f01, `npm run bench:perf -- --trace --stress --restarts 1`
+the slow rendering stage. After f9ae7c5, `npm run bench:perf -- --trace --stress --restarts 1`
 reported first commands of 41 / 17 ms and rendering time of 1.2 / 1.3 ms. Neither first
 updated frame changed the program count. Keep measuring before changing how Tuning draws.
 
@@ -1390,10 +1390,10 @@ on an 805 × 884 drawing buffer, with the active game sampled after the title. T
 |---|---:|---:|---:|---:|---:|---:|
 | Build again in Play | 6,654 | 7,944 | 5,723 | 1,812 | 317 | 1,245 |
 | Clone rendered sheets | 7,494 | 2,474 | 21 | 1,965 | 393 | 1,251 |
-| Transfer pixel copies (36c2c9b) | 6,834 | 2,551 | 23 | 2,080 | 339 | 1,241 |
+| Transfer pixel copies (75858d2) | 6,834 | 2,551 | 23 | 2,080 | 339 | 1,241 |
 | Also reuse the cold tile atlas, first trial | 6,924 | 866 | 315 | 81 | 347 | 1,425 |
-| Opening scene only (bdaf486), two orders | 6,875 | 880 | 345 | 87 | 344 | 1,255 |
-| Draw by scanline and overlap sheets (0bb2f0e), first trial | 3,581 | 906 | 346 | 92 | 362 | 1,341 |
+| Opening scene only (26e74d3), two orders | 6,875 | 880 | 345 | 87 | 344 | 1,255 |
+| Draw by scanline and overlap sheets (4adacf6), first trial | 3,581 | 906 | 346 | 92 | 362 | 1,341 |
 | Same change, second trial | 3,485 | 849 | 328 | 87 | 334 | 1,243 |
 
 In the earlier trace a 111-frame farmer sheet occupied the worker for about 5 s.
@@ -1460,7 +1460,7 @@ now checks process separation as well as both saved scenes and the unchanged ori
 - [ ] **One place to add things**: Make merged into Add and Find; Plan off the title
   bar (M)
 - [ ] **Project-file upgrade hook** (scene format migrations) (S)
-- [x] 2026-12-11, ad8483a. **Web-only export with an HTML game ZIP** (S–M). Hosted verification remains in §4l P2c.
+- [x] 2026-12-11, eaadf6a. **Web-only export with an HTML game ZIP** (S–M). Hosted verification remains in §4l P2c.
 - [ ] Full selective "undo just Claude's part" for scenes, only if the benchmark shows
   conflicts actually happen (L)
 
@@ -1486,7 +1486,7 @@ now checks process separation as well as both saved scenes and the unchanged ori
 
 ## 7. Already done (before this plan)
 
-- [x] Claude's edits wait for your drag; a late one is its own undo step (commit 9452693)
+- [x] Claude's edits wait for your drag; a late one is its own undo step (commit 0b7f014)
 - [x] Disk reloads wait for drags; replaced unsaved edits recoverable ("Bring mine back")
 - [x] Claude respects locks (engine tools, direct scene-file writes, shell commands)
 - [x] Tile edits atomic and size-limited; undo copies only changed chunks
@@ -1529,7 +1529,7 @@ If Foliage loses, stop adding features and fix the AI path first.
 **2026-12-12 rerun in progress.** [Nine of eighteen sessions](docs/reviews/2026-12-12-finish/README.md)
 completed before Claude's weekly limit. All 30 Foliage and 15 plain hand changes
 survived the new mechanic and Undo. Foliage restored five of six games cleanly.
-Fixed the remaining Blender ownership conflict in 7478e3d and verified it in a
+Fixed the remaining Blender ownership conflict in 256593a and verified it in a
 separate live check. Resume from the reviewed report. Keep the original failure
 and separate timings from different builds. Human playtesting remains open.
 
@@ -2120,7 +2120,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   stretched two frames running. Known: in that scenario's exact sequence (sizes set, then the Inspector closed at
   0.15× speed) the canvas can trail the viewport for one frame; never seen in 4,000 sampled frames of normal use.
 - 2026-12-10: 4k "Beyond newtest" (first pass): 15 one-prompt builds through the app (`scripts/quality-bench.mjs`,
-  before 6 at 18a53bc, after 7, one rerun; about $91 API-equivalent on the subscription). The guide had capped
+  before 6 at ff16963, after 7, one rerun; about $91 API-equivalent on the subscription). The guide had capped
   2D art at the kit ("more far art only when asked"); 2.5D had no engine path (Claude wrote screen filters). Now:
   3D pixel look and AngleCamera, an art-direction topic, richer built-in backdrops, flying enemies, own-tileset
   fixes (duplicates, solid, colliders after loading), and smaller fixes from the newtest session (40 motion
@@ -2159,7 +2159,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   chip lost Blender. Measured here: about 60 s for the 387 MB download, unpack and trim; the crate made with it.
   macOS (dmg route) is written and tested with fakes only, not on a Mac. Also fixed: a project opened without
   FBX/OBJ files never converted one added later (the converter's first empty round stuck it).
-- 2026-12-10: 4k "Beyond newtest" (second pass): 12 one-prompt builds (3 before at 550c706, 9 after at e9f8ce2,
+- 2026-12-10: 4k "Beyond newtest" (second pass): 12 one-prompt builds (3 before at ca104f3, 9 after at 7c8ab65,
   three new prompts; about $95 API-equivalent). The 2.5D grain was the engine's (shading steps rounded the
   finished picture; textures without mipmaps): light now steps inside the materials, textures average,
   a painted texture breaks low-poly facets into clusters. Side view's murky cave and "×2" box fixed
@@ -2176,8 +2176,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   untested on a Mac (dmg route, Gatekeeper) and behind proxies (Node fetch ignores them); baked gear's `hides`
   (hair under a helmet) and composing worn sheets off the main thread; skins (UV-mapped sprites) still an idea
   for later; GitHub checks fail on the account's billing, not the code. Everything merged into master and pushed.
-- 2026-12-11: Owner approved all of §4l. First implementation in 20db839, d66f26e, cf85acc and
-  5184383. Per-file failure tracking protects HUDs, menus, tables, inventories and pending deletes.
+- 2026-12-11: Owner approved all of §4l. First implementation in b5e3f92, e4a0e94, a2a415f and
+  39c8291. Per-file failure tracking protects HUDs, menus, tables, inventories and pending deletes.
   Retry checks for conflicting disk content, and a disconnected experiment editor blocks a new
   agent reply. Existing-file checks and replacements are separate operations. A concurrent write
   in that gap is still possible. Use a guarded main-process write for follow-up work.
@@ -2188,7 +2188,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows checks: typecheck, lint, production build, 4,571 tests passed (33 skipped), then 28
   focused passes including the added experiment-disconnect case. UI scenarios 3, 13, 27, 36 and
   37 passed. Simulated write failures. No live Claude calls, full UI suite or Mac run this pass.
-- 2026-12-11 — §4l P0d and P1a continued in b8432e0, 2950dc0, b43fbe7 and 34220f9. Play and
+- 2026-12-11 — §4l P0d and P1a continued in 0637e7d, 52a422e, f83108f and 3a4e4cb. Play and
   export resolve shared modules natively. Rig clips share one sheet assembly. Sprite maps load in
   parallel. Benchmark v2 measures startup phases, code edits, live Tuning, scrolling, animated
   characters and particles with lighting. See the Windows baseline in §4l for timings and variance.
@@ -2197,7 +2197,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   script-only change added repeated Tuning samples and passed lint and the second stress run.
   No live Claude calls, full UI suite, packaged installer, weaker GPU or macOS run. The first and
   repeat Play targets remain open. Use the §4l handoff to continue.
-- 2026-12-11 — §4l P0d and P1a continued in 3efa6d4, 0b82f03 and 61f9f02. Serve immutable
+- 2026-12-11 — §4l P0d and P1a continued in 59880e7, 9f97b50 and d35b264. Serve immutable
   game bytes, time script preparation, fly over 3D terrain and read the starting game's
   behavior registry. An early Stop or fatal error resumes inspection. Paused edits still wait
   for an explicit restart. Ignore retired frames and keep discovery waiters on the newest build.
@@ -2208,7 +2208,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   or Mac run. See the §4l measurements and handoff for the next work.
 - 2026-12-11 — Owner added subscription-based Codex support and easy switching with Claude to
   P1b. Share the workflow and measurements across providers. Preserve existing Claude sessions.
-- 2026-12-11 — §4l P1b and P0d continued in 05277ce, 15baa46, cb1c792 and 4e95f3f.
+- 2026-12-11 — §4l P1b and P0d continued in c11b01f, 8ce83ba, c37ad06 and 7a215e3.
   Verified AI accounts twice on Windows with Claude Code 2.1.346 and Codex 0.177.1.
   No live prompts. Claude remains the only chat provider. Added long chat and simultaneous
   experiments to the stress run, reduced work per streamed update and fixed a race when
@@ -2217,7 +2217,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   operation. Typecheck, lint and build passed with 11 existing dynamic import warnings.
   Vitest passed 4,591 tests with 33 skipped. UI scenarios 9, 12, 33, 35, 46 and 47 passed.
   The full UI suite, installer, macOS, hour-long run and live provider switching remain untested.
-- 2026-12-11 — §4l P1b.2 continued in 92357b9 and be821f3. The shared host owns turn and
+- 2026-12-11 — §4l P1b.2 continued in e45bc1f and cd1f673. The shared host owns turn and
   approval routing. A scripted Codex reply read a live 3D scene, added a crate, streamed text
   and saved. Undo restored the original file byte for byte. Codex 0.177.1 accepted 48 engine
   tool definitions in an ephemeral thread with model requests blocked. Settings verified both
@@ -2226,7 +2226,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   warnings), the standalone agent import check, 4,605 Vitest passes and 34 skipped. A separate
   run including the opt-in client test passed 20 checks. UI scenarios 9, 10, 12, 33, 35, 46,
   47 and 48 passed. The full UI suite, installer, macOS, live turns and switching remain open.
-- 2026-12-11 — §4l P1b.1–2 continued in a9bfad2 after pushing through d6ab8f4.
+- 2026-12-11 — §4l P1b.1–2 continued in c8a06c5 after pushing through 1f26e73.
   On Windows the installed Codex 0.177.1 accepted 48 editor tool definitions from Settings
   and the opt-in test without a model turn. Rechecking accounts cleared the result.
   An empty MCP table can merge with configured servers. Check each runtime registration
@@ -2236,7 +2236,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Vitest passed 4,627 tests with 34 skipped. All 42 focused checks passed with the local
   client enabled. UI scenarios 9, 35, 46 and 48 passed. The full UI suite, installer,
   macOS and live model turns were not tested.
-- 2026-12-11 — §4l P1b.1–2 continued in f57503c. The installed Windows Codex client
+- 2026-12-11 — §4l P1b.1–2 continued in f4e9e50. The installed Windows Codex client
   (0.177.1) ran four synthetic steps against a local provider. The editor functions
   matched all 48 definitions. Codex returned the scene inspection, rejected a native command
   and file patch, and left the test hook and external integration unused. A separate
@@ -2244,11 +2244,11 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   reported the warning without sending a prompt. Codex editor approvals now use local
   program consent. No live subscription turn was sent.
   Typecheck, lint, agent import and production build passed with 11 existing dynamic
-  import warnings. Fixed a 1 ms clock race in the Play frame test in 2a905f4.
+  import warnings. Fixed a 1 ms clock race in the Play frame test in d9ec0b6.
   The full rerun passed 4,636 tests with 35 skipped. All 59 focused checks passed with
   both Codex options enabled. Windows UI scenarios 9, 10, 35, 46, 47, 48 and 49 passed.
   The full UI suite, installer, macOS, live sign-in flow and provider switching remain open.
-- 2026-12-11 — §4l P1a and P1b continued in eecea24 and d897a34. Pixel Studio now
+- 2026-12-11 — §4l P1a and P1b continued in 9ee583e and dd479c3. Pixel Studio now
   loads on first open. The Codex account, editor host and chat picker are connected.
   Windows scenario 50 started without Claude and exercised scripted Codex → Claude →
   Codex, with and without shared history. In a disposable profile, the actual CLI
@@ -2259,44 +2259,44 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   The focused suite with both Codex options passed 90 tests. UI scenarios 8, 9, 10,
   35, 46–50 passed. Full UI, installer, macOS, completed browser authentication and live
   subscription switching still need verification.
-- 2026-12-11 — §4l P1a and P1c continued. e307137 traced Chromium compilation and
-  renderer startup. 5eb3615 deferred the neutral reflection map. 2a53b43 reduced
+- 2026-12-11 — §4l P1a and P1c continued. d4df73f traced Chromium compilation and
+  renderer startup. 2bfefa4 deferred the neutral reflection map. 15f1018 reduced
   isolated warm build medians by 16–17% with matching script, source map and live
-  hashes. The split-output trial increased build time, so it stayed out. dfb9f01
+  hashes. The split-output trial increased build time, so it stayed out. f9ae7c5
   records the first Tuning frame in detail. The Windows trace and stress run covered
   both demos, sprite crowd, tilemap, terrain, fires, 10,000 boxes, chat and two
   simultaneous scripted experiments. The 499 ms first Tuning delay did not recur.
-  8330475 fixed plot selection and stray props. Scenario 52 made five homes of
+  0083989 fixed plot selection and stray props. Scenario 52 made five homes of
   three styles, then undid and restored the group. Reviewed the cottage in the editor.
   After the final changes Windows typecheck, lint and production build passed (10
   ineffective dynamic import warnings). Vitest passed 4,656 tests with 35 skipped.
   UI scenarios 3, 7, 13, 15, 18, 19, 28, 51 and 52 passed. Full UI, long-duration
   stress, macOS, lower-end hardware and actual WebGL context loss remain unchecked.
   No live model calls. See the §4l handoff for the next art and performance work.
-- 2026-12-11 — §4l P1c and P1a. c4b3d78 added the farmhouse and two pumpkin stages.
+- 2026-12-11 — §4l P1c and P1a. 5bae6df added the farmhouse and two pumpkin stages.
   Scenario 52 populated five homes of four styles with undo and redo. Reviewed the
-  cottage windows and the barrel beside the brick house. bdbb74b added Honeybell
+  cottage windows and the barrel beside the brick house. b84d40a added Honeybell
   Farm and its editable map, palette, HUD, behavior and board. Scenario 53 walked
   from well to market with real keys, continued from one picked plant and replayed
   from zero. A fourth plant in a disposable copy changed the order to four. Checked
-  pause and the game code report. ff0aab4 checks each game's actual behavior files
+  pause and the game code report. ede8e1a checks each game's actual behavior files
   and distinguishes a running title screen from advancing simulation. The four
   opt-in export checks passed on Windows. Verified a separate editor export with
   85 objects, both map chunks and the optional pack. Matched the 12 web files to
   the Windows game and verified a manually assembled web ZIP. No web hosting or
-  clean-machine test. 393b655 added the farm benchmark and refreshed the AI contact
-  sheets. 36c2c9b reused the editor's built-in sprite pixels on Play. See the
+  clean-machine test. 04a5523 added the farm benchmark and refreshed the AI contact
+  sheets. 75858d2 reused the editor's built-in sprite pixels on Play. See the
   [results and limits](#honeybell-farm-and-2d-kit-startup). Windows typecheck,
   lint and production build passed with 10 ineffective dynamic import warnings.
   Final default Vitest run passed 4,668 with 36 skipped. UI scenarios 1, 3, 7,
   13, 18, 19, 52 and 53 passed. No live model calls or macOS checks.
-- 2026-12-11 — §4l P1a, P1c and P2c. Pushed the previous work through 83ab003.
-  bdaf486 reused the editor's ready tile atlas on cold Play. The final Honeybell Farm
-  run reached the first frame in 880 ms, repeat median 344 ms. b6ad380 connected
+- 2026-12-11 — §4l P1a, P1c and P2c. Pushed the previous work through 6159c9a.
+  26e74d3 reused the editor's ready tile atlas on cold Play. The final Honeybell Farm
+  run reached the first frame in 880 ms, repeat median 344 ms. 845354c connected
   doorsteps and kept props off paths. A sweep of 174 generated villages found routes
   to the square from 2,252 of 2,252 doors. Reviewed the brick house in scenario 52.
-  94e9773 added the second order and an editable pie sprite. Scenario 53 completed
-  both sales, continued each harvest and replayed. ad8483a added direct web export
+  f6b0c50 added the second order and an editable pie sprite. Scenario 53 completed
+  both sales, continued each harvest and replayed. eaadf6a added direct web export
   and an isolated local preview. Scenario 54 checked a nested path, loading screen
   removal, keyboard input, audio context, save and reload, file restrictions and
   the agent tool. Launched the separate Market Day Windows build at its title screen
@@ -2305,25 +2305,25 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows typecheck, lint and production build passed with 10 existing ineffective
   dynamic import warnings. The default suite passed 4,684 tests with 36 skipped.
   UI scenarios 3, 7, 13, 19, 52, 53 and 54 passed.
-- 2026-12-11 — §4l P1a, P1c and P1d. 0bb2f0e reduced fresh Honeybell Farm opening
+- 2026-12-11 — §4l P1a, P1c and P1d. 4adacf6 reduced fresh Honeybell Farm opening
   from 6,875 ms to 3,581 and 3,485 ms on Windows. First Play measured 906 and 849 ms.
   Matched hashes for pixels, normals and animation data on three farmer variants,
-  the farmhouse and an apple tree. 9869900 connected the wheat gate and verified
-  delivery after stopping with a baked pie. d81172d and 43791ed added Play checks
+  the farmhouse and an apple tree. b373544 connected the wheat gate and verified
+  delivery after stopping with a baked pie. 393896d and 7bf07bf added Play checks
   and a Ring Runner example. Disabled the well, doubled the ring reward and removed
   the ring in disposable copies. The checks caught all three faults and passed after
   repair. Verified cancellation, unchanged saves and the same reports via the agent tool.
-  59512ad preserved hand-written drafts across repeated repair requests and shortened
+  a6b184a preserved hand-written drafts across repeated repair requests and shortened
   the per-turn instructions after the size test caught an overrun. No limit was raised.
   Windows typecheck, lint and production build passed with six dynamic import warnings.
   Default suite passed 4,727 tests with 36 skipped. A focused run passed 26 tests,
   including the two new draft tests added during the full run.
   UI scenarios 3, 7, 19, 50 and 53–56 passed. Used scripted tools and local web preview.
   No subscription turns, macOS checks or publishing.
-- 2026-12-12 — §4l P1d complete. 0295f41 guarded existing check files against
-  competing writes and Windows rename retries. a5f92de and 65d1a24 added private
+- 2026-12-12 — §4l P1d complete. bedafae guarded existing check files against
+  competing writes and Windows rename retries. c14ccf1 and c3a162c added private
   save and reopen checks, Data item counts, keyboard recording and playback speeds.
-  4455f3e added the Honeybell Farm example and scenarios 57 and 58. Verified that
+  7e27615 added the Honeybell Farm example and scenarios 57 and 58. Verified that
   the harvested plant remained picked after Continue at 1× and 2×. Skipping Continue
   failed on the plant state. Preserved the player and agent saves and both conflicting
   file edits. Recorded a held movement key across a sprint, replayed the pickup at 2×,
@@ -2333,9 +2333,9 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Windows typecheck, lint and production build passed with six dynamic import warnings.
   The default suite passed 4,756 tests with 36 skipped. UI scenarios 3, 19, 50 and 53–58
   passed. No live subscription turns, external uploads or macOS checks.
-- 2026-12-12 — §4l P2a. 31fe974 attributed copied built-in behaviors to the
-  reply and guarded existing files. a451dd4 compared saved versions and later
-  edits within the reply ledger scope. 8708132 and 1c3be4f added review in chat,
+- 2026-12-12 — §4l P2a. a8bff5f attributed copied built-in behaviors to the
+  reply and guarded existing files. 3f93eb3 compared saved versions and later
+  edits within the reply ledger scope. 9e43a03 and b4261d4 added review in chat,
   World navigation and scripted coverage. Reviewed the 2D screenshots. Followed
   a courier to its sheet and PNG, located a removed sign, and verified two later
   stall renames without changing the saved scene or assets. Selected a new 3D
@@ -2349,7 +2349,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   benchmarks. Completed the three reference loops, art direction, frame
   comparisons, gameplay capture and selective history recovery. Added
   reply usage, incremental scene reads and an editable replay question.
-  Rechecking individual changes found two defects fixed in f0da917. A
+  Rechecking individual changes found two defects fixed in 23e4442. A
   previous save could hide an Undo from the file watcher, and character
   defaults could turn a round trip into a false conflict. Scenarios 59,
   61 and 69 check on-disk results, later edits and reversible recovery.
@@ -2364,10 +2364,10 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   scenarios after the engine cache change. All six opt-in export checks
   passed again. No paid model turns, hosted publication, external playtest
   or macOS verification. Resume from §4l.
-- 2026-12-12 · Windows follow-up from ba0194e. Play reports the files it read
-  for reply review (df64393). Keyboard recordings support private takeover
-  at a verified tick (e3206d0). Cancelling an automatic restart no longer
-  reports a failure against the next game (6b2dd45). See §4l for the
+- 2026-12-12 · Windows follow-up from 3d50d25. Play reports the files it read
+  for reply review (9fd05a6). Keyboard recordings support private takeover
+  at a verified tick (cfdd5eb). Cancelling an automatic restart no longer
+  reports a failure against the next game (b2238ef). See §4l for the
   standalone Play timings and hour-long memory run. Fixed unread optional
   responses. Overall process growth, first Play on Honeybell Farm and
   repeat Play on all three measured demos remain open.
@@ -2375,7 +2375,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   installed Codex client passed locally with a simulated service. The
   dedicated profile needs ChatGPT sign-in before live switching can run.
   Four fresh Claude games and a separate AI visual review informed camera,
-  HUD and terrain changes (3f174fc). Recheck on fresh generations.
+  HUD and terrain changes (7781d10). Recheck on fresh generations.
   Typecheck, quiet lint and production build passed with three ineffective
   dynamic imports. Default tests passed 4,942 with 41 skipped. Across runs
   68 distinct editor scenarios passed. Scenario 21 timed out once before
@@ -2389,8 +2389,8 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   hosting checks, a separate player and lower-end hardware. macOS deferred.
 - 2026-12-12 — §4l Windows playtest build. The [game review](docs/reviews/2026-12-12-finish/README.md)
   records the nine completed comparisons, hand-edit checks, Blender Undo fix
-  (7478e3d), independent AI review and particle placement correction (bca26b2).
-  b3353a7 and 58ee278 let the benchmark resume and limit automatic preview
+  (256593a), independent AI review and particle placement correction (382cc5c).
+  ba9978d and 0336331 let the benchmark resume and limit automatic preview
   server launches. The dry run finds nine pending trials. Claude reported
   its weekly limit resetting on December 13 at 5 pm Eastern. Foliage's
   dedicated Codex profile still reported signed out on the last check.
@@ -2429,3 +2429,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   (`scripts/check-release.mjs`). 72 of 73 UI scenarios passed in the full run. Scenario 26 once found a
   "screen is not in the project" warning after Undo and then passed four times: a rare race
   between the file going and the rules changing, still open.
+- 2026-12-16 — Foliage is open source under the MIT License (`LICENSE`, packed with the app from the
+  next release). The repository's history was rewritten once to remove a personal account name, so
+  commit IDs before this date changed; the IDs in this plan and the reviews were updated to match.

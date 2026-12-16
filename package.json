@@ -4,6 +4,7 @@
   "version": "0.4.0",
   "description": "An AI-first game engine and editor driven by coding agents.",
   "author": "Foliage",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",

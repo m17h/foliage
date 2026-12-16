@@ -1,6 +1,6 @@
 # Godot 4.7 vs Foliage: where we still fall short (update)
 
-**Date:** 2026-11-30. **Snapshot:** `eb9486b`. **Follows:** `docs/reviews/2026-11-17/sol-1-godot.md`.
+**Date:** 2026-11-30. **Snapshot:** `bf06cd2`. **Follows:** `docs/reviews/2026-11-17/sol-1-godot.md`.
 **Method:** Godot's official feature list (docs for 4.7 stable) checked area by area against
 Foliage's code. Static reading only: nothing was run, and no Foliage details were sent to any
 outside service. "None" means no built-in feature was found; game code written by Claude can

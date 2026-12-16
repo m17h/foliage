@@ -27,8 +27,8 @@ copy; both are a minimum.
 
 Same method as round one: `scripts/quality-bench.mjs`, one-prompt builds through the app with the
 owner's Claude Code (default model), pictures and frame strips. **Before** = the engine at the start
-of this round (550c706), three builds kept as projects so the engine could be re-run on them.
-**After** = this branch at e9f8ce2 (nine builds; six old prompts plus three: `side-diver`,
+of this round (ca104f3), three builds kept as projects so the engine could be re-run on them.
+**After** = this branch at 7c8ab65 (nine builds; six old prompts plus three: `side-diver`,
 `topdown-harbor`, `iso-forest`). Changes made after the after-builds (stronger painted texture, a few
 fixes) were checked by drawing those same after-projects with the final engine
 (`scripts/runtime-harness.mjs`, 1280 x 800), and the before-projects with both engines.

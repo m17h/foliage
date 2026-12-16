@@ -1,6 +1,6 @@
 # Foliage: scope, architecture, quality and missing fundamentals
 
-Reviewer: opus-3 (scope and architecture). Date: 2026-11-17. Repo state: `master` at `9452693`, clean working tree. The "uncommitted" checkpoint, lock, export and tool-merge work is already committed in `9452693`.
+Reviewer: opus-3 (scope and architecture). Date: 2026-11-17. Repo state: `master` at `0b7f014`, clean working tree. The "uncommitted" checkpoint, lock, export and tool-merge work is already committed in `0b7f014`.
 
 ## Verdict
 
@@ -36,7 +36,7 @@ It was written at an unreviewable pace, though: about 278k lines in 5 days, with
 | Non-test code by process | renderer 106,659 · shared 68,695 · runtime 53,976 · main 16,822 | same |
 | UI (`.tsx`) | 236 files, 52,841 lines, **0 tests** | `vitest.config.ts` only includes `src/**/*.test.ts`, `environment: 'node'` |
 | History | 10 commits, 2026-11-12 → 2026-11-16 | `git log` |
-| Largest commits | 7a18687 +72,711 · 7337ef0 +58,971 · b5a4327 +54,387 · 674cba7 +34,148 · c5611a5 +31,568 | `git log --shortstat` |
+| Largest commits | 700698d +72,711 · b08fe01 +58,971 · 3d1f58d +54,387 · eecfe93 +34,148 · 2c5645e +31,568 | `git log --shortstat` |
 | `npm test` | **1 failed**, 1,900 passed, 14 skipped (218 of 223 files passed, 4 skipped) in 33.9 s | see §4.11 |
 | `npm run typecheck` | passes (exit 0) | |
 | AI tool definitions per turn | 53 tools, **68,196 chars** (about 17k tokens); 50 tools / 66,267 chars with splats off | measured with `TOOL_SIZES=` on `src/main/agent/tool-budget.test.ts` |

@@ -34,7 +34,7 @@ are 105 separately named wall or rock collision objects. We did not test the ent
 
 The opening and movement files were black in the original covered-window run. The
 reviewer reproduced the identical image during Continue. Waiting for a drawn frame
-during reload in 8c6506f produced [this visible pose](mine-reload.jpg). No brightness
+during reload in 61ba584 produced [this visible pose](mine-reload.jpg). No brightness
 threshold or project edits were needed. Moving north showed a spider and loss of
 one heart. Damage to the spider wasn't verified.
 
@@ -109,7 +109,7 @@ The generic primary action missed the roll bound to Q.
 
 The build succeeded. The original report retained a single error from stopping
 a restart after a code change. A controller regression test reproduced the stale
-entry, then passed after 6b2dd45. The test still reports a broken boot.
+entry, then passed after b2238ef. The test still reports a broken boot.
 A new playthrough in a copy [pressed Q while running](hedgehog-q.jpg). The
 report switched from run at 7 to roll at 13 units per second. [Jumping
 toward the next platform](hedgehog-jump.jpg) collected an acorn. This run

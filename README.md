@@ -1479,6 +1479,13 @@ See `src/shared/naming.ts`, `src/main/project/migrate.ts` and
 `src/main/user-data-migration.ts`; `src/main/naming.test.ts` fails if the
 old name shows up anywhere else.
 
+## License
+
+Foliage is open source under the [MIT License](LICENSE). Games you make with it are yours.
+
+Two exceptions: the scripts that run inside Blender (`src/main/blender/python`) are GPL-3.0-or-later,
+like Blender itself, and bundled art, fonts and packages keep their own licenses (see Credits).
+
 ## Credits
 
 The animation packs that come with the app are the Universal Animation

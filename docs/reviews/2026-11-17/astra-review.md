@@ -1,6 +1,6 @@
 ﻿# Foliage: independent senior review
 
-**Snapshot:** `9452693c83dbe7316ed1e1a75c7dc2188b8c109c` (17 November 2026 review).  
+**Snapshot:** `0b7f014922a6feb533e2e17a25143dac3aad4f2e` (17 November 2026 review).  
 **Decision:** keep the engine and its editable content; stop expanding it until the AI–human revision loop is trustworthy.
 
 ## Executive judgment
@@ -243,7 +243,7 @@ Run a small repeated pilot—e.g. five novice sessions, with matched baseline ta
 
 ## Verification record
 
-- HEAD confirmed as `9452693c83dbe7316ed1e1a75c7dc2188b8c109c`; working tree clean when inspected.
+- HEAD confirmed as `0b7f014922a6feb533e2e17a25143dac3aad4f2e`; working tree clean when inspected.
 - All five supplied reports read in full; three pertinent supplied screenshots inspected; original tile automation commands and result inspected.
 - Tracked TS/TSX line/file counts independently computed as reported above.
 - `tsc --noEmit -p tsconfig.node.json`: **exit 0**.

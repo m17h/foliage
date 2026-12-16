@@ -1,7 +1,7 @@
 ﻿# Godot 4.x vs Foliage: an AI-first engine review
 
 **Research date:** 17 November 2026  
-**Repository snapshot:** `9452693` (tracked worktree clean at inspection).  
+**Repository snapshot:** `0b7f014` (tracked worktree clean at inspection).  
 **Decision lens:** a non-programmer directs an agent to build the game, then retains practical creative control through the world, inspector and purpose-built controls.
 
 ## Key findings

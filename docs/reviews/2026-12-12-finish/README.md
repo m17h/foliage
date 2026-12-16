@@ -20,7 +20,7 @@ to judge the controls, goals, completeness and feel of each game.
 
 The first Foliage village left a conflict in `.foliage/blender.json`. The
 generated model disappeared but its ownership record remained. After fixing
-Undo in 7478e3d, we ran a separate live Claude and Blender check on a copy.
+Undo in 256593a, we ran a separate live Claude and Blender check on a copy.
 Undo was protected while saving. After reopening, Undo reverted one file,
 removed two and left no conflicts or differences in the original file hashes.
 The table retains the original failure.

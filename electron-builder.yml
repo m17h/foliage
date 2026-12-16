@@ -43,6 +43,7 @@ files:
     to: out
     filter: ["**/*", "!**/*.map"]
   - package.json
+  - LICENSE
   # Never bundle Claude Code itself (see above).
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
   - "!**/*.d.ts"

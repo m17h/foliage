@@ -1,6 +1,6 @@
 # Foliage: senior review of the five reports
 
-Reviewer: fable (senior). Date: 2026-11-17. Repo: `master` at `9452693`, clean.
+Reviewer: fable (senior). Date: 2026-11-17. Repo: `master` at `0b7f014`, clean.
 
 **How I worked.** I read all five reports in full, then checked their main claims against the code. Read-only: no edits, no app launch, no real Claude turn, no web search. I did not re-run the test suite or the tool-budget dump. I also read the one real in-app Claude session transcript on this machine and the owner's recorded product notes (dated 12–16 November); both turned out to matter.
 
@@ -17,7 +17,7 @@ The engine is not yet proven better than plain Claude. It is structurally able t
 | # | Claim (source) | Verdict | Evidence |
 |---|---|---|---|
 | 1 | About 278k lines, about 31k of them tests (opus-3 §1) | **Confirmed** | My count: renderer 106,659, shared 68,745, runtime 54,149, main 16,939 non-test; 30,850 test lines; 236 `.tsx` files with 52,841 lines. |
-| 2 | 10 commits in 5 days, three of 54–73k lines (opus-3 §4.1) | **Confirmed** | `git log --shortstat`: 7a18687 +72,711, 7337ef0 +58,971, b5a4327 +54,387; dates 12–16 Nov. |
+| 2 | 10 commits in 5 days, three of 54–73k lines (opus-3 §4.1) | **Confirmed** | `git log --shortstat`: 700698d +72,711, b08fe01 +58,971, 3d1f58d +54,387; dates 12–16 Nov. |
 | 3 | Splats: 15.7k (opus-1), about 19k (opus-2), 20,760 (opus-3) | **opus-3 is right** | 20,760 non-test lines by path keyword. opus-1 left out `runtime/render/splats` (2,870) and `main/splat` (2,040). I count 59 other files mentioning splats (opus-3 said 53). |
 | 4 | Boards 3.8k vs 7.3k, sliders 2.4k vs 4.5k | **Both right** | Different scopes: one panel folder versus all code for the feature. |
 | 5 | 2D drag on a tile map moves the whole level (opus-1 #1, "critical") | **Confirmed; severity High, not Critical** | Any flat-view press on a picked object becomes a body drag (`ViewportEngine.ts:1448-1464`, `1596-1609`). Non-sprite meshes always count as hit (`picking.ts:51-58`). Dressing objects are created with `parent: null` (`tilemap/actions.ts:140`, `471`), so they stay behind. The rail shows with no tool on (`TileOverlay.tsx:127-131`). It is one labelled undo step, hence High. |
@@ -90,7 +90,7 @@ The owner's recorded product notes (13–14 November) change how several "cut" r
 
 ## 3. What all five missed
 
-1. **There is no real-AI evidence for the current build.** The only real in-app session on this machine is from 14 November (project "My Game"), before the tile maps, gameplay kit and "faster AI path" (7337ef0) and before the tool merge (9452693). `scripts/live-bench.mjs` writes to `.shots/live-bench/`, which does not exist, so it has apparently never been run. The `.shots/aispeed` numbers are scripted call sequences. Every AI-side judgment in all five reports, and in this one, is static.
+1. **There is no real-AI evidence for the current build.** The only real in-app session on this machine is from 14 November (project "My Game"), before the tile maps, gameplay kit and "faster AI path" (b08fe01) and before the tool merge (0b7f014). `scripts/live-bench.mjs` writes to `.shots/live-bench/`, which does not exist, so it has apparently never been run. The `.shots/aispeed` numbers are scripted call sequences. Every AI-side judgment in all five reports, and in this one, is static.
 2. **What that one session shows.** For a "knight with a red cloak" Claude took the longest art route: 19 `model_to_pixel_art`, 14 `search_motion`, 27 Bash and 12 Write calls, and zero `update_entity`. The owner's second message was "the movement is super slow", typed into chat. The owner changed a speed by typing a prompt, not by dragging a slider (I could not tell whether Claude's code even exposed one). That is the vision failing at the exact moment it matters, and it supports opus-1's "tune while playing" idea more than any code reading does.
 3. **The menu and UI builder was fourth in the owner's approved build order** and was skipped while splats, layered surfaces, 17 blend modes and boards were built. Three reports call game UI the top gap; none noticed it was already promised.
 4. **Multiplayer is recorded as required**, and about half the owner's reference games are multiplayer. The runtime blocks all network access (`main/game/protocol.ts:32`). Nobody asked for a decision.

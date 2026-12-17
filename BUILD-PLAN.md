@@ -2439,3 +2439,4 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   hits average within 15% of their old strength. Guides: custom attacks hit each target once per swing and
   respect safety after a hit; squash and stretch belongs in the drawn frames, and dust is an option. From a look at
   gamedev-cheatsheet.com; squash and stretch in code was dropped (it distorts pixel art).
+- 2026-12-17 — Released 0.5.0 (Windows): the new screen shake and guide notes above, and the MIT License packed with the app.

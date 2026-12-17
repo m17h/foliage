@@ -2444,4 +2444,4 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   report (no Mac version yet; GitHub's Macs were often unavailable). The UI tests got 2 hours and finished on GitHub for the
   first time: 46 of 73 passed. The rest fail there because the runners have no graphics card (slow Play, time limits), no
   Claude Code (no chat box) and different 3D-tools state, so they only report until made to run there; locally they decide.
-  Worth checking locally: scenario 26 ("Make this screen my own" changed a card's size) and 60 (a harvest save didn't restore).
+  Scenarios 26 and 60, the two that looked like real bugs there, pass locally.

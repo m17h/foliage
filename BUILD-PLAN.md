@@ -2440,7 +2440,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   respect safety after a hit; squash and stretch belongs in the drawn frames, and dust is an option. From a look at
   gamedev-cheatsheet.com; squash and stretch in code was dropped (it distorts pixel art).
 - 2026-12-17 — Released 0.5.0 (Windows): the new screen shake and guide notes above, and the MIT License packed with the app.
-- 2026-12-17 — CI: only Windows checks, build and installer decide a run. The macOS jobs run on Mondays and by hand and only
+- 2026-12-17 — CI: only Windows checks, build and installer decide a run. The macOS jobs run only when started by hand and only
   report (no Mac version yet; GitHub's Macs were often unavailable). The UI tests got 2 hours and finished on GitHub for the
   first time: 46 of 73 passed. The rest fail there because the runners have no graphics card (slow Play, time limits), no
   Claude Code (no chat box) and different 3D-tools state, so they only report until made to run there; locally they decide.

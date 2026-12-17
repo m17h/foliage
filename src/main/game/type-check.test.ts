@@ -23,9 +23,10 @@ beforeAll(async () => {
   base = await mkdtemp(join(tmpdir(), 'foliage-typecheck-'))
   cacheRoot = join(base, 'cache')
 })
+// Thousands of engine type files: deleting them takes longer than the default 10 s on Windows runners.
 afterAll(async () => {
-  await rm(base, { recursive: true, force: true })
-})
+  await rm(base, { recursive: true, force: true, maxRetries: 5 })
+}, 120_000)
 
 let count = 0
 async function project(files: ProjectFiles | Record<string, string>): Promise<string> {

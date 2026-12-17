@@ -1,5 +1,6 @@
 # Foliage CI: the same commands you run locally (see package.json).
-#   check      Windows + macOS: npm ci, typecheck, lint, unit tests, build
+#   check      Windows + macOS: npm ci, typecheck, lint, unit tests, build; macOS only reports (it
+#              never fails the run) until a Mac version is planned
 #   ui-tests   Windows: npm run test:ui (real app windows, scripted input)
 #   installer  Windows: npm run dist, then installs and uses it (scripts/check-installed.mjs);
 #              the installer is kept as a download on the run's page
@@ -37,6 +38,8 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    # No Mac version yet: its results show, but only Windows decides whether the run passes.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

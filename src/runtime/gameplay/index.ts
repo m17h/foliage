@@ -59,6 +59,7 @@ export type { HudLook, HudCorner, HudSettings, DialogPage, ScreenSpec, ScreenRow
 export { SCREEN_STYLE_PARAMS, DEFAULT_UI_STYLE, UI_PARTS, UI_PART_LABELS, UI_ANCHORS, styleFromParams, styledTheme } from './ui-style'
 export type { UiStyle, UiPart, UiAnchor, PartPlace } from './ui-style'
 export { SettingsMenu, shakingAmount, shakingOf } from './settings-menu'
+export { ScreenShake } from '@shared/effects/shake'
 export type { SettingsMenuOptions, SettingsItem } from './settings-menu'
 export { iconSvg, BUILTIN_ICONS, isBuiltinIcon } from './icons'
 export { NavAgent } from './agent'

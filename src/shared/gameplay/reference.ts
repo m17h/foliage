@@ -40,6 +40,8 @@ Any object can carry \`"links": [{ "when": <event of its behaviors>, "do": <acti
 
 Melee: a swing takes 0.34 s (swingTime), the blade hits from 22% to 62% of it, a press during the last 60% chains the next (3 in a combo, the last 1.35x longer, 1.5x damage and push), the combo starts over after 0.45 s idle; a small step forward (lunge 1.5 m/s) and a camera shake on hits. Enemies wind up 0.3 s before the blade lands. Dodge: 0.36 s, safe for the first 0.25 s, distance automatic (1.6x walk speed x time), 0.25 s rest. Attack animations are fitted to the swing time and pick "attack", "attack2", "attack3" for a combo; the dodge plays "roll"/"dash" fitted to its time.
 
+Your own attack code (the built-in attacks already do all this): a swing hurts each target once, so keep a \`Set\` of who it hit and clear it as the next swing starts; enemies are safe for only 0.15 s after a hit, so checking every frame without it hits two or three times. Hit only while the blade is out, not from the key press. Hurt things through \`damage(game, target, { amount, from })\` so Health's safety, knockback, flash and team rules apply; health you keep yourself needs its own 0.5-1 s of safety for the player, shown by blinking.
+
 ## The behaviors
 
 ### TopDownCharacter (needs body, collider)

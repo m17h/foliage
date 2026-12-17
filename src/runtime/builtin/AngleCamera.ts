@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, shakingAmount, type Entity } from 'engine'
+import { defineBehavior, ScreenShake, shakingAmount, type Entity } from 'engine'
 
 /**
  * A 3D camera that follows a character from a fixed angle above: the view of
@@ -112,17 +112,14 @@ export default defineBehavior({
     let started = false
     let turn = 0
     let shownTurn = 0
-    let shake = 0
-    let shakeTime = 0
-    let shakeLeft = 0
+    const shaking = new ScreenShake()
     let target: Entity | null = null
 
     const findTarget = (): Entity | null => params.target ?? game.findByBehavior('ThirdPersonCharacter')[0] ?? game.findByTag('player')[0] ?? null
 
     game.events.on('camera-shake', (d: { strength?: number; seconds?: number; scaled?: boolean } | undefined) => {
       const amount = d?.scaled ? 1 : shakingAmount(game)
-      shake = Math.max(shake, (d?.strength ?? 0.3) * amount)
-      shakeLeft = Math.max(shakeLeft, d?.seconds ?? 0.35)
+      shaking.add((d?.strength ?? 0.3) * amount, d?.seconds ?? 0.35)
     })
 
     const place = (dt: number) => {
@@ -154,19 +151,14 @@ export default defineBehavior({
       } else if (camera instanceof THREE.PerspectiveCamera) {
         angleOffset(params.pitch, heading, distanceForHeight(camera.fov, params.height), offset)
       } else return
-      shakeOffset.set(0, 0, 0)
-      if (shakeLeft > 0) {
-        shakeTime += dt
-        shakeLeft = Math.max(0, shakeLeft - dt)
-        const s = shake * Math.min(1, shakeLeft / 0.15)
-        shakeOffset.set(Math.sin(shakeTime * 71) * s, Math.sin(shakeTime * 53 + 1.3) * s * 0.7, Math.cos(shakeTime * 61) * s * 0.5)
-        if (shakeLeft === 0) shake = 0
-      }
+      shaking.step(dt)
       // Keep smoothing independent of the limits so turning or resizing doesn't drag the aim.
       run.copy(focus)
       if (params.useBounds) boundFocus(run, last, offset, camera, params)
-      entity.position.copy(run).add(offset).add(shakeOffset)
-      entity.lookAt(run.add(shakeOffset))
+      entity.position.copy(run).add(offset)
+      entity.lookAt(run)
+      // Along the view's own right and up (its angle stays): the same shake from every heading.
+      entity.position.add(shakeOffset.set(shaking.x, shaking.y, 0).applyQuaternion(entity.quaternion))
       started = true
     }
 

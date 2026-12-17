@@ -66,8 +66,11 @@ Change the 2D world's colors separately with set_environment palette.
   or a layered character (\`layered-characters\`) for drawn designs.
 - **Juice.** Hits: anticipation, a hit-stop of 40-80 ms, white flash,
   knockback, shake on heavy hits, sparks in the game's effect style, a sound
-  (\`effects\`: impact). Moves: dust on jumps, landings and turns, squash and
-  stretch, coyote time and jump buffering (built into the characters).
+  (\`effects\`: impact). Moves: dust on jumps and landings (PlatformerCharacter
+  \`dust: true\`), coyote time and jump buffering (built in); squash and stretch is drawn into
+  the jump, land and attack frames (never scale pixel art in code: its pixels
+  stop being square). Attacks you code yourself hit each target once per
+  swing (\`engine_reference("gameplay")\`, "Fighting feel").
   Pickups pop, sparkle and bump their counter. The camera looks ahead and
   eases (FollowCamera2D, AngleCamera).
 - **UI in the game's style:** \`ScreenStyle\` (font, colors) on the built-in

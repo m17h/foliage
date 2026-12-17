@@ -20,6 +20,7 @@
 import { Vector3, type Camera, type Object3D } from 'three'
 import type { Impact } from '@shared/effects/format'
 import { HitStopClock, impactAmounts, shakingScale, SHAKING_SETTING } from '@shared/effects/impact'
+import { ScreenShake } from '@shared/effects/shake'
 import { IMPACT_BURST, IMPACT_START } from './sim'
 
 export interface ImpactGame {
@@ -39,10 +40,8 @@ export class ImpactDriver {
   private flashLeft = 0
   private flashTime = 0
   private flashStart = 0
-  /** The view's own shake (nothing listens to camera-shake): meters, seconds left, seconds so far. */
-  private shakeStrength = 0
-  private shakeLeft = 0
-  private shakeTime = 0
+  /** The view's own shake (nothing listens to camera-shake). */
+  private readonly viewShake = new ScreenShake()
   private readonly offset = new Vector3()
   private shifted: Object3D | null = null
   /** The camera the game draws from (to leave effects off screen out). */
@@ -93,9 +92,7 @@ export class ImpactDriver {
       this.game.events.emit('camera-shake', { strength: meters, seconds, scaled: true })
       return
     }
-    this.shakeStrength = Math.max(this.shakeLeft > 0 ? this.shakeStrength : 0, meters)
-    this.shakeLeft = Math.max(this.shakeLeft, seconds)
-    this.shakeTime = 0
+    this.viewShake.add(meters, seconds)
   }
 
   private flash(color: string, amount: number, seconds: number): void {
@@ -146,21 +143,14 @@ export class ImpactDriver {
       this.flashElement.style.opacity = String(this.flashStart * k)
       if (this.flashLeft <= 0) this.flashElement.style.display = 'none'
     }
-    if (this.shakeLeft > 0) {
-      this.shakeLeft = Math.max(0, this.shakeLeft - dt)
-      this.shakeTime += dt
-    }
+    this.viewShake.step(dt)
   }
 
   /** The view's own shake, moved onto `camera` just for drawing (call `afterDraw` right after). */
   beforeDraw(camera: Object3D): void {
-    if (this.shakeLeft <= 0 || this.shakeStrength <= 0) return
-    const fade = this.shakeLeft / Math.max(1e-3, this.shakeTime + this.shakeLeft)
-    const t = this.shakeTime
+    if (!this.viewShake.active) return
     // Along the camera's own right and up, so it shakes the picture in 3D and 2D alike.
-    const x = Math.sin(t * 71) * this.shakeStrength * fade
-    const y = Math.cos(t * 57) * this.shakeStrength * fade
-    this.offset.set(x, y, 0).applyQuaternion(camera.quaternion)
+    this.offset.set(this.viewShake.x, this.viewShake.y, 0).applyQuaternion(camera.quaternion)
     camera.position.add(this.offset)
     camera.updateMatrixWorld()
     this.shifted = camera
@@ -180,7 +170,7 @@ export class ImpactDriver {
     this.hitStops.reset()
     this.flashLeft = 0
     if (this.flashElement) this.flashElement.style.display = 'none'
-    this.shakeLeft = 0
+    this.viewShake.reset()
     this.afterDraw()
   }
 

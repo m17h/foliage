@@ -2432,3 +2432,10 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-16 — Foliage is open source under the MIT License (`LICENSE`, packed with the app from the
   next release). The repository's history was rewritten once to remove a personal account name, so
   commit IDs before this date changed; the IDs in this plan and the reviews were updated to match.
+- 2026-12-16 — One screen shake for every camera (`src/shared/effects/shake.ts`, `ScreenShake` from 'engine'):
+  FollowCamera2D, AngleCamera and the view's own shake each had a copy. Fixed: a light hit during a fading
+  big shake brought the big one back at nearly full strength. Separate hits now build up (at most 1.5x the
+  strongest), shakes of one moment count once, the movement is uneven instead of a steady wobble, and single
+  hits average within 15% of their old strength. Guides: custom attacks hit each target once per swing and
+  respect safety after a hit; squash and stretch belongs in the drawn frames, and dust is an option. From a look at
+  gamedev-cheatsheet.com; squash and stretch in code was dropped (it distorts pixel art).

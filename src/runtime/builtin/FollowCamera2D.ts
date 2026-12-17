@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, shakingAmount } from 'engine'
+import { defineBehavior, ScreenShake, shakingAmount } from 'engine'
 
 /**
  * A 2D camera that follows the player smoothly: it looks ahead the way they
@@ -120,11 +120,9 @@ export default defineBehavior({
     let aimY = 0
     let lastX = 0
     let lastY = 0
-    let shakeLeft = 0
+    const shaking = new ScreenShake()
     /** A camera zone the player is in (CameraZone): the view stays inside it. */
     let zone: { minX: number; maxX: number; minY: number; maxY: number } | null = null
-    let shakeTime = 0
-    let shakeStrength = 0
     const target = () => params.target ?? game.findByBehavior('PlatformerCharacter')[0] ?? game.findByBehavior('TopDownCharacter')[0] ?? game.findByTag('player')[0] ?? null
     /** Seen from above (nothing falls): look ahead and keep a dead zone both ways. */
     const fromAbove = () => game.physics.gravity.lengthSq() < 1e-6
@@ -186,13 +184,9 @@ export default defineBehavior({
         y = clampView(y, half.y, zone.minY, zone.maxY)
       }
       smooth.set(x, y)
-      if (shakeLeft > 0) {
-        shakeLeft = Math.max(0, shakeLeft - dt)
-        shakeTime += dt
-        const fade = shakeLeft / Math.max(1e-3, shakeTime + shakeLeft)
-        x += Math.sin(shakeTime * 71) * shakeStrength * fade
-        y += Math.cos(shakeTime * 57) * shakeStrength * fade
-      }
+      shaking.step(dt)
+      x += shaking.x
+      y += shaking.y
       const step = params.pixelSnap ? pixel() : 0
       if (!(step > 0)) {
         entity.position.x = x
@@ -214,10 +208,7 @@ export default defineBehavior({
     const shake = (strength = 0.25, seconds = 0.35, scaled = false) => {
       // The player's Settings › Shaking and flashing (full, less, off), unless the sender applied it.
       if (!scaled) strength *= shakingAmount(game)
-      if (!(strength > 0)) return
-      shakeStrength = Math.max(shakeLeft > 0 ? shakeStrength : 0, strength)
-      shakeLeft = Math.max(shakeLeft, seconds)
-      shakeTime = 0
+      shaking.add(strength, seconds)
     }
     game.events.on('camera-shake', (payload: { strength?: number; seconds?: number; scaled?: boolean } | undefined) => shake(payload?.strength, payload?.seconds, payload?.scaled === true))
 

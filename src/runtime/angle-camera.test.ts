@@ -132,6 +132,30 @@ describe('AngleCamera', () => {
   })
 })
 
+describe('AngleCamera shakes', () => {
+  it('across the view from any heading, without turning, and comes back to rest', async () => {
+    t = await createTestGame(scene({ projection: 'orthographic', orthoSize: 5 }, { pitch: 50, heading: 45, height: 12, lookAhead: 0, smoothing: 40 }))
+    t.step(120)
+    const cam = t.world.getEntity('cam')!
+    const rest = cam.position.clone()
+    const turned = cam.quaternion.clone()
+    const depth = new Vector3(0, 0, -1).applyQuaternion(turned)
+    t.game.events.emit('camera-shake', { strength: 0.3, seconds: 0.3 })
+    let most = 0
+    for (let i = 0; i < 17; i++) {
+      t.step(1)
+      const moved = cam.position.clone().sub(rest)
+      most = Math.max(most, moved.length())
+      expect(Math.abs(moved.dot(depth))).toBeLessThan(1e-3)
+      expect(cam.quaternion.angleTo(turned)).toBeLessThan(1e-4)
+    }
+    expect(most).toBeGreaterThan(0.15)
+    t.step(10)
+    expect(cam.position.distanceTo(rest)).toBeLessThan(1e-3)
+    expect(t.errors).toEqual([])
+  })
+})
+
 describe('AngleCamera sees through what is in the way', () => {
   it.each([false, true])('fades only models blocking the hero with bounds %s', async useBounds => {
     const { buildStocky } = await import('../../scripts/test-models.mjs')

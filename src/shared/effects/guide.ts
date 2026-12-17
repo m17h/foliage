@@ -382,7 +382,10 @@ flashing down (Settings › Shaking and flashing: full, less, off; Play menu ›
 Less shaking and flashing in the editor), so never carry meaning by a flash
 alone. The engine's \`camera-shake\` events carry the strength after that
 setting, marked \`scaled: true\`: a camera of your own that listens uses
-\`strength\` as it is. For shakes and flashes your code makes, multiply by
+\`strength\` as it is (\`const shake = new ScreenShake()\` from 'engine' is the
+built-in cameras' shake: \`shake.add(strength, seconds)\` on the event,
+\`shake.step(dt)\` each frame, then move the view by \`shake.x\`, \`shake.y\`
+along its right and up). For shakes and flashes your code makes, multiply by
 \`shakingAmount(game)\` (from 'engine': 1 full, 0.3 less, 0 off), or emit
 \`camera-shake\` without \`scaled\` and the follow camera applies it. Use it for the game's big moments only: the player's hits, getting
 hurt, explosions, a boss landing; never on ambient or looping effects. The

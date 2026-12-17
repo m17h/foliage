@@ -51,6 +51,29 @@ describe('FollowCamera2D (side view)', () => {
     expect(lead()).toBeLessThan(1.5)
   })
 
+  it('a light hit while a big shake fades does not bring the big one back; shaking off stays still', async () => {
+    t = await createTestGame(scene({ lookAhead: 0 }))
+    seconds(3)
+    const cam = t.world.getEntity('cam')!
+    const rest = cam.position.clone()
+    const most = (frames: number) => {
+      let far = 0
+      for (let i = 0; i < frames; i++) {
+        t!.step(1)
+        far = Math.max(far, cam.position.distanceTo(rest))
+      }
+      return far
+    }
+    t.game.events.emit('camera-shake', { strength: 0.6, seconds: 0.5 })
+    expect(most(27)).toBeGreaterThan(0.3)
+    t.game.events.emit('camera-shake', { strength: 0.05, seconds: 0.12 })
+    expect(most(12)).toBeLessThan(0.2)
+    expect(most(3)).toBeLessThan(0.01)
+    t.game.settings.set('shaking', 'off')
+    t.game.events.emit('camera-shake', { strength: 0.6, seconds: 0.5 })
+    expect(most(20)).toBeLessThan(0.01)
+  })
+
   it('look-ahead and hold stay editable: none at all keeps the camera on the player', async () => {
     t = await createTestGame(scene({ lookAhead: 0, lookAheadHold: 0 }))
     seconds(0.5)

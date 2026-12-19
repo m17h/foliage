@@ -2924,6 +2924,57 @@ scenarios.push({
 })
 
 scenarios.push({
+  name: 'Stop asks first (Keep working, Stop), Esc in the chat box never stops, and Settings turns the question off',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  async run(t) {
+    const { app } = t
+    await newProject(t, '2d', 'Stop asks')
+    const agent = S + '.agent'
+    await app.waitFor(agent + '.getState().providers && !' + agent + '.getState().statusLoading', 'initial status')
+    // A reply that looks like it is working (nothing is sent; Stop finds no real reply to end).
+    await app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => ({ ...p, installed: true, authenticated: true, problem: null })),
+      threads: s.threads.map(x => x.id === s.activeThreadId ? { ...x, running: true, subAgents: [{ id: 'h1', title: 'Draw the katana', state: 'working' }, { id: 'h2', title: 'Write the dash', state: 'working' }] } : x),
+    }))`)
+    const running = agent + '.getState().threads.find(x => x.id === ' + agent + '.getState().activeThreadId).running'
+    await app.waitFor(`document.querySelector('[data-agent-panel] button[aria-label="Stop"]')`, 'the Stop button')
+    // Esc in the chat box does nothing to the reply.
+    await app.eval(`document.querySelector('[data-agent-panel] textarea').focus()`)
+    await app.key('Escape')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(await app.eval(running), 'Esc stopped the reply.')
+    expect(!(await app.eval(agent + '.getState().stopAsk')), 'Esc asked to stop.')
+    // Stop asks first, and names the helpers that stop with it.
+    const dialog = `[role=alertdialog]`
+    await app.click('[data-agent-panel] button[aria-label="Stop"]')
+    await app.waitFor(`document.querySelector('${dialog}')?.innerText.includes('Stop this reply?')`, 'the stop question')
+    expect(await app.eval(`document.querySelector('${dialog}').innerText.includes('its 2 sub-agents')`), 'The question should mention the 2 working sub-agents.')
+    await settledShot(app, 'stop-asks')
+    await app.click({ text: 'Keep working', selector: dialog + ' button' })
+    await app.waitFor(`!document.querySelector('${dialog}')`, 'the question closed')
+    expect(await app.eval(running) && !(await app.eval(agent + '.getState().stopAsk')), 'Keep working should leave the reply running.')
+    await app.click('[data-agent-panel] button[aria-label="Stop"]')
+    await app.waitFor(`document.querySelector('${dialog}')`, 'the stop question again')
+    await app.click({ text: 'Stop', selector: dialog + ' button' })
+    await app.waitFor(`!document.querySelector('${dialog}')`, 'the question closed after Stop')
+    // Settings › AI accounts: on by default; off means Stop stops at once.
+    expect(await app.eval(agent + '.getState().confirmStop'), 'Asking should be on by default.')
+    await app.click('[data-agent-panel] button[aria-label="More"]')
+    await app.click({ text: 'AI accounts', selector: '[role=menuitem]' })
+    const toggle = `[data-settings-section=ai-accounts] button[role=switch][aria-label="Ask before stopping a reply"]`
+    await app.waitFor(`document.querySelector('${toggle}')?.getAttribute('aria-checked') === 'true'`, 'the setting, on')
+    await settledShot(app, 'stop-setting')
+    await app.click(toggle)
+    await app.waitFor(`!${agent}.getState().confirmStop`, 'the setting turned off')
+    await app.key('Escape')
+    await app.waitFor(`!document.querySelector('[data-settings-section]')`, 'Settings closed')
+    await app.click('[data-agent-panel] button[aria-label="Stop"]')
+    await new Promise((r) => setTimeout(r, 300))
+    expect(!(await app.eval(`document.querySelector('${dialog}')`)), 'With asking off, Stop should not ask.')
+  },
+})
+
+scenarios.push({
   name: 'Long chat keeps earlier approvals visible and offers only the latest experiment suggestion',
   async run(t) {
     const { app } = t

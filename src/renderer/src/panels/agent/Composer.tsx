@@ -169,7 +169,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draft = useAgentUi((s) => s.drafts[thread.id] ?? '')
   const setDraft = useAgentUi((s) => s.setDraft)
-  const interrupt = useAgentStore((s) => s.interrupt)
+  const requestStop = useAgentStore((s) => s.requestStop)
   const limited = usePixelScopes((s) => thread.id in s.drafts)
   const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
   const { running } = thread
@@ -239,9 +239,6 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
       if (mod && running) return
       event.preventDefault()
       void submit()
-    } else if (event.key === 'Escape' && running) {
-      event.preventDefault()
-      void interrupt()
     }
   }
 
@@ -302,7 +299,7 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
           {!running && !thread.finishing && !inExperiment && !joinsViewed ? <TrySeparately threadId={thread.id} /> : null}
           <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
             {running ? (
-              <IconButton label="Stop" shortcut="Esc" variant="subtle" icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />} onClick={() => void interrupt()} />
+              <IconButton label="Stop" variant="subtle" icon={<Square size={9} fill="currentColor" strokeWidth={0} aria-hidden />} onClick={() => void requestStop(thread.id)} />
             ) : null}
             {running && written ? (
               <Tooltip content={`Send it when ${author} finishes this reply`} shortcut="Alt+Enter">

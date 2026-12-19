@@ -2451,3 +2451,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   own browser sign-in (as Mythra Code does) instead of asking people to type `claude` in a terminal, with Open again, Cancel
   and a box for the code the page may show. Codex's "Sign in with ChatGPT" is now in the chat panel too. Checked by unit
   tests, the AI accounts UI scenario and screenshots; the real `claude auth login` starts and its page reopens from Foliage.
+- 2026-12-19 — Released 0.5.4 (Windows): Esc no longer stops a reply (it stopped one by accident for a young tester, and
+  Claude then apologised as if it had quit). Stop asks "Stop this reply?" first, naming the sub-agents that stop with it;
+  "Don't ask again" in the question and Settings › AI accounts › Chat turn that off (on by default). UI scenario 47.

@@ -540,6 +540,10 @@ export interface AgentState {
   clearHandoff(): void
   /** Conversations that changed the same things are checked together by themselves (agent-together.ts). */
   checkTogether: boolean
+  /** Stop asks "Stop this reply?" first (Settings › AI accounts; on unless the user turned it off). */
+  confirmStop: boolean
+  /** The conversation whose Stop is waiting for the user's answer (StopConfirm.tsx). */
+  stopAsk: string | null
 
   /** Codex is probed only on an explicit account check in Settings. */
   refreshStatus(refresh?: boolean, checkCodex?: boolean): Promise<void>
@@ -557,8 +561,12 @@ export interface AgentState {
   sendQueued(threadId: string, id: string): Promise<boolean>
   /** Goes on with a queue that waits for the user. */
   resumeQueue(threadId: string): Promise<void>
-  /** Stops the reply in progress (default: the active conversation's). */
+  /** Stops the reply in progress (default: the active conversation's), without asking. */
   interrupt(threadId?: string): Promise<void>
+  /** The Stop buttons: asks first when `confirmStop` is on, otherwise stops. */
+  requestStop(threadId?: string): Promise<void>
+  /** Closes the question without stopping. */
+  cancelStop(): void
   respondPermission(requestId: string, decision: AgentPermissionDecision, message?: string): void
   /** Starts a fresh conversation and makes it active. */
   newThread(): void
@@ -573,6 +581,7 @@ export interface AgentState {
   setModel(model: string | null): void
   setEffort(effort: AgentEffort | null): void
   setCheckTogether(on: boolean): void
+  setConfirmStop(on: boolean): void
   /** Conversations kept with the project (listed; their messages are read when shown). */
   addKept(list: AgentConversationInfo[]): void
   /** Forgets every conversation here, not on disk (used when the project changes). */
@@ -659,6 +668,11 @@ function editorContext(): AgentEditorContext {
 
 const PREFS_KEY = 'foliage.agent.prefs'
 const CHECK_KEY = 'foliage.agent.check-together'
+
+const STOP_KEY = 'foliage.agent.confirm-stop'
+function loadConfirmStop(): boolean {
+  try { return globalThis.localStorage?.getItem(STOP_KEY) !== '0' } catch { return true }
+}
 
 function loadCheckTogether(): boolean {
   try { return globalThis.localStorage?.getItem(CHECK_KEY) !== '0' } catch { return true }
@@ -783,6 +797,8 @@ export const useAgentStore = create<AgentState>((set, get) => {
       updateThread(get().activeThreadId, t => !t.running && t.pendingHandoff ? { ...t, pendingHandoff: '' } : t)
     },
     checkTogether: loadCheckTogether(),
+    confirmStop: loadConfirmStop(),
+    stopAsk: null,
 
     async refreshStatus(refresh = false, checkCodex = false) {
       if (get().statusLoading) return
@@ -958,7 +974,18 @@ export const useAgentStore = create<AgentState>((set, get) => {
     },
 
     async interrupt(threadId = get().activeThreadId) {
+      if (get().stopAsk === threadId) set({ stopAsk: null })
       if (threadOf(threadId)?.running) await bridge.invoke('agent:interrupt', threadId)
+    },
+
+    async requestStop(threadId = get().activeThreadId) {
+      if (!threadOf(threadId)?.running) return
+      if (get().confirmStop) set({ stopAsk: threadId })
+      else await get().interrupt(threadId)
+    },
+
+    cancelStop() {
+      set({ stopAsk: null })
     },
 
     respondPermission(requestId, decision, message) {
@@ -1040,6 +1067,10 @@ export const useAgentStore = create<AgentState>((set, get) => {
     setCheckTogether(checkTogether) {
       set({ checkTogether })
       try { globalThis.localStorage?.setItem(CHECK_KEY, checkTogether ? '1' : '0') } catch { /* best effort */ }
+    },
+    setConfirmStop(confirmStop) {
+      set({ confirmStop })
+      try { globalThis.localStorage?.setItem(STOP_KEY, confirmStop ? '1' : '0') } catch { /* best effort */ }
     },
 
     addKept(list) {

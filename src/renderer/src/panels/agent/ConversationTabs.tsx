@@ -117,7 +117,7 @@ function Tab({ thread, active, alone, leaving, fresh }: { thread: AgentThread; a
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
-        {thread.running ? <ContextMenuItem icon={Square} onSelect={() => void store.interrupt(thread.id)}>Stop</ContextMenuItem> : null}
+        {thread.running ? <ContextMenuItem icon={Square} onSelect={() => void store.requestStop(thread.id)}>Stop</ContextMenuItem> : null}
         <ContextMenuItem icon={Pencil} onSelect={() => setTimeout(() => setRenaming(true), 120)}>Rename</ContextMenuItem>
         <ContextMenuItem icon={X} disabled={thread.running || alone} onSelect={() => store.closeThread(thread.id)}>Close tab</ContextMenuItem>
         {experiment ? null : (

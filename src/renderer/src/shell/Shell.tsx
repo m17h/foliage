@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog, startUpdates } from '@/panels/connections'
+import { StopConfirm } from '@/panels/agent/StopConfirm'
 import { DemoCopyDialog } from './Demos'
 import { startLayoutPersistence } from './layout-store'
 import { NewProjectDialog } from './NewProjectDialog'
@@ -117,6 +118,7 @@ export function Shell() {
       <SheetCutDialog />
       <PixelArtDialog />
       <SettingsDialog />
+      <StopConfirm />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
       {editor && directionOpen && <Suspense fallback={null}><ArtDirectionDialog key={projectPath} /></Suspense>}

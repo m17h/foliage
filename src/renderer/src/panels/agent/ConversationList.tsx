@@ -50,7 +50,7 @@ function Row({ thread, active, onPick }: { thread: AgentThread; active: boolean;
       )}
       {renaming ? null : (
         <div className="absolute top-1 right-1.5 flex gap-0.5 opacity-0 transition-opacity duration-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
-          {thread.running ? <IconButton size="sm" icon={Square} label="Stop" onClick={() => void store.interrupt(thread.id)} /> : null}
+          {thread.running ? <IconButton size="sm" icon={Square} label="Stop" onClick={() => void store.requestStop(thread.id)} /> : null}
           <IconButton size="sm" icon={Pencil} label="Rename" onClick={() => setRenaming(true)} />
           <IconButton size="sm" icon={Trash2} label="Delete" onClick={() => useAgentUi.getState().askDelete(thread.id)} />
         </div>

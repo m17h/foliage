@@ -454,3 +454,44 @@ describe('switching providers', () => {
     blocked()
   })
 })
+
+describe('Stop asks first, unless the user turned that off', () => {
+  const interrupts = () => invoke.mock.calls.filter((c) => c[0] === 'agent:interrupt')
+  const running = () => {
+    const id = store().activeThreadId
+    agent.agentStore.setState((s) => ({ threads: s.threads.map((t) => (t.id === id ? { ...t, running: true } : t)) }))
+    return id
+  }
+
+  it('asks before stopping by default, and stops only when the user confirms', async () => {
+    store().setConfirmStop(true)
+    const id = running()
+    await store().requestStop(id)
+    expect(store().stopAsk).toBe(id)
+    expect(interrupts()).toHaveLength(0)
+    store().cancelStop()
+    expect(store().stopAsk).toBeNull()
+    expect(interrupts()).toHaveLength(0)
+    await store().requestStop(id)
+    await store().interrupt(id)
+    expect(interrupts()).toEqual([['agent:interrupt', id]])
+    expect(store().stopAsk).toBeNull()
+  })
+
+  it('stops at once when asking is turned off, and remembers the choice', async () => {
+    store().setConfirmStop(false)
+    try {
+      expect(globalThis.localStorage?.getItem('foliage.agent.confirm-stop') ?? '0').toBe('0')
+      const id = running()
+      await store().requestStop(id)
+      expect(store().stopAsk).toBeNull()
+      expect(interrupts()).toEqual([['agent:interrupt', id]])
+    } finally { store().setConfirmStop(true) }
+  })
+
+  it('has nothing to ask about when no reply is running', async () => {
+    await store().requestStop()
+    expect(store().stopAsk).toBeNull()
+    expect(interrupts()).toHaveLength(0)
+  })
+})

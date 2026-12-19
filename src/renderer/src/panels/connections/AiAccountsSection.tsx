@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { bridge } from '@/lib/bridge'
 import type { Result } from '@shared/project'
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, RefreshCw } from 'lucide-react'
-import { Button, Icon, Spinner, toast } from '@/components/ui'
+import { Button, Icon, Spinner, Switch, toast } from '@/components/ui'
 import { selectProvider, useAgentStore } from '@/store/agent'
 import type { AgentProviderStatus, CodexCompatibility } from '@shared/agent'
 import { ClaudeSignIn } from '@/panels/agent/ClaudeSignIn'
@@ -144,6 +144,23 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
   )
 }
 
+function ChatPreferences() {
+  const confirmStop = useAgentStore(s => s.confirmStop)
+  return (
+    <section aria-label="Chat" className="mt-2 flex flex-col gap-2 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold text-fg">Chat</h3>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm text-fg">Ask before stopping a reply</p>
+          <p className="text-xs text-fg-muted">Stop asks first, so a stray click doesn’t end the AI’s work and its sub-agents’.</p>
+        </div>
+        <Switch aria-label="Ask before stopping a reply" checked={confirmStop}
+          onCheckedChange={(on) => useAgentStore.getState().setConfirmStop(on)} />
+      </div>
+    </section>
+  )
+}
+
 export function AiAccountsSection() {
   const claude = useAgentStore(s => selectProvider(s, 'claude'))
   const codex = useAgentStore(s => selectProvider(s, 'codex'))
@@ -164,6 +181,7 @@ export function AiAccountsSection() {
         onClick={() => void refresh(true, true).catch(() => toast.error('Could not check accounts. Try again.'))}>
         {codex?.installed || codex?.problem ? 'Check again' : 'Check accounts'}
       </Button>
+      <ChatPreferences />
     </div>
   )
 }

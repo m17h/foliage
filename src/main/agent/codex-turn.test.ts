@@ -109,6 +109,8 @@ describe('Codex turns through the shared editor host', () => {
     ['turn/start', { data: { codexErrorInfo: 'usageLimitExceeded' } }, 'limit to reset'],
     ['turn/completed', { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } } }, 'too many requests'],
     ['turn/completed', { codexErrorInfo: 'other', message: 'Codex is not enabled for your workspace' }, 'workspace access'],
+    ['thread/start', { code: -32601 }, 'Codex is out of date'],
+    ['turn/start', { code: -32600, message: 'Invalid request: unknown variant `dynamicTools`' }, 'Codex is out of date'],
     ['turn/completed', { codexErrorInfo: 'other', message: 'unknown failure' }, 'could not finish'],
   ] as const)('gives safe recovery advice for %s %j', async (stage, details, advice) => {
     const { host, peer, events, started, finished } = harness()

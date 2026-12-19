@@ -6,6 +6,7 @@ import type { Options, Query, SdkMcpToolDefinition, SDKUserMessage } from '@anth
 import { AGENT_EFFORTS, AGENT_PROVIDERS } from '../../shared/agent'
 import type { GuideContext } from './art-guide'
 import { CodexFiles } from './codex-files'
+import { CodexAccessError } from './codex-errors'
 import type { CodexProgram } from './codex-tools'
 import { commandTool, SHELL_NAME } from './commands'
 import { PACKAGE_TOOL, packageTool } from './package-tool'
@@ -477,7 +478,7 @@ export class AgentHost implements AgentProvider {
       }
       await this.runClaude(thread, turn, request)
     } catch (error) {
-      const message = thread.provider === 'codex' ? 'Codex could not start. Check AI accounts and try again.' : friendlyError(error)
+      const message = thread.provider === 'codex' ? (error instanceof CodexAccessError ? error.message : 'Codex could not start. Check AI accounts and try again.') : friendlyError(error)
       this.finish(request.threadId, turn, turn.interrupted ? 'interrupted' : 'error', turn.interrupted ? null : message)
     } finally {
       thread.permissions.denyPending()

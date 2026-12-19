@@ -5,6 +5,7 @@ const advice = {
   workspace: 'Codex is unavailable for this ChatGPT workspace. Check your workspace access or ask its administrator to enable Codex.',
   usage: 'Codex usage is currently limited. Check your ChatGPT usage and wait for the limit to reset before trying again.',
   rate: 'Codex is receiving too many requests. Wait a moment before trying again.',
+  outdated: 'Your Codex is out of date, so Foliage cannot use it yet. Update the Codex CLI (with npm: `npm install -g @openai/codex@latest`), then send your message again.',
 }
 
 export class CodexAccessError extends Error {
@@ -29,5 +30,8 @@ export function codexAccessError(raw: unknown): CodexAccessError | undefined {
   if (info === 'unauthorized' || status === 401 || code === 'token_expired' || code === 'refresh_token_expired' ||
       /\b(?:session|access token|refresh token) (?:has )?expired\b/i.test(message)) return new CodexAccessError('session')
   if (status === 429 || code === 'rate_limit_exceeded') return new CodexAccessError('rate')
+  // An older Codex does not know a request or field this Foliage sends (JSON-RPC "method not found",
+  // or serde's "unknown variant/field" in an invalid request).
+  if (code === -32601 || ((code === -32600 || code === -32602) && /\bunknown (?:variant|field|method)\b/i.test(message))) return new CodexAccessError('outdated')
   return undefined
 }

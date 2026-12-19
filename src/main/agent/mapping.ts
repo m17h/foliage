@@ -316,8 +316,15 @@ function editorContext(context: NonNullable<AgentSendRequest['context']>): strin
   const limitContext = pixelLimit ? { pixelRequestLimit: `This reply may change only ${scopeSummary(pixelLimit)}. Changes outside it are refused; work inside it and say what you left alone.` } : {}
   return `<editor-context>\n${escapeTags({ scenePath, selection, ...boardContext, ...pixelContext, ...limitContext, ...characterContext, ...(screen ? { screen } : {}), ...(play ? { play } : {}), ...(pausedGame ? { pausedGame } : {}), ...(recent?.length ? { recent } : {}), ...(consoleErrors ? { consoleErrors } : {}), ...undoneContext, ...(handEdits?.length ? { changedByUserSinceYourLastReply: handEdits } : {}) })}\n</editor-context>`
 }
+const CLAUDE_CODE_OUTDATED = /update claude code|does not hono(?:u)?r|unknown option|unrecognized option|not supported by this version|claude code (?:is )?too old/i
+/** What to do when the installed Claude Code is too old for this Foliage, in plain words. */
+export const CLAUDE_CODE_UPDATE = 'Your Claude Code is out of date, so Foliage cannot use it yet. Open a terminal, run `claude update`, then send your message again.'
+
 export function friendlyError(error: unknown): string {
   const text = (error instanceof Error ? error.message : String(error)).slice(0, 1800)
+  // An installed Claude Code older than the one Foliage is built for: the SDK refuses features it lacks
+  // ("does not honor onFailure ... Update Claude Code if it is old"), and the CLI rejects options it does not know.
+  if (CLAUDE_CODE_OUTDATED.test(text)) return CLAUDE_CODE_UPDATE
   if (/authenticat|not logged|sign.in|oauth|invalid.*token/i.test(text)) return `Open a terminal, run \`claude\`, and sign in. ${text}`
   if (/rate.limit|usage.limit|hit your limit|out.of.credits|quota|overloaded|billing/i.test(text)) return `Claude Code usage is currently limited. ${text}`
   return `Claude Code could not complete this turn. ${text}`

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk'
 import { resolve } from 'node:path'
-import { addUsage, createMappingState, friendlyError, insideProject, mapMessage as reduceMessage, plainToolOutput, resultTotals, toolLabel, turnUsage, userPrompt } from './mapping'
+import { addUsage, CLAUDE_CODE_UPDATE, createMappingState, friendlyError, insideProject, mapMessage as reduceMessage, plainToolOutput, resultTotals, toolLabel, turnUsage, userPrompt } from './mapping'
 import type { MappingState } from './mapping'
 
 const cwd = resolve('test-project')
@@ -159,5 +159,9 @@ describe('labels, context, usage and errors', () => {
     expect(userPrompt({ threadId: 't', provider: 'claude', text: 'x', permissionMode: 'ask', model: null, context: { scenePath: null, selection: [], handEdits: [] } })).not.toContain('changedByUser')
     expect(friendlyError('authentication_failed')).toContain('sign in')
     expect(friendlyError('rate_limit reached')).toContain('limited')
+    // An old Claude Code says so in plain words, not the SDK's or CLI's wording.
+    expect(friendlyError(new Error('The process answering initialize does not honor onFailure on hook matchers, so a hook that fails would not block. Update Claude Code if it is old, or remove onFailure: "block" from your hooks.'))).toBe(CLAUDE_CODE_UPDATE)
+    expect(friendlyError("error: unknown option '--replay-user-messages'")).toBe(CLAUDE_CODE_UPDATE)
+    expect(friendlyError('Claude Code process exited with code 1')).not.toBe(CLAUDE_CODE_UPDATE)
   })
 })

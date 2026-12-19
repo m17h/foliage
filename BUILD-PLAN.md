@@ -2445,3 +2445,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   first time: 46 of 73 passed. The rest fail there because the runners have no graphics card (slow Play, time limits), no
   Claude Code (no chat box) and different 3D-tools state, so they only report until made to run there; locally they decide.
   Scenarios 26 and 60, the two that looked like real bugs there, pass locally.
+- 2026-12-19 — Released 0.5.1 (Windows): an out-of-date Claude Code or Codex is now named in plain words ("run `claude update`")
+  instead of the SDK's "does not honor onFailure on hook matchers" error, which a user with an older Claude Code hit on every message.

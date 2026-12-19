@@ -12,6 +12,7 @@ import { readGuideContext } from './art-guide'
 import { AgentHost } from './host'
 import { CodexToolCheck } from './codex-check'
 import { CodexLogin, profileClient } from './codex-profile'
+import { ClaudeLogin } from './claude-login'
 import { CodexDiscovery, findCodex } from './codex-discovery'
 import { CheckpointError, CheckpointManager, projectCheckpointDir, type RestoreScope } from './checkpoints'
 import { ConversationStore } from './conversation-store'
@@ -64,6 +65,12 @@ const accountPeer = (file: string) => profile(file).peer
 const codex = new CodexDiscovery(accountPeer)
 const codexTools = new CodexToolCheck(profile)
 const codexLogin = new CodexLogin(accountPeer, url => shell.openExternal(url))
+const claudeLogin = new ClaudeLogin({
+  executable: async () => (await agents.status(false)).executablePath,
+  confirm: () => agents.status(true),
+  busy: () => agents.busy(),
+  browse: (url) => shell.openExternal(url),
+})
 let registered = false
 let projectReset: Promise<void> = Promise.resolve()
 /** A restore in progress: a new message waits for it. */
@@ -139,6 +146,10 @@ export function registerAgentIpc(): void {
       void pruneReviews(project.path).catch(() => undefined)
     }
   })
+  handle('agent:loginClaude', () => claudeLogin.start())
+  handle('agent:cancelClaudeLogin', () => claudeLogin.cancel())
+  handle('agent:openClaudeLogin', () => claudeLogin.open())
+  handle('agent:claudeLoginCode', (code) => claudeLogin.code(code))
   handle('agent:logoutCodex', async () => {
     if (agents.busy()) return { ok: false, error: 'Wait for active replies to finish before signing out.' }
     return codexLogin.signOut()
@@ -269,7 +280,7 @@ export const repliesRunning = (): boolean => agents.busy()
 
 export async function shutdownAgents(): Promise<void> {
   await projectReset
-  await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown(), codexLogin.cancel()])
+  await Promise.all([agents.shutdown(), codex.shutdown(), codexTools.shutdown(), codexLogin.cancel(), claudeLogin.cancel()])
   await shutdownExperiments()
   await Promise.all([...conversationStores.values()].map((store) => store.flush()))
 }

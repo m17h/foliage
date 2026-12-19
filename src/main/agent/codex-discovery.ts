@@ -61,7 +61,7 @@ const failed: Result = {
 export function codexAccount(result: unknown): Result {
   if (!result || typeof result !== 'object' || !('account' in result)) return failed
   const info = result.account
-  if (info === null) return { ...failed, authenticated: false, problem: 'Sign in with ChatGPT in Foliage’s AI accounts.' }
+  if (info === null) return { ...failed, authenticated: false, problem: 'Sign in with your ChatGPT account to use Codex.' }
   if (typeof info !== 'object' || !('type' in info)) return failed
   if (info.type === 'apiKey') return { ...failed, authenticated: false,
     problem: 'Codex is using an API key. Sign in with ChatGPT for subscription access.' }

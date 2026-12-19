@@ -2447,3 +2447,7 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   Scenarios 26 and 60, the two that looked like real bugs there, pass locally.
 - 2026-12-19 — Released 0.5.1 (Windows): an out-of-date Claude Code or Codex is now named in plain words ("run `claude update`")
   instead of the SDK's "does not honor onFailure on hook matchers" error, which a user with an older Claude Code hit on every message.
+- 2026-12-19 — Released 0.5.2 (Windows): "Sign in with Claude" in the chat panel and Settings › AI accounts runs Claude Code's
+  own browser sign-in (as Mythra Code does) instead of asking people to type `claude` in a terminal, with Open again, Cancel
+  and a box for the code the page may show. Codex's "Sign in with ChatGPT" is now in the chat panel too. Checked by unit
+  tests, the AI accounts UI scenario and screenshots; the real `claude auth login` starts and its page reopens from Foliage.

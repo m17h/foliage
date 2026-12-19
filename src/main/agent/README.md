@@ -352,6 +352,15 @@ and failed turns invalidate the cache. Model aliases are the initial fallback;
 the first initialized query upgrades them through SDK `supportedModels()`
 without an additional model request or status-only CLI process.
 
+Sign-in (`claude-login.ts`): "Sign in with Claude" (chat panel and Settings › AI accounts)
+runs Claude Code's own `claude auth login --claudeai` with piped output and no window.
+Claude Code opens claude.ai and keeps the sign-in; Foliage reads only the sign-in page's
+address from its output (kept in the main process, for "Open again") and whether the CLI
+knows the command (an older one gets the out-of-date message). When the page shows a code
+instead of returning by itself, the user pastes it and it goes straight to the CLI's prompt.
+Cancel, closing the screen, quitting and a 10-minute limit end the process. Success is
+confirmed with `auth status` before the panel changes.
+
 Usage includes cached input tokens and model totals (including subagents).
 SDK resumed totals are cumulative, so previous completed totals are subtracted.
 Interrupted turns report null usage when aborted before a result; their

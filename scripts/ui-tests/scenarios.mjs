@@ -2907,6 +2907,18 @@ scenarios.push({
     await app.waitFor(card + "?.innerText.includes('Check editor tools')", 'tool check available after sign-in')
     await app.waitFor(card + "?.innerText.includes('Signed in with ChatGPT')", 'ChatGPT sign-in')
     expect(!(await app.eval(signIn)), 'The sign-in button should disappear after sign-in.')
+    // Claude Code signs in from here too, with a button (no terminal command to copy).
+    const claude = (authenticated) => app.eval(`${agent}.setState(s => ({
+      providers: s.providers.map(p => p.id === 'claude' ? { ...p, installed: true, executablePath: p.executablePath ?? 'claude',
+        authenticated: ${authenticated}, problem: ${authenticated ? 'null' : "'Claude Code is not signed in.'"} } : p)
+    }))`)
+    const claudeCard = `document.querySelector('[data-settings-section=ai-accounts] section[aria-label="Claude Code"]')`
+    const claudeSignIn = `Array.from(${claudeCard}?.querySelectorAll('button') ?? []).some(b => b.textContent.includes('Sign in with Claude'))`
+    await claude(false)
+    await app.waitFor(claudeSignIn, 'the Claude Code sign-in button')
+    expect(!(await app.eval(claudeCard + ".querySelector('code')")), 'No terminal command to sign in.')
+    await claude(true)
+    await app.waitFor(`!(${claudeSignIn})`, 'the Claude sign-in button gone after sign-in')
     await settledShot(app, 'accounts')
   },
 })

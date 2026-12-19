@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Appear, Button, ConfirmDialog, Panel, Spinner, isMac, toast } from '@/components/ui'
 import { openSettings } from '@/panels/connections/store'
+import { CodexSignIn } from '@/panels/connections/AiAccountsSection'
 import { agentStore, selectActiveThread, selectProvider, useAgentStore } from '@/store/agent'
 import { Composer } from './Composer'
 import { ConversationList } from './ConversationList'
@@ -95,7 +96,9 @@ export function AgentPanel() {
         <div className="flex flex-col items-start gap-3 p-5 text-sm text-fg-muted">
           <h2 className="font-semibold text-fg">Connect Codex</h2>
           <p>{provider?.problem ?? 'Check your Codex installation and sign in with ChatGPT.'}</p>
-          <Button variant="primary" onClick={() => openSettings('ai-accounts')}>Set up Codex</Button>
+          {state === 'signin'
+            ? <CodexSignIn primary size="md" />
+            : <Button variant="primary" onClick={() => openSettings('ai-accounts')}>Set up Codex</Button>}
         </div>
       ) : null}
       {!codex && state === 'missing' ? <NotInstalledState provider={provider} /> : null}

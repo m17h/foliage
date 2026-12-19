@@ -325,7 +325,10 @@ export function friendlyError(error: unknown): string {
   // An installed Claude Code older than the one Foliage is built for: the SDK refuses features it lacks
   // ("does not honor onFailure ... Update Claude Code if it is old"), and the CLI rejects options it does not know.
   if (CLAUDE_CODE_OUTDATED.test(text)) return CLAUDE_CODE_UPDATE
-  if (/authenticat|not logged|sign.in|oauth|invalid.*token/i.test(text)) return `Open a terminal, run \`claude\`, and sign in. ${text}`
+  if (/authenticat|not logged|not signed in|sign.in|oauth|invalid.*token/i.test(text)) {
+    const advice = 'Claude Code needs you to sign in. Choose Sign in with Claude in Settings › AI accounts.'
+    return /^Claude Code is not signed in\.?$/.test(text) ? advice : `${advice} ${text}`
+  }
   if (/rate.limit|usage.limit|hit your limit|out.of.credits|quota|overloaded|billing/i.test(text)) return `Claude Code usage is currently limited. ${text}`
   return `Claude Code could not complete this turn. ${text}`
 }

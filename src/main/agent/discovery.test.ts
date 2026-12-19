@@ -51,7 +51,7 @@ describe('local installation discovery (no real CLI/network)', () => {
     expect((await d.status()).models[0]?.label).toBe('Haiku from CLI')
     d.invalidate()
     mock.exec.mockImplementation((_path, args, _options, callback) => callback(null, args[0] === '--version' ? '2.1.322' : '{"loggedIn":false}'))
-    expect(await d.status()).toMatchObject({ authenticated: false, problem: expect.stringContaining('sign in') })
+    expect(await d.status()).toMatchObject({ authenticated: false, problem: expect.stringContaining('not signed in') })
     const count = mock.exec.mock.calls.length
     await d.status()
     expect(mock.exec.mock.calls.length).toBe(count + 2)

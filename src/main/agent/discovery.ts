@@ -106,7 +106,7 @@ export class ClaudeDiscovery {
   private async inspect(): Promise<AgentProviderStatus> {
     const value = this.base()
     const path = await findClaude()
-    if (!path) return { ...value, problem: 'Install Claude Code from https://claude.ai/install, then run `claude` to sign in.' }
+    if (!path) return { ...value, problem: 'Install Claude Code from https://claude.ai/install, then check again.' }
     value.executablePath = path
     const version = await runCli(path, ['--version'])
     value.installed = version.ok
@@ -119,7 +119,7 @@ export class ClaudeDiscovery {
       const parsed: unknown = JSON.parse(auth.stdout)
       if (parsed && typeof parsed === 'object' && 'loggedIn' in parsed && typeof parsed.loggedIn === 'boolean') value.authenticated = parsed.loggedIn
     } catch { /* Older CLIs: unknown, not unauthenticated. */ }
-    if (value.authenticated === false) value.problem = 'Open a terminal, run `claude`, and sign in.'
+    if (value.authenticated === false) value.problem = 'Claude Code is not signed in.'
     return value
   }
 }

@@ -129,7 +129,7 @@ describe('Claude provider lifecycle (no Electron or live model requests)', () =>
     expect(await h.provider.send(request)).toMatchObject({ ok: true })
     await tick()
     expect(h.events.at(-1)).toMatchObject({ outcome: 'error', error: expect.stringContaining('Install Claude Code') })
-    mock.status.mockResolvedValue({ ...status, authenticated: false, problem: 'Open a terminal, run `claude`, and sign in.' })
+    mock.status.mockResolvedValue({ ...status, authenticated: false, problem: 'Claude Code is not signed in.' })
     await h.provider.send(request)
     await tick()
     expect(h.events.at(-1)).toMatchObject({ outcome: 'error', error: expect.stringContaining('sign in') })

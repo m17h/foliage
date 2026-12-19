@@ -150,6 +150,13 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
    */
   'project:importFiles': { args: [paths: string[], folder: string]; result: Result<ImportResult> }
 
+  /** Claude Code's own browser sign-in; resolves when it is over (signed in, cancelled or failed). */
+  'agent:loginClaude': { args: []; result: Result<null> }
+  'agent:cancelClaudeLogin': { args: []; result: void }
+  /** Opens the sign-in page of the running sign-in again; false when there is none. */
+  'agent:openClaudeLogin': { args: []; result: boolean }
+  /** The code the sign-in page shows when it cannot finish by itself, for Claude Code's prompt. */
+  'agent:claudeLoginCode': { args: [code: string]; result: Result<null> }
   'agent:logoutCodex': { args: []; result: Result<null> }
   'agent:loginCodex': { args: []; result: Result<null> }
   'agent:cancelCodexLogin': { args: []; result: void }
@@ -353,6 +360,10 @@ export const IPC_INVOKE_CHANNELS = [
   'project:packages',
   'project:changePackages',
   'project:importFiles',
+  'agent:loginClaude',
+  'agent:cancelClaudeLogin',
+  'agent:openClaudeLogin',
+  'agent:claudeLoginCode',
   'agent:logoutCodex',
   'agent:loginCodex',
   'agent:cancelCodexLogin',

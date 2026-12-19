@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { bridge } from '@/lib/bridge'
 import type { Result } from '@shared/project'
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink, RefreshCw } from 'lucide-react'
-import { Button, Icon, toast } from '@/components/ui'
+import { Button, Icon, Spinner, toast } from '@/components/ui'
 import { selectProvider, useAgentStore } from '@/store/agent'
 import type { AgentProviderStatus, CodexCompatibility } from '@shared/agent'
-import { CopyButton } from '@/panels/agent/CopyButton'
+import { ClaudeSignIn } from '@/panels/agent/ClaudeSignIn'
 
-function CodexSignIn() {
+/** Codex's own ChatGPT sign-in in the browser; Foliage keeps it apart from the terminal's. */
+export function CodexSignIn({ primary = false, size = 'sm' }: { primary?: boolean; size?: 'sm' | 'md' }) {
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
@@ -40,11 +41,11 @@ function CodexSignIn() {
       <div className="flex flex-wrap items-center gap-2">
         {waiting ? (
           <>
-            <span className="text-xs text-fg-muted" role="status">Complete sign-in in your browser.</span>
+            <span className="flex items-center gap-2 text-xs text-fg-muted" role="status"><Spinner size={12} label={null} />Continue in your browser.</span>
             <Button size="sm" onClick={cancel}>Cancel</Button>
           </>
         ) : (
-          <Button size="sm" disabled={loading} trailingIcon={ExternalLink} onClick={() => void signIn()}>
+          <Button size={size} variant={primary ? 'primary' : 'secondary'} disabled={loading} trailingIcon={ExternalLink} onClick={() => void signIn()}>
             Sign in with ChatGPT
           </Button>
         )}
@@ -113,7 +114,6 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
   const title = !checked ? 'Not checked' : signedIn ? (codex ? 'Signed in with ChatGPT' : 'Signed in')
     : !status.installed ? 'Check installation'
     : status.authenticated === false ? 'Sign-in needed' : 'Sign-in unconfirmed'
-  const command = !codex && checked && status.installed && status.authenticated === false ? 'claude' : null
   return (
     <section aria-label={label} className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-4">
       <div className="flex items-center gap-2">
@@ -128,13 +128,12 @@ function Account({ id, guide, status }: { id: AgentProviderStatus['id']; guide: 
           className={signedIn ? 'text-success' : 'text-fg-muted'} />
         {title}
       </p>
-      {status?.problem && <p className="text-sm text-fg-muted">{status.problem}</p>}
-      {command && (
-        <div className="flex items-center gap-2 self-start rounded-md border border-line bg-panel pl-2">
-          <code className="selectable text-xs text-fg">{command}</code>
-          <CopyButton text={command} label="Copy sign-in command" />
-        </div>
-      )}
+      {status?.problem && !(!codex && status.authenticated === false) && <p className="text-sm text-fg-muted">{status.problem}</p>}
+      {!codex && <p className="text-xs text-fg-muted">
+        {signedIn ? 'Claude Code replies in chat by default.'
+          : 'Use your Claude subscription. Your sign-in stays with Claude Code; Foliage never sees it.'}
+      </p>}
+      {!codex && status?.installed && !signedIn && <ClaudeSignIn size="sm" primary={false} />}
       {codex && <p className="text-xs text-fg-muted">
         {signedIn ? 'Choose Codex beside the model in chat. Codex can use editor tools only.'
           : 'Use your ChatGPT subscription. Foliage keeps its Codex sign-in separate from your terminal.'}
@@ -155,7 +154,7 @@ export function AiAccountsSection() {
       <div>
         <h2 className="text-sm font-semibold text-fg">AI accounts</h2>
         <p className="mt-1 text-sm text-fg-muted">
-          Check the coding assistants installed on this computer. Sign-in stays with each app.
+          Sign in to the coding assistants installed on this computer. Sign-in stays with each app.
           Checking sends no prompts or game files.
         </p>
       </div>

@@ -7,6 +7,7 @@ import { isEmptyWorld } from '@shared/scene-ops'
 import { Button, Icon, Spinner, isMac } from '@/components/ui'
 import { useAgentStore } from '@/store/agent'
 import { useSceneStore } from '@/store/scene'
+import { ClaudeSignIn } from './ClaudeSignIn'
 import { CopyButton } from './CopyButton'
 import { ProviderGlyph } from './ProviderGlyph'
 import { focusComposer, useAgentUi } from './lib/ui-store'
@@ -60,7 +61,7 @@ function SetupFrame({ title, children, footer }: { title: string; children: Reac
         <GlyphTile />
         <h2 className="text-md font-semibold text-fg">{title}</h2>
         {children}
-        <div className="flex flex-wrap items-center gap-2 pt-1">{footer}</div>
+        {footer ? <div className="flex flex-wrap items-center gap-2 pt-1">{footer}</div> : null}
       </div>
     </div>
   )
@@ -119,24 +120,23 @@ export function NotInstalledState({ provider }: { provider: AgentProviderStatus 
           <Command command={INSTALL_COMMAND} caption={isMac ? 'In Terminal' : 'In PowerShell'} />
           <Command command="npm install -g @anthropic-ai/claude-code" caption="Or with npm" />
         </Step>
-        <Step index={2} title="Run it once and sign in">
-          <Command command="claude" />
-        </Step>
+        <Step index={2} title="Choose Check again, then sign in with your Claude account" />
       </ol>
     </SetupFrame>
   )
 }
 
 export function SignInState({ provider }: { provider: AgentProviderStatus }) {
+  // "Not signed in" is what this screen is about; anything else is worth showing.
+  const problem = provider.problem && provider.problem !== 'Claude Code is not signed in.' ? provider.problem : null
   return (
-    <SetupFrame title="Sign in to Claude Code" footer={<CheckAgain />}>
+    <SetupFrame title="Sign in to Claude Code" footer={null}>
       <p className="text-base text-fg-muted">
-        Claude Code{provider.version ? ` ${provider.version}` : ''} is installed but not signed in. Open a terminal, run{' '}
-        <code className="rounded-sm bg-active px-1 font-mono text-sm text-fg">claude</code>, and sign in with your
-        Claude account. The engine uses that sign-in and never sees your credentials.
+        Claude Code is installed. Sign in with your Claude account to start building with AI. Your sign-in stays
+        with Claude Code; Foliage never sees it.
       </p>
-      {provider.problem ? <Problem text={provider.problem} /> : null}
-      <Command command="claude" caption={isMac ? 'In Terminal' : 'In PowerShell or Windows Terminal'} />
+      {problem ? <Problem text={problem} /> : null}
+      <ClaudeSignIn />
     </SetupFrame>
   )
 }

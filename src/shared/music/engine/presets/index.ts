@@ -14,6 +14,8 @@ export interface Preset {
   category: string; // e.g. "ui", "impact", "weapon", "magic", "foley", "drums", "keys", "pad", "bass"
   description: string; // what it sounds like + what to tweak
   tags?: string[];
+  /** Still plays in songs that name it, but is not offered: a recorded instrument does the same better. */
+  hidden?: boolean;
   spec: SfxSpec | Instrument;
 }
 
@@ -36,4 +38,13 @@ export function listPresets(filter: { kind?: PresetKind; category?: string; quer
       (!filter.category || p.category === filter.category) &&
       (!q || [p.name, p.description, p.category, ...(p.tags ?? [])].join(' ').toLowerCase().includes(q)),
   );
+}
+
+/** The sets of recorded notes an instrument plays (../../recorded.ts). */
+export function instrumentRecordings(inst: Instrument | undefined): string[] {
+  let found = inst;
+  for (let i = 0; i < 5 && found?.type === 'preset'; i++) found = getPreset(found.name)?.spec as Instrument | undefined;
+  if (found?.type === 'recorded') return typeof found.recording === 'string' ? [found.recording] : found.recording.map((p) => p.name);
+  if (found?.type !== 'kit') return [];
+  return [...new Set(Object.values(found.pieces).flatMap((p) => ('recorded' in p ? [p.recorded.split('/')[0]] : [])))];
 }

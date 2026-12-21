@@ -11,9 +11,9 @@
  *     "order": ["verse", "bridge", "verse"],
  *     "layers": [{ "name": "danger", "on": false }],
  *     "tracks": [
- *       { "name": "Piano", "instrument": "felt-hybrid-piano", "gain": -4, "sends": { "hall": -14 },
+ *       { "name": "Piano", "instrument": "felt-piano", "gain": -4, "sends": { "hall": -14 },
  *         "parts": [{ "in": "verse", "kind": "chords", "progression": "Dadd9 Bm7 Gmaj7 A", "style": "broken", "repeat": "fill" }] },
- *       { "name": "War drums", "instrument": "cinematic-percussion-kit", "layer": "danger",
+ *       { "name": "War drums", "instrument": "orchestral-percussion-kit", "layer": "danger",
  *         "parts": [{ "kind": "steps", "rows": { "taiko": "X..x..x.X..x..xx" }, "repeat": "fill" }] }
  *     ]
  *   }
@@ -25,7 +25,7 @@ import { z } from 'zod'
 import { formatField } from '../naming'
 import { Bus, ChordsPart, Effect, Instrument, Master, MelodyPart, NotesPart, Num, Param, StepsPart } from './engine/spec/schema'
 import { parseKey } from './engine/music/theory'
-import { getPreset, listPresets } from './engine/presets/index'
+import { getPreset, instrumentRecordings, listPresets } from './engine/presets/index'
 
 export const SONG_FORMAT = 'foliage.song'
 export const SONG_VERSION = 1
@@ -56,7 +56,7 @@ export type SongPart = z.infer<typeof SongPartSchema>
 
 export const SongTrackSchema = z.object({
   name: label,
-  /** A built-in instrument ("felt-hybrid-piano") or a key of the song's own `instruments`. */
+  /** A built-in instrument ("felt-piano") or a key of the song's own `instruments`. */
   instrument: z.string().min(1).max(80),
   /** Loudness in dB (0 as the instrument is, -6 half as loud, -60 silent). */
   gain: Num.optional(),
@@ -233,6 +233,8 @@ export interface InstrumentInfo {
   /** Heading it is listed under. */
   category: string
   kit: boolean
+  /** Real recorded notes, not synthesized. */
+  recorded: boolean
   description: string
   tags: string[]
 }
@@ -242,22 +244,32 @@ const CATEGORY_LABELS: Record<string, string> = {
   brass: 'Brass', wind: 'Wind', texture: 'Textures', percussion: 'Drums and percussion', drums: 'Drums and percussion', retro: 'Retro',
 }
 
+function plain(id: string): string {
+  const words = id.replaceAll('-', ' ').replace(/\b(fm|808)\b/g, (w) => w.toUpperCase())
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 let instruments: InstrumentInfo[] | undefined
 export function instrumentList(): InstrumentInfo[] {
-  return (instruments ??= listPresets({ kind: 'instrument' }).map((preset) => {
-    const words = preset.name.replaceAll('-', ' ').replace(/\b(fm|808)\b/g, (w) => w.toUpperCase())
+  return (instruments ??= listPresets({ kind: 'instrument' }).filter((preset) => !preset.hidden).map((preset) => {
     return {
       id: preset.name,
-      label: words.charAt(0).toUpperCase() + words.slice(1),
+      label: plain(preset.name),
       category: CATEGORY_LABELS[preset.category] ?? 'Other',
       kit: (preset.spec as { type: string }).type === 'kit',
+      recorded: !!preset.tags?.includes('recorded'),
       description: preset.description,
       tags: preset.tags ?? [],
     }
   }))
 }
 
-export const instrumentLabel = (id: string): string => instrumentList().find((i) => i.id === id)?.label ?? id
+export const instrumentLabel = (id: string): string => instrumentList().find((i) => i.id === id)?.label ?? plain(id)
+
+/** The sets of recorded notes a song needs (./recorded.ts). */
+export function songRecordings(doc: Pick<SongDoc, 'instruments' | 'tracks'>): string[] {
+  return [...new Set(doc.tracks.flatMap((t) => instrumentRecordings(doc.instruments?.[t.instrument] ?? { type: 'preset', name: t.instrument })))]
+}
 
 /** The names a drum kit's `steps` rows use, or null for a pitched instrument. */
 export function kitPieces(doc: Pick<SongDoc, 'instruments'>, instrument: string): string[] | null {

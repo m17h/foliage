@@ -13,9 +13,9 @@ export const MILL_SONG = {
   layers: [{ name: 'danger', on: false }],
   tracks: [
     { name: 'Harp', instrument: 'silken-harp', gain: -5, pan: -0.2, sends: { room: -12 }, parts: [{ in: 'walk', kind: 'chords', progression: 'G Em7 Cadd9 D', style: 'broken' }, { in: 'view', kind: 'chords', progression: 'Em7 Cadd9 G D', style: 'arp' }] },
-    { name: 'Flute tune', instrument: 'breathy-pan-flute', gain: -5, sends: { hall: -12 }, parts: [{ in: 'walk', kind: 'melody', notes: 'D5:1:0.6 G5:1:0.75 B5:1.5:0.9 A5:0.5:0.7 | G5:2:0.75 r:2 | E5:1:0.6 G5:1:0.75 A5:1:0.85 G5:1:0.7 | D5:3:0.65 r:1' }] },
-    { name: 'Bass', instrument: 'upright-plucked-bass', gain: -4, parts: [{ in: 'walk', kind: 'chords', progression: 'G Em C D', style: 'bass', octave: 2 }, { in: 'view', kind: 'chords', progression: 'Em C G D', style: 'root', octave: 2 }] },
-    { name: 'War drums', instrument: 'cinematic-percussion-kit', layer: 'danger', gain: -4, parts: [{ kind: 'steps', rows: { taiko: 'X..o..x.X..o.xx.' }, repeat: 'fill' }] },
+    { name: 'Flute tune', instrument: 'flute', gain: -5, sends: { hall: -12 }, parts: [{ in: 'walk', kind: 'melody', notes: 'D5:1:0.6 G5:1:0.75 B5:1.5:0.9 A5:0.5:0.7 | G5:2:0.75 r:2 | E5:1:0.6 G5:1:0.75 A5:1:0.85 G5:1:0.7 | D5:3:0.65 r:1' }] },
+    { name: 'Bass', instrument: 'double-bass', gain: -4, parts: [{ in: 'walk', kind: 'chords', progression: 'G Em C D', style: 'bass', octave: 2 }, { in: 'view', kind: 'chords', progression: 'Em C G D', style: 'root', octave: 2 }] },
+    { name: 'War drums', instrument: 'orchestral-percussion-kit', layer: 'danger', gain: -4, parts: [{ kind: 'steps', rows: { taiko: 'X..o..x.X..o.xx.' }, repeat: 'fill' }] },
   ],
 }
 
@@ -40,14 +40,15 @@ export const musicScenario = {
     // Names are refused before anything is saved, mistakes name their place.
     const unnamed = await useTool(app, 'compose_song', { song: { ...MILL_SONG, name: 'Theme 1' } })
     expect(unnamed.failed && unnamed.text.includes('generic name') && unnamed.text.includes('Nothing was saved'), 'A generic name was accepted · ' + unnamed.text)
-    const wrong = await useTool(app, 'compose_song', { song: { ...MILL_SONG, tracks: [{ ...MILL_SONG.tracks[0], instrument: 'grand-piano' }] } })
-    expect(wrong.failed && wrong.text.includes('no instrument "grand-piano"') && wrong.text.includes('felt-hybrid-piano'), 'A wrong instrument was not explained · ' + wrong.text)
+    const wrong = await useTool(app, 'compose_song', { song: { ...MILL_SONG, tracks: [{ ...MILL_SONG.tracks[0], instrument: 'concert-grand' }] } })
+    expect(wrong.failed && wrong.text.includes('no instrument "concert-grand"') && wrong.text.includes('grand-piano'), 'A wrong instrument was not explained · ' + wrong.text)
     expect(!existsSync(join(folder, 'music')), 'A refused song was saved.')
 
     let started = Date.now()
     const made = await useTool(app, 'compose_song', { song: MILL_SONG, scene: true })
     console.log('compose_song', Date.now() - started, 'ms')
     expect(!made.failed && made.images.length === 1, 'compose_song failed · ' + made.text)
+    expect(!made.text.includes('not loaded'), 'The recorded instruments did not load · ' + made.text)
     expect(/Loudness -1[4-8]/.test(made.text) && made.text.includes('Tracks (level') && made.text.includes('now the music of the scene'), 'The report misses parts · ' + made.text)
     writeFileSync(`${app.shotBase ?? join(t.dir, 'song')}-picture.png`, Buffer.from(made.images[0].data ?? made.images[0].base64 ?? made.images[0], 'base64'))
     console.log(made.text)

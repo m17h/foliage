@@ -2,10 +2,11 @@
 /** Renders songs off the editor's main thread (./worker-client starts it, one job at a time). */
 import { checkSong, describeSong, planSong } from '@shared/music/check'
 import { measureLoudness } from '@shared/music/engine/analysis/loudness'
-import { validateSong, type SongDoc } from '@shared/music/format'
+import { songRecordings, validateSong, type SongDoc } from '@shared/music/format'
 import { RecentTracks, renderSong, type RenderedSong, type Stereo } from '@shared/music/render'
 import { SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
 import { encodeOpus } from './encode'
+import { loadRecordings } from './recordings'
 import type { SongAnswer, SongJob, SongResult, StemSamples } from './protocol'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -69,6 +70,7 @@ const samples = (layer: string, audio: Stereo, lead: number): StemSamples => ({ 
 
 async function run(job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
   const doc = read(job.song)
+  await loadRecordings(songRecordings(doc))
   const started = performance.now()
   if (job.kind === 'check') {
     const { report, rendered } = checkSong(doc, { tracks })

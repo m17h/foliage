@@ -1,6 +1,6 @@
 /**
- * Opus packets in an Ogg file (RFC 3533, RFC 7845): browsers encode Opus (WebCodecs) but do not
- * write a file around it.
+ * Opus packets in an Ogg file (RFC 3533, RFC 7845): browsers encode and decode Opus in a worker
+ * (WebCodecs) but do not write or read the file around it.
  */
 
 const CRC = (() => {
@@ -104,4 +104,44 @@ export function oggOpus(packets: readonly OpusPacket[], head: Uint8Array, sample
     at += p.length
   }
   return out
+}
+
+export interface OpusFile {
+  /** The `OpusHead` a decoder is configured with. */
+  head: Uint8Array
+  channels: number
+  packets: Uint8Array[]
+  /** Samples to drop at the start: the encoder's own delay. */
+  preSkip: number
+  /** How long the sound is, in samples at 48 kHz. */
+  samples: number
+}
+
+/** The packets of an Ogg file with one Opus stream. */
+export function readOggOpus(file: Uint8Array): OpusFile {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength)
+  const packets: Uint8Array[] = []
+  let open: Uint8Array[] = []
+  let granule = 0
+  for (let at = 0; at + 27 <= file.length; ) {
+    if (view.getUint32(at, false) !== 0x4f676753) throw new Error('Not an Ogg file.')
+    const segments = view.getUint8(at + 26)
+    granule = view.getUint32(at + 6, true) + view.getUint32(at + 10, true) * 2 ** 32
+    let body = at + 27 + segments
+    for (let i = 0; i < segments; i++) {
+      const size = file[at + 27 + i]!
+      if (size) open.push(file.subarray(body, body + size))
+      body += size
+      if (size === 255) continue
+      const whole = open.length === 1 ? open[0]! : new Uint8Array(open.reduce((sum, p) => sum + p.length, 0))
+      if (open.length > 1) open.reduce((to, p) => (whole.set(p, to), to + p.length), 0)
+      packets.push(whole)
+      open = []
+    }
+    at = body
+  }
+  const [head, , ...sound] = packets
+  if (!head || new TextDecoder().decode(head.subarray(0, 8)) !== 'OpusHead') throw new Error('Not an Opus file.')
+  const preSkip = new DataView(head.buffer, head.byteOffset).getUint16(10, true)
+  return { head, channels: head[9]!, packets: sound, preSkip, samples: Math.max(0, granule - preSkip) }
 }

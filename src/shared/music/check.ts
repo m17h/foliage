@@ -79,7 +79,8 @@ export function checkNotes(doc: SongDoc, plan = planSong(doc)): Finding[] {
   const perBar = plan.beatsPerBar
   const bars = Math.round(plan.songBeats / perBar)
   const voices = pitchedVoices(doc, plan)
-  const barOf = (beat: number) => Math.floor(beat / perBar + 1e-3) + 1
+  // A note played a touch early still belongs to its bar.
+  const barOf = (beat: number) => Math.floor((beat + 0.06) / perBar) + 1
 
   // Notes a semitone apart (or a minor ninth) held together by different instruments, unless both
   // belong to the harmony (the E and F of an F major 7): then another part holds them too.

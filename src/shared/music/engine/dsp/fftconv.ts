@@ -200,7 +200,7 @@ export function fftConvolveStereo(
           const a = zr[k];
           const c = zi[k];
           const d = zr[m];
-          const f = -zi[m];
+          const f = 0 - zi[m];
           const re = a * Ar[k] - c * Ai[k] + d * Br[k] - f * Bi[k];
           const im = a * Ai[k] + c * Ar[k] + d * Bi[k] + f * Br[k];
           yr[k] = re;

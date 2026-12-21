@@ -9,6 +9,7 @@
  * gain = dB, pan = -1 (left) .. 1 (right), mix/amounts = 0..1 unless stated.
  */
 import { z } from 'zod';
+import { recordingNames } from '../../recorded';
 
 // ───────────────────────── primitives ─────────────────────────
 
@@ -303,6 +304,7 @@ export const Layer = z
 export const Master = z
   .object({
     effects: z.array(Effect).optional().describe('Master chain, before normalization.'),
+    tone: z.enum(['auto', 'as-is']).optional().describe('auto (default): a dull mix gets a little air, a thick one loses some 250 Hz.'),
     normalize: z.enum(['loudness', 'peak', 'none']).optional().describe('Default loudness.'),
     loudness: z.number().optional().describe('Target LUFS. Defaults: sfx -16 (short-term max), music -16 (integrated), ambience -24.'),
     peak: z.number().optional().describe('True-peak ceiling dBTP. Default -1.'),
@@ -350,7 +352,7 @@ const partCommon = {
   bars: z.number().optional().describe('Length of one repetition in bars (default: inferred, rounded up to whole bars).'),
   until: z.number().optional().describe('Bar (1-based) the part stops before; set when a song file is compiled.'),
   transpose: z.number().optional().describe('Semitones.'),
-  velocity: z.number().optional().describe('Velocity multiplier 0..2 for dynamics across sections. Default 1.'),
+  velocity: z.union([z.number(), z.tuple([z.number(), z.number()])]).optional().describe('Velocity multiplier 0..2 for dynamics across sections, or [from, to]: grows or fades over the part. Default 1.'),
 };
 
 export const NotesPart = z.object({ kind: z.literal('notes'), notes: z.array(NoteEvent), ...partCommon });
@@ -393,6 +395,24 @@ export const SynthInstrument = z
   })
   .describe('Polyphonic synthesizer built from layers.');
 
+const recordingName = z.string().refine((name) => recordingNames().includes(name), { error: (issue) => `there is no recording "${String(issue.input)}" (${recordingNames().join(', ')})` });
+export const RecordedInstrument = z
+  .object({
+    type: z.literal('recorded'),
+    recording: z.union([recordingName, z.array(z.object({ name: recordingName, from: z.number().optional(), to: z.number().optional() })).min(1)]).describe('A set of recorded notes, or several for different ranges (MIDI notes from/to).'),
+    players: z.number().int().min(1).max(8).optional().describe('How many play each line: 1 is a soloist, 3-5 a section.'),
+    width: z.number().min(0).max(1).optional().describe('How far apart several players sit. Default 0.5.'),
+    legato: z.boolean().optional().describe('Notes of a line that touch are slurred.'),
+    ring: z.boolean().optional().describe('Notes ring out instead of stopping with the note (harp, bells).'),
+    release: z.number().min(0.01).max(6).optional().describe('Seconds a note takes to die when it ends.'),
+    swell: z.number().min(0).max(1).optional().describe('How much long held notes grow and fade. Default 0.6.'),
+    velocity: z.object({ amp: z.number().optional().describe('0..1 velocity → loudness. Default 0.75.'), brightness: z.number().optional().describe('0..1 how much darker soft notes are. Default 0.5.') }).optional(),
+    standIn: z.string().optional().describe('Built-in instrument that plays where the recordings are not available.'),
+    effects: z.array(Effect).optional(),
+    gain: Num.optional(),
+  })
+  .describe('Real recorded notes of an acoustic instrument.');
+
 export const KitPiece = z.object({
   layers: z.array(Layer).min(1).describe('One-shot layers, like an sfx spec.'),
   length: Num.optional().describe('Gate in seconds for this piece. With sustain 0 envelopes it must cover attack+decay, or the hit is cut short. Default 0.5 s.'),
@@ -403,7 +423,7 @@ export const KitPiece = z.object({
 });
 export const KitInstrument = z.object({
   type: z.literal('kit'),
-  pieces: z.record(z.string(), z.union([KitPiece, z.object({ preset: z.string().describe('Built-in sfx/drum preset name.'), gain: Num.optional(), pan: Num.optional(), choke: z.string().optional(), note: NoteName.optional() })])),
+  pieces: z.record(z.string(), z.union([KitPiece, z.object({ recorded: z.string().describe('A recorded drum, "drum-kit/snare".'), pitch: z.number().optional().describe('Semitones.'), standIn: z.string().optional(), gain: Num.optional(), pan: Num.optional(), choke: z.string().optional(), note: NoteName.optional() }), z.object({ preset: z.string().describe('Built-in sfx/drum preset name.'), gain: Num.optional(), pan: Num.optional(), choke: z.string().optional(), note: NoteName.optional() })])),
   effects: z.array(Effect).optional(),
   gain: Num.optional(),
 }).describe('Drum/percussion kit: named one-shot pieces triggered by steps rows or notes.');
@@ -416,7 +436,7 @@ export const PresetInstrument = z.object({
   transpose: z.number().optional(),
 });
 
-export const Instrument = z.discriminatedUnion('type', [SynthInstrument, KitInstrument, PresetInstrument]);
+export const Instrument = z.discriminatedUnion('type', [SynthInstrument, RecordedInstrument, KitInstrument, PresetInstrument]);
 
 export const Track = z.object({
   name: z.string(),
@@ -495,6 +515,7 @@ export type SfxSpec = z.infer<typeof SfxSpec>;
 export type NoteEvent = z.infer<typeof NoteEvent>;
 export type Part = z.infer<typeof Part>;
 export type SynthInstrument = z.infer<typeof SynthInstrument>;
+export type RecordedInstrument = z.infer<typeof RecordedInstrument>;
 export type KitPiece = z.infer<typeof KitPiece>;
 export type KitInstrument = z.infer<typeof KitInstrument>;
 export type PresetInstrument = z.infer<typeof PresetInstrument>;

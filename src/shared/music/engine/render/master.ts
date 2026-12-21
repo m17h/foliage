@@ -14,8 +14,8 @@
  */
 import type { Master } from '../spec/schema';
 import { dbToGain, makeStereo, type RenderContext, type Stereo } from '../types';
-import { applyEffects, effectsTail } from '../effects';
-import { measureLoudness, truePeakDb } from '../analysis/loudness';
+import { applyEffects, applyLoopEffects, effectsTail } from '../effects';
+import { integratedWithGain, kPower, measureLoudness, samplePeakDb, truePeakDb } from '../analysis/loudness';
 
 export type SpecKind = 'sfx' | 'music' | 'ambience';
 
@@ -300,21 +300,15 @@ export function applyMaster(buf: Stereo, master: Master | undefined, ctx: Render
 
   // 2. Master effects (with tail room; loops wrap the tail back onto the start).
   if (m.effects && m.effects.length) {
-    let tail = effectsTail(m.effects, ctx);
-    if (!Number.isFinite(tail) || tail < 0) tail = tail > 0 ? 30 : 0;
-    const extra = Math.round(Math.min(30, tail) * sr);
-    const n = out.L.length;
-    const work = makeStereo(n + extra, sr);
-    work.L.set(out.L);
-    work.R.set(out.R);
-    applyEffects(work, m.effects, ctx);
-    if (loop && extra > 0) {
-      out = { sampleRate: sr, L: work.L.slice(0, n), R: work.R.slice(0, n) };
-      for (let i = n; i < n + extra; i++) {
-        out.L[(i - n) % n] += work.L[i];
-        out.R[(i - n) % n] += work.R[i];
-      }
-    } else out = work;
+    if (loop) applyLoopEffects(out, m.effects, ctx);
+    else {
+      const extra = Math.round(Math.min(30, Math.max(0, effectsTail(m.effects, ctx) || 0)) * sr);
+      const work = makeStereo(out.L.length + extra, sr);
+      work.L.set(out.L);
+      work.R.set(out.R);
+      applyEffects(work, m.effects, ctx);
+      out = work;
+    }
   }
 
   // 3. Mono.
@@ -330,7 +324,8 @@ export function applyMaster(buf: Stereo, master: Master | undefined, ctx: Render
   const mode = m.normalize ?? 'loudness';
   const ceilingDb = m.peak ?? -1;
   const ceiling = dbToGain(ceilingDb);
-  const tp0 = truePeakDb(out);
+  const leveled = mode === 'loudness' && kind !== 'sfx';
+  const tp0 = leveled ? samplePeakDb(out) : truePeakDb(out);
   const silent = tp0 < -150;
   if (silent) {
     ctx.warn('master: the render is silent');
@@ -359,11 +354,15 @@ export function applyMaster(buf: Stereo, master: Master | undefined, ctx: Render
       let gDb = Number.isFinite(integ) ? target - integ : 0;
       let result = pre;
       let reduction = 0;
-      // Limiting lowers loudness a little; iterate the make-up gain (converges in 1-2 steps).
+      // Limiting lowers loudness a little; iterate the make-up gain (converges in 1-2 steps). The
+      // limiter's gain moves slowly, so the loudness follows from the power measured once.
+      const curve = opts?.curve ?? new Float32Array(pre.L.length);
+      const power = kPower(pre);
       for (let it = 0; it < 4; it++) {
         result = copy(pre);
-        reduction = limit(result, dbToGain(gDb), ceiling, sr, loop, undefined, opts?.curve);
-        const got = measureLoudness(result).integrated;
+        reduction = limit(result, dbToGain(gDb), ceiling, sr, loop, undefined, curve);
+        if (!reduction) break;
+        const got = integratedWithGain(power, curve, sr);
         if (!Number.isFinite(got) || Math.abs(got - target) < 0.1) break;
         gDb += target - got;
       }
@@ -372,7 +371,7 @@ export function applyMaster(buf: Stereo, master: Master | undefined, ctx: Render
           `master: ${reduction.toFixed(1)} dB of peak limiting was needed to reach ${target} LUFS — the mix is too peaky/dynamic. Compress drums/transients or lower the loudness target.`,
         );
       out = result;
-      enforceCeiling(out, ceilingDb, opts?.curve);
+      enforceCeiling(out, ceilingDb, curve);
     }
   } else if (tp0 > 0) {
     ctx.warn(`master: normalize "none" and the true peak is +${tp0.toFixed(1)} dBTP — it will clip when exported`);

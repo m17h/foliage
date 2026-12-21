@@ -5,15 +5,16 @@
  */
 import { instrumentList, kitPieces } from './format'
 
+const recorded = (): string => instrumentList().filter((i) => i.recorded).map((i) => `- ${i.id}: ${i.description}${i.kit ? ` Pieces: ${kitPieces({}, i.id)!.join(', ')}.` : ''}`).join('\n')
 const instruments = (): string => {
   const groups = new Map<string, string[]>()
   for (const item of instrumentList()) {
-    if (item.kit) continue
+    if (item.kit || item.recorded) continue
     groups.set(item.category, [...(groups.get(item.category) ?? []), item.id])
   }
   return [...groups].map(([category, ids]) => `- ${category}: ${ids.join(', ')}`).join('\n')
 }
-const kits = (): string => instrumentList().filter((i) => i.kit).map((i) => `- ${i.id}: ${kitPieces({}, i.id)!.join(', ')}`).join('\n')
+const kits = (): string => instrumentList().filter((i) => i.kit && !i.recorded).map((i) => `- ${i.id}: ${kitPieces({}, i.id)!.join(', ')}`).join('\n')
 
 let text: string | undefined
 /** Built on first use: listing the instruments reads every preset. */
@@ -33,14 +34,14 @@ measures the result (you can't hear it) and draws it.
   "order": ["verse", "bridge", "verse"],
   "layers": [{ "name": "danger", "on": false }],
   "tracks": [
-    { "name": "Piano", "instrument": "felt-hybrid-piano", "gain": -6, "pan": -0.15, "sends": { "room": -12 },
+    { "name": "Piano", "instrument": "felt-piano", "gain": -6, "pan": -0.15, "sends": { "room": -12 },
       "parts": [{ "in": "verse", "kind": "chords", "progression": "Dadd9 Bm7 Gmaj7 A7sus4 Dadd9 F#m7 Gmaj7 A7", "style": "broken", "velocity": 0.8 },
                 { "in": "bridge", "kind": "chords", "progression": "Em7 A7 F#m7 Bm7", "style": "pad" }] },
-    { "name": "Flute tune", "instrument": "breathy-pan-flute", "gain": -5, "sends": { "hall": -12 },
+    { "name": "Flute tune", "instrument": "flute", "gain": -5, "sends": { "hall": -12 },
       "parts": [{ "in": "verse", "bar": 1, "kind": "melody", "notes": "F#5:1.5:0.65 A5:0.5:0.75 B5:1:0.9 A5:1:0.7 | F#5:2:0.7 r:2 | ..." }] },
-    { "name": "Bass", "instrument": "upright-plucked-bass", "gain": -4,
+    { "name": "Bass", "instrument": "double-bass", "gain": -4,
       "parts": [{ "in": "verse", "kind": "chords", "progression": "D Bm G A D F#m G A", "style": "bass", "rhythm": "x.....x.x.......", "octave": 2 }] },
-    { "name": "War drums", "instrument": "cinematic-percussion-kit", "layer": "danger",
+    { "name": "War drums", "instrument": "orchestral-percussion-kit", "layer": "danger",
       "parts": [{ "kind": "steps", "rows": { "taiko": "X..o..x.X..o.xx." }, "repeat": "fill" }] }] } }
 \`\`\`
 Change part of it: \`{ "path": "music/lantern-street.song.json", "changes": [{ "at": "tracks/Piano/gain", "to": -9 }, { "at": "tracks/Flute tune/parts/1/notes", "to": "..." }, { "at": "tracks/+", "to": {...} }, { "at": "layers/danger", "to": null }] }\` (names or numbers from 1; + adds; null removes). With only \`path\` it measures the song again. What the user set by hand (\`hand\`) stays.
@@ -51,19 +52,26 @@ game), sections [{name, bars, on}], order, bars (without sections), layers [{nam
 instruments (your own), buses, master, humanize {timing ms, velocity}, seed.
 Track: name, instrument, gain dB, pan -1..1, mute, layer, transpose, sends {room|hall|echo: dB},
 effects, parts. Part: in (section or list; left out: every section), bar (from 1, in the section),
-repeat (number or "fill"), velocity (multiplier), transpose, mute, and its kind:
+repeat (number or "fill"), velocity (multiplier; [0.6, 1] swells from one to the other over the part), transpose, mute, and its kind:
 - melody: \`notes\` "D5:1 F5:0.5 A5:0.5:0.9 r:1" (pitch:beats:velocity, r rests, C4+E4+G4 together, | is only for the eye).
 - chords: \`progression\` "Dm7 Bbmaj7 F:2 C/E:2" (a bar each, or :beats; m 7 maj7 m7 dim aug sus2 sus4 add9 9 11 13 m7b5), style block|pad|stab|arp|strum|broken|bass|root, octave, voicing close|open|drop2|spread, rhythm "x..x..x." (stab, strum, bass), arp {pattern, rate "1/16", octaves, gate}.
 - steps: \`rows\` {piece or note: "x...X..o"} (x hit, X accent, o ghost, 1-9 level, _ holds, . rest; 16 a bar; stepsPerBeat 3 for triplets).
 - notes: \`notes\` [{t beat, n pitch, d beats, v 0..1}].
 A part is cut where its section ends.
 
-### Instruments (all synthesized; dry, so give them a send)
+### Instruments (dry, so give them a send)
 
+Recorded: real players, note by note. Best for anything acoustic. Stay in the range given; velocity
+changes the tone, not only the loudness; held notes hold, struck and plucked ones ring out.
+${recorded()}
+
+Synthesized: electronic, retro and strange sounds (no recorded guitar or choir yet: nylon-pluck and
+vowel-choir-pad stand in for them).
 ${instruments()}
-
 Kits (steps rows):
 ${kits()}
+
+Mix both worlds when it suits the game: strings over a synth bass, a kalimba over an 808.
 
 Your own: \`instruments: { "mine": { "type": "preset", "name": "round-synth-bass", "transpose": 12, "effects": [...] } }\` or a synth
 of layers. Effects (tracks, buses, master): filter {mode, freq}, eq {bands}, drive, compressor,

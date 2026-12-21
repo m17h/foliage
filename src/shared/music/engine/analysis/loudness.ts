@@ -38,34 +38,35 @@ function kWeightingFilters(sr: number): [Biquad, Biquad] {
   return [shelf, hp];
 }
 
-/** Both K-weighting stages on one channel, accumulating y² into `p`. Bit-identical to
- * filter(filter(x, s), h) (each stage output is rounded to float32 exactly as before). */
-function kWeightSquaredInto(x: Float32Array, s: Biquad, h: Biquad, p: Float64Array): void {
-  const fr = Math.fround;
-  // Feedback state stays float64; only the value handed on (the old Float32Array) is rounded.
-  let x1 = 0, x2 = 0, y1 = 0, y2 = 0; // stage 1
-  let u1 = 0, u2 = 0, w1 = 0, w2 = 0; // stage 2 (its inputs u are stage-1 outputs rounded to float32)
-  const { b0, b1, b2, a1, a2 } = s;
-  const c0 = h.b0, c1 = h.b1, c2 = h.b2, d1 = h.a1, d2 = h.a2;
-  for (let i = 0; i < x.length; i++) {
-    const xi = x[i];
-    const yi = b0 * xi + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-    x2 = x1; x1 = xi; y2 = y1; y1 = yi;
-    const ui = fr(yi);
-    const wi = c0 * ui + c1 * u1 + c2 * u2 - d1 * w1 - d2 * w2;
-    u2 = u1; u1 = ui; w2 = w1; w1 = wi;
-    const wo = fr(wi);
-    p[i] += wo * wo;
-  }
-}
-
-/** Squared K-weighted signal summed over channels (L+R weights = 1). */
-function kPower(buf: Stereo): Float64Array {
+/** Squared K-weighted signal summed over channels (L+R weights = 1). Both stages of both channels
+ * run in one pass, in transposed form: this is where measuring a song spends its time. */
+export function kPower(buf: Stereo): Float64Array {
   const [s, h] = kWeightingFilters(buf.sampleRate);
-  const p = new Float64Array(buf.L.length);
-  // p = l² + r²: adding l² to 0 first is exact, so the sum matches the two-array form bit for bit.
-  kWeightSquaredInto(buf.L, s, h, p);
-  kWeightSquaredInto(buf.R, s, h, p);
+  const { b0, b1, b2, a1, a2 } = s;
+  const { b0: c0, b1: c1, b2: c2, a1: d1, a2: d2 } = h;
+  const L = buf.L;
+  const R = buf.R;
+  const n = L.length;
+  const p = new Float64Array(n);
+  let l1 = 0, l2 = 0, l3 = 0, l4 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0;
+  for (let i = 0; i < n; i++) {
+    // The tiny offset keeps silence from decaying into denormal numbers, which are 50 times slower.
+    const x = L[i] + 1e-15;
+    const y = b0 * x + l1;
+    l1 = b1 * x - a1 * y + l2;
+    l2 = b2 * x - a2 * y;
+    const w = c0 * y + l3;
+    l3 = c1 * y - d1 * w + l4;
+    l4 = c2 * y - d2 * w;
+    const u = R[i] + 1e-15;
+    const v = b0 * u + r1;
+    r1 = b1 * u - a1 * v + r2;
+    r2 = b2 * u - a2 * v;
+    const z = c0 * v + r3;
+    r3 = c1 * v - d1 * z + r4;
+    r4 = c2 * v - d2 * z;
+    p[i] = w * w + z * z;
+  }
   return p;
 }
 
@@ -108,21 +109,31 @@ function maxOf(a: number[]): number {
   return m;
 }
 
+const meanP = (arr: number[]) => arr.reduce((a, v) => a + fromLufs(v), 0) / arr.length;
+
+/** Integrated loudness from momentary blocks: absolute gate -70, relative gate -10 LU. */
+function gatedLoudness(m: number[]): number {
+  const abs = m.filter((v) => v > -70);
+  if (!abs.length) return -Infinity;
+  const rel = toLufs(meanP(abs)) - 10;
+  const gated = abs.filter((v) => v > rel);
+  return gated.length ? toLufs(meanP(gated)) : -Infinity;
+}
+
+/** Integrated loudness of audio with this K-weighted power after a slowly changing gain (a limiter's). */
+export function integratedWithGain(power: Float64Array, gain: Float32Array, sr: number): number {
+  const prefix = new Float64Array(power.length + 1);
+  for (let i = 0; i < power.length; i++) prefix[i + 1] = prefix[i] + power[i] * gain[i] * gain[i];
+  return gatedLoudness(blocks(power, sr, 0.4, 0.1, prefix));
+}
+
 export function measureLoudness(buf: Stereo): LoudnessStats {
   const sr = buf.sampleRate;
   const p = kPower(buf);
   const prefix = prefixSum(p);
   const m = blocks(p, sr, 0.4, 0.1, prefix);
   const st = blocks(p, sr, 3, 0.1, prefix);
-  const meanP = (arr: number[]) => arr.reduce((a, v) => a + fromLufs(v), 0) / arr.length;
-  // Integrated: absolute gate -70, relative gate -10 LU.
-  let integrated = -Infinity;
-  const abs = m.filter((v) => v > -70);
-  if (abs.length) {
-    const rel = toLufs(meanP(abs)) - 10;
-    const gated = abs.filter((v) => v > rel);
-    if (gated.length) integrated = toLufs(meanP(gated));
-  }
+  const integrated = gatedLoudness(m);
   // LRA from short-term values: abs gate -70, relative -20, 10th..95th percentile.
   let range = 0;
   const stAbs = st.filter((v) => v > -70);

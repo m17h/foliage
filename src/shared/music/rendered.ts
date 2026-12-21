@@ -6,7 +6,7 @@
  */
 
 /** Goes up when songs render differently, so every cached render is made again. */
-export const SONG_RENDER_VERSION = 1
+export const SONG_RENDER_VERSION = 2
 /** Folder in the project's `.foliage` folder. */
 export const SONG_CACHE_FOLDER = 'music'
 /** Where the game page finds them: `songs/<file>` next to `project/<file>`. */

@@ -6,12 +6,14 @@
  * back onto the start so the file loops seamlessly.
  */
 import type { Effect, MusicSpec, Param, Track } from '../spec/schema';
-import { applyEffects, effectsTail } from '../effects/index';
+import { applyEffects, applyLoopEffects, effectsTail } from '../effects/index';
 import { isStatic, num, paramArray, resolveRandom } from '../render/params';
 import { dbToGain, type RenderContext, type Stereo } from '../types';
 import { Accum, padTo, panGains, scaleInPlace, wrapLoop } from './buffer';
 import { applyGroove, type TimedNote } from './groove';
+import { recording } from '../../recorded';
 import { instrumentDuckKeys, instrumentPieceNames, renderInstrument } from './instruments/index';
+import { instrumentRecordings } from '../presets/index';
 import { expandPart, type SeqEvent } from './parts';
 import { parseKey, type Key } from './theory';
 
@@ -256,7 +258,7 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     keys.set(name, name);
     const tp = byName.get(name);
     const key = tp
-      ? JSON.stringify([name, ctx.rng.fork(`track:${name}`).next(), tp.notes, spec.instruments[tp.track.instrument], tp.track.effects, tempo, sr, songSamples, loop, (deps.get(name) ?? []).map((d) => [byName.get(d)?.track.gain, trackKey(d)])])
+      ? JSON.stringify([name, ctx.rng.fork(`track:${name}`).next(), tp.notes, spec.instruments[tp.track.instrument], instrumentRecordings(spec.instruments[tp.track.instrument]).map((r) => !!recording(r)), tp.track.effects, tempo, sr, songSamples, loop, (deps.get(name) ?? []).map((d) => [byName.get(d)?.track.gain, trackKey(d)])])
       : name;
     keys.set(name, key);
     return key;
@@ -273,9 +275,9 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     let buf = kept ? copyStereo(kept) : renderInstrument(inst, tp.notes, { ...tctx, rng: trng }, name, songSamples, loopSamples);
     const fx = track.effects?.length ? resolveRandom(track.effects, trng.fork('fx')) : undefined;
     if (!kept) {
-      const tailS = fx ? Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, tctx))) * sr) : 0;
-      buf = loopSamples ? wrapLoop(buf, loopSamples, tailS) : padTo(buf, buf.L.length + tailS);
-      if (fx) applyEffects(buf, fx, tctx);
+      const tailS = fx && !loopSamples ? Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, tctx))) * sr) : 0;
+      buf = loopSamples ? wrapLoop(buf, loopSamples) : padTo(buf, buf.L.length + tailS);
+      if (fx) (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, tctx);
       if (cacheKey) ctx.tracks!.set(cacheKey, copyStereo(buf));
     }
     scaleInPlace(buf, dbToGain(num(resolveRandom(track.gain, trng.fork('gain')), 0)));
@@ -323,9 +325,9 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     const brng = ctx.rng.fork(`bus:${b}`);
     const fx = resolveRandom(bus.effects, brng.fork('fx'));
     const tailS = Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, tctx))) * sr);
-    const buf = loopSamples ? wrapLoop(input.toStereo(), loopSamples, tailS) : input.toStereo(input.length + tailS);
+    const buf = loopSamples ? wrapLoop(input.toStereo(), loopSamples) : input.toStereo(input.length + tailS);
     busIn.delete(b);
-    applyEffects(buf, fx, tctx);
+    (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, tctx);
     scaleInPlace(buf, dbToGain(num(resolveRandom(bus.gain, brng.fork('gain')), 0)));
     master.add(buf, 0);
     for (const [target, db] of Object.entries(bus.sends ?? {})) if (accepted.has(`${b}>${target}`)) sendTo(target, `bus "${b}"`, buf, undefined, db);

@@ -12,6 +12,7 @@ import { Accum, VoicePool, audibleLength, panGains, velocityGain } from '../buff
 import type { TimedNote } from '../groove';
 import { applyBrightness } from '../transform';
 import { renderOneShot } from './oneshot';
+import { RecordedPiece, softTone, darken } from './recorded';
 
 export interface ResolvedPiece {
   name: string;
@@ -21,6 +22,7 @@ export interface ResolvedPiece {
   pan: Num;
   choke?: string;
   note?: number;
+  recorded?: RecordedPiece;
 }
 
 /** General MIDI drum map defaults by piece name. */
@@ -53,10 +55,17 @@ export function resolveKitPieces(inst: KitInstrument, ctx: RenderContext): Map<s
     } catch {
       ctx.warn(`kit piece "${name}": invalid note ${JSON.stringify(p.note)}`);
     }
-    if ('preset' in p && typeof p.preset === 'string') {
-      const pr = getPreset(p.preset);
+    const recorded = 'recorded' in p ? RecordedPiece.of(p.recorded, p.pitch ?? 0) : null;
+    if (recorded) {
+      out.set(name, { name, layers: [], length: 0, gain: p.gain ?? 0, pan: p.pan ?? 0, choke: p.choke, note, recorded });
+      continue;
+    }
+    if ('recorded' in p) ctx.warn('Recorded instruments are not loaded here, so synthesized ones play in their place.');
+    const preset = 'preset' in p ? p.preset : 'recorded' in p ? (p.standIn ?? 'drum-rim') : undefined;
+    if (typeof preset === 'string') {
+      const pr = getPreset(preset);
       if (!pr || pr.kind !== 'sfx' || (pr.spec as SfxSpec).type !== 'sfx') {
-        ctx.warn(`kit piece "${name}": unknown sfx/drum preset "${p.preset}" (see list_presets kind "sfx", category "drums")`);
+        ctx.warn(`kit piece "${name}": unknown sfx/drum preset "${preset}" (see list_presets kind "sfx", category "drums")`);
         continue;
       }
       const spec = pr.spec as SfxSpec;
@@ -104,6 +113,19 @@ export function renderKit(inst: KitInstrument, notes: TimedNote[], ctx: RenderCo
     if (piece.choke) for (const v of [...pool.active]) if (v.group === piece.choke) pool.cut(v, start, chokeFade);
     const hrng = rng.fork(i);
     const r = resolveRandom({ layers: piece.layers, gain: piece.gain, pan: piece.pan, length: piece.length }, hrng.fork('rand'));
+    if (piece.recorded) {
+      const hit = piece.recorded.pick(n.velocity);
+      const dark = softTone(n.velocity, hit.level, 0.35, 300);
+      const buf = dark ? { sampleRate: sr, L: hit.L.slice(), R: hit.R.slice() } : { sampleRate: sr, L: hit.L, R: hit.R };
+      if (dark) {
+        darken(buf.L, dark);
+        darken(buf.R, dark);
+      }
+      const g = velocityGain(n.velocity, 0.8) * dbToGain(num(r.gain, 0));
+      const [pl, pr] = panGains(num(r.pan, 0));
+      pool.add({ buf, start, end: start + buf.L.length, gateEnd: start, gainL: g * pl, gainR: g * pr, group: piece.choke, shared: !dark });
+      return;
+    }
     const layers = r.layers.map((l) => applyBrightness(l, n.velocity, 0.25));
     const buf = renderOneShot(layers, Math.max(0.001, num(r.length, 0.5)), { ...ctx, rng: hrng, note: undefined });
     const len = audibleLength(buf);

@@ -1,13 +1,14 @@
 // @ts-nocheck -- vendored: see ../README.md (types still flow out; the source is checked with looser index rules)
-/** Instrument dispatch: synth / kit / sampler / preset → a song-aligned stereo buffer (instrument effects + gain applied). */
+/** Instrument dispatch: synth / recorded / kit / preset → a song-aligned stereo buffer (instrument effects + gain applied). */
 import type { Effect, Instrument, Num } from '../../spec/schema';
 import { getPreset } from '../../presets/index';
-import { applyEffects, effectsTail } from '../../effects/index';
+import { applyEffects, applyLoopEffects, effectsTail } from '../../effects/index';
 import { num, resolveRandom } from '../../render/params';
 import { dbToGain, makeStereo, type RenderContext, type Stereo } from '../../types';
 import { scaleInPlace, wrapLoop, type Accum } from '../buffer';
 import type { TimedNote } from '../groove';
 import { renderKit, resolveKitPieces } from './kit';
+import { recordedSources, renderRecorded } from './recorded';
 import { renderSynth } from './synth';
 
 /** Follow preset references to a concrete instrument (effects appended, gains summed, transposes summed). */
@@ -56,6 +57,15 @@ export function renderInstrument(instrument: Instrument, notes: TimedNote[], ctx
   const capacity = songSamples + Math.round(2 * sr);
   let acc: Accum;
   switch (inst.type) {
+    case 'recorded': {
+      const sources = recordedSources(inst);
+      if (!sources || sr !== 48000) {
+        ctx.warn('Recorded instruments are not loaded here, so synthesized ones play in their place.');
+        return renderInstrument({ type: 'preset', name: inst.standIn ?? 'velvet-tine-rhodes' }, ns, ctx, label, songSamples, loopSamples);
+      }
+      acc = renderRecorded(inst, sources, ns, ctx, label, capacity);
+      break;
+    }
     case 'synth':
       acc = renderSynth(inst, ns, ctx, label, capacity);
       break;
@@ -67,8 +77,8 @@ export function renderInstrument(instrument: Instrument, notes: TimedNote[], ctx
   const tail = effects ? effectsTail(effects, ctx) : 0;
   const tailS = Math.ceil(Math.min(30, Math.max(0, tail)) * sr);
   // Loops: fold ringing notes onto the start *before* the chain so stateful effects see them.
-  const buf = loopSamples ? wrapLoop(acc.toStereo(), loopSamples, tailS) : acc.toStereo(Math.max(songSamples, acc.length) + tailS);
-  if (effects) applyEffects(buf, effects, ctx);
+  const buf = loopSamples ? wrapLoop(acc.toStereo(), loopSamples) : acc.toStereo(Math.max(songSamples, acc.length) + tailS);
+  if (effects) (loopSamples ? applyLoopEffects : applyEffects)(buf, effects, ctx);
   const g = dbToGain(num(resolveRandom(inst.gain, ctx.rng.fork(`gain:${label}`)), 0));
   scaleInPlace(buf, g);
   return buf;

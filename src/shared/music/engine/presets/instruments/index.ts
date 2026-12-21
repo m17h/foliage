@@ -9,6 +9,7 @@ import type { Preset } from '../index';
 import { drumPresets } from './drums';
 import { expandedInstruments } from './expanded';
 import { expandedKits } from './kits';
+import { recordedInstruments, replaced } from './recorded';
 
 const inst = (name: string, category: string, description: string, spec: Instrument, tags: string[] = []): Preset => ({ name, kind: 'instrument', category, description, tags, spec });
 
@@ -374,4 +375,4 @@ const kits: Preset[] = [
   ),
 ];
 
-export const instrumentPresets: Preset[] = [...melodic, ...kits, ...drumPresets, ...expandedInstruments, ...expandedKits];
+export const instrumentPresets: Preset[] = [...recordedInstruments, ...[...melodic, ...kits, ...drumPresets, ...expandedInstruments, ...expandedKits].map((p) => (replaced.has(p.name) ? { ...p, hidden: true } : p))];

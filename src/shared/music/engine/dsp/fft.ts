@@ -17,7 +17,7 @@ export class FFT {
     for(let len=2;len<=n;len*=2){
       const half=len/2, stride=n/len;
       for(let start=0;start<n;start+=len) for(let j=0;j<half;j++){
-        const k=j*stride,c=this.cos[k],s=inverse?this.sin[k]:-this.sin[k],a=start+j,b=a+half;
+        const k=j*stride,c=this.cos[k],s=inverse?this.sin[k]:0-this.sin[k],a=start+j,b=a+half;
         const tr=c*real[b]-s*imag[b],ti=s*real[b]+c*imag[b];
         real[b]=real[a]-tr;imag[b]=imag[a]-ti;real[a]+=tr;imag[a]+=ti;
       }
@@ -41,7 +41,7 @@ export class RealFFT {
   inverse(spectrum: RealSpectrum, out: Float32Array | Float64Array=new Float64Array(this.size)): Float32Array | Float64Array {
     const h=this.size/2;
     this.re.set(spectrum.real);this.im.set(spectrum.imag);this.im[0]=this.im[h]=0;
-    for(let k=1;k<h;k++){this.re[this.size-k]=spectrum.real[k];this.im[this.size-k]=-spectrum.imag[k];}
+    for(let k=1;k<h;k++){this.re[this.size-k]=spectrum.real[k];this.im[this.size-k]=0-spectrum.imag[k];}
     this.fft.inverse(this.re,this.im);out.set(this.re);return out;
   }
 }

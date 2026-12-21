@@ -4,8 +4,10 @@ import { oggOpus, opusHead, type OpusPacket } from '@shared/music/ogg'
 /** High enough that the difference to the uncompressed render cannot be heard. */
 const BITRATE = 160_000
 
-export async function encodeOpus(left: Float32Array, right: Float32Array): Promise<Uint8Array<ArrayBuffer>> {
+/** One channel (`right` null) or two, at 48 kHz. */
+export async function encodeOpus(left: Float32Array, right: Float32Array | null, bitrate = BITRATE): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof AudioEncoder === 'undefined') throw new Error('This system has no Opus encoder.')
+  const channels = right ? 2 : 1
   const packets: OpusPacket[] = []
   let head: Uint8Array | null = null
   let failed: Error | null = null
@@ -21,20 +23,20 @@ export async function encodeOpus(left: Float32Array, right: Float32Array): Promi
       failed = error
     },
   })
-  encoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2, bitrate: BITRATE })
+  encoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: channels, bitrate })
   const step = 48000
   for (let at = 0; at < left.length; at += step) {
     const n = Math.min(step, left.length - at)
-    const planes = new Float32Array(n * 2)
+    const planes = new Float32Array(n * channels)
     planes.set(left.subarray(at, at + n), 0)
-    planes.set(right.subarray(at, at + n), n)
-    const data = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round((at / 48000) * 1e6), data: planes })
+    if (right) planes.set(right.subarray(at, at + n), n)
+    const data = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: channels, timestamp: Math.round((at / 48000) * 1e6), data: planes })
     encoder.encode(data)
     data.close()
   }
   await encoder.flush()
   encoder.close()
-  if (failed) throw failed
+  if (failed) throw failed as Error
   if (!packets.length) throw new Error('The Opus encoder gave no audio.')
-  return oggOpus(packets, head ?? opusHead(2, 312), left.length) as Uint8Array<ArrayBuffer>
+  return oggOpus(packets, head ?? opusHead(channels, 312), left.length) as Uint8Array<ArrayBuffer>
 }

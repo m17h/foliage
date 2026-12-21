@@ -9,6 +9,7 @@ import { applyMaster } from './engine/render/master'
 import { makeStereo, type RenderContext, type Stereo, type TrackCache } from './engine/types'
 import { compileSong, type CompiledSong } from './compile'
 import type { SongDoc } from './format'
+import { applyTone, findTone } from './tone'
 
 export type { Stereo } from './engine/types'
 
@@ -55,17 +56,25 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     },
   })
   const loop = !!spec.loop
+  const tone = (mixes: Stereo[]): void => {
+    if (spec.master?.tone === 'as-is' || spec.master?.normalize === 'none') return
+    const found = findTone(mixes)
+    for (const mix of mixes) applyTone(mix, found, loop)
+  }
   const layers = ['', ...(doc.layers ?? []).map((l) => l.name).filter((name) => doc.tracks.some((t) => t.layer === name))]
   if (layers.length === 1) {
     const ctx = context()
-    const mix = applyMaster(renderMusic(spec, ctx), spec.master, ctx, 'music', { loop })
+    const music = renderMusic(spec, ctx)
+    tone([music])
+    const mix = applyMaster(music, spec.master, ctx, 'music', { loop })
     return { compiled, stems: [{ layer: '', audio: mix }], mix, warnings }
   }
-  const raw = layers.map((layer) => {
-    const ctx = context()
+  const music = layers.map((layer) => {
     const tracks = spec.tracks.map((track, i) => ((doc.tracks[i]?.layer ?? '') === layer ? track : { ...track, mute: true }))
-    return applyMaster(renderMusic({ ...spec, tracks }, ctx), { ...spec.master, normalize: 'none' }, { ...ctx, warn: () => {} }, 'music', { loop })
+    return renderMusic({ ...spec, tracks }, context())
   })
+  tone(music)
+  const raw = music.map((stem) => applyMaster(stem, { ...spec.master, normalize: 'none' }, { ...context(), warn: () => {} }, 'music', { loop }))
   const together = sum(raw)
   const curve = new Float32Array(together.L.length).fill(1)
   const mix = applyMaster(together, { ...spec.master, effects: [], highpass: 0, mono: false }, context(), 'music', { loop, curve })

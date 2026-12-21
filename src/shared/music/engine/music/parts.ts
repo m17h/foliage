@@ -489,7 +489,9 @@ export function expandPart(part: Part, ctx: PartContext): ExpandedPart {
   const startBeat = ((part.bar ?? 1) - 1) * bpb;
   const repeat = Math.max(1, part.repeat ?? 1);
   const transpose = part.transpose ?? 0;
-  const velMul = part.velocity ?? 1;
+  const [velFrom, velTo] = Array.isArray(part.velocity) ? part.velocity : [part.velocity ?? 1, part.velocity ?? 1];
+  // A swell reaches its end where the part is cut (`until`), not after it.
+  const swellBeats = Math.max(1, Math.min(repeat * length, part.until !== undefined ? (part.until - 1) * bpb - startBeat : Infinity) - 1);
   const events: SeqEvent[] = [];
   for (let r = 0; r < repeat; r++) {
     const off = startBeat + r * length;
@@ -500,7 +502,7 @@ export function expandPart(part: Part, ctx: PartContext): ExpandedPart {
         beat: off + e.beat,
         dur: Math.min(e.dur, length - e.beat + (part.kind === 'chords' && part.style === 'pad' ? 0.25 : 0)),
         midi: e.piece ? e.midi : e.midi + transpose,
-        vel: Math.max(0, Math.min(1, e.vel * velMul)),
+        vel: Math.max(0, Math.min(1, e.vel * (velFrom + (velTo - velFrom) * Math.min(1, (r * length + e.beat) / swellBeats)))),
       });
     }
   }

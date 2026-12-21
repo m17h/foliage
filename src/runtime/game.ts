@@ -13,6 +13,8 @@
 import { applyPaletteFile, PALETTE_FILE } from '@shared/kit2d/palette'
 import { Box3, OrthographicCamera, PerspectiveCamera, Sphere, Vector2, Vector3, type Mesh, type MeshStandardMaterial } from 'three'
 import { PARTICLE_ATLAS_FILE, type ErrorOrigin, type HostMessage } from '@shared/play'
+import { SOUND_BOOK_FILE } from '@shared/sound/book'
+import { SONG_ROUTE } from '@shared/music/rendered'
 import { parseScene, type CameraComponent, type Components, type Environment, type SceneDoc, type SceneMode } from '@shared/scene'
 import type { Behavior, Entity, EntitySpec, Game, GameSettings, GameSetup, SaveData, SceneLoadOptions, ScreenTransition, SpawnOptions } from './api'
 import type { Registry } from './behaviors'
@@ -385,6 +387,8 @@ export class GameRuntime implements Game {
     }
     this.soundSystem = new SoundSystem({
       url: projectUrl,
+      songUrl: (file) => new URL(`${SONG_ROUTE}/${encodeURIComponent(file)}`, document.baseURI).href,
+      hasSoundBook: options.hasOptionalFile?.(SOUND_BOOK_FILE),
       warn: (message) => this.warn(message),
       camera: () => this.active,
       mode: () => this.sceneMode,

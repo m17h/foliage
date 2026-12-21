@@ -36,5 +36,5 @@ export function silentSounds(): Sounds {
 }
 
 export function silentMusic(): Music {
-  return { play: () => {}, fadeTo: () => {}, stop: () => {}, current: null, volume: 1 }
+  return { play: () => {}, fadeTo: () => {}, stop: () => {}, layer: () => {}, section: () => {}, sting: () => null, current: null, volume: 1 }
 }

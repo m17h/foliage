@@ -3,7 +3,8 @@
  * AI. The sound is loaded fresh (the AI may have just written the file),
  * rendered or decoded without playing it, measured, and drawn: a
  * spectrogram (time across, pitch up on a log scale, brighter is louder)
- * over its waveform, with every variant's loudness listed.
+ * over its waveform, with every variant's loudness listed. Songs are measured
+ * and written by music/compose (`compose_song`).
  */
 import { soundRpcSchemas, type SoundRpcMethods } from '@shared/sound/rpc'
 import { isBuiltinSound, SoundComponentSchema, soundRef } from '@shared/sound/format'
@@ -14,6 +15,8 @@ import { SoundAssets } from '@runtime/sound/assets'
 import { projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
+import { composeSong, describeSongFile } from '@/music/compose'
+import { isSong } from '@/music/service'
 
 type Handlers = { [M in keyof SoundRpcMethods]: (params: SoundRpcMethods[M]['params']) => Promise<SoundRpcMethods[M]['result']> }
 
@@ -90,6 +93,10 @@ export const soundHandlers: Handlers = {
       componentNote = `Object "${entity.name}": volume ${c.volume}, ${c.spatial ? `heard within ${c.radius ?? 'the sound’s radius'} m` : 'heard everywhere'}${c.loop !== undefined ? `, loop ${c.loop}` : ''}${c.pitch !== 1 ? `, pitch ${c.pitch}` : ''}.`
     }
     if (!ref) throw new Error('Say which sound: sound ("builtin:fire", "sounds/zap.sound.json", "assets/sfx/jump.wav") or entity (an object with a sound component).')
+    if (isSong(ref)) {
+      const { summary, picture } = await describeSongFile(ref)
+      return { summary: [summary, componentNote].filter(Boolean).join('\n'), picture }
+    }
     const context = new OfflineAudioContext(1, 1, 48000)
     let problem = ''
     const assets = new SoundAssets({ url: projectFileUrl, context: () => context, warn: (m) => (problem ||= m) })
@@ -109,6 +116,7 @@ export const soundHandlers: Handlers = {
     const lines = [head, ...describeAnalysis(a, doc.loop), variants, componentNote, ...sound.warnings.map((w) => `Note: ${w}`), 'Picture: spectrogram (time across, 40 Hz to 16 kHz up, brighter is louder) over the waveform of the first variant.'].filter(Boolean)
     return { summary: lines.join('\n'), picture: draw(channels, first.sampleRate, first.duration) }
   },
+  'song.compose': (p) => composeSong(p),
 }
 
 // Scripted checks (scripts/shot.mjs): window.__foliageSound.

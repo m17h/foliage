@@ -63,4 +63,14 @@ describe('checking project files as the editor reads them', () => {
     // The hand-set key changed: named exactly.
     expect(checkProjectFile('ui/shop.ui.json', JSON.stringify({ ...doc, nodes: [{ ...doc.nodes[0], style: { textSize: 1 } }] }), before)).toContain('buy.style.textSize')
   })
+
+  it('asks for a real name for songs and sounds, and keeps what the user set by hand in a song', () => {
+    const song = { format: 'foliage.song', version: 1, name: 'Mill road', tempo: 96, hand: ['tempo'], tracks: [{ name: 'Harp', instrument: 'silken-harp', parts: [{ kind: 'melody', notes: 'C4:4' }] }] }
+    const before = JSON.stringify(song)
+    expect(checkProjectFile('music/mill.song.json', before, before)).toBeNull()
+    expect(checkProjectFile('music/mill.song.json', JSON.stringify({ ...song, name: 'Theme 2' }), before)).toContain('generic name')
+    expect(checkProjectFile('music/mill.song.json', JSON.stringify({ ...song, tempo: 120 }), before)).toContain('tempo (96)')
+    expect(checkProjectFile('music/mill.song.json', JSON.stringify({ ...song, key: 'H' }))).toMatch(/not a valid song.*engine_reference\("music"\)/s)
+    expect(checkProjectFile('sounds/a.sound.json', JSON.stringify({ format: 'foliage.sound', version: 1, name: 'Sound 1', layers: [{ source: { type: 'noise' } }] }))).toContain('Sounds page')
+  })
 })

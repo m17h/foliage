@@ -115,14 +115,34 @@ export interface MusicOptions {
   loop?: boolean
 }
 
+export interface StingOptions {
+  /** 0..1 of the stinger's own volume (default 1). */
+  volume?: number
+  /** How loud the music stays under it (0..1, default 0.2); it comes back when the stinger ends. */
+  duck?: number
+}
+
 /** `game.music`: one track at a time, crossfading between tracks. */
 export interface Music {
-  /** Plays a track (an audio file or a .sound.json); the current one fades out. The same track keeps playing. */
+  /** Plays a track (a .song.json song, an audio file or a .sound.json); the current one fades out. The same track keeps playing. */
   play(name: string, options?: MusicOptions): void
   /** Crossfades to another track over `seconds`. */
   fadeTo(name: string, seconds?: number): void
   /** Fades the music out. */
   stop(fade?: number): void
+  /**
+   * Raises or lowers a layer of the song (its "layers"): `game.music.layer('danger', 1)` when enemies
+   * see the player, `0` when it is over. All layers run in step, so they always fit. Kept for the
+   * song that plays; another song starts as it is written.
+   */
+  layer(name: string, level: number, fade?: number): void
+  /**
+   * Moves the song to one of its sections at the next bar and stays there; `null` plays on through the
+   * whole song.
+   */
+  section(name: string | null): void
+  /** A short piece over the music (won, lost, found something), which steps back until it is over. */
+  sting(name: string, options?: StingOptions): SoundInstance | null
   /** The track playing (null: none). */
   readonly current: string | null
   /** The track's volume (0..1, on top of the music group's volume). */

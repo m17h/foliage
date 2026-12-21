@@ -25,12 +25,14 @@ let running: Promise<ExportResult> | null = null
 const made = new Set<string>()
 let preview: WebBuild | null = null
 
+const FLUSH_WAIT_MS = 120_000
 let nextFlushId = 1
 const flushWaiters = new Map<number, (error: string | null) => void>()
 
 /**
  * Asks the editor to write its unsaved edits (the AI path; the dialog saves before it asks).
- * Resolves why some could not be written, else null. Gives up waiting after 10 s.
+ * Resolves why some could not be written, else null. Gives up waiting after two minutes: songs that
+ * changed just now are rendered first.
  */
 function flushEditor(): Promise<string | null> {
   const id = nextFlushId++
@@ -38,7 +40,7 @@ function flushEditor(): Promise<string | null> {
     const timer = setTimeout(() => {
       flushWaiters.delete(id)
       resolve("The editor did not finish saving. Try exporting again when it is ready.")
-    }, 10_000)
+    }, FLUSH_WAIT_MS)
     flushWaiters.set(id, (error) => {
       clearTimeout(timer)
       flushWaiters.delete(id)

@@ -1,0 +1,155 @@
+/**
+ * A song file as the music engine's own spec: sections laid out in order, parts placed and cut at
+ * the end of their section, transposition applied, the stock buses filled in.
+ */
+import type { MusicSpec, Part } from './engine/spec/schema'
+import { MAX_SONG_SECONDS, partSections, type SongDoc, type SongPart } from './format'
+import { getPreset } from './engine/presets/index'
+
+export interface SectionSpan {
+  name: string
+  /** First bar, from 0. */
+  startBar: number
+  bars: number
+}
+
+export interface CompiledSong {
+  spec: MusicSpec
+  /** The sections in playing order (a song without sections has one, unnamed). */
+  sections: SectionSpan[]
+  bars: number
+  beatsPerBar: number
+  seconds: number
+}
+
+const STOCK: NonNullable<MusicSpec['buses']> = {
+  room: { effects: [{ type: 'reverb', preset: 'room', decay: 0.9, preDelay: 0.008, damping: 0.5, lowCut: 250, highCut: 7500, mix: 1 }], gain: -3 },
+  hall: { effects: [{ type: 'reverb', preset: 'hall', decay: 2.2, preDelay: 0.022, damping: 0.6, lowCut: 280, highCut: 6500, mix: 1 }], gain: -3 },
+  echo: { effects: [{ type: 'delay', time: '1/8d', feedback: 0.3, lowCut: 350, highCut: 4200, pingpong: true, mix: 1 }], gain: -5 },
+}
+const STOCK_MASTER: NonNullable<MusicSpec['master']> = {
+  normalize: 'loudness',
+  loudness: -16,
+  peak: -1,
+  effects: [{ type: 'compressor', threshold: -16, ratio: 1.5, attack: 0.035, release: 0.2, makeup: 0 }],
+}
+
+export function beatsPerBar(doc: Pick<SongDoc, 'timeSignature'>): number {
+  const [count, unit] = doc.timeSignature ?? [4, 4]
+  return (count * 4) / unit
+}
+
+/** The sections that are on, in playing order. */
+export function songSections(doc: SongDoc): SectionSpan[] {
+  if (!doc.sections) return []
+  const byName = new Map(doc.sections.map((s) => [s.name, s]))
+  const out: SectionSpan[] = []
+  let bar = 0
+  for (const name of doc.order ?? doc.sections.map((s) => s.name)) {
+    const section = byName.get(name)
+    if (!section || section.on === false) continue
+    out.push({ name, startBar: bar, bars: section.bars })
+    bar += section.bars
+  }
+  return out
+}
+
+/** Bars one round of a part takes, when it can be told without playing it. */
+function partBars(part: SongPart, perBar: number): number {
+  if (part.bars) return part.bars
+  let beats = perBar
+  if (part.kind === 'steps') beats = Math.max(0, ...Object.values(part.rows).map((r) => r.replace(/[|\s]/g, '').length)) / (part.stepsPerBeat ?? 4)
+  else if (part.kind === 'notes') beats = Math.max(0, ...part.notes.map((n) => n.t + (n.d ?? 1)))
+  else {
+    const tokens = (part.kind === 'melody' ? part.notes : part.progression).split(/\s+/).filter((t) => t && t !== '|')
+    beats = tokens.reduce((sum, token) => {
+      const written = part.kind === 'melody' ? (token.split(':')[1] ?? '1') : token.includes(':') ? token.slice(token.lastIndexOf(':') + 1) : String(perBar)
+      const [a, b] = written.split('/').map(Number)
+      const value = b ? (a ?? 0) / b : (a ?? 0)
+      return sum + (Number.isFinite(value) ? value : 0)
+    }, 0)
+  }
+  return Math.max(1, Math.ceil(beats / perBar - 1e-9))
+}
+
+function placed(part: SongPart, start: number, bars: number, perBar: number, transpose: number): Part | null {
+  const offset = (part.bar ?? 1) - 1
+  if (offset >= bars) return null
+  const { in: _in, mute: _mute, repeat, ...rest } = part
+  const times = repeat === 'fill' ? Math.max(1, Math.ceil((bars - offset) / partBars(part, perBar) - 1e-9)) : (repeat ?? 1)
+  return { ...rest, bar: start + offset + 1, repeat: times, until: start + bars + 1, transpose: (part.transpose ?? 0) + transpose } as Part
+}
+
+/** Length in bars of a song without sections: `bars`, or the end of its last part. */
+function freeBars(doc: SongDoc, perBar: number): number {
+  if (doc.bars) return doc.bars
+  let end = 1
+  for (const track of doc.tracks) {
+    for (const part of track.parts) {
+      const times = part.repeat === 'fill' ? 1 : (part.repeat ?? 1)
+      end = Math.max(end, (part.bar ?? 1) - 1 + partBars(part, perBar) * times)
+    }
+  }
+  return Math.min(256, Math.ceil(end))
+}
+
+export function songLength(doc: SongDoc): { bars: number; seconds: number; beatsPerBar: number } {
+  const perBar = beatsPerBar(doc)
+  const bars = doc.sections ? songSections(doc).reduce((sum, s) => sum + s.bars, 0) : freeBars(doc, perBar)
+  return { bars, seconds: (bars * perBar * 60) / doc.tempo, beatsPerBar: perBar }
+}
+
+/** Throws with a plain message when the song cannot be rendered (too long). */
+export function compileSong(doc: SongDoc): CompiledSong {
+  const { bars, seconds, beatsPerBar: perBar } = songLength(doc)
+  if (seconds > MAX_SONG_SECONDS) throw new Error(`The song is ${Math.round(seconds)} s long; ${MAX_SONG_SECONDS} s is the most that is rendered. Use fewer bars and let it loop.`)
+  const sections = doc.sections ? songSections(doc) : [{ name: '', startBar: 0, bars }]
+  const isKit = (id: string): boolean => (doc.instruments?.[id] ?? (getPreset(id)?.spec as { type?: string } | undefined))?.type === 'kit'
+  const instruments: MusicSpec['instruments'] = { ...doc.instruments }
+  for (const track of doc.tracks) instruments[track.instrument] ??= { type: 'preset', name: track.instrument }
+  const used = new Set(doc.tracks.flatMap((t) => Object.keys(t.sends ?? {})))
+  for (const bus of Object.values(doc.buses ?? {})) for (const name of Object.keys(bus.sends ?? {})) used.add(name)
+  const buses = { ...Object.fromEntries(Object.entries(STOCK).filter(([name]) => used.has(name))), ...doc.buses }
+  const spec: MusicSpec = {
+    type: 'music',
+    name: doc.name,
+    seed: doc.seed ?? 1,
+    tempo: doc.tempo,
+    timeSignature: doc.timeSignature,
+    key: transposeKey(doc.key, doc.transpose ?? 0),
+    swing: doc.swing,
+    bars,
+    loop: doc.loop,
+    humanize: doc.humanize,
+    instruments,
+    tracks: doc.tracks.map(({ layer: _layer, transpose, parts, ...track }) => {
+      const semitones = isKit(track.instrument) ? 0 : (doc.transpose ?? 0) + (transpose ?? 0)
+      return {
+        ...track,
+        parts: sections.flatMap((section) =>
+          parts.flatMap((part) => {
+            const where = partSections(part)
+            if (part.mute || (where && !where.includes(section.name))) return []
+            const at = placed(part, section.startBar, section.bars, perBar, semitones)
+            return at ? [at] : []
+          }),
+        ),
+      }
+    }),
+    buses,
+    master: { ...STOCK_MASTER, ...doc.master },
+  }
+  return { spec, sections: doc.sections ? sections : [], bars, beatsPerBar: perBar, seconds }
+}
+
+const NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
+const STEPS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
+
+/** "D minor" up 3 semitones is "F minor". */
+export function transposeKey(key: string | undefined, semitones: number): string | undefined {
+  const match = key && /^\s*([A-Ga-g])([#b♯♭]*)(.*)$/.exec(key)
+  if (!match || !semitones) return key
+  let step = STEPS[(match[1] ?? 'C').toUpperCase()] ?? 0
+  for (const sign of match[2] ?? '') step += sign === '#' || sign === '♯' ? 1 : -1
+  return `${NAMES[(((step + semitones) % 12) + 12) % 12]}${match[3] ?? ''}`
+}

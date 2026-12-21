@@ -15,6 +15,7 @@ import type { BuildMessage } from '@shared/play'
 import { CONTROLS_FILE } from '@shared/controls'
 import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { SLIDERS_FILE } from '@shared/sliders/format'
+import { SOUND_BOOK_FILE } from '@shared/sound/book'
 import { PACK_NAME } from '@shared/tilemap/pack'
 import { TILE_PACK } from '@shared/terrain/format'
 import type { EnginePaths } from '../game/engine-paths'
@@ -50,7 +51,7 @@ export interface ExportBundle {
  * host never has to distinguish an intentionally missing file from a typo. */
 export function optionalExportFiles(files: readonly { path: string }[]): string[] {
   return files.map(file => file.path).filter(path =>
-    path === CONTROLS_FILE || path === PALETTE_FILE || path === SLIDERS_FILE ||
+    path === CONTROLS_FILE || path === PALETTE_FILE || path === SLIDERS_FILE || path === SOUND_BOOK_FILE ||
     /\.(motion|animator)\.json$/i.test(path) || path.endsWith('/' + PACK_NAME) || path.endsWith('/' + TILE_PACK))
     .filter(path => classifyPath(path) === 'game')
 }

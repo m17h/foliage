@@ -38,8 +38,9 @@ Set it live with \`set_environment\` \`sound\` (fields merged; \`{}\` turns it o
 - \`ambience\`: auto (from the weather, mood, time of day and terrain; an empty world with only a sky is
   silent), none,
   ${AMBIENCE_IDS.join(', ')}.
-- \`music\`: an audio file (or .sound.json) looping while the scene runs; the
-  same track keeps playing into the next scene that names it; empty: none.
+- \`music\`: a song you wrote (\`music/<name>.song.json\`, topic music), an audio file or a
+  .sound.json, looping while the scene runs; the same track keeps playing into
+  the next scene that names it; empty: none.
 - \`automatic: false\` silences what plays by itself (effects, weather, water,
   footsteps). An effect component's \`"sound"\` is false (silent) or a sound
   carried instead of the effect's own, with \`"soundVolume"\`; an effect file
@@ -80,6 +81,17 @@ Behavior parameters of type \`"sound"\` show a sound picker:
 \`hit: { type: 'sound', default: 'builtin:hit', label: 'Hit sound' }\`, then
 \`game.sound.play(params.hit, { at: entity })\`. Pickups: play 'coin', 'gem' or
 'pickup' when collected; UI: 'ui-click', 'ui-confirm', 'ui-cancel'.
+
+### Names and replaced sounds
+
+The user finds, plays and swaps every sound by name on the Sounds page (Data
+screen): give each .sound.json a real \`name\` ("Rusty gate creak", not "sound 1"),
+and play sounds through \`game.sound\`, \`game.music\`, sound components and
+parameters, never with \`new Audio\` or your own Web Audio, which nobody can
+swap. Name sounds in code as whole strings ('sounds/zap.sound.json'), not
+glued together, so the page can list where they play. What the user replaced
+is in \`sounds/sounds.json\` (\`swaps\`: asked for -> what plays, \`gain\` dB):
+code goes on naming the original. Don't undo a swap unasked.
 
 ### Built-in sounds (* loops)
 

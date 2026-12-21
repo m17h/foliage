@@ -20,6 +20,7 @@ import { Vector3, type Object3D } from 'three'
 import type { SoundGroup } from '@shared/sound/format'
 import { SOUND_GROUPS } from '@shared/sound/format'
 import type { LoadedSound } from './assets'
+import { SongSource } from './song'
 import { airCutoff, chooseVictim, DEFAULT_VOLUMES, distanceGain, groupLevel, muffleGain, offscreenDistance, pan2d, pickVariant, stepDuck, type GroupVolumes, type Priority } from './mixer'
 
 const _p = new Vector3()
@@ -73,6 +74,9 @@ export class Voice {
   /** Context time the sound's timeline started at (loops come back in step from it). */
   private startTime = 0
   private source: AudioBufferSourceNode | null = null
+  private song: SongSource | null = null
+  /** Layers raised or lowered so far, kept when the song stops and comes back. */
+  private layers: Record<string, number> | null = null
   private media: HTMLAudioElement | null = null
   private mediaNode: MediaElementAudioSourceNode | null = null
   readonly out: GainNode
@@ -98,7 +102,7 @@ export class Voice {
 
   constructor(
     readonly engine: AudioEngine,
-    readonly sound: LoadedSound,
+    public sound: LoadedSound,
     readonly settings: VoiceSettings,
     variant: number,
   ) {
@@ -146,6 +150,7 @@ export class Voice {
   }
 
   get duration(): number {
+    if (this.sound.song) return this.sound.duration / Math.max(0.01, this.settings.rate)
     const buffer = this.sound.buffers[this.variant]
     return buffer ? buffer.duration / Math.max(0.01, this.settings.rate) : Infinity
   }
@@ -166,6 +171,7 @@ export class Voice {
     const value = Number(v)
     if (!Number.isFinite(value) || value <= 0) throw new RangeError('sound.pitch must be more than 0.')
     this.settings.rate = Math.min(4, Math.max(0.05, value))
+    this.song?.setRate(this.settings.rate)
     if (this.source) this.source.playbackRate.setTargetAtTime(this.settings.rate, this.engine.context.currentTime, 0.02)
     if (this.media) this.media.playbackRate = this.settings.rate
   }
@@ -246,6 +252,15 @@ export class Voice {
       void this.media.play().catch(() => {})
       return
     }
+    if (this.sound.song) {
+      const elapsed = (now - this.startTime) * this.settings.rate
+      if (!this.settings.loop && elapsed >= this.sound.duration) {
+        this.finish()
+        return
+      }
+      this.startSong(elapsed)
+      return
+    }
     const buffer = this.sound.buffers[this.variant]
     if (!buffer) {
       this.finish()
@@ -271,6 +286,55 @@ export class Voice {
     this.source = source
   }
 
+  private startSong(position: number): void {
+    const audio = this.sound.song!
+    this.layers ??= { ...audio.layers }
+    const song = new SongSource(this.engine.context, audio, this.out, this.settings.loop, this.layers)
+    song.onended = () => {
+      if (this.song === song) this.finish()
+    }
+    song.start(this.engine.context.currentTime + 0.01, position, this.settings.rate)
+    this.song = song
+  }
+
+  /** Where a song is now, in its own seconds (null: not a song, or not playing). */
+  get songPosition(): number | null {
+    return this.song?.position ?? null
+  }
+
+  /** Moves the song to a place in it. */
+  seekSong(position: number): void {
+    if (!this.song) return
+    this.song.stop()
+    this.startSong(position)
+    this.startTime = this.engine.context.currentTime - position / this.settings.rate
+  }
+
+  /** Raises or lowers a layer of the song; false when it has none by that name. */
+  setSongLayer(name: string, level: number, seconds: number): boolean {
+    return this.song?.setLayer(name, level, seconds) ?? false
+  }
+
+  /** Moves the song to a section at the next bar (null: plays on through all of it). */
+  goToSection(name: string | null): boolean {
+    return this.song?.goTo(name) ?? false
+  }
+
+  /** The song's file changed: the new version takes over where the old one is. */
+  replaceSong(sound: LoadedSound): void {
+    const before = this.sound
+    this.sound = sound
+    if (!this.song || !sound.song || !before.song) return
+    const progress = this.song.position / Math.max(0.001, before.song.render.barSeconds)
+    const section = this.song.section
+    this.song.stop()
+    this.layers = Object.fromEntries(Object.entries(sound.song.layers).map(([name, level]) => [name, this.layers?.[name] ?? level]))
+    const position = Math.min(progress * sound.song.render.barSeconds, sound.duration)
+    this.startSong(position)
+    this.startTime = this.engine.context.currentTime - position / this.settings.rate
+    if (section) this.song.goTo(section)
+  }
+
   /** Stops making sound but keeps its place in time (loops too far to hear, or that gave way). */
   pauseVirtual(): void {
     if (this.state !== 'playing') return
@@ -284,6 +348,8 @@ export class Voice {
   }
 
   private stopSource(): void {
+    this.song?.stop()
+    this.song = null
     const s = this.source
     this.source = null
     if (!s) return
@@ -329,6 +395,7 @@ export class Voice {
   update(ears: Ears, dt: number): number {
     const s = this.settings
     this.age += dt
+    this.song?.update()
     if (this.volumeT < 1) {
       this.volumeT = Math.min(1, this.volumeT + dt / this.volumeSeconds)
       if (this.volumeT >= 1 && this.volumeTo <= 0.0001 && this.state !== 'stopped') {

@@ -17,6 +17,8 @@ import { projectFileUrl } from '@/lib/project-files'
 import { bridge } from '@/lib/bridge'
 import { projectStore } from '@/store/project'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
+import { SOUND_BOOK_FILE } from '@shared/sound/book'
+import { songAudioUrl, whenSongReady } from '@/music/service'
 
 const STORAGE_KEY = 'foliage.sound.muted'
 
@@ -61,13 +63,17 @@ function ensure(): { engine: AudioEngine; assets: SoundAssets } | null {
     engine = e
     e.setHost(useSoundSettings.getState().muted)
     e.update(EARS, 0)
-    const made = new SoundAssets({ url: projectFileUrl, context: () => e.context, warn: (m) => console.warn(m) })
+    const made = new SoundAssets({ url: projectFileUrl, context: () => e.context, warn: (m) => console.warn(m), songUrl: songAudioUrl })
     assets = made
     // A sound file changed (the AI rewrote a recipe) or another project opened: previews use the new sound.
     if (typeof window !== 'undefined' && window.bridge) {
       bridge.on('project:fileChanged', (event) => {
         const path = event.path.replaceAll('\\', '/')
-        if (event.isDirectory || !(isSoundPath(path) || isAudioPath(path))) return
+        if (event.isDirectory || !(isSoundPath(path) || isAudioPath(path) || path === SOUND_BOOK_FILE)) return
+        made.invalidate(path)
+        for (const fn of fileListeners) fn(path)
+      })
+      whenSongReady((path) => {
         made.invalidate(path)
         for (const fn of fileListeners) fn(path)
       })

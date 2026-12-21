@@ -126,6 +126,10 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:readDataFile': { args: [name: string]; result: string | null }
   /** With an expected version, replace only an existing file that still matches. */
   'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null, expected?: FileVersion]; result: FileWriteResult }
+  /** Keeps a song the editor rendered, for Play and exports (main/music/song-cache.ts). */
+  'song:saveRender': { args: [render: import('./music/rendered').SongRender, files: { name: string; data: Uint8Array }[]]; result: Result<null> }
+  /** Forgets the renders of songs that are not in this list. */
+  'song:prune': { args: [songs: string[]]; result: void }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
   'project:writeBytes': { args: [relativePath: string, base64: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
@@ -351,6 +355,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:readDataFile',
   'project:writeFile',
   'project:writeBytes',
+  'song:saveRender',
+  'song:prune',
   'project:reveal',
   'project:openInEditor',
   'project:trashFile',

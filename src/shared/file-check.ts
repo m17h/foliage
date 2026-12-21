@@ -20,6 +20,10 @@ import { MOTION_SIDECAR_SUFFIX, parseSidecar } from './motion/format'
 import { parsePixelDoc, PIXEL_FILE_SUFFIX } from './pixel/format'
 import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
+import { parseSoundBook, SOUND_BOOK_FILE } from './sound/book'
+import { soundNameProblem } from './sound/names'
+import { parseSong, SONG_FILE_SUFFIX } from './music/format'
+import { handChanged } from './music/edit'
 import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
 import { handDropped } from './ui-doc/edit'
 import { effectHandDropped } from './effects/edit'
@@ -37,6 +41,8 @@ interface Kind {
   topic?: string
   /** Problems with a change from the file's text before (what the user set by hand that it dropped). */
   compare?(before: string, after: string): string | null
+  /** Listed by name for the person: what a missing or generic name is answered with. */
+  named?: 'song' | 'sound'
 }
 
 const suffix = (s: string) => (path: string) => path.toLowerCase().endsWith(s)
@@ -58,7 +64,9 @@ const KINDS: Kind[] = [
   { name: 'motion sidecar', test: suffix(MOTION_SIDECAR_SUFFIX), parse: parseSidecar, topic: 'models' },
   { name: 'pixel document', test: suffix(PIXEL_FILE_SUFFIX), parse: (text) => parsePixelDoc(text), topic: 'pixel-art' },
   { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
-  { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound },
+  { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound, topic: 'sound', named: 'sound' },
+  { name: 'song', test: suffix(SONG_FILE_SUFFIX), parse: readSong, topic: 'music', named: 'song', compare: songHandKept },
+  { name: 'sound list', test: rootFile(SOUND_BOOK_FILE), parse: parseSoundBook, topic: 'sound' },
   { name: 'UI document (screen)', test: suffix(UI_DOC_SUFFIX), parse: parseUiDoc, topic: 'ui', compare: uiHandKept },
   { name: 'screen filter', test: suffix(FILTER_SUFFIX), parse: parseFilter, topic: 'filters' },
   { name: 'table (game data)', test: suffix(DATA_SUFFIX), parse: parseDataTable, topic: 'data' },
@@ -95,6 +103,21 @@ export function effectHandKept(before: string, after: string): string | null {
   const dropped = effectHandDropped(a as Record<string, unknown>, b as Record<string, unknown>)
   if (!dropped.length) return null
   return `The user set these by hand and this write changed or dropped them: ${dropped.slice(0, 12).join(', ')}. Put them back as they were (and keep the "hand" record), unless the user asked to change exactly these; view_effect set keeps them for you (force: true only when asked).`
+}
+
+/** A song, without its note on ignored fields: `checkKind` finds those itself. */
+function readSong(text: string): Result {
+  const r = parseSong(text)
+  return r.ok ? { ...r, warnings: r.warnings.filter((w) => !w.startsWith('Not part of')) } : r
+}
+
+/** A song's settings the user made by hand (`hand`) that a write changed or dropped. Null when all are as they were. */
+export function songHandKept(before: string, after: string): string | null {
+  const [a, b] = [parseSong(before), parseSong(after)]
+  if (!a.ok || !b.ok) return null
+  const lost = handChanged(a.doc, b.doc)
+  if (!lost.length) return null
+  return `The user set these by hand and this write changed or dropped them: ${lost.slice(0, 12).map(({ at, was }) => `${at} (${was === undefined ? 'nothing' : JSON.stringify(was).slice(0, 60)})`).join(', ')}. Put them back as they were (and keep the "hand" list), unless the user asked to change exactly these; compose_song keeps them for you (force: true only when asked).`
 }
 
 /** Paths of object fields in `raw` that are gone from what it was read as (at most 8). */
@@ -169,8 +192,10 @@ function checkKind(kind: Kind, p: string, text: string): string | null {
     try { raw = JSON.parse(text) } catch { /* parsed already */ }
     const parsed = Object.entries(result).find(([key, value]) => !['ok', 'error', 'warnings'].includes(key) && value && typeof value === 'object')?.[1]
     const ignored = raw && parsed ? droppedFields(raw, parsed) : []
+    const unnamed = kind.named ? soundNameProblem((raw as { name?: unknown } | null)?.name, kind.named) : null
     const notes = [...(ignored.length ? [`not part of the format, so ignored: ${ignored.join(', ')}`] : []), ...(result.warnings ?? []).slice(0, 6)]
-    return notes.length ? `${p} was read with changes: ${notes.join('; ')}.${kind.topic ? ` Fields: engine_reference("${kind.topic}").` : ''}` : null
+    const changes = notes.length ? `${p} was read with changes: ${notes.join('; ')}.${kind.topic ? ` Fields: engine_reference("${kind.topic}").` : ''}` : null
+    return unnamed ? `${p}: ${unnamed}${changes ? `\n${changes}` : ''}` : changes
   }
   const error = (result.error ?? 'it could not be read').trim()
   return `${p} is not a valid ${kind.name}, so the editor cannot use it (it keeps showing the last good version): ${error}${kind.topic ? ` Fields: engine_reference("${kind.topic}").` : ''}`

@@ -36,6 +36,8 @@ import { compileShell } from './shell-source'
 import { brandWindowsExe } from './exe-resources'
 import { buildIcns, buildIco, defaultIconPngs, ICNS_SIZES, ICO_SIZES, type SizedPng } from './icons'
 import { listForZip, writeZip } from './zip-writer'
+import { SONG_ROUTE } from '@shared/music/rendered'
+import { readSongRender } from '../music/song-cache'
 
 const run = promisify(execFile)
 
@@ -81,6 +83,8 @@ export function defaultExportFolder(documentsDir: string, name: string): string 
 /** Every size the icons are made in (Windows .ico, macOS .icns, the window). */
 const ICON_SIZES = [...new Set<number>([...ICO_SIZES, ...ICNS_SIZES])].sort((a, b) => a - b)
 const ICON_CANDIDATES = ['icon.png', 'assets/icon.png', 'icon.jpg', 'assets/icon.jpg', 'icon.webp', 'assets/icon.webp']
+
+const isSongFile = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
 
 class ExportError extends Error {}
 
@@ -216,6 +220,15 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       served.push(`project/${file.path}`)
       projectBytes += file.size
     }
+    // Songs play as the audio the editor rendered from them.
+    const unrendered: string[] = []
+    for (const file of plan.included) {
+      if (!isSongFile(file.path)) continue
+      const song = await readSongRender(project.path, file.path)
+      if (!song?.fresh) unrendered.push(file.path)
+      for (const part of song?.files ?? []) await put(`${SONG_ROUTE}/${part.name}`, await readFile(part.absolute))
+    }
+    if (unrendered.length) notes.push(`${unrendered.length === 1 ? 'A song was' : `${unrendered.length} songs were`} not ready and may be silent or out of date in this export (${unrendered.slice(0, 3).join(', ')}${unrendered.length > 3 ? ', …' : ''}). Open the Sounds page, check them, then export again.`)
     if (needsModelDecoders(plan.included.map((f) => f.path), packs)) {
       for (const decoder of DECODER_NAMES) {
         const file = decoderFile(decoder, deps.engine.nodeModulesDir)

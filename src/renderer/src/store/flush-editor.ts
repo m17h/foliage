@@ -18,6 +18,7 @@ import { controlsStore } from './controls'
 import { sceneStore } from './scene'
 import { flushTerrainSaves, terrainStore } from '@/terrain/store'
 import { flushUiDocs, unsavedUiDocs } from '@/ui-docs/store'
+import { flushSoundFiles, unsavedSoundFiles } from '@/sounds-page/store'
 import { flushGameData, unsavedGameData } from '@/game-data/store'
 import { flushTilemapSaves, tilemapStore } from '@/tilemap/store'
 import { flushSlidersSave } from '@/sliders/sync'
@@ -67,6 +68,7 @@ export function unsavedDocuments(): UnsavedDocument[] {
   for (const path of Object.keys(tilemaps.unsaved)) out.push({ what: 'a tile map', path, error: tilemaps.errors[path] ?? null })
   for (const file of unsavedUiDocs()) out.push({ what: 'a screen', ...file })
   for (const file of unsavedGameData()) out.push({ what: 'game data', ...file })
+  for (const file of unsavedSoundFiles()) out.push({ what: 'a sound', ...file })
   for (const [path, file] of Object.entries(pixelStore.getState().files)) if (file.dirty || file.saveError) out.push({ what: 'pixel art', path, error: file.saveError })
   for (const [path, file] of Object.entries(rigsStore.getState().files)) if (file.saveError) out.push({ what: 'a character', path, error: file.saveError })
   for (const [path, file] of Object.entries(boardsStore.getState().files)) if (file.saveError) out.push({ what: 'a plan board', path, error: file.saveError })
@@ -84,7 +86,7 @@ export async function flushEditorSaves(): Promise<SaveReport> {
   }
   const named: [string, () => Promise<void>][] = [
     ['the scene', flushPendingSave], ['the controls', flushControlsSave], ['the plan boards', flushBoardSaves], ['the characters', flushRigSaves],
-    ['the pixel art', flushPixelSaves], ['the terrain', flushTerrainSaves], ['the tile maps', flushTilemapSaves], ['the sliders', flushSlidersSave], ['the screens', flushUiDocs], ['the game data', flushGameData],
+    ['the pixel art', flushPixelSaves], ['the terrain', flushTerrainSaves], ['the tile maps', flushTilemapSaves], ['the sliders', flushSlidersSave], ['the screens', flushUiDocs], ['the game data', flushGameData], ['the sounds', flushSoundFiles],
   ]
   const results = await Promise.allSettled(named.map(([, flush]) => flush()))
   const unsaved: UnsavedDocument[] = []

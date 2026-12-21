@@ -3,8 +3,8 @@
  * the end of their section, transposition applied, the stock buses filled in.
  */
 import type { MusicSpec, Part } from './engine/spec/schema'
-import { MAX_SONG_SECONDS, partSections, type SongDoc, type SongPart } from './format'
-import { getPreset } from './engine/presets/index'
+import { fitKit } from './kits'
+import { kitPieces, MAX_SONG_SECONDS, partSections, type SongDoc, type SongPart } from './format'
 
 export interface SectionSpan {
   name: string
@@ -104,7 +104,6 @@ export function compileSong(doc: SongDoc): CompiledSong {
   const { bars, seconds, beatsPerBar: perBar } = songLength(doc)
   if (seconds > MAX_SONG_SECONDS) throw new Error(`The song is ${Math.round(seconds)} s long; ${MAX_SONG_SECONDS} s is the most that is rendered. Use fewer bars and let it loop.`)
   const sections = doc.sections ? songSections(doc) : [{ name: '', startBar: 0, bars }]
-  const isKit = (id: string): boolean => (doc.instruments?.[id] ?? (getPreset(id)?.spec as { type?: string } | undefined))?.type === 'kit'
   const instruments: MusicSpec['instruments'] = { ...doc.instruments }
   for (const track of doc.tracks) instruments[track.instrument] ??= { type: 'preset', name: track.instrument }
   const used = new Set(doc.tracks.flatMap((t) => Object.keys(t.sends ?? {})))
@@ -123,11 +122,13 @@ export function compileSong(doc: SongDoc): CompiledSong {
     humanize: doc.humanize,
     instruments,
     tracks: doc.tracks.map(({ layer: _layer, transpose, parts, ...track }) => {
-      const semitones = isKit(track.instrument) ? 0 : (doc.transpose ?? 0) + (transpose ?? 0)
+      const kit = kitPieces(doc, track.instrument)
+      const pieces = kit && new Set(kit)
+      const semitones = pieces ? 0 : (doc.transpose ?? 0) + (transpose ?? 0)
       return {
         ...track,
         parts: sections.flatMap((section) =>
-          parts.flatMap((part) => {
+          (pieces ? parts.flatMap((part) => fitKit(part, pieces, partBars(part, perBar))) : parts).flatMap((part) => {
             const where = partSections(part)
             if (part.mute || (where && !where.includes(section.name))) return []
             const at = placed(part, section.startBar, section.bars, perBar, semitones)

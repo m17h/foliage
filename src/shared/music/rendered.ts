@@ -14,6 +14,9 @@ export const SONG_ROUTE = 'songs'
 /** File names the cache holds; anything else is never written or served. */
 export const SONG_CACHE_FILE = /^[a-z0-9-]{1,80}(?:\.[0-9a-f]{16}-[0-9]\.ogg|\.json)$/
 
+/** Whether a sound reference is a song file. */
+export const isSongRef = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
+
 export interface SongStemFile {
   /** The layer's name; '' always plays. */
   layer: string

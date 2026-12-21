@@ -23,6 +23,7 @@ import { BUILTIN_SOUND_IDS, EFFECT_SOUNDS, footstepSound, surfaceFromName, SURFA
 import { SoundAssets, type LoadedSound } from './assets'
 import { AudioEngine, type Ears, type Voice, type VoiceSettings } from './engine'
 import { randomizePlay, VOICES_BY_QUALITY, type Priority } from './mixer'
+import { isSongRef as isSong } from '@shared/music/rendered'
 import { SoundHandle } from './instance'
 import { soundRenderer } from './render-worker'
 import type { FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundInstance, SoundPlace, SoundPlayer, Sounds, StingOptions } from './api'
@@ -32,7 +33,6 @@ const _f = new Vector3()
 const _u = new Vector3()
 const _cam = new Vector3()
 const DOWN = new Vector3(0, -1, 0)
-const isSong = (ref: string): boolean => ref.toLowerCase().endsWith('.song.json')
 
 /** Seconds within which a behavior's own sound and the same sound of the effect it spawned are one sound. */
 const SAME_SOUND_WINDOW = 0.1

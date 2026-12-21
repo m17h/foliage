@@ -31,6 +31,7 @@ import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
 import { startUiDocsSync } from './ui-docs/sync'
 import { startGameDataSync } from './game-data/sync'
+import { startSoundFiles } from './sounds-page/sync'
 import { startSongs } from './music/service'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
@@ -77,6 +78,7 @@ startFiltersSync()
 startBakeSync()
 startUiDocsSync()
 startGameDataSync()
+startSoundFiles()
 startSongs()
 startWorldBuilding()
 // The game palette: built-in tiles and 2D kit things in the game's colors (palette/store.ts).

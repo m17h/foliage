@@ -1,6 +1,6 @@
 import { parse } from '@babel/parser'
 import { traverseFast } from '@babel/types'
-import { isAudioPath, isSoundPath } from '@shared/sound/format'
+import { isSoundFile } from '@shared/sound/usage'
 import { screenPath } from '@shared/ui-doc/format'
 import { MAX_SCAN_BYTES, pluginsFor } from '../live-numbers/scan'
 
@@ -12,7 +12,7 @@ interface Modules {
 /** Inspect direct Foliage calls without executing project code. Only the
  * editor needs module links. Exports use esbuild's actual input list. */
 export function checkCode(path: string, text: string, add: (file: string) => void, dynamic: () => void, modules?: Modules): boolean {
-  if (!modules && !/\b(?:url|loadScene|open|play|fadeTo)\b/.test(text)) return true
+  if (!modules && !/\b(?:url|loadScene|open|play|fadeTo|sting)\b/.test(text)) return true
   if (text.length > MAX_SCAN_BYTES) return false
   const ast = parse(text, { sourceType: 'unambiguous', plugins: pluginsFor(path), allowReturnOutsideFunction: true })
   traverseFast(ast, (node) => {
@@ -46,7 +46,7 @@ export function checkCode(path: string, text: string, add: (file: string) => voi
     if ((callee.type !== 'MemberExpression' && callee.type !== 'OptionalMemberExpression') || callee.computed || callee.property.type !== 'Identifier') return
     const method = callee.property.name
     let target = callee.object
-    const audio = method === 'play' || method === 'fadeTo'
+    const audio = method === 'play' || method === 'fadeTo' || method === 'sting'
     if (method === 'open' || audio) {
       if (target.type !== 'MemberExpression' || target.computed || target.property.type !== 'Identifier') return
       const service = target.property.name
@@ -59,7 +59,7 @@ export function checkCode(path: string, text: string, add: (file: string) => voi
       : arg?.type === 'TemplateLiteral' && !arg.expressions.length ? arg.quasis[0]?.value.cooked : null
     if (audio) {
       // Sound names and behavior parameters often select a built-in with no project file.
-      if (file && (isSoundPath(file) || isAudioPath(file))) add(file)
+      if (file && isSoundFile(file)) add(file)
       else if (arg?.type === 'TemplateLiteral' && arg.expressions.length && arg.quasis.some((part) => part.value.raw.includes('/'))) dynamic()
     } else if (typeof file !== 'string') dynamic()
     else if (method !== 'open') add(file)

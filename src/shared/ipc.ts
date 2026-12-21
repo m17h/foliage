@@ -130,6 +130,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'song:saveRender': { args: [render: import('./music/rendered').SongRender, files: { name: string; data: Uint8Array }[]]; result: Result<null> }
   /** Forgets the renders of songs that are not in this list. */
   'song:prune': { args: [songs: string[]]; result: void }
+  /** Where the project's sounds are used (the Sounds page). */
+  'project:soundUses': { args: []; result: import('./sound/usage').SoundUses }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
   'project:writeBytes': { args: [relativePath: string, base64: string, origin?: EditOrigin | null]; result: Result<null> }
   /** Reveals a project-relative path (or the project root) in the OS file manager. */
@@ -142,8 +144,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:makeFiles': { args: [files: NewProjectFile[], replacing?: string[] | null, origin?: EditOrigin | null]; result: Result<MadeFiles> }
   /** Takes files made that way back (to the system trash), with the folders made for them. */
   'project:removeFiles': { args: [paths: string[], folders: string[], origin?: EditOrigin | null]; result: Result<null> }
-  /** Shows the system file picker (several files). Resolves the chosen absolute paths; empty when cancelled. */
-  'project:pickFilesToImport': { args: []; result: string[] }
+  /** Shows the system file picker (several files; `sound`: one audio file). Resolves the chosen absolute paths; empty when cancelled. */
+  'project:pickFilesToImport': { args: [only?: 'sound']; result: string[] }
   /** The npm packages the open game uses, and adding or removing some (File › Packages). */
   'project:packages': { args: []; result: import('./packages').GamePackage[] }
   'project:changePackages': { args: [change: import('./packages').PackageChange]; result: Result<{ packages: import('./packages').GamePackage[]; notes: string[] }> }
@@ -357,6 +359,7 @@ export const IPC_INVOKE_CHANNELS = [
   'project:writeBytes',
   'song:saveRender',
   'song:prune',
+  'project:soundUses',
   'project:reveal',
   'project:openInEditor',
   'project:trashFile',

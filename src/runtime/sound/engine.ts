@@ -302,6 +302,29 @@ export class Voice {
     return this.song?.position ?? null
   }
 
+  /** Seconds into the sound heard now (null: it makes no sound). */
+  get position(): number | null {
+    if (this.song) return this.song.position
+    if (this.media) return this.media.currentTime
+    if (!this.source) return null
+    const at = Math.max(0, (this.engine.context.currentTime - this.startTime) * this.settings.rate)
+    const length = this.source.buffer?.duration || 1
+    return this.settings.loop ? at % length : Math.min(at, length)
+  }
+
+  /** Goes on from `position` seconds into the sound. */
+  seek(position: number): void {
+    if (this.state !== 'playing') return
+    if (this.song) return this.seekSong(position)
+    if (this.media) {
+      this.media.currentTime = position
+      return
+    }
+    this.stopSource()
+    this.startTime = this.engine.context.currentTime - position / this.settings.rate
+    this.start()
+  }
+
   /** Moves the song to a place in it. */
   seekSong(position: number): void {
     if (!this.song) return

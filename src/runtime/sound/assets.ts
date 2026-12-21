@@ -12,7 +12,7 @@
 import { builtinSound, BUILTIN_SOUND_IDS } from '@shared/sound/library'
 import { isAudioPath, isBuiltinSound, isSoundPath, parseSound, SoundDocSchema, type SoundDoc } from '@shared/sound/format'
 import { EMPTY_SOUND_BOOK, parseSoundBook, SOUND_BOOK_FILE, swapFor, type SoundBook, type SoundSwap } from '@shared/sound/book'
-import { isSongRender, songRenderId } from '@shared/music/rendered'
+import { isSongRef as isSong, isSongRender, songRenderId } from '@shared/music/rendered'
 import { variantSeeds } from '@shared/sound/synth'
 import { soundRenderer } from './render-worker'
 import { smoothSeam, type SongAudio } from './song'
@@ -44,7 +44,6 @@ export interface SoundAssetsOptions {
   hasBook?: boolean
 }
 
-const isSong = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
 
 /** Files larger than this stream instead of being decoded whole (music). */
 export const STREAM_BYTES = 4 * 1024 * 1024

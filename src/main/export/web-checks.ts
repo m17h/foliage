@@ -9,6 +9,7 @@ import { effectFileRefs } from '@shared/effects/package'
 import { TEXTURE_SLOTS, type MaterialFields } from '@shared/material'
 import { readRig, rigSources, sourcePath } from '@shared/rig/format'
 import type { SceneDoc } from '@shared/scene'
+import { SOUND_BOOK_FILE } from '@shared/sound/book'
 import type { TerrainDoc } from '@shared/terrain/format'
 import type { TilemapDoc } from '@shared/tilemap/format'
 import { sheetsOf, tilesetImagePath } from '@shared/tilemap/imported'
@@ -17,7 +18,7 @@ import type { CorpusInspector } from './collect'
 import type { ProjectFile } from './plan'
 import type { ZipSource } from './zip-writer'
 
-const DOCUMENT = /\.(?:(scene|object|sprite|rig|effect|material|motion|sound|tilemap|tileset|terrain|ui)\.json|gltf)$/i
+const DOCUMENT = /\.(?:(scene|object|sprite|rig|effect|material|motion|sound|tilemap|tileset|terrain|ui)\.json|gltf)$|^sounds\/sounds\.json$/i
 const MAX_REFERENCES = 50_000
 const MIB = 1024 * 1024
 const label = (path: string) => path.length > 130 ? path.slice(0, 63) + '…' + path.slice(-63) : path
@@ -87,6 +88,7 @@ function checkDocument(kind: string, path: string, doc: Record<string, unknown>,
     case 'object': {
       const { entities } = doc as Partial<SceneDoc>
       if (!Array.isArray(entities)) return false
+      add((doc as Partial<SceneDoc>).environment?.sound?.music)
       for (const entity of entities) {
         const c = entity?.components
         if (!c) continue
@@ -151,6 +153,9 @@ function checkDocument(kind: string, path: string, doc: Record<string, unknown>,
     case 'sound':
       if (Array.isArray(doc.files)) for (const file of doc.files) add(file)
       break
+    case 'sound book':
+      for (const swap of Object.values((doc.swaps ?? {}) as Record<string, { to?: unknown } | null>)) add(swap?.to)
+      break
     case 'rig': {
       const parsed = readRig(doc)
       if (!parsed.ok) return false
@@ -208,7 +213,7 @@ export class WebChecks implements CorpusInspector {
     }
     try {
       const checked = match
-        ? checkDocument(match[1]?.toLowerCase() ?? 'gltf', path, JSON.parse(text), add, dynamic)
+        ? checkDocument(match[1]?.toLowerCase() ?? (path === SOUND_BOOK_FILE ? 'sound book' : 'gltf'), path, JSON.parse(text), add, dynamic)
         : checkCode(path, text, add, dynamic)
       if (!checked) this.skip(path)
     } catch {

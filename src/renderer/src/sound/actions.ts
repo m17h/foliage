@@ -6,22 +6,18 @@
  */
 import { stringifyPretty, type Vec3 } from '@shared/scene'
 import { isBuiltinSound, SOUND_FILE_SUFFIX, SoundComponentSchema, soundRef } from '@shared/sound/format'
-import { builtinSound, builtinSoundSource } from '@shared/sound/library'
+import { builtinSoundSource } from '@shared/sound/library'
 import { SceneSoundSchema } from '@shared/sound/scene'
 import { bridge } from '@/lib/bridge'
 import { projectFileExists } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
+import { soundName } from '@/sounds-page/names'
 import { toast } from '@/components/ui'
 
 export const SOUNDS_DIR = 'sounds'
 
-/** A sound's name in plain words: the built-in's, or the file's. */
-export function soundName(ref: string): string {
-  if (isBuiltinSound(ref)) return builtinSound(ref.slice(8))?.name ?? ref.slice(8)
-  const file = ref.split('/').pop() ?? ref
-  return file.replace(/\.sound\.json$/i, '').replace(/\.[^.]+$/, '')
-}
+export { soundName }
 
 const round = (v: number) => Math.round(v * 100) / 100
 

@@ -6,13 +6,13 @@
 import { create } from 'zustand'
 import type { FileNode } from '@shared/project'
 import { GAME_ORIGIN } from '@shared/play'
-import { isSongRender, SONG_ROUTE, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { isSongRef as isSong, isSongRender, SONG_ROUTE, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { backgroundSongs } from './worker-client'
 
-export const isSong = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
+export { isSongRef as isSong } from '@shared/music/rendered'
 export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROUTE}/${encodeURIComponent(file)}`
 
 export interface SongStatus {

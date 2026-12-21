@@ -9,12 +9,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Play, Repeat, Square } from 'lucide-react'
 import { create } from 'zustand'
-import { isAudioPath, isSoundPath, SOUND_CATEGORIES } from '@shared/sound/format'
+import { isSoundFile } from '@shared/sound/usage'
+import { SOUND_CATEGORIES } from '@shared/sound/format'
 import { builtinSoundInfos, SOUND_CATEGORY_LABELS } from '@shared/sound/library'
 import { Dialog, DialogContent, SearchInput, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { getFileIndex } from '@/panels/assets/file-index'
+import { nameOfSound } from '@/sounds-page/names'
+import { useSoundFiles } from '@/sounds-page/store'
 import { addSoundObject } from './actions'
 import { stopPreview, togglePreview, usePreview } from './preview'
 
@@ -55,14 +58,15 @@ const GROUP_ORDER: string[] = [OWN, ...SOUND_CATEGORIES.map((c) => SOUND_CATEGOR
 
 function useItems(only: 'music' | null): Item[] {
   const files = useProjectStore((s) => s.files)
+  const documents = useSoundFiles((s) => s.files)
   return useMemo(() => {
     const own: Item[] = getFileIndex(files)
-      .all.filter((n) => n.kind === 'file' && (isSoundPath(n.path) || isAudioPath(n.path)))
-      .map((n) => ({ ref: n.path, name: n.name.replace(/\.sound\.json$/i, '').replace(/\.[a-z0-9]+$/i, ''), description: n.path, group: OWN, loop: false }))
+      .all.filter((n) => n.kind === 'file' && isSoundFile(n.path))
+      .map((n) => ({ ref: n.path, name: nameOfSound(n.path, documents), description: n.path, group: OWN, loop: false }))
     if (only === 'music') return own
     const builtins: Item[] = builtinSoundInfos().map((s) => ({ ref: s.ref, name: s.name, description: s.description, group: SOUND_CATEGORY_LABELS[s.category], loop: s.loop }))
     return [...own, ...builtins]
-  }, [files, only])
+  }, [files, documents, only])
 }
 
 export function PlayButton({ sound, label, className }: { sound: string; label?: string; className?: string }) {
@@ -125,7 +129,7 @@ export function SoundPicker() {
         <div className="-mx-1 max-h-[60vh] overflow-y-auto px-1" data-testid="sound-picker">
           {shown.length === 0 ? (
             <p className="py-6 text-center text-sm text-fg-muted">
-              {query ? `No sound matches “${query}”.` : only === 'music' ? 'No music in the project yet: import an audio file (wav, mp3, ogg) in Assets.' : 'No sounds.'}
+              {query ? `No sound matches “${query}”.` : only === 'music' ? 'No music in the project yet: ask the AI to compose a song, or add your own file (wav, mp3, ogg) in Data › Music and sounds.' : 'No sounds.'}
             </p>
           ) : null}
           {shown.map(({ group, items: groupItems }) => (

@@ -5,21 +5,25 @@
  * hand edit and its undo; the undo then puts back the user's cell and keeps
  * Claude's other rows and fields. Lists of records with an `id` (rows, slots)
  * or a `key` (fields) are matched by it, so a row moved or added elsewhere
- * stays where it is.
+ * stays where it is; so are lists whose records all have a name of their own
+ * (a song's tracks and sections).
  */
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
-/** The id of a record in a list (rows and slots by `id`, fields by `key`), or null. */
+/** The id of a record in a list (rows and slots by `id`, fields by `key`, others by `name`), or null. */
 function idOf(v: unknown): string | null {
   if (!isRecord(v)) return null
   if (typeof v.id === 'string') return `id:${v.id}`
   if (typeof v.key === 'string') return `key:${v.key}`
+  if (typeof v.name === 'string') return `name:${v.name}`
   return null
 }
 
-const keyedList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0 && v.every((x) => idOf(x) !== null)
+/** Every record has an id, and no two the same: only then does it say which is which. */
+const allKeyed = (v: unknown[]): boolean => v.every((x) => idOf(x) !== null) && new Set(v.map(idOf)).size === v.length
+const keyedList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0 && allKeyed(v)
 
 /** `current` moved from `from` to `to` where nothing else changed it (undefined: absent). */
 export function revertChange(current: unknown, from: unknown, to: unknown): unknown {
@@ -35,7 +39,7 @@ export function revertChange(current: unknown, from: unknown, to: unknown): unkn
     }
     return out
   }
-  if (Array.isArray(current) && Array.isArray(from) && Array.isArray(to) && (keyedList(from) || keyedList(to)) && current.every((x) => idOf(x) !== null)) {
+  if (Array.isArray(current) && Array.isArray(from) && Array.isArray(to) && (keyedList(from) || keyedList(to)) && [current, from, to].every(allKeyed)) {
     return revertList(current, from, to)
   }
   // Changed by someone else since: theirs stays.

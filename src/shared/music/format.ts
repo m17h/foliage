@@ -32,7 +32,7 @@ export const SONG_VERSION = 1
 export const SONG_FILE_SUFFIX = '.song.json'
 export const SONG_FOLDER = 'music'
 
-export const isSongPath = (path: string): boolean => path.toLowerCase().endsWith(SONG_FILE_SUFFIX)
+export { isSongRef as isSongPath } from './rendered'
 
 const label = z.string().trim().min(1).max(60)
 

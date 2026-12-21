@@ -25,6 +25,8 @@ import type { Entity, SceneDoc } from '@shared/scene'
 import { SLIDERS_FILE, type SlidersDoc } from '@shared/sliders/format'
 import { slidersStore } from '@/sliders/store'
 import { gameDataStore } from '@/game-data/store'
+import { soundLines } from '@/sounds-page/hand-lines'
+import { followsSoundFile, soundFilesStore } from '@/sounds-page/store'
 import { isGameDataPath, rowTitle, type DataTable } from '@shared/game-data/format'
 import { isLiveStep, liveChangesSince } from '@/live-numbers/store'
 import { pauseEditStore } from '@/play/edit/store'
@@ -375,7 +377,7 @@ function documentLines(seen: WeakSet<object>, scenePaths: Set<string>): string[]
   const byPath = new Map<string, Map<string, number>>()
   for (const step of editorSteps()) {
     if (!step.done || seen.has(step.entry) || step.ai || step.external) continue
-    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE || isLiveStep(step.entry) || isGameDataPath(step.path)) continue
+    if (scenePaths.has(step.path) || step.path === SLIDERS_FILE || isLiveStep(step.entry) || isGameDataPath(step.path) || followsSoundFile(step.path)) continue
     let labels = byPath.get(step.path)
     if (!labels) byPath.set(step.path, (labels = new Map()))
     labels.set(step.label, (labels.get(step.label) ?? 0) + 1)
@@ -429,6 +431,7 @@ function summarize(window: Window): string[] {
     ...sliderLines(window.seen),
     ...liveLines(window.since),
     ...dataLines(window.seen),
+    ...soundLines(soundFilesStore.getState().past.filter((step) => !window.seen.has(step) && !isAiStamp(step.stamp))).map(clip),
     ...documentLines(window.seen, scenePaths),
   ]
   if (lines.length <= MAX_LINES) return lines

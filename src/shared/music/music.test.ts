@@ -206,3 +206,14 @@ describe('rendered songs', () => {
     expect(pages.at(-1)!.flags & 4).toBe(4)
   })
 })
+
+describe('swapping a drum kit', () => {
+  it('plays each row on the closest piece of the new kit, and leaves the song as written', () => {
+    const [tune, low, beat] = song().tracks
+    const rows = { taiko: 'X...', 'bass-drum': '..x.', woodblock: '.x.x' }
+    const swapped = doc({ tracks: [tune!, low!, { ...beat!, instrument: 'lofi-kit', parts: [{ in: 'storm', kind: 'steps', rows, repeat: 'fill' }] }] })
+    const parts = compileSong(swapped).spec.tracks[2]!.parts as { rows: Record<string, string> }[]
+    expect(parts.map((p) => p.rows)).toEqual([{ kick: 'X...', rim: '.x.x' }, { kick: '..x.' }])
+    expect(() => renderSong(swapped)).not.toThrow()
+  })
+})

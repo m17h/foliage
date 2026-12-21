@@ -83,6 +83,14 @@ describe('web export diagnostics', () => {
     expect(checks.notes(files('art/floor.material.json')).join(' ')).toContain('art/N.png')
   })
 
+  it('checks scene music, replaced sounds and the music code plays', () => {
+    const checks = new WebChecks(['code/main.ts'])
+    checks.visit('a.scene.json', JSON.stringify({ entities: [], environment: { sound: { music: 'music/town.song.json' } } }))
+    checks.visit('sounds/sounds.json', JSON.stringify({ swaps: { 'builtin:coin': { to: 'assets/sounds/mine.wav' }, 'builtin:hurt': { to: 'builtin:hit' } } }))
+    checks.visit('code/main.ts', 'game.music.sting("music/win.song.json")')
+    expect(checks.notes(files('a.scene.json', 'sounds/sounds.json')).join(' ')).toMatch(/missing 3 referenced files.*town\.song\.json.*mine\.wav.*win\.song\.json/)
+  })
+
   it('checks linked objects, masks and sound, deduplicating references from included owners only', () => {
     const checks = new WebChecks([])
     const entities = [{ components: {

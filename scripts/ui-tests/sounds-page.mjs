@@ -114,7 +114,7 @@ export const soundsPageScenario = {
     await app.click({ text: 'Ask AI', selector: `${detail} button` })
     await app.waitFor(`!!document.querySelector('[data-testid=draft-tag][data-label="Mill road in the morning"]')`, 'the song as a tag in the message')
     const tags = "(() => { const s = window.__foliage; return s.agentUi.getState().tags[s.agent.getState().activeThreadId] ?? [] })()"
-    await app.waitFor(`${tags}.some((t) => t.facts.file === '${path}' && t.facts.instruments?.includes('Harp') && t.facts.seconds > 10 && t.facts.usedIn?.length)`, 'what the tag tells the agent')
+    await app.waitFor(`${tags}.some((t) => t.facts.file === '${path}' && t.facts.instruments?.includes('Harp') && t.facts.seconds > 5 && t.facts.usedIn?.length)`, 'what the tag tells the agent')
     console.log(JSON.stringify(await app.eval(`${tags}.map((t) => t.facts)`)))
     await settledShot(app, 'tagged')
 

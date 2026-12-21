@@ -78,7 +78,9 @@ export class App {
       ...(this.options.env ?? {}),
     }
     delete env.ELECTRON_RUN_AS_NODE
-    this.child = spawn(require('electron'), [...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    // Silent to whoever sits at the PC; the game's audio runs as always. FOLIAGE_TEST_SOUND=1 lets it be heard.
+    const mute = process.env.FOLIAGE_TEST_SOUND ? [] : ['--mute-audio']
+    this.child = spawn(require('electron'), [...mute, ...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     this.exited = new Promise((resolve) => this.child.once('exit', (code) => resolve(code)))
     void this.exited.then(() => this.server?.close())
     this.child.stdout.on('data', (chunk) => log.write(chunk))

@@ -1466,6 +1466,8 @@ Codex, with far more control.
   Left: things already gone before a pause can't be tagged; code, gear and pixel-art tags have no picture.
 - [ ] UI scenarios 21 (effect workbench) and 24 (2D camera shake with shaking off) fail on the base commit too
   (21 in 4 of 4 runs, 24 in 2 of 4). Find out why.
+- [ ] UI scenario 57 (Honeybell Farm) failed in 2 of 3 runs after M5 with other work on the PC (the farmer arrives too
+  late). Run it on a quiet PC, and on the commit before M5 if it still fails.
 - [x] **M5 Music and the Sounds page** (2026-12-21, b9a531aa; `docs/design/2026-12-21-music-and-sounds.md`).
   `compose_song` writes songs as project files (notes, sections, layers) with 33 recorded instruments and 3 drum
   kits (CC0). Data › Music and sounds lists every song and sound: play, length, uses, rename, replace everywhere, put

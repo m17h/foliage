@@ -7,6 +7,7 @@ export function buildHero(): Uint8Array
 export function buildCritter(): Uint8Array
 /** Prop without a skeleton: node animation Spin, two materials. */
 export function buildWindmill(): Uint8Array
+export function buildYard(options?: { joined?: boolean }): Uint8Array
 /** Textured crate as a .gltf with an external buffer and texture. */
 export function buildCrate(): { 'crate.gltf': string; 'crate.bin': Uint8Array; 'crate.png': Uint8Array }
 export function buildAll(): Record<string, string | Uint8Array>

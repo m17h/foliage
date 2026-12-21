@@ -40,6 +40,9 @@ For 2D games, bake a whole kit in ONE \`model_to_pixel_art\` call with \`models:
 - Rotations in degrees. Colors "#rrggbb" (or (r, g, b) 0-1) as you see them.
 - One model per file. A kit of pieces = one \`foliage.export_glb("name_piece.glb", objects=[...])\`
   per piece, each built at the origin.
+- A level or a set in one file: every thing its own named object ("Crate 1", "North tower"), joining only the
+  parts of one thing. The names stay in the .glb, so \`place_objects\` arrange "split" can turn each into a scene
+  object a person can grab.
 - Paths: a bare name ("sword_alt.glb") goes next to the script; a path with folders is from the project root.
 - Low-poly first: few vertices, flat shading, a handful of colors. Hundreds to a few thousand triangles.
 

@@ -101,6 +101,15 @@ sources mix at random.
   with axis x|y|z and edge min|center|max (lines up at the first one);
   "distribute" (equal gaps, axis x or z); "save" one entity as a reusable
   object (it becomes a copy of the new file; optional file path).
+- A model that holds many things (a level in one .glb) taken apart:
+  {"arrange": {"ids": ["relay"], "do": "split"}}. The object stays as a group
+  and every named part of the model becomes an object inside it, showing that
+  part of the same file (\`model.part\`), in place, with its collision and
+  materials; one undo step. A model joined into one mesh is written again as
+  \`<name>-pieces.glb\` with whatever stands apart as parts ("Ground",
+  "Piece 4", "Piece 4 (2)" for ones that look the same): rename what matters.
+  Best is a file that already has names: in a Blender script leave each thing
+  its own named object (parts of one thing joined) instead of joining the level.
 
 ### Spawning from game code
 
@@ -134,6 +143,13 @@ export default defineBehavior({
   },
 })
 \`\`\`
+
+A thing designed in code (a robot from three.js parts) works the same way:
+give it an object file whose root has a collider and a behavior that builds
+the look in \`setup\` under \`entity.object3D\`, and spawn that file instead of
+adding groups to \`game.scene\`. It can then be clicked, tuned on its card,
+placed by hand and named in a \`Spawner\`. (Looks made in code show while the
+game runs; Shapes or a model in the file show in the editor too.)
 
 A pickup as a reusable object: a root with a trigger collider and a
 \`Pickup\` behavior (on overlap with the player: add to a counter, play an

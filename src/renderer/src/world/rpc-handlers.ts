@@ -14,6 +14,7 @@ import { readProjectText, projectFileUrl } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
 import { entitiesFor, materializeObject, saveAsReusable, unlinkCopies } from './actions'
 import { worldViewport } from './viewport-tools'
+import { splitModel } from './split-model'
 import { amendKitScene } from '@/kit2d/actions'
 
 export const worldSchemas = worldRpcSchemas
@@ -25,6 +26,7 @@ async function place(params: WorldRpcMethods['world.place']['params']): Promise<
   const doc = store.doc
   if (!doc) throw new Error('No scene is open in the editor.')
   if (doc.mode === '2d' && !params.arrange) return place2d(params, doc)
+  if (params.arrange?.do === 'split') return split(params.arrange.ids)
   const viewport = worldViewport()
   if (!viewport) throw new Error('The viewport is not visible right now (a screen covers the world): place_objects needs it to find surfaces.')
   if (doc.mode === '2d') throw new Error('arrange works in 3D scenes; in 2D move objects with update_entity.')
@@ -73,6 +75,20 @@ async function place(params: WorldRpcMethods['world.place']['params']): Promise<
   const placed = await viewport.placeAt(sources, spots, { turn, size: params.size, lean: params.lean, parent: params.parent ?? null, seed: params.scatter?.seed })
   const short = params.scatter && placed.length < params.scatter.count ? ` (only ${placed.length} of ${params.scatter.count} fit at that spacing)` : ''
   return { summary: `Placed ${placed.length} in one undo step${short}. Each stands on the surface below it.`, placed: placed.slice(0, 200) }
+}
+
+/** Each object's model becomes one object per part (one undo step each). */
+async function split(ids: readonly string[]): Promise<WorldRpcMethods['world.place']['result']> {
+  const placed: WorldRpcMethods['world.place']['result']['placed'] = []
+  const said: string[] = []
+  let file: string | undefined
+  for (const id of ids) {
+    const r = await splitModel(id)
+    if (r.file) file = r.file
+    said.push(`"${r.name}" (${id}) is now a group holding ${r.pieces.length} objects${r.file ? `, each a part of the new file ${r.file} (the model was one joined mesh, so its pieces have plain names: rename the ones that matter with one update_entity call, updates: [...])` : ', each showing its part of the same file'}.`)
+    for (const p of r.pieces) placed.push({ id: p.id, name: p.name, position: p.position, size: p.size, on: '' })
+  }
+  return { summary: `${said.join(' ')} Collision and materials are kept; undo puts it back.`, placed: placed.slice(0, 200), ...(file ? { file } : {}) }
 }
 
 type PlaceParams = WorldRpcMethods['world.place']['params']

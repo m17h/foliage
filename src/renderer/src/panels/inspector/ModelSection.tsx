@@ -6,12 +6,12 @@
  */
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent } from 'react'
-import { Check, ChevronDown, CircleSlash, Cuboid, Pause, Play, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { Check, ChevronDown, CircleSlash, Cuboid, Pause, Play, Sparkles, SquareSplitHorizontal, TriangleAlert, X } from 'lucide-react'
 import { isModelPath, MODEL_ANCHORS, type ModelAnchor, type ModelComponent } from '@shared/scene'
 import { isConvertibleModelPath } from '@shared/model-convert'
 import { modelPathsForPlacing } from '@/lib/model-conversions'
-import { describeClips, gltfSummary, modelFit } from '@runtime/render/models'
-import { Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchInput, Select, Spinner, buttonFieldSurface, toast } from '@/components/ui'
+import { countParts, describeClips, gltfSummary, modelFit, modelParts, partLabel } from '@runtime/render/models'
+import { Button, Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchInput, Select, Spinner, buttonFieldSurface, toast } from '@/components/ui'
 import type { SelectOptionEntry } from '@/components/ui'
 import { getAssetDrag, hasAssetDrag, peekAssetDrag } from '@/lib/asset-drag'
 import { cn } from '@/lib/cn'
@@ -29,6 +29,8 @@ import { BoundCheckbox, BoundColor, BoundNumber, BoundSelect, useBoundGesture } 
 import { commitEntities, describeEntities, useEntitySlice } from './edit'
 import { ComponentSectionShell, RANGES, SectionNote, changed, labelFor, resetComponent, setField } from './section-kit'
 import { GroundFields, ModelMaterials } from '@/surfaces/SurfaceFields'
+import { splitModelByHand, splitProblem } from '@/world/split-model'
+import { useSceneStore } from '@/store/scene'
 import { HeroLook, HeroMore, isHeroModel } from './HeroFields'
 
 const R = RANGES.model
@@ -56,7 +58,8 @@ function assignModel(ids: readonly string[], path: string) {
       const model = e.components.model
       if (!model || model.file === path) return null
       // A different file has other animations: keep the animation only if it is shared by name (checked on load).
-      return { components: { model: { ...model, file: path, animation: '' } } }
+      // Its parts are others too: the new file shows whole.
+      return { components: { model: { ...model, file: path, animation: '', part: undefined } } }
     },
   )
 }
@@ -216,6 +219,34 @@ function ModelPicker({ value, onPick }: { value: string | null; onPick: (path: s
   )
 }
 
+// --- split ----------------------------------------------------------------------------------
+
+/** A model of several things (a level, a room with furniture) becomes objects to grab one by one. */
+function SplitField({ id, version }: { id: string; version: number }) {
+  const doc = useSceneStore((s) => s.doc)
+  const [busy, setBusy] = useState(false)
+  const model = doc?.entities.find((e) => e.id === id)?.components.model
+  const root = useModelAsset(model?.file ?? null).asset?.data?.scene
+  const count = useMemo(() => (root ? countParts(modelParts(root, model?.part)) : 0), [root, model?.part, version])
+  if (!root || splitProblem(doc, id) || count < 2) return null
+  return (
+    <Field label="Pieces" hint="Makes each part of this model an object of its own, so you can move, turn, resize or remove it. Everything stays where it is, and undo puts it back together.">
+      <Button
+        size="sm"
+        icon={SquareSplitHorizontal}
+        loading={busy}
+        onClick={() => {
+          setBusy(true)
+          void splitModelByHand(id).finally(() => setBusy(false))
+        }}
+        className="flex-1"
+      >
+        Split into {count} pieces
+      </Button>
+    </Field>
+  )
+}
+
 // --- section ----------------------------------------------------------------------------------
 
 const PREVIEW_H = 128
@@ -231,7 +262,10 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
   // The built-in hero (every selected object shows it, whatever its colors).
   const hero = files.length > 0 && files.every(isHeroModel)
   const { asset, state, version } = useModelAsset(sameFile && file ? file : null)
-  const template = asset?.data ?? null
+  const whole = asset?.data ?? null
+  const part = primary?.part ?? ''
+  const samePart = comps.every((c) => (c.part ?? '') === part)
+  const template = samePart ? (whole?.part(part) ?? null) : whole
   const [pickerOpen, setPickerOpen] = useState(false)
   const drop = useModelDrop((path) => assignModel(ids, path))
   const previewIds = useModelPreview((s) => s.ids)
@@ -264,7 +298,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
   const choose = (path: string | null) => {
     setPickerOpen(false)
     if (path === null) {
-      commitEntities(() => `Clear model of ${describeEntities(ids)}`, ids, (e) => (e.components.model?.file ? { components: { model: { ...e.components.model, file: '', animation: '' } } } : null))
+      commitEntities(() => `Clear model of ${describeEntities(ids)}`, ids, (e) => (e.components.model?.file ? { components: { model: { ...e.components.model, file: '', animation: '', part: undefined } } } : null))
     } else assignModel(ids, path)
   }
 
@@ -299,7 +333,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
               </div>
             ) : (
               <>
-                <ModelThumb path={file} box={PREVIEW_H - 8} icon={false} />
+                <ModelThumb path={file} part={samePart ? part : undefined} box={PREVIEW_H - 8} icon={false} />
                 <div className="pointer-events-none absolute inset-x-1.5 bottom-1 flex items-end justify-between gap-2 text-2xs text-fg-muted tabular">
                   <span className="truncate rounded-sm bg-black/55 px-1 leading-4">
                     {clip ? `${clip.name} · ${clip.duration.toFixed(2)} s` : clips.length ? 'Rest pose' : 'No animations'}
@@ -340,7 +374,7 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
                   drop.state === 'bad' && 'border-danger',
                 )}
               >
-                {file && sameFile ? <ModelThumb path={file} box={20} className="bg-raised" /> : <span className="size-5 shrink-0" />}
+                {file && sameFile ? <ModelThumb path={file} part={samePart ? part : undefined} box={20} className="bg-raised" /> : <span className="size-5 shrink-0" />}
                 <span className={cn('min-w-0 flex-1 truncate', !sameFile || !file ? 'text-fg-subtle' : 'text-fg')}>
                   {!sameFile ? (hero ? 'Built-in hero' : 'Mixed') : file ? (hero ? 'Built-in hero' : basename(file)) : 'Choose a model…'}
                 </span>
@@ -356,7 +390,9 @@ export const ModelSection = memo(function ModelSection({ ids }: { ids: readonly 
       </div>
       {!sameFile ? <SectionNote>These objects show different models. Animations are set per model.</SectionNote> : null}
       {hero ? <HeroLook ids={ids} files={files} label={label} onUseOwn={() => setPickerOpen(true)} /> : null}
-      {sameFile && template && asset?.info ? <SectionNote>{gltfSummary(asset.info)}</SectionNote> : null}
+      {sameFile && template && asset?.info ? <SectionNote>{part && samePart ? `One part of this model: ${partLabel(part.replace(/\/$/, ''))}` : gltfSummary(asset.info)}</SectionNote> : null}
+      {sameFile && whole && part && samePart && !template ? <SectionNote tone="warning">The model no longer has the part “{partLabel(part.replace(/\/$/, ''))}”. Choose the model again to show all of it.</SectionNote> : null}
+      {ids.length === 1 && template ? <SplitField id={ids[0]!} version={version} /> : null}
       {sameFile && state === 'error' && asset?.error ? <SectionNote tone="warning">{asset.error}</SectionNote> : null}
       {sameFile && template && asset?.info?.notes.length ? <SectionNote>Note: {asset.info.notes.join('; ')}.</SectionNote> : null}
 

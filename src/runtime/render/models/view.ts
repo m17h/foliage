@@ -151,11 +151,16 @@ export class ModelView {
 
   /** `loading`, `ready`, `empty` (no file) or `error` (see `error`). */
   get state(): ModelAsset['state'] {
-    return this.asset?.state ?? 'empty'
+    return this.partMissing ? 'error' : (this.asset?.state ?? 'empty')
   }
 
   get error(): string | null {
-    return this.asset?.error ?? null
+    return this.partMissing ? `"${this.component.file}" has no part "${this.component.part}".` : (this.asset?.error ?? null)
+  }
+
+  /** The file loaded, but the part of it this object shows is not in it. */
+  private get partMissing(): boolean {
+    return !!this.component.part && !!this.asset?.data && !this.template
   }
 
   /** The loaded model (shared by every view of the file), or null. */
@@ -271,7 +276,9 @@ export class ModelView {
     const previous = { ...this.component }
     const first = this.asset === null
     Object.assign(this.component, component)
+    this.component.part = component.part
     if (first || previous.file !== component.file) this.setFile(component.file)
+    else if ((previous.part ?? '') !== (component.part ?? '')) this.onAssetChanged(false)
     else if (previous.height !== component.height || previous.anchor !== component.anchor) this.place()
     if (!first && previous.color !== component.color) this.applyTint()
     if (!first && (previous.castShadow !== component.castShadow || previous.receiveShadow !== component.receiveShadow)) this.applyShadows()
@@ -325,7 +332,7 @@ export class ModelView {
   setFile(path: string): void {
     this.component.file = path
     const asset = this.assets.get(path)
-    if (asset === this.asset) return
+    if (asset === this.asset) return this.onAssetChanged(false)
     this.unsubscribe?.()
     this.asset = asset
     this.unsubscribe = asset.subscribe(() => this.onAssetChanged())
@@ -334,7 +341,9 @@ export class ModelView {
 
   private onAssetChanged(notify = true): void {
     if (this.disposed) return
-    const data = this.asset?.data ?? null
+    const whole = this.asset?.data ?? null
+    const data = this.component.part && whole ? whole.part(this.component.part) : whole
+    if (this.component.part && whole && !data) this.problem(this.error!)
     if (data !== this.template) {
       // Remember what plays so the new copy continues it.
       const replay = this.current && !this.showingStanding

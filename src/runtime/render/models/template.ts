@@ -28,6 +28,7 @@ import type { ModelMotion, MotionClipInfo } from './motion'
 import { assignClips, type AnimatorFile } from '@shared/animator'
 import { AnimRig } from './anim/rig'
 import { ClipSampler, Pose } from './anim/sampler'
+import { partScene } from './parts'
 
 export interface ModelTemplateSource {
   /** The file's default scene as three.js objects. */
@@ -76,8 +77,13 @@ export class ModelTemplate {
   private triangles: ModelTriangles | null = null
   private standing: Box3 | null = null
   private disposed = false
+  /** Parts shown on their own, by key (they share this model's geometry and materials). */
+  private readonly partCache = new Map<string, ModelTemplate | null>()
+  private readonly shared: boolean
 
-  constructor(source: ModelTemplateSource) {
+  /** `shared`: the geometry and materials belong to another template, which disposes them. */
+  constructor(source: ModelTemplateSource, shared = false) {
+    this.shared = shared
     const scene = source.scene
     // Cameras and lights of the file are not used.
     const extras: Object3D[] = []
@@ -144,6 +150,22 @@ export class ModelTemplate {
       this.inPlace.set(clip, copy)
     }
     return copy
+  }
+
+  /**
+   * One part of the model as a model of its own (`model.part`), in the file's
+   * coordinates; null when there is no such part, or the model has a skeleton
+   * (its parts move with its bones).
+   */
+  part(key: string): ModelTemplate | null {
+    if (!key) return this
+    let part = this.partCache.get(key)
+    if (part === undefined) {
+      const scene = this.skinned || this.disposed ? null : partScene(this.scene, key)
+      part = scene ? new ModelTemplate({ scene, animations: [], info: this.info }, true) : null
+      this.partCache.set(key, part)
+    }
+    return part
   }
 
   /** A new copy of the model's objects (own bones and skeletons, shared geometry and materials). */
@@ -322,6 +344,8 @@ export class ModelTemplate {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    for (const part of this.partCache.values()) part?.dispose()
+    if (this.shared) return
     const geometries = new Set<BufferGeometry>()
     const materials = new Set<Material>()
     this.scene.traverse((object) => {

@@ -5,7 +5,7 @@
  * shows the same label and shortcut as in Find.
  */
 import type { ComponentType, ReactNode } from 'react'
-import { AlignHorizontalJustifyStart, ArrowDownToLine, Boxes, Dices, Group, Link2Off, Lock, PackagePlus, PencilRuler, Repeat, Replace, Rotate3d, SquareStack, Ungroup, Unlock, Eye, EyeOff } from 'lucide-react'
+import { AlignHorizontalJustifyStart, ArrowDownToLine, Boxes, Dices, Group, Link2Off, Lock, PackagePlus, PencilRuler, Repeat, Replace, Rotate3d, SquareSplitHorizontal, SquareStack, Ungroup, Unlock, Eye, EyeOff } from 'lucide-react'
 import {
   ContextMenuCheckboxItem,
   ContextMenuItem,
@@ -46,6 +46,7 @@ export function ObjectMenuItems({ where }: { where: 'objects' | 'viewport' }) {
   const info = copyInfo(doc, primary)
   const locked = isLocked(primary)
   const enabled = doc.entities.find((e) => e.id === primary)?.enabled !== false
+  const showsModel = !!doc.entities.find((e) => e.id === primary)?.components.model?.file
   const objects = Object.entries(docs).sort((a, b) => a[1].name.localeCompare(b[1].name))
   return (
     <>
@@ -62,6 +63,7 @@ export function ObjectMenuItems({ where }: { where: 'objects' | 'viewport' }) {
       <ContextMenuSeparator />
       <Command id="world.group" icon={Group} />
       <Command id="world.ungroup" icon={Ungroup} />
+      {showsModel ? <Command id="world.split" icon={SquareSplitHorizontal} /> : null}
       <ContextMenuSub>
         <ContextMenuSubTrigger icon={Boxes}>Place</ContextMenuSubTrigger>
         <ContextMenuSubContent className="min-w-56">

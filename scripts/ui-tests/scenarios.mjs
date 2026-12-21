@@ -4160,3 +4160,97 @@ scenarios.push({
 })
 
 scenarios.push(...tagScenarios)
+
+// --- What can't be changed by hand yet (docs/design/2026-12-21-editability.md) -----------------------------
+
+const NOTE = `document.querySelector('[data-testid=reach-note]')`
+/** Robots designed in code and moved by it: nothing a person can click. */
+const ROBOTS = `import * as T from 'three'
+import { defineBehavior } from 'engine'
+
+const posts = [[-8, 4], [7, 6], [0, -10], [11, -3]]
+export default defineBehavior({
+  name: 'Robots',
+  params: {},
+  setup({ game }) {
+    const robots = posts.map(([x, z]) => {
+      const robot = new T.Group()
+      for (let k = 0; k < 6; k++) {
+        const part = new T.Mesh(new T.BoxGeometry(0.8, 0.3, 0.5), new T.MeshStandardMaterial({ color: '#b04030' }))
+        part.position.y = 0.2 + k * 0.32
+        robot.add(part)
+      }
+      robot.position.set(x!, 0, z!)
+      game.scene.add(robot)
+      return robot
+    })
+    let t = 0
+    return { update(dt) { t += dt; robots.forEach((r, i) => r.position.set(posts[i]![0]! + Math.sin(t * 2) * 2, 0, posts[i]![1]!)) } }
+  },
+})
+`
+
+scenarios.push({
+  name: 'Not changeable by hand yet: split a one-model level by hand and by an agent, draft code-made robots for the AI, silence when fine',
+  timeoutMs: 240_000,
+  async run(t) {
+    const { app } = t
+    const { buildYard } = await import('../test-models.mjs')
+    const dir = await newProject(t, '3d')
+    await app.eval('new Promise((r) => setTimeout(r, 2500))')
+    expect(!(await app.eval(NOTE)), 'A fresh project already says something can’t be changed by hand.')
+
+    // A whole level as one joined mesh.
+    mkdirSync(join(dir, 'assets', 'models'), { recursive: true })
+    writeFileSync(join(dir, 'assets', 'models', 'yard.glb'), buildYard({ joined: true }))
+    await app.eval(`${S}.project.getState().refreshFiles()`)
+    await app.eval(`${S}.scene.getState().commit('Add yard', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'yard', name: 'Yard', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 90, 0], scale: [1, 1, 1] }, components: { model: { file: 'assets/models/yard.glb' }, body: { kind: 'static' }, collider: { shape: 'mesh' } } }] }))`)
+    const before = await app.eval(entityCount)
+    await app.waitFor(NOTE, 'the quiet line under the objects', 30_000)
+
+    // By hand: the line opens a short list, and its button takes the level apart.
+    await app.click('[data-testid=reach-note]')
+    await app.waitFor(`document.body.innerText.includes('You can’t move the separate things in “Yard”')`, 'what can’t be changed')
+    await settledShot(app, 'level-found')
+    await app.click({ text: 'Split into pieces', selector: 'button' })
+    await app.waitFor(`${entityCount} >= ${before} + 6`, 'the pieces to become objects', 30_000)
+    const yard = await app.eval(`(() => { const es = ${S}.scene.getState().doc.entities; const parts = es.filter((e) => e.components.model?.part); return { files: [...new Set(parts.map((e) => e.components.model.file))], solid: parts.every((e) => e.components.collider), names: parts.map((e) => e.name), group: !es.find((e) => e.id === 'yard').components.model } })()`)
+    expect(yard.group && yard.solid && yard.files.length === 1 && yard.files[0] === 'assets/models/yard-pieces.glb', `The yard was split wrong: ${JSON.stringify(yard)}`)
+    // In place: the ground's slab goes 0.4 m down, and a crate stands on it.
+    const heights = await app.eval(`${S}.scene.getState().doc.entities.filter((e) => e.components.model?.part).map((e) => e.transform.position[1])`)
+    expect(heights.filter((y) => y === 0).length === 6 && Math.abs(Math.min(...heights) + 0.4) < 0.01, `The pieces moved: ${heights}`)
+    expect(existsSync(join(dir, 'assets', 'models', 'yard-pieces.glb')), 'The pieces were not saved.')
+    await app.waitFor(`!${NOTE}`, 'the line to go once it is fixed', 20_000)
+    await settledShot(app, 'split')
+
+    // One undo step takes the objects and the new file away again.
+    await app.eval(`${S}.scene.getState().undo()`)
+    await app.waitFor(`${entityCount} === ${before}`, 'undo')
+    await untilFile(join(dir, 'assets', 'models', 'yard-pieces.glb'), (text) => text === null, 'undo to remove the pieces file')
+
+    // An agent's way: the same split, and it reads what it got.
+    const reply = await app.call('tool:place_objects', { arrange: { ids: ['yard'], do: 'split' } }, 60_000)
+    expect(!reply.isError && /Piece 1/.test(reply.text ?? ''), `place_objects split said: ${JSON.stringify(reply).slice(0, 400)}`)
+    expect(await app.eval(`${entityCount} >= ${before} + 6`), 'The agent’s split made no objects.')
+
+    // Things designed and moved by code: told once to an agent, and drafted for the AI by hand.
+    await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Robots.ts', ${JSON.stringify(ROBOTS)})`)
+    await app.eval(`${S}.scene.getState().commit('Add robots', (doc) => ({ ...doc, entities: [...doc.entities, { id: 'director', name: 'Director', parent: null, enabled: true, transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] }, components: { behaviors: { Robots: {} } } }] }))`)
+    const code = await app.call('tool:check_game_code', { behaviors: true }, 60_000)
+    expect(/Robots/.test(code.text ?? ''), `The Robots behavior is not known: ${(code.text ?? '').slice(0, 300)}`)
+    const told = await app.call('tool:play_game', { mode: 'start', waitMs: 1500 }, 90_000)
+    expect(/can’t select or change 4 moving things/.test(told.text ?? '') && /behaviors\/Robots\.ts:\d+/.test(told.text), `play_game did not tell about the robots: ${(told.text ?? '').slice(-900)}`)
+    expect(/can’t move the 4 places/.test(told.text) && !/separate things/.test(told.text), `play_game told the wrong things: ${told.text.slice(-900)}`)
+    const again = await app.call('tool:play_game', { mode: 'running', input: [{ ms: 300 }] }, 60_000)
+    expect(!/out of the person/.test(again.text ?? ''), 'An agent hears the same thing twice in a row.')
+    await app.waitFor(`${NOTE}?.innerText.includes('2')`, 'both findings by hand', 20_000)
+    await app.click('[data-testid=reach-note]')
+    await settledShot(app, 'robots-found')
+    await app.click({ text: 'Fine as it is', selector: 'li:last-child button' })
+    await app.waitFor(`${NOTE}?.innerText.includes('1')`, 'the one said to be fine to go')
+    await app.click({ text: 'Ask AI to fix this', selector: 'button' })
+    await app.waitFor(`document.querySelector('[data-agent-panel] textarea').value.includes('make them reusable objects')`, 'the request in the composer')
+    await settledShot(app, 'drafted')
+    await app.eval(`${S}.play.getState().status !== 'stopped' && document.querySelector('[role=group][aria-label="Play controls"] button[aria-label^="Stop"]')?.click()`)
+  },
+})

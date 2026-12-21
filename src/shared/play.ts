@@ -10,6 +10,7 @@
  *   age-game://game/game.js                             bundle: engine runtime + project code
  *   age-game://game/project/<relative path>             files of the open project (read only)
  */
+import type { ReachFacts } from './reach'
 import type { QualityComparison } from './performance-help'
 import type { BehaviorInfo } from './behavior'
 import type { ControlsDoc } from './controls'
@@ -405,6 +406,8 @@ export type GameMessage =
   | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
   /** Answer to `placement`: the placement lint's lines (empty when everything stands where it should). */
   | { type: 'placement'; requestId: number; lines: string[] }
+  /** Answer to `reach`: what in the running game a person can't reach by hand (runtime/reach.ts). */
+  | { type: 'reach'; requestId: number; facts: ReachFacts }
   /** Play in the editor: the game saved its progress (JSON text, runtime/save.ts), or cleared it (null). The editor keeps it per project. */
   | { type: 'save'; data: string | null }
   /** Play in the editor: the player's settings changed (JSON text, runtime/settings.ts: volumes, keys). The editor keeps them per project, apart from the save. */
@@ -482,6 +485,8 @@ export type HostMessage =
   | { type: 'capture'; requestId: number; maxSize: number }
   /** The placement lint on the scene as its file places things (runtime/placement.ts). */
   | { type: 'placement'; requestId: number }
+  /** What in the running game a person can't reach by hand (shared/reach.ts). */
+  | { type: 'reach'; requestId: number }
   /** Collider outlines drawn over every frame (on), or not; `tiles`: false leaves the tilemaps' collision out. */
   | { type: 'outlines'; on: boolean; tiles?: boolean }
   /** The navmesh (where 3D walkers can go) drawn over every frame, or not (runtime/nav/overlay.ts). */

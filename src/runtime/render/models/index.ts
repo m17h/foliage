@@ -67,6 +67,7 @@ export {
 export { modelNameFromPath, normalizePath, resolveRelative } from './paths'
 export { contactSheet, hashBytes, idColor, PART_FLAG_THIN, resolveModelBuffers, visualize, type ResolvedFrame, type ResolveOptions, type RgbaImage } from './resolve'
 export { expandByVertices, ModelTemplate, type ModelTemplateSource, type ModelTriangles } from './template'
+export { countParts, modelParts, partLabel, type ModelPart } from './parts'
 export { ModelView, type ModelPlayOptions, type ModelViewOptions } from './view'
 export { findBone, isSkinnedItem, ModelGearSet, wearItem, type ModelWornSpec } from './gear'
 export { ModelMotion, MotionLibraries, MotionLibrary, registerPreviewLibrary, rigFromObject, toAnimationClip, type MotionClipInfo, type MotionReader } from './motion'

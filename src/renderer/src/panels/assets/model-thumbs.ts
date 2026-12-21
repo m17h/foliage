@@ -26,6 +26,12 @@ const waiting = new Map<string, { resolve: (bitmap: ImageBitmap | null) => void;
 const order: string[] = []
 let running = false
 
+const PART = '\n'
+
+/** What to ask a thumbnail of: a model file, or one part of it (`model.part`). */
+export const thumbPath = (file: string, part?: string): string => (part ? `${file}${PART}${part}` : file)
+export const thumbFile = (path: string): string => path.split(PART)[0]!
+
 const keyOf = (path: string, version: number, size: number) => `${path}|${version}|${size}`
 
 /** A finished thumbnail (undefined while not rendered, null when it could not be). */
@@ -67,12 +73,14 @@ async function pump(): Promise<void> {
       const key = order.pop()!
       const entry = waiting.get(key)
       if (!entry) continue
-      const asset = editorModelAssets().get(entry.path)
-      await editorModelAssets().whenSettled([entry.path])
+      const [file, part = ''] = entry.path.split(PART)
+      const asset = editorModelAssets().get(file!)
+      await editorModelAssets().whenSettled([file!])
       let bitmap: ImageBitmap | null = null
-      if (asset.data) {
+      const template = asset.data?.part(part)
+      if (template) {
         try {
-          bitmap = await renderThumb(asset.data, entry.size)
+          bitmap = await renderThumb(template, entry.size)
         } catch (error) {
           console.warn(`Model thumbnail of "${entry.path}" failed:`, error)
         }

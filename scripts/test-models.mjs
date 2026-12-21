@@ -29,6 +29,7 @@
  *
  * The functions are exported for tests: buildHero(), buildCritter(),
  * buildWindmill() return GLB bytes; buildCrate() returns the three files;
+ * buildYard() returns GLB bytes of a small level (named parts, or one joined mesh);
  * buildHeroMeshopt() resolves to GLB bytes (null without meshoptimizer).
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -708,6 +709,64 @@ export function buildWindmill() {
 }
 
 // --- the crate (.gltf with an external buffer and texture) ----------------------------------------
+
+/**
+ * A small level: the ground with flat tiles, four crates (three alike), a stacked tower and a hut. `joined`: all
+ * of it in one mesh with two materials (as a script that joins everything makes it); otherwise named parts, the
+ * crates in a Props group.
+ */
+export function buildYard({ joined = false } = {}) {
+  const gltf = new Gltf()
+  const paint = gltf.material({ name: 'Paint', pbrMetallicRoughness: { baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.9 } })
+  const steel = gltf.material({ name: 'Steel', pbrMetallicRoughness: { baseColorFactor: [0.6, 0.65, 0.7, 1], metallicFactor: 0.7, roughnessFactor: 0.4 } })
+  const ground = (m) => {
+    m.box([0, -0.2, 0], [30, 0.4, 30], '#6f7f5a')
+    for (const [x, z] of [[-6, 0], [-3, 0], [3, 0], [6, 0]]) m.box([x, 0.02, z], [2, 0.04, 2], '#8a8f86')
+  }
+  const CRATES = [[-9, 7, 1.6], [2, 9, 1.6], [9, -6, 1.6], [-4, -9, 2.4]]
+  const crate = (m, x, z, size) => {
+    m.box([x, size / 2, z], [size, size, size], '#a8743f')
+    m.box([x, size + 0.05, z], [size * 0.9, 0.1, size * 0.9], '#7b5230')
+  }
+  const tower = (m) => {
+    m.box([10, 2, 10], [2, 4, 2], '#8d97a1')
+    m.box([10, 5.5, 10], [1.4, 3, 1.4], '#8d97a1')
+  }
+  const lamp = (m) => m.box([10, 7.4, 10], [0.5, 0.8, 0.5], '#ffffff')
+  const hut = (m) => {
+    m.box([-9, 1.25, -9], [4, 2.5, 3], '#d8cbb0')
+    m.box([-9, 2.9, -9], [4.4, 0.8, 3.4], '#8f3f33', 0, 0.4)
+  }
+  if (joined) {
+    const a = new Boxes()
+    const b = new Boxes()
+    ground(a)
+    for (const [x, z, size] of CRATES) crate(a, x, z, size)
+    tower(a)
+    hut(a)
+    lamp(b)
+    gltf.json.meshes.push({ name: 'Yard', primitives: [a.primitive(gltf, paint), b.primitive(gltf, steel, { colors: false })] })
+    gltf.json.scenes[0].nodes.push(gltf.node({ name: 'Yard', mesh: 0 }))
+    return gltf.glb()
+  }
+  const mesh = (name, ...primitives) => gltf.json.meshes.push({ name, primitives }) - 1
+  const part = (name, fill, extra = {}) => {
+    const m = new Boxes()
+    fill(m)
+    return gltf.node({ name, mesh: mesh(name, m.primitive(gltf, paint)), ...extra })
+  }
+  const nodes = [part('Ground', ground)]
+  const crates = CRATES.map(([x, z, size], i) => part(i ? `Crate.00${i}` : 'Crate', (m) => crate(m, 0, 0, size), { translation: [x, 0, z] }))
+  nodes.push(gltf.node({ name: 'Props', children: crates }))
+  const body = new Boxes()
+  tower(body)
+  const light = new Boxes()
+  lamp(light)
+  nodes.push(gltf.node({ name: 'Radio_Tower', mesh: mesh('Tower', body.primitive(gltf, paint), light.primitive(gltf, steel, { colors: false })) }))
+  nodes.push(part('Hut', hut))
+  gltf.json.scenes[0].nodes.push(gltf.node({ name: 'Yard', children: nodes }))
+  return gltf.glb()
+}
 
 function crc32(bytes) {
   let crc = ~0

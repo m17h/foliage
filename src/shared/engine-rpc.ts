@@ -271,6 +271,8 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { scene?: string; restart?: boolean; waitMs?: number; watch?: string[] }
     result: GamePlayReport
   }
+  /** What a person can't change by hand yet, in the scene and the running game (shared/reach.ts): only findings not told lately. */
+  'game.reach': { params: Record<string, never>; result: { findings: { title: string; why: string; where: string | null; fix: string }[] } }
   /** A saved, data-only check on the open scene with disposable progress. */
   'game.runCheck': { params: { path: string }; result: CheckResult }
   'game.stop': {

@@ -4,6 +4,7 @@
  * reparent, context menu. Delete / duplicate / undo are global shortcuts
  * owned by the shell and are deliberately not handled here.
  */
+import { ReachNote } from './ReachNote'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -762,6 +763,7 @@ export function HierarchyPanel() {
           </ContextMenuContent>
         </ContextMenu>
       )}
+      <ReachNote />
     </Panel>
   )
 }

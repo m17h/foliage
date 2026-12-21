@@ -31,6 +31,7 @@ import { pixelStore } from './store/pixel'
 import { startPixelSync } from './store/pixel-sync'
 import { startTerrainSync } from './terrain/store'
 import { startTilemapSync } from './tilemap/store'
+import { startReach } from './play/reach'
 import { startSlidersSync } from './sliders/sync'
 import { startFiltersSync } from './filters/sync'
 import { startBakeSync } from './bake/controller'
@@ -79,6 +80,7 @@ startRigSync()
 startPixelSync()
 startTerrainSync()
 startTilemapSync()
+startReach()
 startSlidersSync()
 startFiltersSync()
 startBakeSync()

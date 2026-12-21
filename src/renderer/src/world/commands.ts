@@ -17,6 +17,7 @@ import { repeatStore } from './repeat-store'
 import { focusStore } from './focus'
 import { finishEditingOriginal } from './actions'
 import { pausedEditing } from '@/play/edit/store'
+import { splitModelByHand, splitProblem } from './split-model'
 
 const scene = () => sceneStore.getState()
 const inWorld = () => shellStore.getState().screen === 'world' && playStore.getState().status === 'stopped'
@@ -116,6 +117,17 @@ export const WORLD_COMMANDS = {
     keywords: 'take apart unparent split',
     enabled: selected,
     run: ungroupSelection,
+  },
+  'world.split': {
+    label: 'Split into pieces',
+    category: 'Edit',
+    editor: true,
+    keywords: 'take apart separate model parts break level glb mesh objects explode',
+    enabled: () => selected() && !splitProblem(scene().doc, primary()),
+    run: () => {
+      const id = primary()
+      if (id) void splitModelByHand(id)
+    },
   },
   // Hidden in the editor only (world/hidden.ts); the inspector's checkbox turns things off in the game.
   'world.hide': {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEngineServer } from './engine-tools'
-import { entityLine, frameStrip, FRAME_SIZE, pickWatched, playTest } from './play-test'
+import { entityLine, frameStrip, FRAME_SIZE, pickWatched, playStarted, playTest, withReach } from './play-test'
 import type { EngineInvoker } from './types'
 
 const knight = (x: number, animation: string) => ({ id: 'player', name: 'Knight', enabled: true, position: [x, 0, 0], rotation: [0, 0, 0], velocity: [x ? 3 : 0, 0, 0], behaviors: ['TopDownCharacter'], sprite: { animation, direction: 'right' } })
@@ -11,7 +11,8 @@ function fake() {
   const calls: [string, unknown][] = []
   let x = 0
   const invoke = (async (method: string, params: { steps?: { ms: number }[] }) => {
-    calls.push([method, params])
+    // The look at what is out of reach has its own test below.
+    if (method !== 'game.reach') calls.push([method, params])
     if (method === 'game.play') return { ok: true, ...state([knight(0, 'idle'), tree]) }
     if (method === 'game.input') { x += 2; return state([knight(x, 'walk'), tree], x === 4 ? [{ id: 9, level: 'warn', text: 'moved z of a body' }] : []) }
     if (method === 'game.capture') return { base64: 'PNG', mimeType: 'image/png' }
@@ -33,6 +34,20 @@ describe('testing a game in one call', () => {
     expect(text).toContain('stopped')
     expect(r.content[1]).toEqual({ type: 'image', data: 'PNG', mimeType: 'image/png' })
     expect(r.isError).toBeUndefined()
+  })
+
+  it('says what the person could not change by hand, when there is news', async () => {
+    const { invoke } = fake()
+    const finding = { title: 'You can’t move the separate things in “Relay”', why: 'About 26 things that stand apart are one single model.', where: 'assets/models/Relay.glb', fix: 'split it' }
+    const withNews = (async (m: string, p: never) => (m === 'game.reach' ? { findings: [finding] } : invoke(m as never, p))) as unknown as EngineInvoker
+    const text = (r: { content: unknown[] }) => r.content.map((c) => (c as { text?: string }).text ?? '').join('\n')
+    const line = 'They can’t move the separate things in “Relay”. About 26 things that stand apart are one single model. [assets/models/Relay.glb] Fix: split it.'
+    expect(text(await playTest(withNews, {}, { steps: [{ ms: 100 }] }))).toContain(line)
+    expect(text(await playStarted(withNews, {}))).toContain(line)
+    expect(text(await withReach(withNews, Promise.resolve({ content: [] })))).toContain(line)
+    // Nothing found, or the look failed: not a word.
+    const none = (async (m: string, p: never) => (m === 'game.reach' ? { findings: [] } : invoke(m as never, p))) as unknown as EngineInvoker
+    for (const quiet of [none, invoke]) expect(text(await playStarted(quiet, {}))).not.toContain('reach')
   })
 
   it('reports a game that does not start, and stops even after an error', async () => {

@@ -7,7 +7,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Box, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { useModelAsset } from '@/lib/model-assets'
-import { cachedModelThumb, cancelModelThumb, requestModelThumb } from './model-thumbs'
+import { cachedModelThumb, cancelModelThumb, requestModelThumb, thumbFile, thumbPath } from './model-thumbs'
 
 /** Render sizes in device pixels (few sizes, so tiles and pickers share pictures). */
 function renderSize(box: number): number {
@@ -15,8 +15,10 @@ function renderSize(box: number): number {
   return [32, 64, 96, 128, 192, 256].find((s) => s >= px) ?? 256
 }
 
-export const ModelThumb = memo(function ModelThumb({ path, box, className, icon = true }: { path: string; box: number; className?: string; icon?: boolean }) {
-  const { state, version } = useModelAsset(path)
+/** `part`: only that part of the file (`model.part`). */
+export const ModelThumb = memo(function ModelThumb({ path: file, part, box, className, icon = true }: { path: string; part?: string; box: number; className?: string; icon?: boolean }) {
+  const path = thumbPath(file, part)
+  const { state, version } = useModelAsset(thumbFile(path))
   const size = renderSize(box)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [bitmap, setBitmap] = useState<ImageBitmap | null | undefined>(() => cachedModelThumb(path, version, size))

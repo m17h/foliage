@@ -1339,6 +1339,8 @@ export class SceneWorld {
 
   /** Play in the editor: what the game makes keeps the call stack that made it (`origin.stack`, mapped to file and line by the editor). */
   recordSpawnStacks = false
+  /** Hears of objects game code makes while running (the editability check, runtime/reach.ts). */
+  onSpawned: ((entity: EntityImpl) => void) | null = null
 
   /**
    * Makes an object from a spec or a copy of an entity. `made`: what the engine knows of where it comes from
@@ -1363,6 +1365,7 @@ export class SceneWorld {
     this.flatten(spec, null, flat, aliases)
     const created = this.createAll(flat, parent, options, aliases, origin)
     // Made by a behavior while it starts: made again (not twice) when it starts again.
+    if (created[0]) this.onSpawned?.(created[0])
     const maker = currentOwner()
     if (maker instanceof BehaviorInstance && maker === this.starting && created[0]) maker.startSpawns.push(created[0])
     return created[0]!

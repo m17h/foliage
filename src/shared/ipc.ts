@@ -20,6 +20,7 @@ import type {
 import type { ConnectionId, ConnectionOptions, ConnectionsState, ProgramId, ProgramOptions } from './connections'
 import type { DemoCopy, DemoId } from './demos'
 import type { UpdateState } from './updates'
+import type { NumberTable } from './reach'
 import type { LiveBuildInfo, LiveScan, LiveWriteRequest, LiveWriteResult } from './live-numbers/format'
 import type { ModelConversion, ModelConversionsState } from './model-convert'
 import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from './export'
@@ -264,6 +265,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   /** Live numbers (main/live-numbers): the values written in a project code file, people's names for them and where they are. */
   'live:scan': { args: [path: string]; result: LiveScan | null }
   /** Writes one live number back into its file (found again by its anchor; refused, with why, when it changed meanwhile). An editor write. */
+  /** Lists of positions written in code files, for the editability check (shared/reach.ts). */
+  'live:tables': { args: [paths: string[]]; result: NumberTable[] }
   'live:write': { args: [request: LiveWriteRequest]; result: LiveWriteResult }
 
   /** Export game (src/main/export): the dialog's starting values; null when no project is open. */
@@ -427,6 +430,7 @@ export const IPC_INVOKE_CHANNELS = [
   'game:endFrames',
   'game:types',
   'live:scan',
+  'live:tables',
   'live:write',
   'export:defaults',
   'export:run',

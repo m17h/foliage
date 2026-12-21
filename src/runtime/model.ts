@@ -86,6 +86,11 @@ export class ModelImpl implements Model {
   }
   set file(path: string) {
     if (typeof path !== 'string') throw new TypeError('model.file must be a project-relative path string like "assets/hero.glb".')
+    // Another file has other parts: it shows whole.
+    if (path !== this.view.component.file) {
+      delete this.view.component.part
+      delete this.data.part
+    }
     this.view.setFile(path)
     this.sync()
   }

@@ -207,6 +207,12 @@ export type ModelAnchor = (typeof MODEL_ANCHORS)[number]
 export const ModelComponentSchema = z.object({
   /** Project-relative path of a `.glb` or `.gltf` file. Empty shows a placeholder box. */
   file: z.string().default(''),
+  /**
+   * Shows only this part of the file (a node's name as the model tools list
+   * it), so one file can be many objects: a level split into its crates and
+   * towers. Omitted: the whole model. `height` and `anchor` then measure the part.
+   */
+  part: z.string().max(200).optional(),
   /** Animation (clip) of the file to play; empty shows the model's rest pose. */
   animation: z.string().default(''),
   /** Start playing `animation` when the game starts (the editor shows its first frame). */

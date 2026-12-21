@@ -193,14 +193,12 @@ export class ModelAssets {
     return this.cache.get(normalizePath(path) ?? path) ?? null
   }
 
-  /** Resolves once every given asset finished loading (successfully or not). */
+  /** Resolves once every given asset finished loading (successfully or not), a reload that began meanwhile included. */
   async whenSettled(paths: Iterable<string>): Promise<void> {
-    const pending: Promise<void>[] = []
-    for (const path of paths) {
-      const load = this.loads.get(this.get(path))
-      if (load) pending.push(load)
+    const settle = async (asset: ModelAsset) => {
+      for (let load = this.loads.get(asset), last: Promise<void> | undefined; load && load !== last; last = load, load = this.loads.get(asset)) await load
     }
-    await Promise.all(pending)
+    await Promise.all([...paths].map((path) => settle(this.get(path))))
   }
 
   /** Reloads every model built from `path` (the model file, or a buffer or texture it uses). */
@@ -321,6 +319,7 @@ export class ModelAssets {
     const packs = builtin ? await this.heroPacks() : []
     const packHas = (name: string) => packs.some((l) => l.clips.some((c) => c.name === name))
     if (packs.length) animations = animations.filter((clip) => !packHas(HERO_PACK_REPLACES[clip.name] ?? '\u0000'))
+    markPrimitives(gltf)
     const template = new ModelTemplate({ scene, animations, info })
     if (packs.length) template.animatorFile = heroPackAnimator(packHas)
     if (builtin && parseHeroPath(path)?.sword) template.bladeBone = 'hand_r'
@@ -404,6 +403,17 @@ export class ModelAssets {
     for (const asset of this.cache.values()) asset.dispose()
     this.cache.clear()
   }
+}
+
+/** Marks the meshes the loader makes for one mesh with several materials, so they count as one part (parts.ts). */
+function markPrimitives(gltf: GLTF): void {
+  const of = gltf.parser?.associations as Map<unknown, { meshes?: number; primitives?: number }> | undefined
+  gltf.scene?.traverse((object) => {
+    if (!(object as { isMesh?: boolean }).isMesh || !object.parent) return
+    const mesh = of?.get(object)
+    const holder = of?.get(object.parent)
+    if (mesh?.primitives !== undefined && mesh.meshes !== undefined && holder?.meshes === mesh.meshes && holder.primitives === undefined) object.userData.modelPrimitive = true
+  })
 }
 
 function decodeURIComponentSafe(uri: string): string {

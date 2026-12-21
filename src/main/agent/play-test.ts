@@ -10,6 +10,7 @@ import type { EngineCapture, GameInputStep, GamePlayReport, GameStateReport } fr
 import type { SnapshotEntity } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { PLACEMENT_HINT } from '../../shared/placement'
+import { reachText } from '../../shared/reach'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 
@@ -112,6 +113,22 @@ export function linksText(lines: readonly string[]): string {
   return ["links that can't work as written (fix the link or the object it names):", ...lines.map((l) => `  ${l}`)].join('\n')
 }
 
+/** What the person could not change by hand (shared/reach.ts), when there is news. Never makes a test fail. */
+async function reachBlock(invoke: EngineInvoker): Promise<string | null> {
+  try {
+    return reachText((await invoke('game.reach', {})).findings)
+  } catch {
+    return null
+  }
+}
+
+/** Adds what the person could not change by hand to a play_game result, when there is news. */
+export async function withReach<T extends { content: unknown[]; isError?: boolean }>(invoke: EngineInvoker, result: Promise<T>): Promise<T> {
+  const r = await result
+  const reach = r.isError ? null : await reachBlock(invoke)
+  return reach ? { ...r, content: [...r.content, { type: 'text' as const, text: reach }] } : r
+}
+
 /** play_game start without a test: the report, with the placement lint, link check and event trace as their own blocks so they are not lost in the JSON. */
 export async function playStarted(invoke: EngineInvoker, params: { scene?: string; restart?: boolean; waitMs?: number }): Promise<{ content: Content[]; isError?: boolean }> {
   try {
@@ -121,6 +138,8 @@ export async function playStarted(invoke: EngineInvoker, params: { scene?: strin
     if (links?.length) content.push({ type: 'text', text: linksText(links) })
     const happened = eventsText(events)
     if (happened) content.push({ type: 'text', text: happened })
+    const reach = report.ok ? await reachBlock(invoke) : null
+    if (reach) content.push({ type: 'text', text: reach })
     return { content }
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }] }
@@ -200,6 +219,9 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
       if (shot.note) content.push({ type: 'text', text: shot.note })
     }
+    // Errors come first: what is out of reach can wait for a test that passes.
+    const reach = failures.length || !(start || options.steps?.length) ? null : await reachBlock(invoke)
+    if (reach) out.push(reach)
   } catch (error) {
     started = false
     failures.push(error instanceof Error ? error.message : String(error))

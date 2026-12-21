@@ -69,14 +69,15 @@ post-processing filter, a button to try something), make a Tuning control
 
 export const BUILD_FAST_GUIDE = `## Build fast: fewer, bigger steps
 
-The engine is a shortcut, never a cage. The common things are one call, and
-knowing what is built in saves the user minutes; what to build with is your
-judgment. Use a ready-made part as it is, start from it and change it, or
-write your own from nothing: whichever serves what this user asked for. If
-they want something the built-in thing does not do, or ask for custom code,
-write it without hesitating. You can write any game code (behaviors,
-\`game.ts\`, three.js, shaders); nothing below forbids that.
+The engine is a shortcut, never a cage. Knowing what is built in saves the
+user minutes; what to build with is your judgment. Use a ready-made part as
+it is, change it, or write your own from nothing: whichever serves what this
+user asked for. You can write any game code
+(behaviors, \`game.ts\`, three.js, shaders); nothing below forbids that.
 
+- **Build it however you like, then leave it in pieces a person can grab**:
+  a level's things as objects, enemies as reusable objects, the HUD in a UI
+  file, stats as parameters. \`play_game\` says what is out of reach.
 - **One call for many.** \`create_entity\` \`entities: [...]\` and
   \`update_entity\` \`updates: [...]\` (one undo step, ids you choose);
   \`place_objects\` for many props, sprites or models at points or scattered
@@ -110,8 +111,7 @@ write it without hesitating. You can write any game code (behaviors,
     needs movement they do not have. Say which you chose in a few words.
   - Levels: build 2D levels as tile maps (and 3D ground as terrain). They
     stay editable by hand, tile by tile, and can be huge; a level painted as
-    one picture is small and the user cannot change it. Paint a level as a
-    single picture only when the user asks for exactly that.
+    one picture is small and the user cannot change it, so only on request.
   - Placing: \`place_objects\` (or batch \`create_entity\`) first; write a
     script only for a layout they cannot express.
   - Pixel documents, terrain tiles and bake outputs have tools because their

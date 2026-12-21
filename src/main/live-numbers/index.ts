@@ -10,6 +10,8 @@ import type { LiveScan, LiveWriteRequest, LiveWriteResult } from '@shared/live-n
 import { handle } from '../context'
 import { resolveInProject, writeProjectFile } from '../project/service'
 import { MAX_SCAN_BYTES, scanLiveNumbers, sha1, type ScanResult } from './scan'
+import type { NumberTable } from '@shared/reach'
+import { numberTables } from './tables'
 import { publicNumber, publicScan, rewriteLiveNumber } from './write'
 
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/i
@@ -79,7 +81,20 @@ export function writeLiveNumber(request: LiveWriteRequest): Promise<LiveWriteRes
   return next
 }
 
+/** The lists of positions in the given code files (shared/reach.ts). */
+export async function tablesOf(paths: unknown): Promise<NumberTable[]> {
+  if (!Array.isArray(paths)) return []
+  const out: NumberTable[] = []
+  for (const path of paths.slice(0, 200)) {
+    const where = codePath(path)
+    const text = where ? await readText(where.absolute) : null
+    if (where && text) out.push(...numberTables(text, where.file))
+  }
+  return out.slice(0, 200)
+}
+
 export function registerLiveNumbers(): void {
+  handle('live:tables', (paths) => tablesOf(paths))
   handle('live:scan', (path) => scanProjectFile(path))
   handle('live:write', (request) => writeLiveNumber(request))
 }

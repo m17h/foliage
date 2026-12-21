@@ -419,7 +419,7 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   The inspector has each piece's settings ("Screen part" for documents). A code
   change while paused never throws the moment away: the game keeps its code
   and offers "Game code changed · Restart". "Ask AI about this" (edit bar,
-  menu, cards) fills the chat with exactly what was clicked; Claude also gets
+  menu, cards) tags exactly what was clicked in the message; Claude also gets
   `pausedGame` in its editor context, `play_game` `pick`/`view` and
   `update_entity` `fromGame` (`engine_reference("pause")`). Editor chrome
   never covers the game's picture: the edit bar sits in the viewport
@@ -455,10 +455,24 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   lights up the lines that just changed while the AI edits. It opens from
   Assets (double-click, "View code"), a behavior card's "View code" (engine
   behaviors show their built-in code), Console errors and stack traces
-  (file:line links) and Find. "Ask AI about this" drafts a message naming the
-  file and selected lines; "Open in my editor" (`project:openInEditor`) hands
+  (file:line links) and Find. "Ask AI about this" tags the file or the
+  selected lines in the message; "Open in my editor" (`project:openInEditor`) hands
   a project file to VS Code, Cursor or VSCodium at the line, else to a safe
   app (scripts never go to the default app, which could run them).
+- **Tags: point at a thing instead of describing it.** "Point at something" by
+  the message box (F8, also from the running game, which pauses at once) puts
+  what one clicks into the message by name: "make [Crate 3] look like
+  [Red ball]". Also right-click › Tag for AI, a drag from Objects or Assets,
+  "@" and a name, the chip of what is selected, and every "Ask AI about this".
+  A tag can be an object, something the game made, a piece of its UI, a file,
+  lines of code, a spot, a problem from the Console. It stays with the message
+  through selection changes, Stop, the queue, steering and a restart, outlines
+  its thing while pointed at, goes to it on a click, and says when the thing
+  was renamed or deleted. Claude and Codex both get exact ids, files, places
+  and values per tag and a small picture with the thing outlined
+  (`src/shared/agent-tags.ts`, `taggedThings` in `src/main/agent/mapping.ts`),
+  and can point back with links in a reply. A new kind of thing registers once
+  (`src/renderer/src/tags/registry.ts`). Design: `docs/design/2026-12-21-tags.md`.
 - **Live numbers: the values in the code are hand controls.** Numbers,
   colors, on/off settings, short texts and vectors Claude writes straight into
   game code (`const JUMP_POWER = 7`, `{ speed: 4.5 }`, `'#ff8800'`,

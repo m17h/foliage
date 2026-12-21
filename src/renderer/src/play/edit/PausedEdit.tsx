@@ -24,7 +24,6 @@ import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { worldUndoTarget } from '@/terrain/store'
 import { hintStore } from '@/world/hint'
-import { askAboutSelection } from './actions'
 import { getPauseEditHandle } from './handle'
 import { ObjectMenuItems } from './ObjectMenu'
 import { PausedEditOverlay } from './overlay-engine'
@@ -36,6 +35,8 @@ import { sameUi, uiClickTarget } from './ui-select'
 import { nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
 import { ArtGuessBody, GuessNoteBody, useArtGuessNote, useTimedNote } from '@/world/ui/GuessNotes'
 import { backdropText, backdropWhyText, makeClickable } from './backdrop-note'
+import { usePointing } from '@/tags/point/point-mode'
+import { tagSelection } from '@/tags/selection'
 
 
 /** The paused game's overlay: mounted by PlayLayer over the game while it is paused. */
@@ -182,7 +183,7 @@ export function PausedToolbar() {
       {middle}
       {name && !unresponsive && !otherScene ? (
         <Tooltip content="Ask AI about this: the chat gets exactly what you picked">
-          <Button size="sm" variant="accent" icon={Sparkles} onClick={() => void askAboutSelection()} data-testid="pause-ask" className="shrink-0">
+          <Button size="sm" variant="accent" icon={Sparkles} onClick={() => void tagSelection()} data-testid="pause-ask" className="shrink-0">
             <span className="hidden @min-[900px]:inline">Ask AI</span>
           </Button>
         </Tooltip>
@@ -354,6 +355,8 @@ export function PlayToolbarNotes() {
     return () => pauseEditStore.setState({ guessShown: false })
   }, [guessOn])
   const tip = useFirstPauseTip(paused)
+  // Pointing for the chat shows its own line here; the notes wait until it is over.
+  const pointingNow = usePointing((s) => s.on)
   const prompt = useGamePausePrompt(status === 'playing' && gamePaused)
 
   let note: ReactNode = null
@@ -404,7 +407,7 @@ export function PlayToolbarNotes() {
       </Note>
     )
   }
-  if (!note && !pending) return null
+  if (pointingNow || (!note && !pending)) return null
   return (
     <div className="flex min-w-0 items-center gap-1.5 overflow-hidden" aria-live="polite">
       {note}

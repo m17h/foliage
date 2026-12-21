@@ -8,6 +8,7 @@ import type { ChatItem } from '@/store/agent'
 import { Markdown } from './Markdown'
 import { useElapsed } from './lib/status'
 import { useAgentUi } from './lib/ui-store'
+import { TaggedText } from '@/tags/TagChip'
 
 type Of<K extends ChatItem['kind']> = Extract<ChatItem, { kind: K }>
 
@@ -15,7 +16,7 @@ export const UserMessage = memo(function UserMessage({ item }: { item: Of<'user'
   return (
     <div className="agent-rise-in flex flex-col items-end gap-1">
       <div className="selectable max-w-[88%] rounded-lg border border-line bg-raised px-3 py-2 text-base break-words whitespace-pre-wrap text-fg">
-        {item.text}
+        <TaggedText text={item.text} tags={item.tags} />
       </div>
       {item.steer ? (
         <span className="flex items-center gap-1 text-2xs text-fg-subtle select-none" role="status">

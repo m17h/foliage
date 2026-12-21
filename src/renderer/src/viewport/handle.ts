@@ -50,6 +50,12 @@ export interface ViewportHandle {
   worldToScreen?(x: number, y: number, z?: number): [number, number]
   /** An object's world bounds as drawn (with its children), or null when it is not in the view. */
   objectBounds?(id: string): { min: [number, number, number]; max: [number, number, number] } | null
+  /** What a point of the view shows (view pixels), without selecting it: the object a click there would pick, and the place in the world (null: nothing but sky). */
+  pointAt?(x: number, y: number): { id: string | null; at: [number, number, number] | null }
+  /** The box an object covers on the view (view pixels), or null when it is not in the view. */
+  screenBox?(id: string): { x: number; y: number; width: number; height: number } | null
+  /** Where a world point is on the view (view pixels); null when it is behind the camera. */
+  screenPoint?(at: readonly [number, number, number]): { x: number; y: number } | null
   /** Small JPEG data URLs of the scene from the current view with each mood ("none" = plain) applied. */
   renderMoodPreviews(ids: string[], width: number, height: number): Promise<(string | null)[]>
   /** Shows the scene as `preview` makes it (a sequence's moment) without touching the document; null shows the document again. */

@@ -13,13 +13,13 @@ import { setCels } from '@shared/pixel/ops'
 import type { OpTarget, PixelOp } from '@shared/pixel/ops'
 import { Button, IconButton, Section, Spinner, Switch, Tooltip, Collapse } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { handOff as draftAgentRequest } from './handoff'
+import { askAbout } from './handoff'
 import { file as pixelFile, onPixelChange, usePixelStore } from '@/store/pixel'
 import { activeFrame, activeLayerId, setFrame, userApply, userReplace } from './actions'
 import { currentTarget, useDocUi } from './hooks'
 import { craftIssue, sortCraft, type CraftIssue } from './craft-issues'
 import { openPolish } from './PolishDialog'
-import { quickRequestText, requestScope } from './requests'
+import { quickRequestText } from './requests'
 import { useStudioContext } from './studio-context'
 import { useStudio } from './studio-store'
 
@@ -120,7 +120,7 @@ export function ChecksPanel({ path }: { path: string }) {
 
   const askAll = () => {
     const target = currentTarget(path)
-    if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: problems.map((i) => i.line) }), requestScope(target))
+    if (target) askAbout(target, quickRequestText('fix-checks', target, { issues: problems.map((i) => i.line) }))
   }
 
   return (
@@ -200,7 +200,7 @@ export function ChecksPanel({ path }: { path: string }) {
                         icon={WandSparkles}
                         onClick={() => {
                           const target = currentTarget(path)
-                          if (target) draftAgentRequest(quickRequestText('fix-checks', target, { issues: [issue.line] }), requestScope(target))
+                          if (target) askAbout(target, quickRequestText('fix-checks', target, { issues: [issue.line] }))
                         }}
                       >
                         Ask AI

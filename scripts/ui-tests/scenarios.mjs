@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { App } from './driver.mjs'
+import { tagScenarios } from './tags.mjs'
 
 export { newProject, waitForEditor, settledShot, untilFile, startFromTitle, pressInGame }
 const S = 'window.__foliage'
@@ -964,7 +965,8 @@ export const scenarios = [
       await app.eval(`${S}.scene.getState().select(${JSON.stringify(platform)}, 'replace')`)
       // Ask AI about this: the chat box gets the exact object.
       await app.click('[data-testid=pause-ask]')
-      await app.waitFor(`[...document.querySelectorAll('textarea')].some((t) => t.value.includes('(' + ${JSON.stringify(platform)} + ')') && t.value.includes('paused game'))`, 'the request to name the platform by id')
+      await app.waitFor(`[...document.querySelectorAll('textarea')].some((t) => t.value.includes('['))`, 'a tag in the message')
+      expect(await app.eval(`${S}.agentUi.getState().tags[${S}.agent.getState().activeThreadId]?.some((t) => t.kind === 'object' && t.ref.id === ${JSON.stringify(platform)} && t.facts.id === t.ref.id)`), 'The tag does not name the platform.')
       // Stop and Play: it starts where it was put.
       await app.click({ text: 'Stop', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
@@ -4156,3 +4158,5 @@ scenarios.push({
     await settledShot(t.app, 'development-copy')
   },
 })
+
+scenarios.push(...tagScenarios)

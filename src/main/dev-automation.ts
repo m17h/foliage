@@ -25,9 +25,10 @@
  *                      ["dev:<step>", {ms?}] with step minimize, restore, hide, show, cover
  *                      (an opaque window over the editor), uncover, wait, state, eval {code},
  *                      shot {code: name, ms?} (saves <shot>-<name>.png), key {key, modifiers?} or {text}
- *                      and click {x, y}, drag {from, to, steps?} or {path: [[x, y]...], modifiers?} (real input through Chromium),
+ *                      and click {x, y, modifiers?}, move {x, y}, drag {from, to, steps?} or {path: [[x, y]...], modifiers?} (real input through Chromium),
  *                      or throttle {on}, cpu {rate} (DevTools CPU throttling, game frames included)
- *                      and gameEval {code} (JavaScript in the playing game's page);
+ *                      and gameEval {code} (JavaScript in the playing game's page), or received (what Claude and
+ *                      Codex would have got with the scripted messages: text and pictures);
  *                      made after the eval; results go into the eval JSON as "__engine",
  *                      images are saved as <shot>-<n>.jpg|png
  *   FOLIAGE_METRICS        when set, adds the app's processes and their CPU use (measured over
@@ -146,13 +147,20 @@ async function windowStep(window: BrowserWindow, step: string, params: { ms?: nu
     }
     case 'click': {
       // `count` 2: a double-click. `button` 'right': a right click (menus).
-      const p = params as { x: number; y: number; count?: number; button?: 'left' | 'right' }
-      const base = { x: Math.round(p.x), y: Math.round(p.y), button: p.button ?? ('left' as const), clickCount: 1 }
+      const p = params as { x: number; y: number; count?: number; button?: 'left' | 'right'; modifiers?: ('shift' | 'control' | 'alt')[] }
+      const base = { x: Math.round(p.x), y: Math.round(p.y), button: p.button ?? ('left' as const), clickCount: 1, modifiers: p.modifiers ?? [] }
       window.webContents.sendInputEvent({ type: 'mouseMove', x: base.x, y: base.y })
       for (let n = 1; n <= Math.max(1, Math.min(3, p.count ?? 1)); n++) {
         window.webContents.sendInputEvent({ ...base, clickCount: n, type: 'mouseDown' })
         window.webContents.sendInputEvent({ ...base, clickCount: n, type: 'mouseUp' })
       }
+      await settle()
+      break
+    }
+    // The mouse moves there with no button held (what is under it, tooltips).
+    case 'move': {
+      const p = params as { x: number; y: number }
+      window.webContents.sendInputEvent({ type: 'mouseMove', x: Math.round(p.x), y: Math.round(p.y) })
       await settle()
       break
     }
@@ -413,6 +421,11 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
     if ((method as string) === 'dev:scriptResults') {
       const { devScriptResults } = await import('./agent')
       return { method, ms: 0, result: devScriptResults() }
+    }
+    // "dev:received": the messages scripted replies got, exactly as Claude and Codex would (text and pictures).
+    if ((method as string) === 'dev:received') {
+      const { devReceived } = await import('./agent')
+      return { method, ms: 0, result: devReceived() }
     }
     if (method.startsWith('dev:')) {
       return { method, ms: 0, result: await windowStep(window, method.slice(4), params as never) }

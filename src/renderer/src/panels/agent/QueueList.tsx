@@ -6,6 +6,8 @@ import type { AgentThread } from '@/store/agent'
 import { setDraftScope } from '@/store/pixel-scope'
 import { useLeaving } from './lib/leaving'
 import { focusComposer, useAgentUi } from './lib/ui-store'
+import { withDraft } from '@/tags/tokens'
+import { TaggedText } from '@/tags/TagChip'
 
 export function QueueList({ thread }: { thread: AgentThread }) {
   const rows = useLeaving(thread.queue)
@@ -16,7 +18,8 @@ export function QueueList({ thread }: { thread: AgentThread }) {
     if (!message) return
     const ui = useAgentUi.getState()
     const draft = (ui.drafts[thread.id] ?? '').trim()
-    ui.setDraft(thread.id, draft ? `${message.text}\n\n${draft}` : message.text)
+    const back = withDraft(message, draft, ui.tags[thread.id] ?? [])
+    ui.restoreDraft(thread.id, back.text, back.tags)
     if (message.limit) setDraftScope(thread.id, message.limit)
     focusComposer()
   }
@@ -35,7 +38,7 @@ export function QueueList({ thread }: { thread: AgentThread }) {
                 <Collapse open={!leaving} appear={fresh}>
                   <div className="group/queued flex min-h-7 items-center gap-1.5 rounded-md pr-0.5 pl-1.5 transition-colors duration-100 hover:bg-hover">
                     <span className="w-3 shrink-0 text-center text-2xs text-fg-faint tabular">{index + 1}</span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-fg-muted" title={message.text}>{message.text}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-fg-muted" title={message.text}><TaggedText text={message.text} tags={message.tags} /></span>
                     <span className="flex shrink-0 opacity-60 transition-opacity duration-100 group-hover/queued:opacity-100 focus-within:opacity-100">
                       {index > 0 ? <IconButton icon={ArrowUp} label="Move up" onClick={() => store.moveQueued(thread.id, message.id, index - 1)} /> : null}
                       {message.limit && thread.running ? null : (

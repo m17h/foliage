@@ -41,9 +41,8 @@ import {
   Tooltip,
 } from '@/components/ui'
 import { setPixelView } from '@/store/pixel'
-import { handOff as draftAgentRequest } from './handoff'
+import { askAbout } from './handoff'
 import { usePixelView, useDocUi } from './hooks'
-import { askAboutText, requestScope } from './requests'
 import { currentTarget } from './hooks'
 import { clearSelection, flipSelection, rotateSelection } from './edit-commands'
 import { useStudioContext } from './studio-context'
@@ -204,7 +203,7 @@ function SelectionActions({ path }: { path: string }) {
           icon={WandSparkles}
           onClick={() => {
             const target = currentTarget(path)
-            if (target) draftAgentRequest(askAboutText(target), requestScope(target))
+            if (target) askAbout(target)
           }}
         >
           Ask AI

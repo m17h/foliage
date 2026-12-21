@@ -6,13 +6,17 @@
  * play layer's frame and hints, open menus, popovers and toasts. The main
  * process sets the attribute, waits for a frame, captures and clears it
  * (src/main/game/index.ts). The viewport capture renders the canvas alone and
- * needs none of this.
+ * needs none of this. `data-tag-picture` (tags/picture.ts) hides only what belongs to pointing at a thing.
  */
 const RULE = `
 html[data-clean-capture] [data-editor-overlay],
 html[data-clean-capture] [data-play-layer] > :not(:first-child),
 html[data-clean-capture] [data-radix-popper-content-wrapper],
-html[data-clean-capture] section[aria-label="Notifications"] {
+html[data-clean-capture] section[aria-label="Notifications"],
+html[data-clean-capture] [data-tag-mark],
+html[data-tag-picture] [data-tag-mark],
+html[data-tag-picture] [data-radix-popper-content-wrapper],
+html[data-tag-picture] section[aria-label="Notifications"] {
   visibility: hidden !important;
 }`
 

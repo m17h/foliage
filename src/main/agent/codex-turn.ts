@@ -2,12 +2,13 @@ import { createHash, randomUUID } from 'node:crypto'
 import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import type { AgentEvent, AgentSendRequest, AgentSubAgentState, AgentUsage } from '../../shared/agent'
+import type { AgentTag } from '../../shared/agent-tags'
 import { CodexAccessError, codexAccessError } from './codex-errors'
 import { FILE_TOOLS, type CodexFiles } from './codex-files'
 import { CodexSetupError, openCodexThread, prepareCodexSession } from './codex-session'
 import type { CodexPeer, Params } from './codex-rpc'
 import { codexTools, refused, type CodexProgram, type ToolAnswer } from './codex-tools'
-import { object, toolLabel } from './mapping'
+import { codexInput, object, toolLabel } from './mapping'
 import type { EngineInvoker } from './types'
 
 interface Options {
@@ -43,7 +44,6 @@ interface Outcome {
   usage: AgentUsage | null
 }
 
-const input = (text: string) => [{ type: 'text', text, text_elements: [] }]
 const failure = (error: string): Outcome => ({ outcome: 'error', error, usage: null })
 const stopped: Outcome = { outcome: 'interrupted', error: null, usage: null }
 const disconnected = failure('Codex stopped before completing this reply. Check AI accounts and try again.')
@@ -207,7 +207,7 @@ export class CodexTurn {
     if (!restarted) opened()
     if (this.ended) return
     const started = await peer.request('turn/start', {
-      threadId: id, environments: [], input: input(prompt), ...(request.effort ? { effort: request.effort } : {}),
+      threadId: id, environments: [], input: codexInput(prompt, request.tags), ...(request.effort ? { effort: request.effort } : {}),
     })
     const turnId = object(started.turn).id
     if (typeof turnId !== 'string' || !turnId || (this.turnId && this.turnId !== turnId)) return this.finish(disconnected)
@@ -216,11 +216,11 @@ export class CodexTurn {
     if (restarted) opened()
   }
 
-  async steer(text: string): Promise<boolean> {
+  async steer(text: string, tags?: readonly AgentTag[]): Promise<boolean> {
     if (this.ended || !this.threadId || !this.turnId) return false
     try {
       const result = await this.peer.request('turn/steer', {
-        threadId: this.threadId, expectedTurnId: this.turnId, input: input(text),
+        threadId: this.threadId, expectedTurnId: this.turnId, input: codexInput(text, tags),
       })
       return result.turnId === this.turnId && !this.ended
     } catch { return false }
@@ -256,7 +256,7 @@ export class CodexTurn {
       if (this.ended) return { error: 'Stopped.', report: '' }
       this.helpers.set(opened.id, helper)
       const started = await peer.request('turn/start', {
-        threadId: opened.id, environments: [], input: input(task), ...(request.effort ? { effort: request.effort } : {}),
+        threadId: opened.id, environments: [], input: codexInput(task), ...(request.effort ? { effort: request.effort } : {}),
       })
       const turnId = object(started.turn).id
       if (typeof turnId !== 'string' || !turnId || (helper.turnId && helper.turnId !== turnId)) throw Error('Unexpected turn')

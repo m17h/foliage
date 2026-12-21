@@ -240,6 +240,9 @@ export function restartPlay(): void {
   void runStart(() => play().restart())
 }
 
+/** Starts or leaves pointing at things (tags/point/point-mode.ts listens). */
+export const POINT_EVENT = 'foliage:point-for-ai'
+
 /** Shows the agent panel if needed, then asks it to focus its prompt. */
 export function focusAgentInput(): void {
   const wasHidden = !editor().panels.agent
@@ -881,6 +884,15 @@ export const COMMANDS = {
     editor: true,
     global: true,
     run: focusAgentInput,
+  },
+  'agent.point': {
+    label: 'Point at something for the AI',
+    category: 'Agent',
+    keys: ['F8'],
+    editor: true,
+    // Also from the running game (it pauses at once) and while writing the message.
+    global: true,
+    run: () => window.dispatchEvent(new Event(POINT_EVENT)),
   },
 
   // --- World building (reusable objects, placing, arranging): world/commands.ts

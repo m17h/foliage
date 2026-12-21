@@ -10,7 +10,6 @@ import { Matrix3, Quaternion, Vector3 } from 'three'
 import { duplicateEntities, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { bridge as ipc } from '@/lib/bridge'
 import { openCodeView } from '@/panels/code/code-store'
-import { draftAgentRequest } from '@/shell/agent-handoff'
 import { sceneStore } from '@/store/scene'
 import { findBehavior, playStore } from '@/store/play'
 import { worldMatrix } from '@/world/transforms'
@@ -232,68 +231,7 @@ export async function ownSpawnedEffect(hit: PickHit): Promise<string | null> {
   return path
 }
 
-// --- Ask AI about this (G5) ---------------------------------------------------------------------------
-
-/** What the request starts with for objects of the scene: exact names, ids and places. */
-export function askAboutObjects(ids: readonly string[]): string {
-  const doc = sceneStore.getState().doc
-  const named = ids.slice(0, 6).map((id) => {
-    const entity = doc ? findEntity(doc, id) : undefined
-    return `“${entity?.name ?? id}” (${id})`
-  })
-  const more = ids.length > 6 ? ` and ${ids.length - 6} more` : ''
-  if (ids.length !== 1) return `About ${named.join(', ')}${more} in the paused game: `
-  const id = ids[0]!
-  const entity = doc ? findEntity(doc, id) : undefined
-  const moved = movedTo(id)
-  const start = entity ? (entity.transform.position as Vec3) : null
-  const where = moved ? ` · now at ${formatPoint(moved.position)}` : ''
-  const starts = start ? ` · starts at ${formatPoint(start)}` : ''
-  return `About ${named[0]} in the paused game${where}${starts}: `
-}
-
-/** For an object the game made while running: what made it and where in the code. */
-export async function askAboutSpawned(hit: PickHit): Promise<string> {
-  const where = await madeAt(hit.madeBy)
-  if (hit.inScene) return `About “${hit.name}” (${hit.id}) in the paused game, in another scene than the one open: `
-  const by = hit.madeBy?.by
-  const maker = by ? ` by ${by.behavior} on “${by.entityName || by.entityId}”` : hit.madeBy?.tilemap ? ` by the tile map ${hit.madeBy.tilemap}` : " by the game's own code"
-  const effect = spawnedEffect(hit)
-  if (effect) {
-    const setting = hit.madeBy?.param ? `, chosen by its “${hit.madeBy.param}” setting` : ''
-    return `About the “${effectDisplayName(effect)}” effect (${effect}) the game played while running, spawned${maker}${setting}${where ? ` (${where})` : ''}: `
-  }
-  const template = hit.madeBy?.template ? `, a copy of ${hit.madeBy.template}` : ''
-  return `About an “${hit.name}” made while playing${maker}${template}${where ? ` (${where})` : ''}: `
-}
-
-/** "171 × 29 px at 394, 284 in a 960 × 540 view": where a UI piece is now (empty: not known). */
-function uiBoxWords(rect: { x: number; y: number; width: number; height: number } | null): string {
-  const view = pauseEditStore.getState().view?.size
-  if (!rect || rect.width <= 0) return ''
-  const r = (n: number) => Math.round(n)
-  return `${r(rect.width)} × ${r(rect.height)} px at ${r(rect.x)}, ${r(rect.y)}${view ? ` in a ${r(view.width)} × ${r(view.height)} view` : ''}`
-}
-
-/** For a piece of the game's UI: what it is, what it says, where it is, and which setting or file says what it shows. */
-export function askAboutUi(ui: UiHit): string {
-  const box = uiBoxWords(pauseEditStore.getState().uiRect ?? ui.rect)
-  const says = ui.text ? `says “${ui.text.length > 80 ? `${ui.text.slice(0, 79)}…` : ui.text}”` : ''
-  const facts = (...parts: string[]) => parts.filter(Boolean).join(' · ')
-  if (ui.kind === 'node') {
-    const name = (ui.node && ui.doc ? nodeLabelOf(ui.doc, ui.node) : null) ?? ui.node ?? 'part'
-    return `About the ${name} in ${ui.doc ?? 'a UI file'} (${facts(ui.node ? `node “${ui.node}”` : '', says, box)}) in the paused game: `
-  }
-  if (ui.kind === 'code') {
-    const owner = ui.owner ? (sceneStore.getState().doc?.entities.find((e) => e.id === ui.owner)?.name ?? ui.owner) : null
-    const source = ui.behavior ? findBehavior(playStore.getState().behaviors, ui.behavior)?.source : undefined
-    const file = source && !source.startsWith('engine:') ? source : null
-    return `About the UI drawn by ${ui.behavior ?? 'game code'}${owner ? ` on “${owner}”` : ''} (${facts(file ?? '', says, box, 'placed and sized by hand with uiPlace')}) in the paused game: `
-  }
-  const label = ui.label.replace(/^the /i, '')
-  const setting = ui.param ? `${ui.screen ? 'Game rules' : 'Screen style'} · ${ui.param}` : ui.part ? `built-in ${ui.part === 'card' ? `${ui.screen ?? ''} card`.trim() : `HUD part “${ui.part}”`}; place and size: Screen style` : ''
-  return `About the ${label} (${facts(setting, ui.text && !label.includes(ui.text) ? says : '', box)}) in the paused game: `
-}
+// --- the game's UI by name ----------------------------------------------------------------------------
 
 const PARTS = ['hud', 'status', 'prompt', 'message', 'dialog', 'boss', 'help', 'card']
 
@@ -327,13 +265,4 @@ export function selectPausedUi(name: string): string {
     })
   }
   return hit.label
-}
-
-/** Ask AI about this: the composer gets the request's beginning with exactly what is selected in the paused game. */
-export async function askAboutSelection(): Promise<void> {
-  const store = pauseEditStore.getState()
-  if (store.ui) return draftAgentRequest(askAboutUi(store.ui))
-  if (store.spawned) return draftAgentRequest(await askAboutSpawned(store.spawned))
-  const selection = sceneStore.getState().selection
-  if (selection.length) draftAgentRequest(askAboutObjects(selection))
 }

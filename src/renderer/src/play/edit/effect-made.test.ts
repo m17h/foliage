@@ -28,7 +28,8 @@ vi.mock('@/panels/code/code-store', () => ({ openCodeView: () => undefined }))
 vi.mock('../controller', () => ({ currentSession: () => null }))
 const { sceneStore } = await import('@/store/scene')
 const { playStore } = await import('@/store/play')
-const { askAboutSpawned, effectSetting, makerLine, ownSpawnedEffect, spawnedEffect } = await import('./actions')
+const { madeFacts } = await import('@/tags/kinds/game')
+const { effectSetting, makerLine, ownSpawnedEffect, spawnedEffect } = await import('./actions')
 const { reset } = await import('@/effects/effect-files')
 
 const PATH = 'scenes/main.scene.json'
@@ -68,7 +69,7 @@ describe('an effect the game spawned, in the paused game', () => {
     expect(spawnedEffect(sparkle)).toBe('builtin:magic-sparkle')
     expect(makerLine(sparkle)).toBe('played by Pickup on Coin')
     expect(effectSetting(sparkle)).toEqual({ entityId: 'coin', behavior: 'Pickup', param: 'effect', label: 'Effect' })
-    expect(await askAboutSpawned(sparkle)).toBe('About the “Magic sparkle” effect (builtin:magic-sparkle) the game played while running, spawned by Pickup on “Coin”, chosen by its “effect” setting: ')
+    expect((await madeFacts(sparkle)).facts).toMatchObject({ name: 'Magic sparkle', effect: 'builtin:magic-sparkle', madeBy: { behavior: 'Pickup', on: 'Coin', id: 'coin' }, chosenBySetting: 'effect' })
     // An object's own effect is not a spawned one.
     expect(spawnedEffect({ ...sparkle, inScene: true })).toBeNull()
   })

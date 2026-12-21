@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readRig, type RigDoc } from '@shared/rig/format'
 import type { DataTable, InventoryKind } from '@shared/game-data/format'
-import { askAboutGear, fitValues, gearItem, gearSlots, slotItems, withFit, withMount, withViewPlace } from './model'
+import { fitValues, gearFacts, gearItem, gearSlots, slotItems, withFit, withMount, withViewPlace } from './model'
 
 const doc = (() => {
   const r = readRig({ size: [16, 16], parts: [{ name: 'torso', image: 't' }, { name: 'head', parent: 'torso', image: 'h' }], gear: { cape: { on: 'torso', behind: true } } })
@@ -48,8 +48,8 @@ describe('the Gear view\'s data', () => {
 
   it('asks the AI about exactly this slot and item', () => {
     const slots = gearSlots([{ id: 'equipment', doc: equipment }], doc)
-    const text = askAboutGear('assets/hero.rig.json', slots[0]!, gearItem({ armor }, 'armor/cap'), ['down', 'up'])
-    expect(text).toContain('Cap (armor/cap) in the "Head" slot')
-    expect(text).toContain('gear: { "head": "armor/cap" }')
+    const facts = gearFacts('assets/hero.rig.json', slots[0]!, gearItem({ armor }, 'armor/cap'), ['down', 'up'])
+    expect(facts).toMatchObject({ name: 'Cap', item: 'armor/cap', slot: { name: 'Head' }, facings: ['down', 'up'] })
+    expect(facts.lookAtIt).toContain('gear: { "head": "armor/cap" }')
   })
 })

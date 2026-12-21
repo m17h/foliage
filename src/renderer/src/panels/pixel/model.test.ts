@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createPixelDoc } from '@shared/pixel/format'
 import { applyPixelOps } from '@shared/pixel/ops'
 import { friendlyIssue, shownIssues, wherePhrase } from './issues'
-import { askAboutText, describeTarget, pixelAgentContext, quickRequestText, type PixelTarget } from './requests'
+import { describeTarget, pixelAgentContext, quickRequestText, targetTag, type PixelTarget } from './requests'
 import {
   clearSelected,
   combineSelection,
@@ -158,7 +158,10 @@ describe('requests for the AI', () => {
 
   it('names the document and exactly what is selected', () => {
     expect(describeTarget(target)).toBe('art/hero.pixel.json, frames 4–11, the area x 10–22, y 3–14')
-    expect(askAboutText({ ...target, layer: { id: 'l2', name: 'Cape' } })).toBe('In art/hero.pixel.json, frames 4–11, the area x 10–22, y 3–14, on layer “Cape”: ')
+    const tag = targetTag({ ...target, layer: { id: 'l2', name: 'Cape' } })
+    expect(tag.name).toBe('hero, frames 4–11, Cape, area')
+    expect(tag.facts).toMatchObject({ file: 'art/hero.pixel.json', selected: 'art/hero.pixel.json, frames 4–11, the area x 10–22, y 3–14, on layer “Cape”' })
+    expect(targetTag({ ...target, frameCount: 1, frames: [0], area: null }).name).toBe('hero')
   })
 
   it('leaves out what is not narrowed down', () => {

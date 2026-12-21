@@ -36,7 +36,7 @@ import {
 } from '@/components/ui'
 import { buttonFieldSurface } from '@/components/ui/styles'
 import { cn } from '@/lib/cn'
-import { draftAgentRequest } from '@/shell/agent-handoff'
+import { tagForAi } from '@/tags/draft'
 import { shellStore } from '@/shell/shell-store'
 import { rigsStore } from '@/store/rig'
 import { changeInventory, changeTable, inventoryEntries, tablesById, useGameData } from '@/game-data/store'
@@ -50,7 +50,7 @@ import { rigOrigin, type RigDoc, type RigSource, type RigView } from '@shared/ri
 import { rigViews, viewSource } from '@shared/rig/views'
 import { animationList, FrameSource, playedAnimation } from '../model/frames'
 import { useSession, type Session } from '../session'
-import { askAboutGear, fitValues, gearItem, gearSlots, lookPath, slotItems, withFit, withMount, withViewPlace, type GearItem, type GearSlot } from './model'
+import { fitValues, gearFacts, gearItem, gearSlots, lookPath, slotItems, withFit, withMount, withViewPlace, type GearItem, type GearSlot } from './model'
 import { useGear, useLooks, emptyTryOn, type TryOn } from './state'
 
 const FACING_WORDS: Record<RigView, string> = {
@@ -624,7 +624,10 @@ function ItemSection({ s, slot, item, t, patch, view, report, look, error, views
           No drawing for {missing.map(facingWord).join(', ').toLowerCase()}: its first drawing shows there.
         </p>
       ) : null}
-      <Button size="sm" variant="accent" icon={Sparkles} onClick={() => draftAgentRequest(askAboutGear(s.path, slot, item, views) + (missing.length ? `It has no drawing for ${missing.join(', ')}: draw those so it fits. ` : '') + 'Make it fit this character (size, palette, pixel density), then check it in every animation.')}>
+      <Button size="sm" variant="accent" icon={Sparkles} onClick={() => tagForAi(
+        { kind: 'gear', ref: { path: s.path, slot: slot.id, item: item?.ref ?? null }, name: item?.name ?? slot.name, facts: gearFacts(s.path, slot, item, views) },
+        { before: 'Make ', after: ` fit this character (size, palette, pixel density), then check it in every animation.${missing.length ? ` It has no drawing for ${missing.join(', ')}: draw those so it fits.` : ''}` },
+      )}>
         Ask AI about this
       </Button>
     </Section>

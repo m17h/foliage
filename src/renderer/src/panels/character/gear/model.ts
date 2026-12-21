@@ -129,9 +129,12 @@ export function fitValues(gear: RigGear | undefined, slot: string, item: string,
   return { x: src?.x ?? 0, y: src?.y ?? 0, rot: src?.rot ?? 0, ...(src?.behind !== undefined ? { behind: src.behind } : {}) }
 }
 
-/** The request "Ask AI about this" drafts for a slot and what it wears. */
-export function askAboutGear(path: string, slot: GearSlot, item: GearItem | null, views: (RigView | null)[]): string {
-  const facings = views.filter(Boolean).join(', ')
-  const what = item ? `${item.name} (${item.ref}) in the "${slot.name}" slot` : `the "${slot.name}" slot`
-  return `On the layered character ${path}, look at ${what}${facings ? ` in every facing (${facings})` : ''} and every animation (view_character with gear: { "${slot.id}": "${item?.ref ?? '…'}" }). `
+/** What the AI is told about a slot and what it wears ("Ask AI about this" tags it). */
+export function gearFacts(path: string, slot: GearSlot, item: GearItem | null, views: (RigView | null)[]): Record<string, unknown> {
+  const facings = views.filter(Boolean)
+  return {
+    is: 'gear on a layered character', name: item?.name ?? slot.name, character: path, slot: { id: slot.id, name: slot.name },
+    ...(item ? { item: item.ref } : {}), ...(facings.length ? { facings } : {}),
+    lookAtIt: `view_character with gear: { "${slot.id}": "${item?.ref ?? '…'}" }, in every facing and animation`,
+  }
 }

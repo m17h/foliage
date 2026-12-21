@@ -5,7 +5,7 @@
  * shows the same label and shortcut as in Find.
  */
 import type { ComponentType, ReactNode } from 'react'
-import { AlignHorizontalJustifyStart, ArrowDownToLine, Boxes, Dices, Group, Link2Off, Lock, PackagePlus, PencilRuler, Repeat, Replace, Rotate3d, SquareStack, Ungroup, Unlock, Eye, EyeOff } from 'lucide-react'
+import { AlignHorizontalJustifyStart, AtSign, ArrowDownToLine, Boxes, Dices, Group, Link2Off, Lock, PackagePlus, PencilRuler, Repeat, Replace, Rotate3d, SquareStack, Ungroup, Unlock, Eye, EyeOff } from 'lucide-react'
 import {
   ContextMenuCheckboxItem,
   ContextMenuItem,
@@ -21,6 +21,7 @@ import { KIT_ITEMS } from '@shared/objects/kit'
 import { useStarterKitShown } from './AssetBits'
 import { useObjectLibrary } from '../library'
 import { copyInfo, replaceSelection } from '../actions'
+import { tagSelection } from '@/tags/selection'
 import { isLocked, isBackdrop, toggleBackdrop } from '../commands'
 
 type ItemProps = { icon?: IconSource; shortcut?: string; disabled?: boolean; onSelect?: () => void; children?: ReactNode; 'data-testid'?: string }
@@ -49,6 +50,10 @@ export function ObjectMenuItems({ where }: { where: 'objects' | 'viewport' }) {
   const objects = Object.entries(docs).sort((a, b) => a[1].name.localeCompare(b[1].name))
   return (
     <>
+      <ContextMenuSeparator />
+      <Item icon={AtSign} onSelect={() => void tagSelection()} data-testid="menu-tag">
+        Tag for AI
+      </Item>
       <ContextMenuSeparator />
       {info ? (
         <>

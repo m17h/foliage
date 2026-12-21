@@ -3,6 +3,7 @@
  * separately (one, two or three versions), move a conversation into one, throw one away, and
  * have Claude finish bringing one in.
  */
+import type { AgentTag } from '@shared/agent-tags'
 import type { MergePart, PartChoice } from '@shared/experiments/merge'
 import type { ExperimentInfo } from '@shared/experiments/types'
 import { toast } from '@/components/ui'
@@ -26,8 +27,9 @@ export const experimentWorking = (e: ExperimentInfo, threads: readonly AgentThre
  * message is sent there. With more versions, each further one is a new conversation in a copy of
  * its own, sent the same message, to compare. False when nothing was sent.
  */
-export async function sendSeparately(thread: AgentThread, text: string, versions: number): Promise<boolean> {
-  const name = experimentName(text)
+export async function sendSeparately(thread: AgentThread, text: string, versions: number, tags?: AgentTag[]): Promise<boolean> {
+  // Named without the tags' brackets.
+  const name = experimentName(tags?.length ? text.replace(/[[\]]/g, '') : text)
   const first = await moveToExperiment(thread.id, name, currentProviderItems(thread))
   if (!first) return false
   if (thread.items.length) note(thread.id, `Moved into the experiment “${first.name}”: from here on ${thread.provider === 'codex' ? 'Codex' : 'Claude'} works in a copy of your game.`)
@@ -42,8 +44,8 @@ export async function sendSeparately(thread: AgentThread, text: string, versions
     }
     others.push(other)
   }
-  const sent = await agentStore.getState().send(text, { threadId: thread.id })
-  for (const other of others) void agentStore.getState().send(text, { threadId: other.id })
+  const sent = await agentStore.getState().send(text, { threadId: thread.id, tags })
+  for (const other of others) void agentStore.getState().send(text, { threadId: other.id, tags })
   if (others.length) toast.success(`${others.length + 1} versions are being made`, { description: 'Switch between them at the top of the window to compare.' })
   return sent
 }

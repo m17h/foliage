@@ -13,6 +13,9 @@ const PHRASINGS: [string, string | string[], ('2d' | '3d')?][] = [
   ['pause and change', 'play.pauseEdit'],
   ['look around while paused', 'play.pauseEdit'],
   ['start here', 'play.pauseEdit'],
+  // Pointing at things for the AI (tags)
+  ['show the ai what i mean', 'ai.point'],
+  ['tag an object for the chat', 'ai.point'],
   // Preview screens (menus and HUD by hand)
   ['move the hud', 'play.screens'],
   ['change the menu font', 'play.screens'],

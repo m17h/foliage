@@ -58,9 +58,16 @@ export function requestScope(t: PixelTarget): PixelScope {
   return { path: t.path, frames, layer: t.layer ? { id: t.layer.id, name: t.layer.name } : null, area: whole ? null : { ...t.area! } }
 }
 
-/** "Ask AI" about the selection: the target, then room for the user's words. */
-export function askAboutText(t: PixelTarget): string {
-  return `In ${describeTarget(t)}: `
+/** "Ask AI" about the selection: the tag the message gets, named like "hero, frames 4–11, area". */
+export function targetTag(t: PixelTarget): { kind: 'pixel'; ref: Record<string, unknown>; name: string; facts: Record<string, unknown> } {
+  const { frames, layer, area } = requestScope(t)
+  const name = [t.path.split('/').pop()!.replace(/\.pixel\.json$/i, ''), frames ? framesPhrase(frames) : '', layer?.name ?? '', area ? 'area' : ''].filter(Boolean).join(', ')
+  return {
+    kind: 'pixel',
+    ref: { path: t.path, frames, layer: layer?.id ?? null, area },
+    name,
+    facts: { is: 'pixel art, the selected part', name, file: t.path, size: [t.width, t.height], selected: describeTarget(t), ...(layer ? { layer } : {}), ...(area ? { area } : {}) },
+  }
 }
 
 export type QuickRequest = 'animate' | 'variations' | 'fix-checks' | 'redraw-reference' | 'clean-up'

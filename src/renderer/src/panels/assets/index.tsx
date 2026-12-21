@@ -15,6 +15,7 @@ import { isSoundDropPath } from '@/sound/viewport'
 import { togglePreview } from '@/sound/preview'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  AtSign,
   Copy,
   CopyPlus,
   ExternalLink,
@@ -113,6 +114,7 @@ import { openInMyEditor } from '../code/code-actions'
 import { isUiDocPath } from '@shared/ui-doc/format'
 import { loadUiDoc } from '@/ui-docs/store'
 import { screensPreviewStore } from '@/screens-preview/store'
+import { assetTag, tagForAi } from '@/tags/draft'
 
 /** Placeholder files that keep empty folders in the project; not something to show a user. */
 const isPlaceholder = (node: FileNode) => node.kind === 'file' && node.name === '.gitkeep'
@@ -452,6 +454,11 @@ export function AssetsPanel({ tabs }: { tabs?: ReactNode } = {}) {
             ) : null}
             <ContextMenuSeparator />
           </>
+        ) : null}
+        {node.kind === 'file' ? (
+          <ContextMenuItem icon={AtSign} onSelect={() => tagForAi(assetTag(node.path))} data-testid="menu-assets.tag">
+            Tag for AI
+          </ContextMenuItem>
         ) : null}
         {canDuplicateAsset(node.path) ? (
           <ContextMenuItem icon={CopyPlus} shortcut="Mod+D" onSelect={() => void duplicateAsset(node.path)} data-testid="menu-assets.duplicate">

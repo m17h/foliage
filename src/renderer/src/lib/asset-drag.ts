@@ -15,6 +15,8 @@
  *                              and `drop` listeners, so a stale payload never outlives its drag.
  */
 export const ASSET_DRAG_TYPE = 'application/x-foliage-asset'
+/** Rows dragged from the Objects panel: a JSON list of object ids. */
+export const ENTITY_DRAG_TYPE = 'application/x-foliage-entities'
 
 export interface AssetDragPayload {
   /** Project-relative path. */

@@ -53,7 +53,7 @@ import {
 } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
-import { draftAgentRequest } from '@/shell/agent-handoff'
+import { codeTag, tagForAi } from '@/tags/draft'
 import { useProjectStore } from '@/store/project'
 import { copyText } from '../hierarchy/commands'
 import { getFileIndex } from '../assets/file-index'
@@ -61,7 +61,6 @@ import { BUILTIN_SOURCES } from '../animator/builtin-sources'
 import { customizeBehavior } from '../animator/customize'
 import {
   MAX_VIEW_BYTES,
-  askRequest,
   clampLine,
   findMatches,
   languageFor,
@@ -399,14 +398,10 @@ export function CodePanel({ tabs }: { tabs?: ReactNode }) {
   const rangeText = range ? lines.slice(range.from - 1, range.to).join('\n') : null
   const rangeLabel = range ? (range.from === range.to ? `line ${range.from}` : `lines ${range.from}–${range.to}`) : null
 
-  const ask = (only?: LineRange | null) => {
-    const r = only ?? range
-    draftAgentRequest(
-      askRequest(r ? { label, from: r.from, to: r.to, code: lines.slice(r.from - 1, r.to).join('\n'), language } : { label }),
-    )
-  }
-  const askToChange = () =>
-    draftAgentRequest(`Change ${label}${rangeLabel ? ` (${rangeLabel})` : ''}.\n\nWhat I want: `)
+  const thing = (r: LineRange | null) =>
+    codeTag(target.source === 'engine' ? `${target.name}.ts` : target.path, r ? { from: r.from, to: r.to, text: lines.slice(r.from - 1, r.to).join('\n') } : undefined, target.source === 'engine' ? target.name : undefined)
+  const ask = (only?: LineRange | null) => void tagForAi(thing(only ?? range))
+  const askToChange = () => void tagForAi(thing(range), { before: 'Change ', after: ' so that' })
   const copy = () => void copyText(rangeText ?? text ?? '', rangeLabel ?? 'the file')
   const customize = () => {
     if (target.source !== 'engine') return

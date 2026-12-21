@@ -495,3 +495,33 @@ describe('Stop asks first, unless the user turned that off', () => {
     expect(interrupts()).toHaveLength(0)
   })
 })
+
+describe('what is tagged stays with its message', () => {
+  const tags = [{ id: 'a', label: 'Crate 3', kind: 'object', ref: { id: 'crate-3' }, facts: { id: 'crate-3' }, picture: { mimeType: 'image/jpeg' as const, base64: 'QUJD', width: 8, height: 8 } }]
+
+  it('goes with a sent message, which is named without brackets and kept without its pictures', async () => {
+    const { fromRecord, toRecord } = await import('./agent-persist')
+    expect(await store().send('Make [Crate 3] bigger', { tags })).toBe(true)
+    expect(sends()[0]).toMatchObject({ text: 'Make [Crate 3] bigger', tags: [{ label: 'Crate 3', picture: { base64: 'QUJD' } }] })
+    const thread = store().threads[0]!
+    expect(thread.title).toBe('Make Crate 3 bigger')
+    expect(thread.items.find((i) => i.kind === 'user')).toMatchObject({ tags: [{ label: 'Crate 3' }] })
+    const record = JSON.parse(JSON.stringify(toRecord(thread))) as ReturnType<typeof toRecord>
+    expect(JSON.stringify(record)).not.toContain('QUJD')
+    const back = fromRecord(record, () => thread.settings)
+    expect(back?.items.find((i) => i.kind === 'user')).toMatchObject({ text: 'Make [Crate 3] bigger', tags: [{ label: 'Crate 3', ref: { id: 'crate-3' } }] })
+  })
+
+  it('goes with a message that waits, pictures too, also when it is kept meanwhile', async () => {
+    const { fromRecord, toRecord } = await import('./agent-persist')
+    const id = store().activeThreadId
+    agent.agentStore.setState((s) => ({ threads: s.threads.map((t) => ({ ...t, running: true })) }))
+    store().enqueue('Then [Crate 3]', id, tags)
+    const thread = store().threads[0]!
+    expect(thread.queue[0]).toMatchObject({ text: 'Then [Crate 3]', tags })
+    const back = fromRecord(JSON.parse(JSON.stringify(toRecord(thread))) as ReturnType<typeof toRecord>, () => thread.settings)
+    expect(back?.queue[0]).toMatchObject({ tags })
+    expect(await store().steer('And [Crate 3]', id, tags)).toBe(true)
+    expect(invoke.mock.calls.find((c) => c[0] === 'agent:steer')![1]).toMatchObject({ text: 'And [Crate 3]', tags: [{ label: 'Crate 3' }] })
+  })
+})

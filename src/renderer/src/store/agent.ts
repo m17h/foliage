@@ -37,9 +37,11 @@ import type { Result } from '@shared/project'
 import { saveHistoryPicture } from '@/history/picture'
 import type { ReplyReview } from '@shared/reply-review'
 import type { AgentConnectionNotice } from '@shared/connections'
+import { tagText, type AgentTag } from '@shared/agent-tags'
 import type { PixelScope } from '@shared/pixel/protect'
 import { findEntity } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
+import { refreshTags } from '@/tags/registry'
 import { pixelStudioContext } from '@/panels/pixel/agent-context'
 import { characterEditorContext } from '@/panels/character/agent-context'
 import { boardContext } from './boards'
@@ -75,8 +77,8 @@ export interface SubAgent {
 }
 
 export type ChatItem =
-  /** `steer`: sent into a reply in progress; `sending` until Claude has read it. `review`: Foliage's check of other conversations, not the user's words. */
-  | { kind: 'user'; id: string; text: string; steer?: 'sending' | 'read'; review?: { members: string[] } }
+  /** `tags`: what the user tagged in it. `steer`: sent into a reply in progress; `sending` until Claude has read it. `review`: Foliage's check of other conversations, not the user's words. */
+  | { kind: 'user'; id: string; text: string; steer?: 'sending' | 'read'; review?: { members: string[] }; tags?: AgentTag[] }
   /** Another conversation handed this to the reply in progress. */
   | { kind: 'relay'; id: string; from: { id: string; title: string }; text: string }
   /** Conversations that changed the same things (agent-together.ts); `id` is the group's, the same in each of them. */
@@ -164,6 +166,8 @@ export interface QueuedMessage {
   context: AgentEditorContext | null
   /** The pixel-art limit the message carried. */
   limit: PixelScope | null
+  /** What the user tagged in it (shared/agent-tags.ts). */
+  tags?: AgentTag[]
 }
 
 export interface AgentThread {
@@ -225,6 +229,8 @@ export interface AgentThread {
   /** The restore point saved before the running turn (null when none could be saved). */
   checkpoint: { turnId: string; id: string | null } | null
 }
+
+const withTags = (tags: AgentTag[] | undefined): { tags?: AgentTag[] } => (tags?.length ? { tags } : {})
 
 let idCounter = 0
 export const localId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${(idCounter++).toString(36)}`
@@ -351,7 +357,7 @@ export function reduceThread(thread: AgentThread, event: AgentEvent): AgentThrea
       return {
         ...thread,
         items: thread.items.filter((_, i) => i !== index),
-        queue: [{ id: item.id, text: item.text, context: null, limit: null }, ...thread.queue],
+        queue: [{ id: item.id, text: item.text, context: null, limit: null, ...withTags(item.tags) }, ...thread.queue],
       }
     }
 
@@ -548,11 +554,11 @@ export interface AgentState {
   /** Codex is probed only on an explicit account check in Settings. */
   refreshStatus(refresh?: boolean, checkCodex?: boolean): Promise<void>
   /** Sends a message (default: in the active conversation). Resolves false if it was not accepted. */
-  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] }; shown?: string }): Promise<boolean>
+  send(text: string, options?: { threadId?: string; context?: AgentEditorContext | null; limit?: PixelScope | null; review?: { members: string[] }; shown?: string; tags?: AgentTag[] }): Promise<boolean>
   /** Hands a message to the reply in progress: Claude reads it at its next step. Without a reply in progress it is sent. */
-  steer(text: string, threadId?: string): Promise<boolean>
+  steer(text: string, threadId?: string, tags?: AgentTag[]): Promise<boolean>
   /** Keeps a message until the reply in progress ends, then sends it. */
-  enqueue(text: string, threadId?: string): void
+  enqueue(text: string, threadId?: string, tags?: AgentTag[]): void
   /** Takes a waiting message out of the queue (to edit or drop it). */
   takeQueued(threadId: string, id: string): QueuedMessage | null
   /** Moves a waiting message to another place in the queue. */
@@ -711,6 +717,10 @@ function savePrefs(prefs: ProviderPrefs): void {
   try { globalThis.localStorage?.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* best effort */ }
 }
 
+/** A conversation is called "Make Crate 3 look like...", without the tags' brackets. */
+const withoutBrackets = (text: string, tags: readonly AgentTag[] | undefined): string =>
+  (tags ?? []).reduce((t, tag) => t.replaceAll(tagText(tag.label), tag.label), text)
+
 function titleFrom(text: string): string {
   const line = text.trim().split('\n')[0] ?? ''
   return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line || NEW_TITLE
@@ -759,7 +769,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
     const next = thread?.queue[0]
     if (!thread || !next || thread.running || thread.finishing || thread.queueHeld) return
     updateThread(threadId, (t) => ({ ...t, queue: t.queue.filter((q) => q.id !== next.id) }))
-    const sent = await get().send(next.text, { threadId, context: next.context, limit: next.limit })
+    const sent = await get().send(next.text, { threadId, context: next.context, limit: next.limit, tags: next.tags })
     // Why is in the conversation; the message keeps its place until the user goes on.
     if (!sent && threadOf(threadId)) updateThread(threadId, (t) => ({ ...t, queue: [next, ...t.queue], queueHeld: true }))
   }
@@ -840,9 +850,9 @@ export const useAgentStore = create<AgentState>((set, get) => {
 
       updateThread(threadId, (t) => ({
         ...t,
-        title: !t.renamed && !t.items.some((i) => i.kind === 'user') ? titleFrom(options.shown ?? trimmed) : t.title,
+        title: !t.renamed && !t.items.some((i) => i.kind === 'user') ? titleFrom(options.shown ?? withoutBrackets(trimmed, options.tags)) : t.title,
         updatedAt: Date.now(),
-        items: [...t.items, { kind: 'user', id: localId('user'), ...(options.review ? { text: `Check that ${options.review.members.map((m) => `“${m}”`).join(' and ')} fit together`, review: options.review } : { text: options.shown ?? trimmed }) }],
+        items: [...t.items, { kind: 'user', id: localId('user'), ...(options.review ? { text: `Check that ${options.review.members.map((m) => `“${m}”`).join(' and ')} fit together`, review: options.review } : { text: options.shown ?? trimmed }), ...withTags(options.tags) }],
       }))
 
       let hand: HandEditsTaken | null = null
@@ -867,13 +877,15 @@ export const useAgentStore = create<AgentState>((set, get) => {
         const moved = takeRecap(threadId)
         const recap = now.pendingHandoff ?? moved
         noteTurnStart(threadId, inView)
+        // As they are now: something tagged may have moved, been renamed or been deleted since.
+        const tags = options.tags?.length ? await refreshTags(options.tags, inView) : []
         const result = await bridge.invoke('agent:send', {
           threadId,
           provider: thread.provider,
           text: recap ? `${recap}\n\n${trimmed}` : trimmed,
           ...now.settings,
           // A generated title can quote the very first request, outside the shared excerpt.
-          title: now.previousProviderEnd ? titleFrom(trimmed) : now.title,
+          title: now.previousProviderEnd ? titleFrom(withoutBrackets(trimmed, options.tags)) : now.title,
           ...(options.review ? { review: true } : {}),
           ...(experiment ? { experiment: experiment.id } : {}),
           // Main forgets conversations when the app restarts; the provider keeps the session.
@@ -887,6 +899,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
             ...(hand.lines.length ? { handEdits: hand.lines } : {}),
             ...(limit ? { pixelLimit: limit } : {}),
           },
+          ...withTags(tags),
         })
         if (!result.ok) return fail(result.error)
         if (now.pendingHandoff !== undefined) updateThread(threadId, t => t.provider === now.provider && t.pendingHandoff === now.pendingHandoff ? { ...t, pendingHandoff: undefined } : t)
@@ -898,39 +911,40 @@ export const useAgentStore = create<AgentState>((set, get) => {
       }
     },
 
-    async steer(text, threadId = get().activeThreadId) {
+    async steer(text, threadId = get().activeThreadId, tags) {
       const trimmed = text.trim()
       const thread = threadOf(threadId)
       if (!trimmed || !thread?.loaded) return false
       if (thread.finishing) {
         // The reply just ended: it is the next message.
         await settled(threadId)
-        return get().send(trimmed, { threadId })
+        return get().send(trimmed, { threadId, tags })
       }
-      if (!thread.running) return get().send(trimmed, { threadId })
+      if (!thread.running) return get().send(trimmed, { threadId, tags })
       const id = crypto.randomUUID()
       const context: AgentEditorContext = threadInView(threadId) ? editorContext() : { scenePath: null, selection: [] }
-      updateThread(threadId, (t) => ({ ...t, updatedAt: Date.now(), items: [...t.items, { kind: 'user', id, text: trimmed, steer: 'sending' }] }))
+      updateThread(threadId, (t) => ({ ...t, updatedAt: Date.now(), items: [...t.items, { kind: 'user', id, text: trimmed, steer: 'sending', ...withTags(tags) }] }))
       // Claude looks at the files next: they should hold what the user sees. A document that can't be saved is said with the next full message.
       await flushEditorSaves().catch(() => undefined)
       const hand = takeHandEdits(threadId)
-      const result = await bridge.invoke('agent:steer', { threadId, id, text: trimmed, context: { ...context, ...(hand.lines.length ? { handEdits: hand.lines } : {}) } })
+      const now = tags?.length ? await refreshTags(tags, threadInView(threadId)) : []
+      const result = await bridge.invoke('agent:steer', { threadId, id, text: trimmed, context: { ...context, ...(hand.lines.length ? { handEdits: hand.lines } : {}) }, ...withTags(now) })
         .catch((err: unknown) => ({ ok: false as const, error: err instanceof Error ? err.message : String(err) }))
       if (result.ok) return true
       // The reply ended meanwhile: the message is the next one.
       hand.giveBack()
-      updateThread(threadId, (t) => ({ ...t, items: t.items.filter((i) => i.id !== id), queue: [{ id, text: trimmed, context, limit: null }, ...t.queue] }))
+      updateThread(threadId, (t) => ({ ...t, items: t.items.filter((i) => i.id !== id), queue: [{ id, text: trimmed, context, limit: null, ...withTags(tags) }, ...t.queue] }))
       void drain(threadId)
       return true
     },
 
-    enqueue(text, threadId = get().activeThreadId) {
+    enqueue(text, threadId = get().activeThreadId, tags) {
       const trimmed = text.trim()
       const thread = threadOf(threadId)
       if (!trimmed || !thread?.loaded) return
       const limit = draftScope(threadId)
       if (limit) setDraftScope(threadId, null)
-      updateThread(threadId, (t) => ({ ...t, updatedAt: Date.now(), queue: [...t.queue, { id: crypto.randomUUID(), text: trimmed, context: editorContext(), limit }] }))
+      updateThread(threadId, (t) => ({ ...t, updatedAt: Date.now(), queue: [...t.queue, { id: crypto.randomUUID(), text: trimmed, context: editorContext(), limit, ...withTags(tags) }] }))
       void drain(threadId)
     },
 
@@ -961,7 +975,7 @@ export const useAgentStore = create<AgentState>((set, get) => {
         // A limit holds for a whole reply: such a message can't join one that has none.
         if (!message || message.limit) return false
         get().takeQueued(threadId, id)
-        return get().steer(message.text, threadId)
+        return get().steer(message.text, threadId, message.tags)
       }
       get().moveQueued(threadId, id, 0)
       await get().resumeQueue(threadId)
@@ -1264,6 +1278,8 @@ export function startAgentEvents(): () => void {
       if (useExperiments.getState().home !== path) return
       saves.enter(path)
       agentStore.getState().addKept(list)
+      // Messages still being written come back (panels/agent/lib/draft-keep.ts).
+      window.dispatchEvent(new Event('foliage:conversations-listed'))
     }).catch(() => saves.enter(path))
   })
 

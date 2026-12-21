@@ -45,7 +45,7 @@ import type {
 } from './project'
 
 /** Shortcuts the main process forwards from anywhere in the window (`app:shortcut`). */
-export type AppShortcut = 'palette' | 'play.toggle' | 'play.pause' | 'play.step' | 'play.restart'
+export type AppShortcut = 'palette' | 'play.toggle' | 'play.pause' | 'play.step' | 'play.restart' | 'agent.point'
 
 export interface AppInfo {
   name: string
@@ -94,6 +94,8 @@ export interface MappedStack {
 /** Renderer -> main, request/response (`ipcRenderer.invoke`). */
 export interface IpcInvokeMap extends ExperimentInvokeMap {
   'app:getInfo': { args: []; result: AppInfo }
+  /** A part of the editor's own window as it is drawn now (CSS pixels of the page): the picture of a tagged thing. Null when the window is not drawn. */
+  'app:pictureArea': { args: [area: { x: number; y: number; width: number; height: number }]; result: { base64: string; width: number; height: number } | null }
 
   /** Foliage's own updates (main/updates). Each answers with the state it led to; `updates:changed` tells the steps between. */
   'updates:getState': { args: []; result: UpdateState }
@@ -331,6 +333,7 @@ export type IpcSendChannel = keyof IpcSendMap
 export const IPC_INVOKE_CHANNELS = [
   ...EXPERIMENT_INVOKE_CHANNELS,
   'app:getInfo',
+  'app:pictureArea',
   'updates:getState',
   'updates:check',
   'updates:download',

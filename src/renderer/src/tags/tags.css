@@ -1,0 +1,51 @@
+.tag-mark {
+  border: 1.5px solid var(--color-accent-hover);
+  box-shadow: 0 0 0 1.5px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(0 0 0 / 35%);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+.tag-mark-pulse {
+  animation: tag-mark 1.1s ease-out;
+}
+@keyframes tag-mark {
+  from {
+    box-shadow: 0 0 0 1.5px rgb(0 0 0 / 55%), 0 0 0 10px color-mix(in srgb, var(--color-accent) 45%, transparent);
+  }
+}
+html[data-ai-pointing] [data-world-view],
+html[data-ai-pointing] [data-world-view] canvas,
+html[data-ai-pointing] [data-pause-edit],
+html[data-ai-pointing] [data-pause-edit] canvas,
+html[data-ai-pointing] [data-ai-tag],
+html[data-ai-pointing] [data-ai-tag] * {
+  cursor: crosshair !important;
+}
+/* The paused game's own name pill says the same. */
+html[data-ai-pointing] [data-testid='pause-hover'] {
+  display: none;
+}
+
+/* A tag in the message box: painted over its stretch of the text (TagField.tsx), so nothing here may take room. */
+.tag-chip {
+  --tag: var(--color-accent);
+  position: relative;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--tag) 45%, var(--color-fg));
+  background: color-mix(in srgb, var(--tag) 24%, var(--color-raised));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: pointer;
+}
+.tag-chip:hover,
+.tag-chip:focus-visible,
+.tag-chip[data-picked] {
+  background: color-mix(in srgb, var(--tag) 42%, var(--color-raised));
+  outline: none;
+}
+.tag-chip[data-now='gone'] {
+  --tag: var(--color-warning);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag-mark-pulse {
+    animation: none;
+  }
+}

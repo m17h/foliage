@@ -15,9 +15,6 @@ export const MAX_VIEW_BYTES = 2 * 1024 * 1024
 export const MAX_HIGHLIGHT_CHARS = 400_000
 /** Search stops counting here. */
 export const MAX_MATCHES = 5000
-/** "Ask the AI" quotes at most this many lines; longer selections are referred to by line numbers. */
-export const MAX_QUOTED_LINES = 40
-
 // --- which files -------------------------------------------------------------------
 
 export interface CodeViewEntry {
@@ -267,31 +264,6 @@ export function linkLocations(text: string, exists: (file: string) => boolean): 
   }
   if (last < text.length) out.push({ text: text.slice(last) })
   return out
-}
-
-// --- "Ask the AI about this" -------------------------------------------------------
-
-export interface AskInput {
-  /** What the file is, for the request: a project path or "the engine's built-in Patroller behavior (Patroller.ts)". */
-  label: string
-  /** 1-based line range; omitted for the whole file. */
-  from?: number
-  to?: number
-  /** The lines asked about (quoted when short). */
-  code?: string
-  language?: string
-}
-
-/** The request drafted into the AI's message box (the user adds their question and sends it). */
-export function askRequest(input: AskInput): string {
-  if (!input.from) return `About ${input.label} (the whole file):\n\nMy question: `
-  const to = input.to && input.to > input.from ? input.to : input.from
-  const where = to === input.from ? `line ${input.from}` : `lines ${input.from}–${to}`
-  const lines = input.code === undefined ? [] : splitLines(input.code)
-  const quote = input.code !== undefined && lines.length <= MAX_QUOTED_LINES
-    ? `\n\n\`\`\`${input.language && input.language !== 'plaintext' ? input.language : ''}\n${input.code.replace(/\s+$/, '')}\n\`\`\``
-    : ''
-  return `About ${input.label}, ${where}:${quote}\n\nMy question: `
 }
 
 // --- behavior cards ----------------------------------------------------------------

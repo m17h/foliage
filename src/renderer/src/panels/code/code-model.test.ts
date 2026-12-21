@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { FileNode } from '@shared/project'
 import {
   MAX_HIGHLIGHT_CHARS,
-  MAX_QUOTED_LINES,
-  askRequest,
   changedLines,
   clampLine,
   codeSource,
@@ -182,25 +180,6 @@ describe('errors link to code', () => {
   })
   it('leaves text without places alone', () => {
     expect(linkLocations('nothing to see', exists)).toEqual([{ text: 'nothing to see' }])
-  })
-})
-
-describe('Ask AI about this', () => {
-  it('names the file and quotes the selected lines', () => {
-    const request = askRequest({ label: 'behaviors/Player.ts', from: 3, to: 4, code: '  jump() {\n    this.vy = 5\n  }', language: 'typescript' })
-    expect(request).toContain('About behaviors/Player.ts, lines 3–4:')
-    expect(request).toContain('```typescript\n  jump() {')
-    expect(request.endsWith('My question: ')).toBe(true)
-  })
-  it('asks about one line or the whole file', () => {
-    expect(askRequest({ label: 'game.ts', from: 7, to: 7, code: 'x()' })).toContain('line 7:')
-    expect(askRequest({ label: 'game.ts' })).toBe('About game.ts (the whole file):\n\nMy question: ')
-  })
-  it('refers to long selections by line numbers only', () => {
-    const code = Array.from({ length: MAX_QUOTED_LINES + 1 }, (_, i) => `line${i}`).join('\n')
-    const request = askRequest({ label: 'game.ts', from: 1, to: MAX_QUOTED_LINES + 1, code })
-    expect(request).not.toContain('```')
-    expect(request).toContain(`lines 1–${MAX_QUOTED_LINES + 1}`)
   })
 })
 

@@ -6,6 +6,7 @@
  * The host drives the user's own locally installed coding agent. The engine
  * never handles credentials: authentication stays with that installation.
  */
+import type { AgentTag } from './agent-tags'
 import type { AgentConnectionNotice } from './connections'
 import type { PixelScope } from './pixel/protect'
 
@@ -185,6 +186,8 @@ export interface AgentSendRequest {
   /** It works in this experiment's copy of the game (shared/experiments), not in the game itself. */
   experiment?: string | null
   context: AgentEditorContext | null
+  /** What the user tagged in the message (shared/agent-tags.ts). */
+  tags?: AgentTag[]
 }
 
 export interface AgentResume {
@@ -217,6 +220,7 @@ export interface AgentSteerRequest {
   id: string
   text: string
   context: AgentEditorContext | null
+  tags?: AgentTag[]
 }
 
 /** A conversation kept with the project (main/agent/conversation-store.ts), as listed. */

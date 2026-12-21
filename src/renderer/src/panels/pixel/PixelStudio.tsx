@@ -57,7 +57,7 @@ import {
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
-import { handOff as draftAgentRequest } from './handoff'
+import { askAbout, handOff as draftAgentRequest } from './handoff'
 import { takePendingFindings } from './pending-findings'
 import { shellStore } from '@/shell/shell-store'
 import { PlaceInSceneButton } from '@/shell/PlaceInScene'
@@ -90,7 +90,7 @@ import { PixelCanvas, type PixelCanvasHandle } from './PixelCanvas'
 import { PreviewPanel } from './PreviewPanel'
 import { dropReferences, ReferencePanel } from './ReferencePanel'
 import { activeReference, addReferenceImage, saveImageToProject, useReferenceImage } from './references'
-import { askAboutText, describeTarget, quickRequestText, requestScope, type QuickRequest } from './requests'
+import { describeTarget, quickRequestText, type QuickRequest } from './requests'
 import { ScriptsPanel } from './ScriptsPanel'
 import { StudioContext, type StudioContextValue } from './studio-context'
 import { useStudio, type StudioReturn, type ToolId } from './studio-store'
@@ -370,7 +370,7 @@ export function PixelStudio({ path, returnTo }: { path: string; returnTo?: Studi
                     <ContextMenuContent className="min-w-60">
                       <ContextMenuItem icon={WandSparkles} onSelect={() => {
                         const t = currentTarget(path)
-                        if (t) draftAgentRequest(askAboutText(t), requestScope(t))
+                        if (t) askAbout(t)
                       }}>
                         {pixelView(path).selection ? 'Ask AI about the selected area…' : 'Ask AI about this picture…'}
                       </ContextMenuItem>
@@ -468,7 +468,7 @@ function Header({ path, returnTo, onClose }: { path: string; returnTo?: StudioRe
     const target = currentTarget(path)
     if (!target) return
     const doc = usePixelStore.getState().files[path]?.doc
-    draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target, { reference: doc?.references[doc.references.length - 1]?.image ?? null }), requestScope(target))
+    askAbout(target, kind === 'about' ? undefined : quickRequestText(kind, target, { reference: doc?.references[doc.references.length - 1]?.image ?? null }))
   }
   const view = usePixelView(path)
   const ui = useDocUi(path)

@@ -29,7 +29,7 @@ import { codeAnchor, writeCodePlace } from '@/ui-docs/ui-edit'
 import { previewLook } from '@runtime/gameplay/ui-preview'
 import { previewInputs } from '@/screens-preview/model'
 import { UI_PARTS, type UiPart } from '@runtime/gameplay/ui-style'
-import { askAboutSelection, effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffect, selectMaker, showEffectFile, spawnedEffect, startHere, viewCodeAt } from './actions'
+import { effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffect, selectMaker, showEffectFile, spawnedEffect, startHere, viewCodeAt } from './actions'
 import { isBuiltinEffect } from '@shared/effects/format'
 import { openOwnCopy } from '@/effects/actions'
 import { openEffectWorkbench } from '@/effects/workbench/store'
@@ -37,6 +37,7 @@ import { getPauseEditHandle } from './handle'
 
 import { noteSaved, sceneName, usePauseEdit } from './store'
 import { makeOwnInGame, ownAndChange } from './own-in-game'
+import { tagSelection } from '@/tags/selection'
 
 /** The game is paused in the editor and plays the open scene: the inspector changes it live. */
 export function usePausedHere(): boolean {
@@ -143,7 +144,7 @@ function Card({ title, kind, badge, children, testId }: { title: string; kind: s
 }
 
 const ask = (
-  <Button size="sm" variant="accent" icon={Sparkles} onClick={() => void askAboutSelection()} data-testid="pause-card-ask">
+  <Button size="sm" variant="accent" icon={Sparkles} onClick={() => void tagSelection()} data-testid="pause-card-ask">
     Ask AI about this
   </Button>
 )

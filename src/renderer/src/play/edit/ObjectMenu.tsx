@@ -10,11 +10,12 @@ import { findEntity } from '@shared/scene-ops'
 import { runCommand, shortcutOf } from '@/shell/commands'
 import { useSceneStore } from '@/store/scene'
 import { DuplicateItems } from '@/duplicate/DuplicateItems'
-import { askAboutSelection, madeAt, movedTo, selectMaker, startHere, viewCodeAt } from './actions'
+import { madeAt, movedTo, selectMaker, startHere, viewCodeAt } from './actions'
 import { getPauseEditHandle } from './handle'
 import { usePauseEdit } from './store'
 import { usePlayStore } from '@/store/play'
 import { toggleBackdrop } from '@/world/commands'
+import { tagSelection } from '@/tags/selection'
 
 /** The code file of an object's first behavior that has one (View code). */
 function behaviorSource(behaviors: readonly { name: string; source?: string }[], names: readonly string[]): string | null {
@@ -37,7 +38,7 @@ export function ObjectMenuItems() {
   const moved = selection.some((id) => movedTo(id) !== null)
   const guessed = usePauseEdit((s) => (primaryId ? s.backdrops[primaryId] === true : false))
   const ask = (
-    <DropdownMenuItem icon={Sparkles} onSelect={() => void askAboutSelection()} data-testid="pause-menu-ask">
+    <DropdownMenuItem icon={Sparkles} onSelect={() => void tagSelection()} data-testid="pause-menu-ask">
       Ask AI about this
     </DropdownMenuItem>
   )

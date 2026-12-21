@@ -8,7 +8,7 @@
 import { nativeImage, type WebContents } from 'electron'
 import type { EngineCapture } from '@shared/engine-rpc'
 import type { EditorArea } from '@shared/editor-rpc'
-import { getMainWindow } from './context'
+import { getMainWindow, handle } from './context'
 import { invokeEngine, registerLocalEngineMethod } from './engine-rpc'
 
 const MAX_CAPTURE = 4096
@@ -105,6 +105,21 @@ export async function drawsNow(contents: WebContents): Promise<boolean> {
   }
 }
 
+/** A part of the window as drawn now, for a tag's picture (renderer/src/tags/picture.ts marks and shrinks it). */
+async function pictureArea(area: { x: number; y: number; width: number; height: number }): Promise<{ base64: string; width: number; height: number } | null> {
+  const contents = getMainWindow()?.webContents
+  if (!contents || ![area?.x, area?.y, area?.width, area?.height].every(Number.isFinite) || area.width < 1 || area.height < 1) return null
+  const zoom = contents.getZoomFactor()
+  const image = await capturePageWithin(contents, {
+    x: Math.max(0, Math.round(area.x * zoom)), y: Math.max(0, Math.round(area.y * zoom)),
+    width: Math.max(1, Math.round(area.width * zoom)), height: Math.max(1, Math.round(area.height * zoom)),
+  }, 1200)
+  if (image.isEmpty()) return null
+  const { width, height } = image.getSize()
+  return { base64: image.toPNG().toString('base64'), width, height }
+}
+
 export function registerEditorCapture(): void {
+  handle('app:pictureArea', pictureArea)
   registerLocalEngineMethod('editor.capture', (params) => captureEditor(params))
 }

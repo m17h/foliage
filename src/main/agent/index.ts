@@ -404,7 +404,13 @@ export async function devScriptedChatTurn(page: DevPage, text: string, calls: [s
 /** `helper`: what its sub-agents do, and how long each takes (scripted-codex.ts). */
 export async function devScriptCodexTurn(calls: [string, unknown][], helper?: { calls?: [string, unknown][]; waitMs?: number }): Promise<void> {
   const { ScriptedCodex } = await import('./scripted-codex')
-  agents.scriptCodexTurn(() => new ScriptedCodex(calls, helper))
+  agents.scriptCodexTurn(() => (scriptedCodex = new ScriptedCodex(calls, helper)))
+}
+
+let scriptedCodex: import('./scripted-codex').ScriptedCodex | undefined
+/** Development only: exactly what each provider would have been sent as the user's messages. */
+export function devReceived(): { claude: unknown[]; codex: unknown[] } {
+  return { claude: agents.received, codex: (scriptedCodex?.requests ?? []).filter((r) => r.method === 'turn/start' || r.method === 'turn/steer').map((r) => r.params.input) }
 }
 
 export function devScriptNextTurn(calls: [string, unknown][]): void {

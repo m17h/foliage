@@ -7,6 +7,7 @@ import { humanizeBehaviorName } from '../inspector/behavior-model'
 import { entityVisual } from './entity-kind'
 import { HideToggle, RowMarks } from '@/world/ui/RowMarks'
 import type { TreeRow as TreeRowModel } from './tree-model'
+import { aiTag } from '@/tags/surfaces'
 
 export const ROW_HEIGHT = 24
 /** Horizontal step per depth level. */
@@ -112,6 +113,7 @@ export const TreeRow = memo(function TreeRow({ row, index, selected, focused, re
       aria-selected={selected}
       aria-expanded={hasChildren ? expanded : undefined}
       data-entity-id={entity.id}
+      {...aiTag('object', { id: entity.id }, entity.name)}
       draggable={!renaming}
       onPointerDown={(event) => handlers.pointerDown(event, entity.id)}
       onClick={(event) => handlers.click(event, entity.id)}

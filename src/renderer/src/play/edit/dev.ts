@@ -6,11 +6,12 @@
 import type { Vec3 } from '@shared/scene'
 import { addScreenByHand } from '@/ui-docs/add'
 import { compareOwnScreens } from '@/ui-docs/own-compare'
-import { askAboutSelection, startHere } from './actions'
+import { startHere } from './actions'
 import { getPauseEditHandle } from './handle'
 import * as session from './session'
 import { pauseEditStore } from './store'
 import { snapBackLines } from './snap-backs'
+import { tagSelection } from '@/tags/selection'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
 
@@ -55,7 +56,7 @@ export const pauseEditDev = {
   session,
   handle: getPauseEditHandle,
   startHere,
-  ask: askAboutSelection,
+  ask: tagSelection,
   /** A click at a point of the game view (CSS px), waiting for the game's answer. */
   async click(x: number, y: number, keys: Keys = {}): Promise<void> {
     fire('pointerdown', x, y, keys)

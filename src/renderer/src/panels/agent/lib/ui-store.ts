@@ -5,10 +5,13 @@
  */
 import { create } from 'zustand'
 import type { AgentPermissionDecision } from '@shared/agent'
+import type { AgentTag } from '@shared/agent-tags'
 import { agentStore } from '@/store/agent'
 
 interface AgentUiState {
   drafts: Record<string, string>
+  /** What was tagged for the messages being written (tags/draft.ts); the ones a draft still names are sent. */
+  tags: Record<string, AgentTag[]>
   /** Explicit expand/collapse choices by item id; absent = the row's default. */
   expanded: Record<string, boolean>
   /** Decisions sent for a permission request, until the host resolves it. */
@@ -21,6 +24,9 @@ interface AgentUiState {
   separately: Record<string, number>
   setSeparately(threadId: string, versions: number): void
   setDraft(threadId: string, text: string): void
+  setTags(threadId: string, tags: AgentTag[]): void
+  /** Text and tags together (a message kept from before, or taken back out of the queue). */
+  restoreDraft(threadId: string, text: string, tags: AgentTag[]): void
   setExpanded(itemId: string, open: boolean): void
   setListOpen(open: boolean): void
   askDelete(threadId: string | null): void
@@ -28,6 +34,7 @@ interface AgentUiState {
 
 export const useAgentUi = create<AgentUiState>((set) => ({
   drafts: {},
+  tags: {},
   expanded: {},
   responded: {},
   listOpen: false,
@@ -43,6 +50,12 @@ export const useAgentUi = create<AgentUiState>((set) => ({
   },
   setDraft(threadId, text) {
     set((state) => (state.drafts[threadId] === text ? state : { drafts: { ...state.drafts, [threadId]: text } }))
+  },
+  setTags(threadId, tags) {
+    set((state) => ({ tags: { ...state.tags, [threadId]: tags } }))
+  },
+  restoreDraft(threadId, text, tags) {
+    set((state) => ({ drafts: { ...state.drafts, [threadId]: text }, tags: { ...state.tags, [threadId]: tags } }))
   },
   setExpanded(itemId, open) {
     set((state) => ({ expanded: { ...state.expanded, [itemId]: open } }))

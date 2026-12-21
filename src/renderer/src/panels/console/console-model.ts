@@ -146,38 +146,32 @@ export interface FixContext {
 }
 
 /**
- * The request "Fix with AI" puts into the agent composer. Written for the
- * agent: it gets the exact error, where it happened and the stack, plus a
- * clear ask, while staying readable for the user who sees it before sending.
+ * What "Fix with AI" puts into the message: a sentence the user can read, around a tag that tells the
+ * agent the exact problem, where it happened and the stack.
  */
-export function fixRequest(entry: ConsoleEntry, context: FixContext = {}): string {
+export function fixRequest(entry: ConsoleEntry, context: FixContext = {}): { before: string; after: string; name: string; facts: Record<string, unknown> } {
   const location = formatLocation(entry.location)
-  const lines: string[] = []
-  if (entry.source === 'build' && entry.check === 'types') {
-    lines.push("The type check found a possible mistake in my game's code (the game still runs). Please fix it if it is a real mistake.", '')
-    lines.push(`Problem: ${entry.text.trim()}`)
-    if (location) lines.push(`File: ${location}`)
-  } else if (entry.source === 'build') {
-    lines.push("My game's code doesn't build. Please find the cause and fix it.", '')
-    lines.push(`Problem: ${entry.text.trim()}`)
-    if (location) lines.push(`File: ${location}`)
-  } else {
-    lines.push(
-      entry.level === 'error'
-        ? 'My game hit an error while playing. Please find the cause and fix it.'
-        : 'My game reported this while playing. Please look into it and fix the cause if something is wrong.',
-      '',
-    )
-    lines.push(`${entry.level === 'warn' ? 'Warning' : 'Error'}: ${entry.text.trim()}`)
-    const origin = entry.origin
-    if (origin?.behavior) lines.push(`Behavior: ${origin.behavior}${origin.hook ? ` (in ${origin.hook})` : ''}`)
-    if (origin?.entityName || origin?.entityId) {
-      lines.push(`Entity: "${origin.entityName ?? origin.entityId}"${origin.entityId ? ` (id ${origin.entityId})` : ''}`)
-    }
-    if (location) lines.push(`File: ${location}`)
+  const types = entry.source === 'build' && entry.check === 'types'
+  const origin = entry.source === 'build' ? undefined : entry.origin
+  const [before, after] = types
+    ? ['The type check found a possible mistake: ', '. Please fix it if it is a real mistake.']
+    : entry.source === 'build'
+      ? ["My game's code doesn't build: ", '. Please find the cause and fix it.']
+      : entry.level === 'error'
+        ? ['My game hit an error: ', '. Please find the cause and fix it.']
+        : ['My game reported ', '. Please look into it and fix the cause if something is wrong.']
+  const text = entry.text.trim()
+  return {
+    before, after, name: text.split('\n')[0]!,
+    facts: {
+      is: types ? "a possible mistake in the game's code (the game still runs)" : entry.source === 'build' ? "a problem building the game's code" : `${entry.level === 'warn' ? 'a warning' : entry.level === 'error' ? 'an error' : 'a message'} from the running game`,
+      text,
+      ...(origin?.behavior ? { behavior: `${origin.behavior}${origin.hook ? ` (in ${origin.hook})` : ''}` } : {}),
+      ...(origin?.entityName || origin?.entityId ? { object: { name: origin.entityName ?? origin.entityId, id: origin.entityId } } : {}),
+      ...(location ? { file: location } : {}),
+      ...(context.scene ? { scene: context.scene } : {}),
+      ...(entry.count > 1 ? { timesInARow: entry.count } : {}),
+      ...(entry.stack?.trim() ? { stack: entry.stack.trim() } : {}),
+    },
   }
-  if (context.scene) lines.push(`Scene: ${context.scene}`)
-  if (entry.count > 1) lines.push(`It happened ${entry.count} times in a row.`)
-  if (entry.stack?.trim()) lines.push('', 'Stack trace:', '```', entry.stack.trim(), '```')
-  return lines.join('\n')
 }

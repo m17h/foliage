@@ -11,6 +11,7 @@
  * Only listed at first: its messages are read when it is shown.
  */
 import { inputCache, type AgentConversationRecord } from '@shared/agent'
+import { parseTags, withoutPictures } from '@shared/agent-tags'
 import { bridge } from '@/lib/bridge'
 import type { AgentState, AgentThread, ChatItem, QueuedMessage } from './agent'
 
@@ -46,6 +47,8 @@ function trimInput(input: unknown): unknown {
 }
 
 function trimItem(item: ChatItem): ChatItem {
+  // A sent message keeps what was tagged, not the pictures (one not read yet goes out again after a restart).
+  if (item.kind === 'user' && item.tags && item.steer !== 'sending') return { ...item, tags: withoutPictures(item.tags) }
   if (item.kind !== 'tool') return item
   return { ...item, input: trimInput(item.input), output: item.output.length > MAX_OUTPUT ? `${item.output.slice(0, MAX_OUTPUT)}…` : item.output }
 }
@@ -67,6 +70,11 @@ export function toRecord(thread: AgentThread): AgentConversationRecord {
       items: thread.items.slice(-MAX_ITEMS).map(trimItem),
     },
   }
+}
+
+const keptTags = (value: unknown) => {
+  const tags = parseTags(value)
+  return tags.length ? { tags } : {}
 }
 
 const KINDS = new Set<ChatItem['kind']>(['user', 'text', 'thinking', 'tool', 'notice', 'reply-end', 'relay', 'together'])
@@ -92,6 +100,10 @@ function readItem(value: unknown): ChatItem | null {
     return item.state === 'working' || item.state === 'checking' ? { ...item, state: 'ready', manual: true, check: null } : item
   }
   if (typeof value.text !== 'string' || (value.kind === 'relay' && !isRecord(value.from))) return null
+  if (value.kind === 'user' && value.tags !== undefined) {
+    const { tags: _tags, ...item } = value
+    return { ...item, ...keptTags(value.tags) } as unknown as ChatItem
+  }
   return value as unknown as ChatItem
 }
 
@@ -102,11 +114,11 @@ export function fromRecord(record: AgentConversationRecord, settings: (value: un
   const provider = d.provider === 'codex' ? 'codex' : 'claude'
   let items = d.items.map(readItem).filter((i) => i !== null)
   const queue = (Array.isArray(d.queue) ? d.queue : []).filter((q): q is QueuedMessage => isRecord(q) && typeof q.id === 'string' && typeof q.text === 'string')
-    .map((q) => ({ id: q.id, text: q.text, context: q.context ?? null, limit: q.limit ?? null }))
+    .map((q) => ({ id: q.id, text: q.text, context: q.context ?? null, limit: q.limit ?? null, ...keptTags(q.tags) }))
   // A message Claude had not read when the app closed waits again.
   const unread = items.filter((i) => i.kind === 'user' && i.steer === 'sending') as Extract<ChatItem, { kind: 'user' }>[]
   items = items.filter((i) => !(i.kind === 'user' && i.steer === 'sending'))
-  queue.unshift(...unread.map((i) => ({ id: i.id, text: i.text, context: null, limit: null })))
+  queue.unshift(...unread.map((i) => ({ id: i.id, text: i.text, context: null, limit: null, ...(i.tags ? { tags: i.tags } : {}) })))
   if (isRecord(d.working)) {
     items.push({ kind: 'notice', id: `closed-${record.updatedAt}`, tone: 'info', text: (provider === 'codex' ? 'Codex' : 'Claude') + ' was stopped when the project closed.' })
     const { turnId, checkpoint } = d.working as { turnId?: unknown; checkpoint?: { id?: unknown } | null }

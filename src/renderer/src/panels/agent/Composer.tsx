@@ -6,15 +6,15 @@
  * While Claude works a message has two ways to go: Steer (Enter) hands it to
  * the reply in progress, Queue (Alt+Enter) sends it when the reply is done.
  */
-import { useEffect, useRef } from 'react'
-import type { KeyboardEvent } from 'react'
-import { ArrowUp, Boxes, Check, ChevronDown, CornerDownRight, FileBox, FilePen, FileText, FlaskConical, Hand, ListPlus, MousePointer2, ShieldCheck, Square, X, Zap } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
+import { ArrowUp, Boxes, Check, ChevronDown, CornerDownRight, FileBox, FilePen, FileText, FlaskConical, Hand, ListPlus, MousePointer2, Plus, ShieldCheck, Square, X, Zap } from 'lucide-react'
 import type { AgentPermissionMode, AgentProviderStatus } from '@shared/agent'
 import { findEntity } from '@shared/scene-ops'
 import { scopeParts } from '@shared/pixel/protect'
 import type { PixelScope } from '@shared/pixel/protect'
 import { setDraftScope, usePixelScopes } from '@/store/pixel-scope'
-import { Button, Collapse, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, Icon, IconButton, Textarea, Tooltip, isMac } from '@/components/ui'
+import { Button, Collapse, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, Icon, IconButton, Tooltip, isMac } from '@/components/ui'
 import { joinExperiment, sendSeparately } from '@/experiments/actions'
 import { experimentOfThread, useExperiments } from '@/store/experiments'
 import { cn } from '@/lib/cn'
@@ -23,6 +23,17 @@ import type { AgentThread } from '@/store/agent'
 import { useSceneStore } from '@/store/scene'
 import { findBehavior, usePlayStore } from '@/store/play'
 import { usePauseEdit } from '@/play/edit/store'
+import { hasAssetDrag } from '@/lib/asset-drag'
+import { MentionMenu, useMentions } from '@/tags/MentionMenu'
+import { PointButton } from '@/tags/point/PointButton'
+import { TagField } from '@/tags/TagField'
+import { assetTag, noteCaret, objectTag, readyTags, tagAll, tagForAi } from '@/tags/draft'
+import { droppedTags, hasTagDrag } from '@/tags/drag'
+import { mentionAt, type MentionItem } from '@/tags/mention'
+import { pointing, startPointing, stopPointing } from '@/tags/point/point-mode'
+import { refreshTags } from '@/tags/registry'
+import { tagSelection } from '@/tags/selection'
+import { plainText, usedTags } from '@/tags/tokens'
 import { ConnectionsChip } from '@/panels/connections/ConnectionsChip'
 import { ToolsDownloadRow } from '@/panels/connections/ToolsDownloadRow'
 import { OptionMenu } from './OptionMenu'
@@ -49,7 +60,18 @@ export const PERMISSION_MODE_OPTIONS: readonly MenuOption<AgentPermissionMode>[]
   },
 ]
 
-function ContextChip({ icon, label, tooltip }: { icon: typeof FileBox; label: string; tooltip: string }) {
+function ContextChip({ icon, label, tooltip, onTag }: { icon: typeof FileBox; label: string; tooltip: string; /** A click puts it into the message. */ onTag?: () => void }) {
+  if (onTag) {
+    return (
+      <Tooltip content={tooltip}>
+        <button type="button" data-testid="tag-selection" onClick={onTag} className="inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-sm border border-line bg-panel px-1.5 text-2xs text-fg-subtle transition-colors duration-100 select-none hover:border-accent-line hover:bg-accent-soft hover:text-fg">
+          <Icon icon={icon} size={11} className="shrink-0" />
+          <span className="min-w-0 truncate">{label}</span>
+          <Icon icon={Plus} size={10} className="shrink-0" />
+        </button>
+      </Tooltip>
+    )
+  }
   return (
     <Tooltip content={tooltip}>
       <span className="inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-sm border border-line bg-panel px-1.5 text-2xs text-fg-subtle select-none">
@@ -97,7 +119,10 @@ function LimitRow({ threadId, scope }: { threadId: string; scope: PixelScope }) 
   )
 }
 
-function ContextChips() {
+/** What is selected goes along anyway; a click names it in the message, where it stays whatever is selected next. */
+function ContextChips({ threadId }: { threadId: string }) {
+  const draft = useAgentUi((s) => s.drafts[threadId] ?? '')
+  const tags = useAgentUi((s) => s.tags[threadId])
   const path = useSceneStore((s) => s.path)
   const selection = useSceneStore((s) => {
     if (!s.doc || !s.selection.length) return null
@@ -110,19 +135,23 @@ function ContextChips() {
   const infos = usePlayStore((s) => s.behaviors)
   const uiFile = ui?.doc ?? (ui?.kind === 'code' && ui.behavior ? (findBehavior(infos, ui.behavior)?.source ?? null) : null)
   const file = uiFile && !uiFile.startsWith('engine:') ? uiFile : path
-  if (!file && !selection && !ui) return null
+  const ids = useSceneStore((s) => s.selection)
+  const named = tags?.length ? usedTags(draft, tags) : []
+  const tagged = ui ? named.some((t) => t.kind === 'ui' && t.ref.label === ui.label) : ids.length > 0 && ids.every((id) => named.some((t) => t.kind === 'object' && t.ref.id === id))
   const fileName = file ? (file.split(/[\\/]/).pop() ?? file) : null
   const uiName = ui ? (ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label) : null
   return (
-    <div className="flex min-w-0 flex-wrap gap-1 px-2 pt-2" aria-label="Attached editor context">
+    <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 pt-2" aria-label="Attached editor context">
+      <PointButton />
       {fileName ? <ContextChip icon={file === path ? FileBox : FileText} label={fileName} tooltip={file === path ? `Open scene: ${path}` : `The file of the selected UI: ${file}`} /> : null}
-      {uiName ? (
-        <ContextChip icon={MousePointer2} label={uiName} tooltip="The UI piece selected in the paused game is sent with your message" />
+      {tagged ? null : uiName ? (
+        <ContextChip icon={MousePointer2} label={uiName} tooltip="Selected in the paused game. Click to tag it in your message" onTag={() => void tagSelection()} />
       ) : selection ? (
         <ContextChip
           icon={multiple ? Boxes : MousePointer2}
           label={selection}
-          tooltip="The current selection is sent with your message"
+          tooltip="Selected now. Click to tag it in your message"
+          onTag={() => void tagSelection()}
         />
       ) : null}
     </div>
@@ -168,7 +197,9 @@ function TrySeparately({ threadId }: { threadId: string }) {
 export function Composer({ thread, provider }: { thread: AgentThread; provider: AgentProviderStatus | null }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draft = useAgentUi((s) => s.drafts[thread.id] ?? '')
-  const setDraft = useAgentUi((s) => s.setDraft)
+  const sending = useRef(false)
+  /** Where an "@" list was closed with Escape. */
+  const dismissed = useRef<number | null>(null)
   const requestStop = useAgentStore((s) => s.requestStop)
   const limited = usePixelScopes((s) => thread.id in s.drafts)
   const setPermissionMode = useAgentStore((s) => s.setPermissionMode)
@@ -199,47 +230,114 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
 
   /** `queue`: after the reply in progress. Otherwise into it, or as a message when Claude is free. */
   const submit = async (queue = false) => {
-    const text = draft.trim()
-    if (!text || !thread.loaded) return
+    const written = draft.trim()
+    if (!written || !thread.loaded || sending.current) return
+    if (pointing()) stopPointing()
+    // Pictures of what was just pointed at may still be on their way.
+    sending.current = true
+    const tags = await readyTags(thread.id, draft).finally(() => { sending.current = false })
+    const text = plainText(written)
+    const clear = () => useAgentUi.getState().restoreDraft(thread.id, '', [])
     const before = thread.items.length
     const store = agentStore.getState()
     textareaRef.current?.focus()
     // After a stop, what the user writes now goes first; what waits follows once Claude has answered it.
     if (running ? queue || limited : thread.finishing) {
-      setDraft(thread.id, '')
-      store.enqueue(text)
+      clear()
+      store.enqueue(text, thread.id, tags)
       return
     }
-    setDraft(thread.id, '')
+    clear()
     let accepted: boolean
     if (!running && separately > 0 && !inExperiment && !joinsViewed) {
       useAgentUi.getState().setSeparately(thread.id, 0)
-      accepted = await sendSeparately(thread, text, separately)
+      accepted = await sendSeparately(thread, text, separately, await refreshTags(tags))
       if (!accepted) useAgentUi.getState().setSeparately(thread.id, separately)
     } else {
       const viewing = useExperiments.getState().viewing
       if (!running && joinsViewed && viewing) await joinExperiment(viewing, thread.id)
-      accepted = running ? await store.steer(text) : await store.send(text)
+      accepted = running ? await store.steer(text, thread.id, tags) : await store.send(text, { threadId: thread.id, tags })
     }
     if (!accepted) {
       // Put the text back if the message never made it into the conversation (a notice may say why).
       const now = agentStore.getState().threads.find((t) => t.id === thread.id)
-      if (now && !now.items.slice(before).some((i) => i.kind === 'user') && !useAgentUi.getState().drafts[thread.id]) setDraft(thread.id, text)
+      if (now && !now.items.slice(before).some((i) => i.kind === 'user') && !useAgentUi.getState().drafts[thread.id]) useAgentUi.getState().restoreDraft(thread.id, draft, tags)
     }
   }
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+  // "@" lists things to tag by name (tags/mention.ts).
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
+  const [active, setActive] = useState(0)
+  const mentions = useMentions(mention?.query ?? null)
+  const menuId = useId()
+  const watchMention = (field: HTMLTextAreaElement) => {
+    const found = field.selectionStart === field.selectionEnd ? mentionAt(field.value, field.selectionStart) : null
+    // Closed with Escape: it stays closed for this word.
+    if (found && dismissed.current === found.start) return
+    if (!found) dismissed.current = null
+    if (found?.start !== mention?.start || found?.query !== mention?.query) {
+      setMention(found)
+      setActive(0)
+    }
+  }
+  const takeMention = (item: MentionItem | null) => {
+    const field = textareaRef.current
+    if (!mention || !field) return
+    field.focus()
+    field.setSelectionRange(mention.start, mention.start + mention.query.length + 1)
+    document.execCommand('delete')
+    noteCaret(thread.id, mention.start)
+    setMention(null)
+    if (!item) return startPointing()
+    tagForAi((item.kind === 'object' ? objectTag(String(item.ref.id)) : null) ?? assetTag(String(item.ref.path)), { again: true })
+  }
+
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (mention) {
+      const count = mentions.length + 1
+      const move = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
+      if (move) setActive((i) => (i + move + count) % count)
+      else if ((event.key === 'Enter' && !event.shiftKey && !event.altKey) || event.key === 'Tab') takeMention(mentions[active] ?? null)
+      else if (event.key === 'Escape') {
+        dismissed.current = mention.start
+        setMention(null)
+      }
+      if (move || event.key === 'Enter' || event.key === 'Tab' || event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        return true
+      }
+    }
     if (event.key === 'Enter' && event.altKey && !event.shiftKey) {
       event.preventDefault()
       void submit(true)
-    } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      return true
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       const mod = isMac ? event.metaKey : event.ctrlKey
       // Mod+Enter answers a pending approval (handled by the panel) instead of sending.
-      if (mod && running) return
+      if (mod && running) return true
       event.preventDefault()
       void submit()
+      return true
     }
+    return false
+  }
+
+  // Things dragged here from the Objects panel or Assets become tags.
+  const [dropping, setDropping] = useState(false)
+  const onDrag = (event: DragEvent<HTMLElement>) => {
+    if (!hasTagDrag(event.dataTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = hasAssetDrag(event.dataTransfer) ? 'copy' : 'move'
+    setDropping(true)
+  }
+  const onDrop = (event: DragEvent<HTMLElement>) => {
+    setDropping(false)
+    if (!hasTagDrag(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    tagAll(droppedTags(event.dataTransfer))
   }
 
   return (
@@ -251,7 +349,12 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
         className={cn(
           'agent-composer relative rounded-lg border border-line bg-raised transition-colors duration-200 ease-out',
           'focus-within:border-line-strong',
+          dropping && 'border-accent-line bg-accent-soft',
         )}
+        onDragEnter={onDrag}
+        onDragOver={onDrag}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false) }}
+        onDrop={onDrop}
         onMouseDown={(event) => {
           // Clicking the composer's padding focuses the input.
           if (event.target === event.currentTarget) {
@@ -260,21 +363,21 @@ export function Composer({ thread, provider }: { thread: AgentThread; provider: 
           }
         }}
       >
-        <ContextChips />
+        {mention ? <MentionMenu id={menuId} items={mentions} active={active} onActive={setActive} onPick={takeMention} onPoint={() => takeMention(null)} /> : null}
+        <ContextChips threadId={thread.id} />
         <PendingHandoff thread={thread} />
         <LimitChip threadId={thread.id} />
         <div className="relative">
-          <Textarea
-            ref={textareaRef}
-            bare
-            minRows={1}
-            maxRows={11}
-            value={draft}
-            onChange={(event) => setDraft(thread.id, event.target.value)}
-            onKeyDown={onKeyDown}
+          <TagField
+            key={thread.id}
+            threadId={thread.id}
+            fieldRef={textareaRef}
+            onKey={onKey}
+            onCaret={watchMention}
+            aria-controls={mention ? menuId : undefined}
+            aria-activedescendant={mention ? `${menuId}-${active}` : undefined}
             placeholder={running ? '' : joinsViewed ? `Describe what to change in ${viewingName}` : separately ? 'Describe the change to try separately' : 'Describe what to build or change'}
-            aria-label={running ? `Message ${author} while it works` : `Message ${author}`}
-            className="px-2.5 py-2"
+            label={running ? `Message ${author} while it works` : `Message ${author}`}
           />
           {running && !draft ? (
             <div aria-hidden className="agent-fade-in pointer-events-none absolute inset-x-2.5 top-2 flex min-w-0 items-baseline gap-2 text-sm select-none">

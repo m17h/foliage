@@ -25,6 +25,7 @@ import { SoundThumb } from '@/sound/SoundThumb'
 import { UiDocThumb } from '@/ui-docs/UiDocThumb'
 import { isUiDocPath } from '@shared/ui-doc/format'
 import { isSoundDropPath } from '@/sound/viewport'
+import { aiTag } from '@/tags/surfaces'
 
 export type ViewMode = 'grid' | 'list'
 
@@ -102,6 +103,7 @@ const Tile = memo(function Tile({ node, selected, dropTarget, focused, open, onP
       aria-selected={selected}
       data-path={node.path}
       data-kind={node.kind}
+      {...(node.kind === 'file' ? aiTag('asset', { path: node.path }, node.name) : {})}
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}
@@ -179,6 +181,7 @@ const ListRow = memo(function ListRow({
       aria-selected={selected}
       data-path={node.path}
       data-kind={node.kind}
+      {...(node.kind === 'file' ? aiTag('asset', { path: node.path }, node.name) : {})}
       title={node.path}
       onPointerDown={(event) => onPointerDown(event, node.path)}
       onDoubleClick={() => onOpen(node)}

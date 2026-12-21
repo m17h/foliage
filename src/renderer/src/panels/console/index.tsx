@@ -29,7 +29,7 @@ import type { LucideIcon } from 'lucide-react'
 import type { ConsoleEntry } from '@shared/play'
 import { Button, EmptyState, ICON_STROKE, IconButton, Panel, PanelHeader, SearchInput, SegmentedControl, Tooltip } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { draftAgentRequest } from '@/shell/agent-handoff'
+import { tagForAi } from '@/tags/draft'
 import { runCommand, shortcutOf } from '@/shell/commands'
 import { playStore, usePlayStore } from '@/store/play'
 import { sceneStore, useSceneStore } from '@/store/scene'
@@ -61,7 +61,8 @@ export function openConsole(): void {
 
 export function fixWithAi(entry: ConsoleEntry): void {
   const scene = playStore.getState().scene ?? sceneStore.getState().path
-  draftAgentRequest(fixRequest(entry, { scene }))
+  const { before, after, name, facts } = fixRequest(entry, { scene })
+  tagForAi({ kind: 'problem', ref: { text: entry.text, file: formatLocation(entry.location) || null }, name, facts }, { before, after })
 }
 
 // --- header --------------------------------------------------------------------------

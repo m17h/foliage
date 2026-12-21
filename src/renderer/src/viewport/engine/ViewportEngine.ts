@@ -105,6 +105,7 @@ import { OutlinePass, outlineRect, type ScissorRect } from '@runtime/render/sele
 import { Overlay, type ScreenGuide } from './overlay'
 import { Picker } from './picking'
 import { flatPressKind } from './flat-press'
+import { boxOnView } from '@/tags/boxes'
 import { SceneSync } from './sceneSync'
 import { layerSceneInfo } from '@shared/layers2d/ops'
 import { registerLayersView, viewRendered } from '@/layers2d/bridge'
@@ -2968,16 +2969,21 @@ export class ViewportEngine implements ViewportHandle {
   groundAtViewCenter(): [number, number, number] {
     const target = this.controller.current.target
     if (this.flat) return [Math.round(target.x * 100) / 100, Math.round(target.y * 100) / 100, 0]
-    const ray = this.picker.ray(this.backend.width / 2, this.backend.height / 2)
+    // Else the point the view turns around.
+    return this.groundAt(this.backend.width / 2, this.backend.height / 2) ?? [target.x, Math.max(0, target.y), target.z]
+  }
+
+  /** 3D: the surface under a point of the view, or the ground plane (y = 0) where the view looks down at it; null: neither. */
+  private groundAt(x: number, y: number): [number, number, number] | null {
+    const ray = this.picker.ray(x, y)
     const raycaster = new Raycaster(ray.origin, ray.direction, 0, 5000)
     const hit = raycaster.intersectObjects(this.sync.visibleMeshes(), false).find((h) => !h.object.userData.effectPart)
     if (hit) return [hit.point.x, hit.point.y, hit.point.z]
-    // The ground plane (y = 0) where the view looks down at it, else the point the view turns around.
     if (ray.direction.y < -1e-3) {
       const t = -ray.origin.y / ray.direction.y
       if (t > 0 && t < 2000) return [ray.origin.x + ray.direction.x * t, 0, ray.origin.z + ray.direction.z * t]
     }
-    return [target.x, Math.max(0, target.y), target.z]
+    return null
   }
 
   /** An object's world bounds as drawn (with its children), or null when it is not in the view. */
@@ -2985,6 +2991,31 @@ export class ViewportEngine implements ViewportHandle {
     const box = new Box3()
     if (!this.sync.expandByEntity(id, box) || box.isEmpty()) return null
     return { min: [box.min.x, box.min.y, box.min.z], max: [box.max.x, box.max.y, box.max.z] }
+  }
+
+  /** What a point of the view shows, for pointing at things (tags/point): nothing is selected. */
+  pointAt(x: number, y: number): { id: string | null; at: [number, number, number] | null } {
+    const id = this.pickEntity(x, y)?.id ?? null
+    const target = id ? this.world.selectTarget(id) : null
+    if (this.flat) {
+      const p = this.flatPoint(x, y)
+      return { id: target, at: [p.x, p.y, 0] }
+    }
+    return { id: target, at: this.groundAt(x, y) }
+  }
+
+  screenPoint(at: readonly [number, number, number]): { x: number; y: number } | null {
+    const p = new Vector3(...at).applyMatrix4(this.controller.camera.matrixWorldInverse)
+    if (!this.flat && p.z > 0) return null
+    const [x, y] = this.worldToScreen(...at)
+    return { x, y }
+  }
+
+  screenBox(id: string): { x: number; y: number; width: number; height: number } | null {
+    const bounds = this.objectBounds(id)
+    const at = this.sync.views.get(id)?.group.getWorldPosition(new Vector3()).toArray()
+    const box = bounds ?? (at ? { min: at, max: at } : null)
+    return box ? boxOnView(box, (p) => this.screenPoint(p), this.backend.width, this.backend.height) : null
   }
 
   /** The scene's collision for the editor's way-out check (viewport/way-out). */

@@ -128,6 +128,8 @@ export function Viewport() {
           ref={containerRef}
           className="relative h-full w-full min-h-0 min-w-0 overflow-hidden bg-app select-none"
           data-testid="viewport"
+          // Where the world is drawn (tags/surfaces.ts); the panel around it has the same test id.
+          data-world-view=""
           // The engine handles the drop itself; these only drive the hint.
           onDragOver={(event) => {
             if (isFileManagerDrag(event.dataTransfer)) setFileDrag(true)

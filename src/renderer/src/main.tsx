@@ -14,6 +14,11 @@ import { describeUnsaved, flushEditorSaves, unsavedDocuments } from './store/flu
 import { toast } from './components/ui'
 import { agentStore, startAgentEvents } from './store/agent'
 import { flushConversations } from './store/agent-persist'
+import { startDraftKeeping } from './panels/agent/lib/draft-keep'
+import './tags/kinds'
+import { useAgentUi } from './panels/agent/lib/ui-store'
+import * as tagsDev from './tags/draft'
+import { startPointMode } from './tags/point/point-mode'
 import { startAgentNotices } from './panels/agent/notices'
 import { startPlay } from './play'
 import { controlsStore } from './store/controls'
@@ -61,6 +66,9 @@ startEngineRpc()
 // Before the conversations: they follow the game the experiments belong to.
 startExperiments()
 startAgentEvents()
+startDraftKeeping()
+// Before the view listens to the pointer: a click that points at something never selects it.
+startPointMode()
 // A hidden editor of an experiment (main/experiments/host-main.ts) takes its orders from main.
 void bridge.invoke('app:getInfo').then((info) => { if (info.host) startHostPage() }).catch(() => undefined)
 startAgentNotices()
@@ -112,6 +120,8 @@ declare global {
       editor: typeof editorStore
       project: typeof projectStore
       agent: typeof agentStore
+      agentUi: typeof useAgentUi
+      tags: typeof tagsDev
       play: typeof playStore
       controls: typeof controlsStore
       boards: typeof boardsStore
@@ -135,7 +145,7 @@ declare global {
 const experimentsApi = { moveToExperiment, viewExperiment, discardExperiment, renameExperiment, refreshExperiments }
 if (DEV_HOOKS) {
   window.__foliageOpenProject = (path) => projectStore.getState().open(path)
-  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }), palette: paletteStore }
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, agentUi: useAgentUi, tags: tagsDev, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }), palette: paletteStore }
   installBakeDevHook()
 }
 

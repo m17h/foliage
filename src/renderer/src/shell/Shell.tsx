@@ -4,6 +4,7 @@
  */
 import { lazy, Suspense, useEffect } from 'react'
 import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
+import { PointLayer } from '@/tags/point/PointLayer'
 import { projectStore, useProjectStore } from '@/store/project'
 import { SettingsDialog, startUpdates } from '@/panels/connections'
 import { StopConfirm } from '@/panels/agent/StopConfirm'
@@ -129,6 +130,7 @@ export function Shell() {
       {editor ? <MyEffectsDialogs /> : null}
       {editor ? <PixelFlow /> : null}
       <TourLayer />
+      <PointLayer />
       <Toaster />
     </TooltipProvider>
   )

@@ -4,6 +4,7 @@ import type { ChildProcess } from 'node:child_process'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { Options, Query, SdkMcpToolDefinition, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { AGENT_EFFORTS, AGENT_PROVIDERS } from '../../shared/agent'
+import { MAX_TAG_LABEL, MAX_TAG_PICTURE, MAX_TAGS } from '../../shared/agent-tags'
 import type { GuideContext } from './art-guide'
 import { CodexFiles } from './codex-files'
 import { CodexAccessError } from './codex-errors'
@@ -20,7 +21,7 @@ import { buildAgentSystemGuide } from '../../shared/agent-guide'
 import { z } from 'zod'
 import { ClaudeDiscovery, childEnvironment, findNode } from './discovery'
 import { createEngineServer } from './engine-tools'
-import { addUsage, createMappingState, friendlyError, mapMessage, object, plainToolOutput, resultTotals, turnUsage, userPrompt } from './mapping'
+import { addUsage, claudeContent, createMappingState, friendlyError, mapMessage, object, plainToolOutput, resultTotals, turnUsage, userPrompt } from './mapping'
 import type { UsageTotals } from './mapping'
 import { ThreadPermissions } from './permissions'
 import { FileWrites } from './file-writes'
@@ -90,6 +91,19 @@ const contextSchema = z.object({
     area: z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int().positive(), h: z.number().int().positive() }).nullable(),
   }).nullable().optional(),
 }).nullable()
+const tagSchema = z.object({
+  id: z.string().min(1).max(100),
+  label: z.string().min(1).max(MAX_TAG_LABEL),
+  kind: z.string().min(1).max(40),
+  ref: z.record(z.string(), z.unknown()),
+  facts: z.record(z.string(), z.unknown()),
+  picture: z.object({
+    mimeType: z.enum(['image/jpeg', 'image/png']),
+    base64: z.string().min(1).max(MAX_TAG_PICTURE).regex(/^[A-Za-z0-9+/]+=*$/),
+    width: z.number().positive(), height: z.number().positive(), marked: z.literal(true).optional(),
+  }).optional(),
+})
+const tagsSchema = z.array(tagSchema).max(MAX_TAGS).optional()
 const requestSchema = z.object({
   threadId: z.string().min(1).max(200),
   provider: z.enum(AGENT_PROVIDERS),
@@ -111,8 +125,9 @@ const requestSchema = z.object({
     }).nullable().optional(),
   }).nullable().optional(),
   context: contextSchema,
+  tags: tagsSchema,
 })
-const steerSchema = z.object({ threadId: z.string().min(1).max(200), id: z.uuid(), text: z.string().min(1), context: contextSchema })
+const steerSchema = z.object({ threadId: z.string().min(1).max(200), id: z.uuid(), text: z.string().min(1), context: contextSchema, tags: tagsSchema })
 /** How long after a reply another conversation waits for the editor to save and the restore point after it. */
 const FINISHING_MS = 30_000
 /** Conversations working at once (each is a Claude Code process). */
@@ -156,6 +171,8 @@ interface Turn {
   finished: boolean
   /** Messages for the reply in progress, not handed to Claude Code yet. */
   inbox: SDKUserMessage[]
+  /** A replayed reply (scriptNextTurn): nothing reaches Claude. */
+  scripted?: boolean
   wake: () => void
   /** Messages handed over that Claude has not read yet (ids). */
   unread: Set<string>
@@ -220,6 +237,8 @@ export class AgentHost implements AgentProvider {
    */
   private readonly scripted: { calls: [string, unknown][] }[] = []
   scriptResults: unknown[] = []
+  /** Development only: what Claude would have been sent, newest last (scripted replies and messages into them). */
+  received: unknown[] = []
   constructor(private readonly host: AgentHostDependencies) {}
   /** Development only: the next turn runs these engine calls instead of Claude (see `scripted`). */
   scriptNextTurn(calls: [string, unknown][]): void {
@@ -309,14 +328,16 @@ export class AgentHost implements AgentProvider {
     const turn = thread?.turn
     if (!turn || turn.finished || turn.abort.signal.aborted) return { ok: false, error: 'The reply is already over.' }
     if (thread.provider === 'codex') {
-      const accepted = await turn.codex?.steer(userPrompt(parsed.data, { steer: true }))
+      const accepted = await turn.codex?.steer(userPrompt(parsed.data, { steer: true }), parsed.data.tags)
       if (!accepted) return { ok: false, error: 'Codex could not take this message. Try sending it again.' }
       this.conversations.steered(threadId, text)
       this.emit({ threadId, type: 'steer', id, state: 'read' })
       return { ok: true, value: null }
     }
     turn.unread.add(id)
-    turn.inbox.push({ type: 'user', message: { role: 'user', content: userPrompt(parsed.data, { steer: true }) }, parent_tool_use_id: null, priority: 'next', uuid: id as SDKUserMessage['uuid'] })
+    const content = claudeContent(userPrompt(parsed.data, { steer: true }), parsed.data.tags)
+    if (turn.scripted) this.received.push(content)
+    turn.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, priority: 'next', uuid: id as SDKUserMessage['uuid'] })
     this.conversations.steered(threadId, text)
     turn.wake()
     return { ok: true, value: null }
@@ -469,6 +490,8 @@ export class AgentHost implements AgentProvider {
       }
       const script = this.scripted.shift()
       if (script) {
+        turn.scripted = true
+        this.received.push(claudeContent(this.prompt(request, await this.host.readGuideContext?.(thread.cwd)), request.tags))
         await this.runScript(request.threadId, turn, script.calls, request.permissionMode)
         return
       }
@@ -652,7 +675,7 @@ export class AgentHost implements AgentProvider {
       async function* input(): AsyncGenerator<SDKUserMessage> {
         // Connection servers are in place before the model sees the message.
         await promptReady
-        yield { type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null, session_id: thread.session ?? '' }
+        yield { type: 'user', message: { role: 'user', content: claudeContent(prompt, request.tags) }, parent_tool_use_id: null, session_id: thread.session ?? '' }
         // Messages sent into the reply, as they come.
         let over = false
         void inputDone.then(() => { over = true; turn.wake() })

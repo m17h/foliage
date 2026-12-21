@@ -105,22 +105,26 @@ describe('wording', () => {
 
 describe('fix request', () => {
   it('includes the error, where it happened and the stack', () => {
-    const text = fixRequest(runtime, { scene: 'scenes/main.scene.json' })
-    expect(text).toContain('My game hit an error while playing. Please find the cause and fix it.')
-    expect(text).toContain("Error: TypeError: Cannot read properties of undefined (reading 'x')")
-    expect(text).toContain('Behavior: EnemyChase (in update)')
-    expect(text).toContain('Entity: "Enemy" (id enemy-1)')
-    expect(text).toContain('File: behaviors/enemy.ts:12:5')
-    expect(text).toContain('Scene: scenes/main.scene.json')
-    expect(text).toContain('It happened 3 times in a row.')
-    expect(text).toContain('```\nat update (behaviors/enemy.ts:12:5)\n```')
+    const { before, after, name, facts } = fixRequest(runtime, { scene: 'scenes/main.scene.json' })
+    expect(before + after).toBe('My game hit an error: . Please find the cause and fix it.')
+    expect(name).toBe("TypeError: Cannot read properties of undefined (reading 'x')")
+    expect(facts).toEqual({
+      is: 'an error from the running game',
+      text: "TypeError: Cannot read properties of undefined (reading 'x')",
+      behavior: 'EnemyChase (in update)',
+      object: { name: 'Enemy', id: 'enemy-1' },
+      file: 'behaviors/enemy.ts:12:5',
+      scene: 'scenes/main.scene.json',
+      timesInARow: 3,
+      stack: 'at update (behaviors/enemy.ts:12:5)',
+    })
   })
 
   it('asks to fix build problems', () => {
-    const text = fixRequest(build)
-    expect(text.startsWith("My game's code doesn't build.")).toBe(true)
-    expect(text).toContain('File: behaviors/player.ts:8:14')
-    expect(text).not.toContain('Stack trace')
+    const { before, facts } = fixRequest(build)
+    expect(before).toBe("My game's code doesn't build: ")
+    expect(facts.file).toBe('behaviors/player.ts:8:14')
+    expect(facts).not.toHaveProperty('stack')
   })
 })
 
@@ -132,9 +136,9 @@ describe('type check entries', () => {
     expect(wording.detail).toBe("Line 12 of behaviors/hero.ts: Property 'plya' does not exist on type 'SpriteView'.")
     expect(wording.technical).toBe(e.text)
     const request = fixRequest(e)
-    expect(request).toContain('the game still runs')
-    expect(request).not.toContain("doesn't build")
-    expect(request).toContain('File: behaviors/hero.ts:12:5')
+    expect(request.facts.is).toContain('the game still runs')
+    expect(request.before).not.toContain("doesn't build")
+    expect(request.facts.file).toBe('behaviors/hero.ts:12:5')
     expect(filterEntries([e], { levels: new Set<LevelBucket>(['warning']), query: 'possible mistake' })).toHaveLength(1)
   })
 

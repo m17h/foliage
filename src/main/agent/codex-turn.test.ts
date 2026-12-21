@@ -284,6 +284,13 @@ describe('Codex turns through the shared editor host', () => {
     expect((await host.steer({ id, threadId: request.threadId, text: 'Make it blue', context: null })).ok).toBe(true)
     expect(peer.requests.at(-1)).toMatchObject({ method: 'turn/steer', params: { threadId: peer.threadId, expectedTurnId: peer.turnId } })
     expect(events.at(-1)).toMatchObject({ type: 'steer', state: 'read', id })
+    const tags = [{ id: 'a', label: 'Crate', kind: 'object', ref: { id: 'crate' }, facts: { id: 'crate' }, picture: { mimeType: 'image/jpeg' as const, base64: 'QUJD', width: 8, height: 8 } }]
+    expect((await host.steer({ id: randomUUID(), threadId: request.threadId, text: '[Crate] too', context: null, tags })).ok).toBe(true)
+    expect(peer.requests.at(-1)!.params.input).toEqual([
+      { type: 'text', text: expect.stringContaining('"tag":"Crate"'), text_elements: [] },
+      { type: 'text', text: '[Crate]:', text_elements: [] },
+      { type: 'image', url: 'data:image/jpeg;base64,QUJD' },
+    ])
     await host.interrupt(request.threadId)
     expect(peer.requests.at(-1)).toMatchObject({ method: 'turn/interrupt', params: { threadId: peer.threadId, turnId: peer.turnId } })
     peer.onEvent!('item/agentMessage/delta', { threadId: peer.threadId, turnId: peer.turnId, itemId: 'late', delta: 'late' })

@@ -5,10 +5,12 @@
  */
 import { memo, useMemo } from 'react'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CopyButton } from './CopyButton'
+import { TagChip } from '@/tags/TagChip'
+import { isPointer, pointedAt } from '@/tags/pointed-at'
 
 // --- block splitting ---------------------------------------------------------
 
@@ -107,6 +109,8 @@ function CodeBlock({ children }: ComponentProps<'pre'>) {
 const components: Components = {
   pre: CodeBlock,
   a({ href, children }) {
+    const thing = pointedAt(href, textOf(children))
+    if (thing) return <TagChip tag={thing} />
     return (
       <a href={href} target="_blank" rel="noreferrer noopener" title={href}>
         {children}
@@ -135,7 +139,7 @@ const components: Components = {
 
 const MarkdownBlock = memo(function MarkdownBlock({ source }: { source: string }) {
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={(url) => (isPointer(url) ? url : defaultUrlTransform(url))}>
       {source}
     </ReactMarkdown>
   )

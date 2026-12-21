@@ -60,12 +60,12 @@ import {
   Tooltip,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
-import { handOff as draftAgentRequest } from './handoff'
+import { askAbout } from './handoff'
 import { file as pixelFile, setPixelView } from '@/store/pixel'
 import { activeLayerId, setFrame, userApply } from './actions'
 import { addFrame, addLayer, deleteFrames, moveFrames, stepFrame } from './edit-commands'
 import { currentTarget, useDocField, useDocUi, usePixelView } from './hooks'
-import { askAboutText, quickRequestText, requestScope } from './requests'
+import { quickRequestText } from './requests'
 import { useStudio } from './studio-store'
 import { openAnimate } from './AnimateDialog'
 import { addDirections } from './edit-commands'
@@ -258,7 +258,7 @@ export function Timeline({ path }: { path: string }) {
 function askAi(path: string, kind: 'animate' | 'about' | 'variations') {
   const target = currentTarget(path)
   if (!target) return
-  draftAgentRequest(kind === 'about' ? askAboutText(target) : quickRequestText(kind, target), requestScope(target))
+  askAbout(target, kind === 'about' ? undefined : quickRequestText(kind, target))
 }
 
 /** "Approve" for the selected frames, or the selected animation: Claude can't change approved work; one click takes it back. */
@@ -577,7 +577,7 @@ function LayerRow({ path, layer, active, index, count, script }: { path: string;
             onSelect={() => {
               setPixelView(path, { layer: layer.id })
               const target = currentTarget(path, { layer: true })
-              if (target) draftAgentRequest(askAboutText(target), requestScope(target))
+              if (target) askAbout(target)
             }}
           >
             Ask AI about this layer…

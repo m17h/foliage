@@ -13,14 +13,14 @@ import { resolveDocRelative } from '@shared/pixel/compose'
 import { Button, IconButton, Popover, PopoverContent, PopoverTrigger, Section, SegmentedControl, Slider, Spinner, Tooltip, toast } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { projectFileUrl } from '@/lib/project-files'
-import { handOff as draftAgentRequest } from './handoff'
+import { askAbout } from './handoff'
 import { pixelHandlers } from '@/engine-rpc/pixel-handlers'
 import { file as pixelFile, usePixelStore } from '@/store/pixel'
 import { droppedPaths, importPaths, isFileManagerDrag } from '../assets/import'
 import { ImagePicker } from '../sprites/ImagePicker'
 import { activeFrame, userApply } from './actions'
 import { currentTarget, useDocField } from './hooks'
-import { quickRequestText, requestScope } from './requests'
+import { quickRequestText } from './requests'
 import { addReferenceImage } from './references'
 import { ReferencePixelArt, useReferencePixelArtNotice } from './ReferencePixelArt'
 import { useStudioContext } from './studio-context'
@@ -163,7 +163,7 @@ export function ReferencePanel({ path }: { path: string }) {
                 icon={WandSparkles}
                 onClick={() => {
                   const target = currentTarget(path)
-                  if (target) draftAgentRequest(quickRequestText('redraw-reference', target, { reference: references[references.length - 1]?.image ?? null }), requestScope(target))
+                  if (target) askAbout(target, quickRequestText('redraw-reference', target, { reference: references[references.length - 1]?.image ?? null }))
                 }}
               >
                 Redraw from it

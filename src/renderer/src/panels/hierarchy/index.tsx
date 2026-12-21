@@ -57,12 +57,12 @@ import { copySelection, pasteObjects } from '@/world/clipboard'
 import { CHEVRON, INDENT, LIST_PAD_TOP, ROW_HEIGHT, ROW_PAD, TreeRow } from './TreeRow'
 import type { RowHandlers } from './TreeRow'
 import { ancestorsOf, flattenTree, getTreeIndex, isWithin, topLevelInOrder } from './tree-model'
+import { ENTITY_DRAG_TYPE } from '@/lib/asset-drag'
 import { DuplicateItems } from '@/duplicate/DuplicateItems'
 import { ObjectMenuItems } from '@/world/ui/ObjectMenu'
 import { countObjects } from '@/world/keys'
 import type { TreeIndex, TreeRow as TreeRowModel } from './tree-model'
 
-const DRAG_MIME = 'application/x-foliage-entities'
 /** Room below the last row, so there is always somewhere to drop at the root. */
 const LIST_PAD_BOTTOM = 24
 /** Height of the before/after drop zones at the top and bottom of a row. */
@@ -433,7 +433,7 @@ export function HierarchyPanel() {
         const ids = topLevelInOrder(idx, state.selection.includes(id) ? state.selection : [id])
         dragIds.current = ids
         event.dataTransfer.effectAllowed = 'move'
-        event.dataTransfer.setData(DRAG_MIME, JSON.stringify(ids))
+        event.dataTransfer.setData(ENTITY_DRAG_TYPE, JSON.stringify(ids))
         const label = ids.length === 1 ? (idx.byId.get(ids[0]!)?.name ?? '1 object') : `${ids.length} objects`
         event.dataTransfer.setDragImage(makeDragGhost(label), -10, -6)
         setDraggingIds(new Set(ids))

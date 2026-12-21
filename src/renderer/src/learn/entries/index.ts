@@ -15,6 +15,7 @@ import './events'
 import './joints'
 import './sequences'
 import './pause-edit'
+import './tags'
 
 export { CORE_HOWTOS } from './core'
 export { PLACE_HOWTOS, placeTopic } from './places'

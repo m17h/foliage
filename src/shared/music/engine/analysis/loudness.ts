@@ -50,7 +50,7 @@ export function kPower(buf: Stereo): Float64Array {
   const p = new Float64Array(n);
   let l1 = 0, l2 = 0, l3 = 0, l4 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0;
   for (let i = 0; i < n; i++) {
-    // The tiny offset keeps silence from decaying into denormal numbers, which are 50 times slower.
+    // The tiny offset keeps silence from decaying into denormal numbers, which are about 40 times slower.
     const x = L[i] + 1e-15;
     const y = b0 * x + l1;
     l1 = b1 * x - a1 * y + l2;

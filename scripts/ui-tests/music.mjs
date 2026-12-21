@@ -1,5 +1,5 @@
 /** Songs: composed the way an agent does it, rendered in the background, played in the game, exported. */
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, newProject, settledShot, untilFile } from './scenarios.mjs'
 
@@ -50,7 +50,7 @@ export const musicScenario = {
     expect(!made.failed && made.images.length === 1, 'compose_song failed · ' + made.text)
     expect(!made.text.includes('not loaded'), 'The recorded instruments did not load · ' + made.text)
     expect(/Loudness -1[4-8]/.test(made.text) && made.text.includes('Tracks (level') && made.text.includes('now the music of the scene'), 'The report misses parts · ' + made.text)
-    writeFileSync(`${app.shotBase ?? join(t.dir, 'song')}-picture.png`, Buffer.from(made.images[0].data ?? made.images[0].base64 ?? made.images[0], 'base64'))
+    expect(statSync(made.images[0]).size > 2000, 'The picture of the song is empty.')
     console.log(made.text)
     await untilFile(join(folder, path), (text) => JSON.parse(text).name === MILL_SONG.name, 'the song file')
     const status = await app.waitFor(`(() => { const s = window.__foliageSound.songs.getState().songs['${path}']; return s && !s.rendering && s.render && JSON.stringify({ ms: s.ms, stems: s.render.stems.length, seconds: s.render.seconds, error: s.error }) })()`, 'the render')

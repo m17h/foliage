@@ -107,6 +107,13 @@ describe('rendering', () => {
   })
 })
 
+it('a song that plays once ends when it is no longer heard', () => {
+  const { mix, stems } = renderSong(doc({ loop: false, bars: 8, sections: undefined, layers: undefined, tracks: [{ name: 'Tune', instrument: 'soft-pluck', parts: [{ kind: 'melody', notes: 'A4:1 C5:1' }] }] }), { sampleRate: 24000 })
+  expect(mix.L.length).toBeLessThan(24000 * 8)
+  expect(mix.L.length).toBeGreaterThan(24000)
+  expect(stems[0]!.audio.L.length).toBe(mix.L.length)
+})
+
 describe('checking a song', () => {
   const codes = (change: Partial<SongDocInput>): string[] => checkNotes(doc(change)).map((f) => f.code)
   const melody = (notes: string): SongDocInput['tracks'][number] => ({ name: 'Tune', instrument: 'soft-pluck', parts: [{ kind: 'melody', notes }] })

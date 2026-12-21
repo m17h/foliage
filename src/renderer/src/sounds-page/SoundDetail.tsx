@@ -79,7 +79,7 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
           </DropdownMenu>
           {music ? (
             <Button size="sm" icon={Music2} onClick={() => toast.success(playInScene(item.ref))}>
-              Use as scene music
+              Use in scene
             </Button>
           ) : null}
           <Button size="sm" variant="accent" icon={Sparkles} onClick={() => askAboutSound(item)}>

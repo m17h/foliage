@@ -41,6 +41,24 @@ function sum(stems: readonly Stereo[]): Stereo {
   return out
 }
 
+/** A song that plays once ends where it is no longer heard, so the music it interrupts comes back in time. */
+function endWhenSilent(rendered: RenderedSong): RenderedSong {
+  const { L, R, sampleRate } = rendered.mix
+  let end = L.length
+  while (end > 1 && Math.abs(L[end - 1]!) < 0.0005 && Math.abs(R[end - 1]!) < 0.0005) end--
+  end = Math.min(L.length, end + Math.round(0.05 * sampleRate))
+  if (end === L.length) return rendered
+  const fade = Math.min(end, Math.round(0.05 * sampleRate))
+  const cut = (x: Float32Array): Float32Array => {
+    const out = x.slice(0, end)
+    for (let i = 0; i < fade; i++) out[end - 1 - i]! *= i / fade
+    return out
+  }
+  const trim = (a: Stereo): Stereo => ({ sampleRate, L: cut(a.L), R: cut(a.R) })
+  const mix = trim(rendered.mix)
+  return { ...rendered, mix, stems: rendered.stems.map((s) => ({ ...s, audio: s.audio === rendered.mix ? mix : trim(s.audio) })) }
+}
+
 export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?: TrackCache; onTrack?: (name: string, audio: Stereo) => void } = {}): RenderedSong {
   const compiled = compileSong(doc)
   const { spec } = compiled
@@ -67,7 +85,8 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     const music = renderMusic(spec, ctx)
     tone([music])
     const mix = applyMaster(music, spec.master, ctx, 'music', { loop })
-    return { compiled, stems: [{ layer: '', audio: mix }], mix, warnings }
+    const rendered = { compiled, stems: [{ layer: '', audio: mix }], mix, warnings }
+    return loop ? rendered : endWhenSilent(rendered)
   }
   const music = layers.map((layer) => {
     const tracks = spec.tracks.map((track, i) => ((doc.tracks[i]?.layer ?? '') === layer ? track : { ...track, mute: true }))
@@ -86,7 +105,8 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     }
     return { layer: layers[i] ?? '', audio }
   })
-  return { compiled, stems, mix, warnings }
+  const rendered = { compiled, stems, mix, warnings }
+  return loop ? rendered : endWhenSilent(rendered)
 }
 
 /** Keeps the tracks rendered last, up to a size, so a hand edit renders only what it changed. */

@@ -23,8 +23,11 @@ change it yourself, with great hand tools, in seconds**: pause the game, click i
 rotate, resize, recolor, retexture or retune it, then continue playing. Changes are kept.
 When words are the better tool, "Ask AI about this" tells Claude exactly what you mean.
 
-Foliage succeeds only if building a game here is **better than plain Claude Code**: higher
-quality games, and more control for the person, never less.
+**The bar (owner, 2026-12-21):** games made here are **as good as what plain Claude Code or Codex
+makes on its own, with far more control for the person**. "As good as" is a firm minimum for every
+kind of game (2D, 2.5D, 3D and strange one-of-a-kind ideas), not an average: nobody fine-tunes a game
+that looks bad. If an agent does something well on its own and worse in Foliage, the engine or its
+instructions are at fault, and that is a bug.
 
 ## Decisions the owner has made (2026-12-08)
 
@@ -41,6 +44,17 @@ quality games, and more control for the person, never less.
 - **Claude Code drives the AI**, through the Agent SDK using the user's own installed and
   signed-in Claude Code. Foliage never handles credentials or bundles Claude.
 - **Windows and macOS.**
+
+## Decisions the owner has made (2026-12-21)
+
+- **Never limit the agent or the developer.** Agents build however they like; Foliage makes the
+  result editable: levels in pieces, enemies and items as objects, a HUD you can click, named values.
+  General rules beat genre recipes, so unusual games work as well as known ones.
+- **Stock art is an option, never the default look.** Games must not share the same houses, barrels
+  and wells. Polished games that feel real are the goal.
+- **Point, don't describe.** Anything in the game or project can be tagged into the next message.
+- **Sound is part of the game's data.** Agents compose music and make effects, name every one, and
+  the person sees, plays, and swaps them (their own files included) in one place.
 
 ## Principles for every change
 

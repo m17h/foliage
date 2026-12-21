@@ -1,6 +1,7 @@
 # Foliage build plan: course correction
 
-**Start here · 2026-12-11.** The owner approved the full roadmap in [section 4l](#4l-finish-and-share-a-game).
+**Start here · 2026-12-21.** Current work is [section 4m](#4m-as-good-as-plain-with-far-more-control).
+Before that, the owner approved the full roadmap in [section 4l](#4l-finish-and-share-a-game).
 That section sets the current order and gives the next session its starting point. Sections 1–3 describe
 the original review and decisions. Check the dated work and the log before treating an old finding as open.
 
@@ -1440,6 +1441,31 @@ now checks process separation as well as both saved scenes and the unchanged ori
 
 ---
 
+## 4m. As good as plain, with far more control
+
+Owner approved 2026-12-21, all of it, built by Opus 5.6 agents. **Why:** too many results look bad
+(the owner named the Honeybell Farm demo), many games share the same stock houses, barrels and wells,
+and a one-prompt shooter came out as 4 scene objects with its level, enemies, guns and HUD out of
+reach of the hand tools. The goal in `CLAUDE.md` changed with this: as good as plain Claude Code or
+Codex, with far more control.
+
+- [ ] **M1 Find what limits quality.** The same 2D, 2.5D and 3D prompts in three arms on the same
+  model: plain Claude Code, Foliage today, Foliage without stock art and recipes. Nine builds. The
+  owner picks winners blind.
+- [ ] **M2 Fix the instructions** from M1: stop steering to stock art, keep what helps, general rules
+  over genre recipes.
+- [ ] **M3 Editability check.** After a build, say what a person can't reach by hand (a one-piece
+  level, enemies or items that aren't objects, a HUD drawn in code, unnamed numbers); the agent fixes
+  it. For Claude and Codex, any kind of game.
+- [ ] **M4 Tags in chat.** Tag objects, assets, sounds, UI parts and spots, several at once, from the
+  editor and the paused game; they stay in the message until it is sent.
+- [ ] **M5 Music and the Sounds page.** Agents compose with real notes (from the owner's Sound
+  Engine, `Documents/AI Projects/Sound Engine`). A Sounds page in Data: name, length, where used,
+  play, replace everywhere. Agents name every sound they make.
+- [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
+
+---
+
 ## 5. Phase 3: Next (about 1–2 months)
 
 - [x] (done 2026-11-30) **Finish-a-game kit** as inspector-editable pieces: save/load, `game.pause()`,
@@ -2454,3 +2480,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-19 — Released 0.5.4 (Windows): Esc no longer stops a reply (it stopped one by accident for a young tester, and
   Claude then apologised as if it had quit). Stop asks "Stop this reply?" first, naming the sub-agents that stop with it;
   "Don't ask again" in the question and Settings › AI accounts › Chat turn that off (on by default). UI scenario 47.
+- 2026-12-21: The owner set a new bar (as good as plain Claude Code or Codex, with far more control) and approved
+  section 4m: a three-way quality test, new instructions, an editability check, tags in chat, music and a Sounds page.

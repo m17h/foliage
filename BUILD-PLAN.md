@@ -1457,8 +1457,12 @@ Codex, with far more control.
 - [ ] **M3 Editability check.** After a build, say what a person can't reach by hand (a one-piece
   level, enemies or items that aren't objects, a HUD drawn in code, unnamed numbers); the agent fixes
   it. For Claude and Codex, any kind of game.
-- [ ] **M4 Tags in chat.** Tag objects, assets, sounds, UI parts and spots, several at once, from the
-  editor and the paused game; they stay in the message until it is sent.
+- [x] **M4 Tags in chat** (2026-12-21, 319e4512; `docs/design/2026-12-21-tags.md`). Point at something (button or F8),
+  right-click › Tag for AI, drag, "@" or any "Ask AI about this" puts a chip in the sentence: objects, things the
+  game made, UI parts, assets, spots and code, several at once. Both providers get ids, values and a marked picture.
+  Left: things already gone before a pause can't be tagged; code, gear and pixel-art tags have no picture.
+- [ ] UI scenarios 21 (effect workbench) and 24 (2D camera shake with shaking off) fail on the base commit too
+  (21 in 4 of 4 runs, 24 in 2 of 4). Find out why.
 - [ ] **M5 Music and the Sounds page.** Agents compose with real notes (from the owner's Sound
   Engine, `Documents/AI Projects/Sound Engine`). A Sounds page in Data: name, length, where used,
   play, replace everywhere. Agents name every sound they make.
@@ -2482,3 +2486,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   "Don't ask again" in the question and Settings › AI accounts › Chat turn that off (on by default). UI scenario 47.
 - 2026-12-21: The owner set a new bar (as good as plain Claude Code or Codex, with far more control) and approved
   section 4m: a three-way quality test, new instructions, an editability check, tags in chat, music and a Sounds page.
+- 2026-12-21: 4m M4 tags in chat merged after review. 3,458 unit tests near it and 76 of 78 UI scenarios passed; the other
+  two (21, 24) also fail without it. No live Claude or Codex turn has used tags yet.

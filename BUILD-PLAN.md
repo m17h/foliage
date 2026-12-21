@@ -1454,9 +1454,12 @@ Codex, with far more control.
   owner picks winners blind.
 - [ ] **M2 Fix the instructions** from M1: stop steering to stock art, keep what helps, general rules
   over genre recipes.
-- [ ] **M3 Editability check.** After a build, say what a person can't reach by hand (a one-piece
-  level, enemies or items that aren't objects, a HUD drawn in code, unnamed numbers); the agent fixes
-  it. For Claude and Codex, any kind of game.
+- [x] **M3 Editability check** (2026-12-21, 17b88a29; `docs/design/2026-12-21-editability.md`). After a
+  play-test the agent is told what a person can't reach by hand (a one-piece level, enemies or items built
+  in code, a HUD drawn in code, places kept as numbers). The person sees "Not changeable by hand yet" under
+  Objects, with Split into pieces, Ask AI to fix this, or Fine as it is.
+- [ ] M3 follow-ups: split pieces are called "Piece 1", "Piece 2" (suggest real names); try the findings in a
+  live Claude and Codex turn; UI scenario 26 is flaky (3 of 14 runs on the base commit).
 - [x] **M4 Tags in chat** (2026-12-21, 319e4512; `docs/design/2026-12-21-tags.md`). Point at something (button or F8),
   right-click › Tag for AI, drag, "@" or any "Ask AI about this" puts a chip in the sentence: objects, things the
   game made, UI parts, assets, spots and code, several at once. Both providers get ids, values and a marked picture.
@@ -2488,3 +2491,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   section 4m: a three-way quality test, new instructions, an editability check, tags in chat, music and a Sounds page.
 - 2026-12-21: 4m M4 tags in chat merged after review. 3,458 unit tests near it and 76 of 78 UI scenarios passed; the other
   two (21, 24) also fail without it. No live Claude or Codex turn has used tags yet.
+- 2026-12-21: 4m M3 editability check merged after review. With tags also in: typecheck and lint clean, 1,720 nearby unit
+  tests and 10 of 10 related UI scenarios pass. The full suites run once M1 and M5 are merged.

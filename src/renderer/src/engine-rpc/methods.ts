@@ -34,6 +34,7 @@ import {
 import { sceneStore } from '@/store/scene'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
+import { reachForAgent } from '@/play/reach'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, pauseGame, pickInGame, playGame, playGameTransition, sendGameInput, startsFromGame, stopGame, viewPausedGame } from '@/play/agent'
 import { setGameNavmesh, setGameOutlines } from '@/play/controller'
 import { findBehavior, playStore } from '@/store/play'
@@ -356,6 +357,7 @@ export const handlers: Handlers = {
 
   'game.listBehaviors': () => listBehaviors(),
   'game.play': (params) => playGame(params),
+  'game.reach': async () => ({ findings: (await reachForAgent()).map(({ title, why, where, fix }) => ({ title, why, where, fix })) }),
   'game.runCheck': async ({ path }, signal) => {
     const at = landing()
     const [{ loadCheck }, { runPlayCheck }] = await Promise.all([import('@/play/checks-ui/files'), import('@/play/checks')])
@@ -457,6 +459,7 @@ export const schemas = {
   'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
   'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),
   'game.listBehaviors': z.strictObject({}),
+  'game.reach': z.strictObject({}),
   'game.play': z.strictObject({
     scene: z.string().min(1).max(500).optional(),
     restart: z.boolean().optional(),

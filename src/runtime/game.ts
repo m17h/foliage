@@ -43,6 +43,8 @@ import { SlidersImpl } from './sliders'
 import { FilterRegistry } from './filters'
 import { BehaviorInstance, EntityImpl, fitCameraToView, SceneWorld } from './world'
 import { HudBoxReporter } from './hud-boxes'
+import { ReachWatch } from './reach'
+import type { ReachFacts } from '@shared/reach'
 import { projectSubjects } from './capture-subjects'
 import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
 import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
@@ -271,6 +273,8 @@ export class GameRuntime implements Game {
   private editLoading: Promise<void> | null = null
   /** Play in the editor: tells the editor where the game's own UI draws (the Tuning panel keeps clear of it). */
   private hudBoxes: HudBoxReporter | null = null
+  /** What a person can't reach by hand (Play in the editor only; runtime/reach.ts). */
+  private reach: ReachWatch | null = null
   /** Edit messages that came while the edit host was loading, in order. */
   private editQueue: HostMessage[] = []
   /** How many elements each behavior (or the game's own code) added with game.addUI: their numbers in `uiPlace`. */
@@ -441,6 +445,10 @@ export class GameRuntime implements Game {
     })
     // Play in the editor: what the game makes keeps the code line that made it (the paused game's "Made while playing").
     this.world.recordSpawnStacks = options.editor === true
+    if (options.editor && !options.replay && typeof getComputedStyle === 'function') {
+      this.reach = new ReachWatch(this.view.scene, () => this.world ?? null, this.ui)
+      this.world.onSpawned = (entity) => this.reach?.spawned(entity)
+    }
     this.world.recordContacts = options.replay === true
     if (options.editor && options.replay && options.fixedReplay) this.replayClock = new ReplayClock()
     this.view.scene.add(this.world.root)
@@ -1243,6 +1251,13 @@ export class GameRuntime implements Game {
         if (this.running && this.loading) this.loadingCaptures.push(message)
         else this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
         break
+      case 'reach': {
+        const requestId = message.requestId
+        const none: ReachFacts = { things: [], ui: [], places: [] }
+        const look = this.reach && !this.loading ? this.reach.look(this.paused) : Promise.resolve(none)
+        void look.catch(() => none).then((facts) => this.host.post({ type: 'reach', requestId, facts }))
+        break
+      }
       case 'placement': {
         const requestId = message.requestId
         const report = () => {
@@ -1525,6 +1540,7 @@ ${error}`)
     let plan = clock.advance(now, this.checkSpeed)
     this.editHost?.frame()
     this.hudBoxes?.frame(now)
+    this.reach?.frame()
     let stepped = false
     if (clock.paused) {
       if (!this.stepRequested) {
@@ -1719,6 +1735,7 @@ ${error}`)
     this.tweens.clear()
     this.persistent.disposeAll()
     setFallbackOwner(null)
+    this.reach?.dispose()
     for (const dispose of this.disposers) dispose()
     this.disposers = []
     this.physics.dispose()

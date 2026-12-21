@@ -243,6 +243,11 @@ const MessageSchema = z.discriminatedUnion('type', [
     image: z.object({ mimeType: z.literal('image/jpeg'), base64: z.string().max(24_000_000).regex(/^[A-Za-z0-9+/=]*$/), width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) }).nullable(),
   }),
   z.object({ type: z.literal('placement'), requestId: z.number().int().nonnegative(), lines: z.array(capped(MAX_TEXT)).max(40) }),
+  z.object({ type: z.literal('reach'), requestId: z.number().int().nonnegative(), facts: z.object({
+    things: z.array(z.object({ origin: SpawnOriginSchema, count: count(100_000), parts: count(1_000_000), names: z.array(capped(80)).max(3), on: z.object({ id: capped(MAX_ID), name: capped(200), camera: z.boolean() }).nullable() })).max(12),
+    ui: z.array(z.object({ kind: z.enum(['canvas', 'page']), by: capped(80).nullable(), file: capped(500).nullable(), pieces: count(1000), texts: z.array(capped(60)).max(4) })).max(6),
+    places: z.array(z.object({ file: capped(500), at: vec3 })).max(300),
+  }) }),
   // Saved progress (runtime/save.ts) as JSON text; too big is refused, never cut.
   z.object({ type: z.literal('save'), data: z.string().max(1_100_000).nullable() }),
   // The player's settings (runtime/settings.ts) as JSON text.

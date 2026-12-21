@@ -95,7 +95,7 @@ describe('engine MCP tools', () => {
     ]
     for (const [args, method, params] of cases) {
       await playGame(invoke, args)
-      expect(invoke).toHaveBeenLastCalledWith(method, expect.objectContaining(params as object))
+      expect(invoke).toHaveBeenCalledWith(method, expect.objectContaining(params as object))
     }
   })
 
@@ -126,7 +126,7 @@ describe('engine MCP tools', () => {
     await playGame(invoke, { mode: 'running', capture: 'navmesh' })
     expect(invoke).toHaveBeenLastCalledWith('game.capture', { maxSize: undefined, navmesh: true })
     await playGame(test, { input: [{ ms: 10 }], capture: 'navmesh' })
-    expect(test).toHaveBeenLastCalledWith('game.capture', { navmesh: true })
+    expect(test).toHaveBeenCalledWith('game.capture', { navmesh: true })
   })
 
   it('play_game start: the placement lint is its own block under the report, and absent when all stands', async () => {
@@ -189,7 +189,7 @@ describe('engine MCP tools', () => {
     status = 'playing'
     calls.length = 0
     await playGame(invoke, { input: [{ ms: 10 }] })
-    expect(calls).toEqual(['game.state', 'game.input'])
+    expect(calls).toEqual(['game.state', 'game.input', 'game.reach'])
     // Stopped: it starts.
     status = 'stopped'
     calls.length = 0
@@ -222,7 +222,7 @@ describe('engine MCP tools', () => {
     // The pilot: input with entities: false (refused before, naming sinceConsoleId it never passed).
     const withInput = await playGame(invoke, { mode: 'running', input: [{ ms: 10 }], entities: false })
     expect(withInput.isError).toBeFalsy()
-    expect(invoke).toHaveBeenLastCalledWith('game.input', { steps: [{ ms: 10 }], consoleLimit: undefined })
+    expect(invoke).toHaveBeenCalledWith('game.input', { steps: [{ ms: 10 }], consoleLimit: undefined })
     expect(text(withInput)).toContain('Ignored entities:')
     expect(text(withInput)).not.toContain('sinceConsoleId')
     // The pilot: mode start with waitMs and entities: false (its capture is played by playTest, tested on its own).
@@ -283,7 +283,7 @@ describe('engine MCP tools', () => {
     // Continue, then input in the same call.
     calls.length = 0
     await playGame(invoke, { pause: false, input: [{ ms: 10 }] })
-    expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input'])
+    expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input', 'game.reach'])
   })
 
   it('play_game refuses pause, pick and view where they cannot work, and stops at the first error', async () => {

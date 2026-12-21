@@ -3,6 +3,7 @@
  * game in an isolated frame, reads the project's behaviors after each build,
  * and turns everything the game reports into console entries and stats.
  */
+import type { ReachFacts } from '@shared/reach'
 import { kitPreview } from '@shared/kit2d/catalog'
 import { ATLAS_VERSION, atlasPreviewKey, builtinAtlas, builtinAtlasReady, type TileAtlas } from '@shared/tilemap/art/atlas'
 import { atlasToBlobs } from '@shared/tilemap/art/atlas-data'
@@ -560,6 +561,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'reach': {
+      const waiting = reaches.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        reaches.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve(message.facts)
+      }
+      break
+    }
     case 'placement': {
       const waiting = placements.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -694,6 +704,12 @@ function teardown(target: PlaySession): void {
   for (const [id, waiting] of captures) {
     if (waiting.session !== target) continue
     captures.delete(id)
+    clearTimeout(waiting.timer)
+    waiting.resolve(null)
+  }
+  for (const [id, waiting] of reaches) {
+    if (waiting.session !== target) continue
+    reaches.delete(id)
     clearTimeout(waiting.timer)
     waiting.resolve(null)
   }
@@ -1030,6 +1046,23 @@ export function placementLines(): Promise<string[] | null> {
     }, PLACEMENT_TIMEOUT_MS)
     placements.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'placement', requestId })
+  })
+}
+
+const reaches = new Map<number, { session: PlaySession; resolve: (facts: ReachFacts | null) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** What a person can't reach by hand in the running game (runtime/reach.ts); null when none runs or it did not answer. */
+export function reachFacts(): Promise<ReachFacts | null> {
+  const current = running()
+  if (!current) return Promise.resolve(null)
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      reaches.delete(requestId)
+      resolve(null)
+    }, 4000)
+    reaches.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'reach', requestId })
   })
 }
 

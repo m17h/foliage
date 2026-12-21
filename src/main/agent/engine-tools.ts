@@ -12,7 +12,7 @@ import type { PlayStatus } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
 import { referenceTool } from './reference-tool'
-import { playStarted, playTest } from './play-test'
+import { playStarted, playTest, withReach } from './play-test'
 import { compactTool, explainIssues, slimToolListing } from './compact-tools'
 import { pixelTools } from './pixel-tools'
 import { rigTools } from './rig-tools'
@@ -341,7 +341,7 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
   if (input) {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report without input; with input, watch picks what is reported')
     if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note)
-    return noted(engineToolCall(invoke, 'game.input', { steps: input, consoleLimit }), note)
+    return noted(withReach(invoke, engineToolCall(invoke, 'game.input', { steps: input, consoleLimit })), note)
   }
   if (watch) return fail('watch reports after input steps. To check objects in the running game, use input: [{ms: 0}] with watch.')
   if (capture || stop || frames) {

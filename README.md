@@ -480,6 +480,23 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   in Tuning (target `code:<file>`, field: the anchor). See
   `docs/design/2026-12-08-live-numbers.md`, `src/renderer/src/live-numbers`,
   `src/runtime/live.ts`.
+- **What can't be changed by hand yet.** Agents build however they like;
+  Foliage notices what a person can't reach afterwards: a level in one model,
+  moving things or a held gun built in code, texts painted on a canvas, places
+  written as a list of numbers. It goes by what the running game shows
+  (`src/runtime/reach.ts`) and the scene (`src/renderer/src/play/reach.ts`),
+  never by code style, and leaves effects, projectiles, boards and generated
+  worlds alone. `play_game` ends with it, once per finding, with file:line and
+  the direct fix (Claude and Codex); the person gets a quiet line under the
+  Objects panel, "Not changeable by hand yet", which splits a level right there
+  or drafts the request to the AI, and "Fine as it is" hides one for good.
+- **Split into pieces.** One undo step turns an object's model into objects:
+  on the model's card, in the object menu, or `place_objects` arrange "split".
+  Every named part of the .glb becomes an object showing that part of the same
+  file (`model.part`), in place, with its materials and collision; a model
+  joined into one mesh is written again as `<name>-pieces.glb`, taken apart
+  where things don't touch (`src/shared/model-split`). See
+  `docs/design/2026-12-21-editability.md`.
 - **Game code is type-checked against the engine's API.** When a project
   opens, the engine's declarations (emitted from `src/runtime` once per engine
   version, plus three.js, zod and Rapier types) are written into

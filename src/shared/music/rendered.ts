@@ -1,0 +1,77 @@
+/**
+ * Rendered songs: what the game plays. The editor renders every `*.song.json` in the background and
+ * keeps the audio in the project's `.foliage/music/` (a cache: it can always be made again); an
+ * export carries it as `songs/`. The game page asks for `songs/<id>.json` (this description), then
+ * for the audio files it names. No music engine is needed to play a song.
+ */
+
+/** Goes up when songs render differently, so every cached render is made again. */
+export const SONG_RENDER_VERSION = 2
+/** Folder in the project's `.foliage` folder. */
+export const SONG_CACHE_FOLDER = 'music'
+/** Where the game page finds them: `songs/<file>` next to `project/<file>`. */
+export const SONG_ROUTE = 'songs'
+/** File names the cache holds; anything else is never written or served. */
+export const SONG_CACHE_FILE = /^[a-z0-9-]{1,80}(?:\.[0-9a-f]{16}-[0-9]\.ogg|\.json)$/
+
+/** Whether a sound reference is a song file. */
+export const isSongRef = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
+
+export interface SongStemFile {
+  /** The layer's name; '' always plays. */
+  layer: string
+  file: string
+}
+
+export interface SongRender {
+  version: number
+  /** The song file it was made from. */
+  song: string
+  /** What the audio depends on (`songAudioKey`): another key means the render is out of date. */
+  key: string
+  /** Seconds of one round (a loop's exact length; a song that plays once, with its last notes ringing). */
+  seconds: number
+  /** Seconds of the loop's own end before it starts (and of its start after it ends), so the seam is clean. */
+  lead: number
+  loop: boolean
+  barSeconds: number
+  sections: { name: string; start: number; end: number }[]
+  stems: SongStemFile[]
+  /** Lowest and highest sample of 240 slices of the song, -1..1, for a waveform. */
+  peaks: number[]
+  /** Integrated loudness, LUFS. */
+  loudness: number
+}
+
+/** 64 bits of FNV-like hash as 16 hex characters: names files, protects nothing. */
+export function hashText(text: string): string {
+  let a = 0x811c9dc5
+  let b = 0x1b873593
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    a = Math.imul(a ^ c, 0x01000193)
+    b = Math.imul(b ^ c, 0x5bd1e995)
+    b ^= b >>> 13
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
+}
+
+/** The cache name of a song file: "music/Lantern street.song.json" -> "lantern-street-1a2b3c4d". */
+export function songRenderId(path: string): string {
+  const clean = path.replaceAll('\\', '/')
+  const base = (clean.split('/').pop() ?? clean).replace(/\.song\.json$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'song'
+  return `${base}-${hashText(clean.toLowerCase()).slice(0, 8)}`
+}
+
+/** What a song's audio depends on: everything in the file except its name, notes about it, how loud the game plays it and what was set by hand. */
+export function songAudioKey(song: unknown): string {
+  const { name: _name, description: _description, volume: _volume, hand: _hand, layers, ...audio } = (song ?? {}) as Record<string, unknown>
+  const names = Array.isArray(layers) ? layers.map((l) => (l as { name?: unknown } | null)?.name) : []
+  return hashText(`${SONG_RENDER_VERSION}${JSON.stringify([audio, names])}`)
+}
+
+export function isSongRender(value: unknown): value is SongRender {
+  const v = value as Partial<SongRender> | null
+  return !!v && typeof v === 'object' && typeof v.key === 'string' && typeof v.seconds === 'number' && v.seconds > 0 && Array.isArray(v.stems) && v.stems.length > 0 &&
+    v.stems.every((s) => typeof s?.file === 'string' && SONG_CACHE_FILE.test(s.file)) && Array.isArray(v.sections)
+}

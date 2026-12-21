@@ -73,9 +73,9 @@ export const PLACE_HOWTOS: HowTo[] = [
   {
     id: 'place.data',
     title: 'Data',
-    sentence: 'Your game’s tables (items, enemies, levels...) as a list or a sheet, each with fields you name, and its inventories with spaces and slots. Game code reads them with game.data.',
+    sentence: 'Your game’s tables (items, enemies, levels...) as a list or a sheet, each with fields you name, its inventories with spaces and slots, and all its music and sounds: hear, rename and replace them, or change a song. Game code reads the tables with game.data.',
     where: 'Title bar › Data (Mod+8)',
-    asks: ['data help', 'database help', 'game data'],
+    asks: ['data help', 'database help', 'game data', 'sounds page', 'replace a sound', 'change the music'],
     ask: 'Look at my game data and suggest what to add or balance.',
     preview: { kind: 'drawn', id: 'data' },
   },

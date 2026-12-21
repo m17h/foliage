@@ -61,7 +61,8 @@ describe('agent instructions', () => {
     // 350 characters of core each (when to use it and which topic to read); the rest is topics.
     // 24,000 for the art-direction pointer and the 2.5D playbook (2026-12-10).
     // 24,500 since game data, gear and experiments each got a pointer here (2026-12-10); their detail is in topics.
-    expect(core.length).toBeLessThan(24_500)
+    // 24,650 since the agent composes music (compose_song and its topic).
+    expect(core.length).toBeLessThan(24_650)
     expect(core).toContain('mcp__engine__')
     expect(core).toContain(REFERENCE_INDEX)
     expect(core).toContain('mcp__engine__engine_reference')

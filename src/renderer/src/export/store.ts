@@ -8,6 +8,7 @@ import type { ExportDefaults, ExportOptions, ExportProgress, ExportResult } from
 import { bridge } from '@/lib/bridge'
 import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
 import { sceneStore } from '@/store/scene'
+import { songsReady } from '@/music/service'
 
 export type ExportPhase = 'form' | 'running' | 'done' | 'failed'
 
@@ -47,7 +48,11 @@ export async function saveEverything(): Promise<string | null> {
   const scene = sceneStore.getState()
   if (scene.gestureBase) scene.endGesture('Edit')
   const report = await flushEditorSaves()
-  if (report.ok) return null
+  if (report.ok) {
+    // Songs ship as rendered audio: one that changed just now is finished first.
+    await songsReady()
+    return null
+  }
   return `${describeUnsaved(report)} The game wasn't exported, so it won't miss your latest changes. Fix that, then export again.`
 }
 

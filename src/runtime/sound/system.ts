@@ -23,15 +23,17 @@ import { BUILTIN_SOUND_IDS, EFFECT_SOUNDS, footstepSound, surfaceFromName, SURFA
 import { SoundAssets, type LoadedSound } from './assets'
 import { AudioEngine, type Ears, type Voice, type VoiceSettings } from './engine'
 import { randomizePlay, VOICES_BY_QUALITY, type Priority } from './mixer'
+import { isSongRef as isSong } from '@shared/music/rendered'
 import { SoundHandle } from './instance'
 import { soundRenderer } from './render-worker'
-import type { FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundInstance, SoundPlace, SoundPlayer, Sounds } from './api'
+import type { FootstepOptions, Music, MusicOptions, PlaySoundOptions, SoundInstance, SoundPlace, SoundPlayer, Sounds, StingOptions } from './api'
 
 const _v = new Vector3()
 const _f = new Vector3()
 const _u = new Vector3()
 const _cam = new Vector3()
 const DOWN = new Vector3(0, -1, 0)
+
 /** Seconds within which a behavior's own sound and the same sound of the effect it spawned are one sound. */
 const SAME_SOUND_WINDOW = 0.1
 
@@ -53,6 +55,10 @@ export interface EffectCarrier extends SoundEntity {
 
 export interface SoundSystemHost {
   url(path: string): string
+  /** URL of a rendered song file. */
+  songUrl?(file: string): string
+  /** False when the project is known to have no sound book (an exported game without one). */
+  hasSoundBook?: boolean
   warn(message: string): void
   camera(): Camera
   mode(): SceneMode
@@ -266,6 +272,13 @@ export class SoundSystem implements Sounds {
         return engine.context
       },
       warn: (m) => host.warn(m),
+      songUrl: host.songUrl ? (file) => host.songUrl!(file) : undefined,
+      hasBook: host.hasSoundBook,
+      // A song that changed while it plays goes on from where it is, in its new version.
+      onChange: (ref) => {
+        const sound = this.assets.get(ref)
+        if (sound) for (const voice of engine?.voices ?? []) if (voice.ref === ref && voice.playing) voice.replaceSong(sound)
+      },
     })
     this.music = new MusicPlayer(this)
   }
@@ -650,7 +663,15 @@ export class SoundSystem implements Sounds {
     const loaded = this.assets.get(ref)
     const asked = this.time
     const go = (sound: LoadedSound | null) => {
-      if (!sound) return handle.attach(null)
+      if (!sound) {
+        // A song the editor is still rendering starts when it is ready.
+        if (!isSong(ref) || !this.host.songUrl) return handle.attach(null)
+        const off = this.assets.subscribe(ref, (ready) => {
+          if (ready || !handle.playing) off()
+          if (ready && handle.playing) handle.attach(this.start(ready, options, owner, extra))
+        })
+        return
+      }
       const loop = options.loop ?? sound.doc.loop
       // A one-shot that took long to render or load is skipped: late sounds feel wrong.
       if (!loop && this.time - asked > 0.35) return handle.attach(null)
@@ -830,8 +851,45 @@ export class MusicPlayer implements Music {
   private fromScene = false
   private _volume = 1
   private sceneVolume = 1
+  /** What game code asked of this song so far: it holds when the song is still loading. */
+  private layers = new Map<string, number>()
+  private inSection: string | null = null
+  private applied = false
+  /** The stinger playing over the music, and how loud the music stays under it. */
+  private stinger: { handle: SoundHandle; duck: number } | null = null
 
   constructor(private readonly system: SoundSystem) {}
+
+  layer(name: string, level: number, fade = 1): void {
+    const value = Number(level)
+    if (typeof name !== 'string' || !name) throw new TypeError('game.music.layer(name, level): the name is one of the song\'s "layers".')
+    if (!Number.isFinite(value)) throw new RangeError('game.music.layer(name, level): the level is 0 (off) to 1 (full).')
+    const to = Math.min(1, Math.max(0, value))
+    if (this.layers.get(name) === to) return
+    this.layers.set(name, to)
+    const voice = this.deck?.handle.voice
+    if (voice && !voice.setSongLayer(name, to, Math.max(0, Number(fade) || 0))) this.unknown('layer', name, Object.keys(voice.sound.song?.layers ?? {}))
+  }
+
+  section(name: string | null): void {
+    if (name !== null && (typeof name !== 'string' || !name)) throw new TypeError('game.music.section(name): the name is one of the song\'s "sections", or null to play on.')
+    if (this.inSection === name) return
+    this.inSection = name
+    const voice = this.deck?.handle.voice
+    if (voice && !voice.goToSection(name)) this.unknown('section', name ?? '', (voice.sound.song?.render.sections ?? []).map((s) => s.name))
+  }
+
+  private unknown(what: 'layer' | 'section', name: string, known: readonly string[]): void {
+    this.system.host.warn(`game.music.${what}("${name}"): the music that plays (${this.current}) has no such ${what}${known.length ? ` (it has ${[...new Set(known)].join(', ')})` : ''}.`)
+  }
+
+  sting(name: string, options: StingOptions = {}): SoundInstance | null {
+    this.stinger?.handle.stop(0.2)
+    const handle = this.system.play(name, { group: 'music', loop: false, volume: Math.min(1, Math.max(0, options.volume ?? 1)) }) as SoundHandle | null
+    this.stinger = handle ? { handle, duck: Math.min(1, Math.max(0, options.duck ?? 0.2)) } : null
+    if (handle) this.deck?.handle.fadeTo(this.level(), 0.15)
+    return handle
+  }
 
   get current(): string | null {
     return this.deck?.ref ?? null
@@ -848,7 +906,7 @@ export class MusicPlayer implements Music {
   }
 
   private level(): number {
-    return this._volume * this.sceneVolume
+    return this._volume * this.sceneVolume * (this.stinger?.duck ?? 1)
   }
 
   play(name: string, options: MusicOptions = {}): void {
@@ -865,6 +923,8 @@ export class MusicPlayer implements Music {
   stop(fade = 1.5): void {
     this.deck?.handle.stop(Math.max(0, fade))
     this.deck = null
+    this.layers.clear()
+    this.inSection = null
     this.fromScene = false
   }
 
@@ -888,6 +948,17 @@ export class MusicPlayer implements Music {
 
   /** Each frame: the scene's music volume (a slider may move it). */
   update(settings: { musicVolume: number; volume: number } | null, _dt: number): void {
+    if (this.stinger && !this.stinger.handle.playing) {
+      this.stinger = null
+      this.deck?.handle.fadeTo(this.level(), 1.2)
+    }
+    // Layers and sections asked for while the song was loading.
+    const voice = this.deck?.handle.voice
+    if (voice?.real && !this.applied) {
+      this.applied = true
+      for (const [name, level] of this.layers) voice.setSongLayer(name, level, 0)
+      if (this.inSection !== null) voice.goToSection(this.inSection)
+    }
     if (!settings || !this.fromScene) return
     const v = settings.musicVolume * settings.volume
     if (Math.abs(v - this.sceneVolume) > 0.005) {
@@ -907,6 +978,11 @@ export class MusicPlayer implements Music {
       return
     }
     this.deck?.handle.stop(Math.max(0.05, fade))
+    if (this.deck) {
+      this.layers.clear()
+      this.inSection = null
+    }
+    this.applied = false
     const handle = this.system.play(ref, { group: 'music', loop, fadeIn: Math.max(0.01, fade), volume: this.level() }) as SoundHandle | null
     this.deck = handle ? { ref, handle } : null
   }

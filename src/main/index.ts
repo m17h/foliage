@@ -10,6 +10,7 @@ import { registerEngineRpc } from './engine-rpc'
 import { registerEditorCapture } from './editor-capture'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
 import { registerExport } from './export'
+import { registerMusic } from './music'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
 import { registerMyEffectsIpc } from './my-effects'
@@ -234,6 +235,7 @@ void app.whenReady().then(() => {
   registerGame()
   registerLiveNumbers()
   registerExport()
+  registerMusic()
   registerPixelIpc()
   registerMotionIpc()
   registerMyEffectsIpc()

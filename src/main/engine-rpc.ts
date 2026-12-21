@@ -49,6 +49,9 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'bake.update': 120_000,
   'bake.preview': 60_000,
   'bake.touchUp': 90_000,
+  // A long song is rendered and measured before the answer.
+  'song.compose': 120_000,
+  'sound.describe': 60_000,
 }
 let nextId = 1
 const observed = new WeakSet<WebContents>()

@@ -101,7 +101,7 @@ export function registerProjectIpc(): void {
   handle('project:trashFile', (relativePath, origin) => trashProjectFile(relativePath, origin))
   handle('project:makeFiles', (files, replacing, origin) => makeFiles(files, replacing, origin))
   handle('project:removeFiles', (paths, folders, origin) => removeFiles(paths, folders, origin))
-  handle('project:pickFilesToImport', () => pickFilesToImport())
+  handle('project:pickFilesToImport', (only) => pickFilesToImport(only === 'sound'))
   setPackageCache(join(app.getPath('userData'), 'npm-cache'))
   handle('project:packages', async () => {
     const project = getCurrentProject()

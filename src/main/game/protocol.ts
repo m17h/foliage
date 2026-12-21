@@ -5,6 +5,7 @@
  *   game.js, game.js.map     the latest successful build (or `?build=<id>`)
  *   play-*.js, play-*.js.map engine modules of the open project only
  *   project/<path>           files of the open project, read only
+ *   songs/<file>             rendered songs of the open project (main/music/song-cache.ts)
  *   engine/particles-v1.rgba   editor's pre-rendered engine particle sprites
  *   engine/decoders/<file>   decoders for compressed models, from the engine (see decoders.ts)
  *   engine/motion-packs/<id>/<file>   files of installed or bundled motion packs, read only (the built-in hero's clips)
@@ -19,6 +20,8 @@ import { Readable } from 'node:stream'
 import { GAME_SCHEME, PARTICLE_ATLAS_FILE } from '@shared/play'
 import { getCurrentProject } from '../project/state'
 import { resolveExistingInProject } from '../project/service'
+import { SONG_CACHE_FILE, SONG_ROUTE } from '@shared/music/rendered'
+import { songCachePath } from '../music/song-cache'
 import { isInside } from './resolve'
 import { DECODER_ROUTE, decoderFile } from './decoders'
 import type { RuntimeFile } from './play-runtime'
@@ -47,6 +50,7 @@ export type GameRoute =
   | { kind: 'map'; build: number | null }
   | { kind: 'runtime'; name: string; map: boolean }
   | { kind: 'project'; path: string }
+  | { kind: 'song'; name: string }
   | { kind: 'particles' }
   | { kind: 'decoder'; name: string }
   | { kind: 'pack'; id: string; file: string }
@@ -102,6 +106,10 @@ export function routeGameUrl(raw: string): GameRoute {
   if (path.startsWith(PACK_ROUTE)) {
     const parts = safeProjectPath(path.slice(PACK_ROUTE.length).split('/'))?.split('/') ?? []
     return parts.length >= 2 ? { kind: 'pack', id: parts[0]!, file: parts.slice(1).join('/') } : { kind: 'not-found' }
+  }
+  if (path.startsWith(`/${SONG_ROUTE}/`)) {
+    const name = path.slice(SONG_ROUTE.length + 2)
+    return SONG_CACHE_FILE.test(name) ? { kind: 'song', name } : { kind: 'not-found' }
   }
   if (path.startsWith('/project/')) {
     const relativePath = safeProjectPath(path.slice('/project/'.length).split('/'))
@@ -240,6 +248,12 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
   return serveGameFile(project.path, target, request, true)
 }
 
+async function serveSong(name: string, request: Request): Promise<Response> {
+  const project = getCurrentProject()
+  const target = project && songCachePath(project.path, name)
+  return target ? serveGameFile(project.path, target, request, true) : text(404, 'Not found.')
+}
+
 /** Stream a game file within its root, including range requests for audio and video. */
 export async function serveGameFile(root: string, target: string, request: Request, editor = false): Promise<Response> {
   let size: number
@@ -357,6 +371,8 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     }
     case 'project':
       return serveProjectFile(route.path, request)
+    case 'song':
+      return serveSong(route.name, request)
     case 'decoder':
       return serveDecoder(route.name, request)
     case 'pack':

@@ -34,7 +34,7 @@ interface Followed {
   /** The object of the scene it was put on (null: straight into the scene). */
   on: EntityImpl | null
   first: Vector3 | null
-  age: number
+  checks: number
 }
 
 const _v = new Vector3()
@@ -179,7 +179,7 @@ export class ReachWatch {
     const on = to === this.scene ? null : (world.getEntity(String(to.userData.entityId)) as EntityImpl | null)
     for (const object of objects) {
       if (!object?.isObject3D || object.userData.entityId !== undefined || skipped(object) || object === world.root) continue
-      const entry: Followed = { object, origin: world.effectOrigin(''), on, first: null, age: 0 }
+      const entry: Followed = { object, origin: world.effectOrigin(''), on, first: null, checks: 0 }
       this.followed.push(entry)
       this.fresh.push(entry)
     }
@@ -188,14 +188,14 @@ export class ReachWatch {
   /** An object game code made from a description in the code (not a copy of anything). */
   spawned(entity: EntityImpl): void {
     if (this.fresh.length > 200 || !byProject(entity.origin)) return
-    this.fresh.push({ object: entity.object3D, origin: entity.origin!, on: null, first: null, age: 0 })
+    this.fresh.push({ object: entity.object3D, origin: entity.origin!, on: null, first: null, checks: 0 })
   }
 
   /** Where new things stand once their code has placed them (two frames later). */
   frame(): void {
     for (let i = this.fresh.length - 1; i >= 0; i--) {
       const f = this.fresh[i]!
-      if (++f.age < 2) continue
+      if (++f.checks < 2) continue
       this.fresh.splice(i, 1)
       if (!f.object.parent) continue
       f.first = f.object.getWorldPosition(new Vector3())
@@ -253,7 +253,7 @@ export class ReachWatch {
       // Described in code piece by piece: not a copy of a reusable object, a clone or a tile.
       if (!e.destroyed && e.parentEntity === null && byProject(e.origin) && !e.origin!.template && !e.origin!.clonedFrom && !e.origin!.tilemap) {
         const parts = drawnParts(e.object3D) + e.childEntities.reduce((n, c) => n + drawnParts(c.object3D), 0)
-        if (parts >= DESIGN_PARTS && !e.model) out.push({ object: e.object3D, origin: e.origin!, on: null, first: null, age: 0, parts })
+        if (parts >= DESIGN_PARTS && !e.model) out.push({ object: e.object3D, origin: e.origin!, on: null, first: null, checks: 0, parts })
       }
     }
     return out

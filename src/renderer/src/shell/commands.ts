@@ -17,6 +17,9 @@ import { DEFAULT_PANELS, PANEL_IDS, editorStore, type BottomTab, type PanelId, t
 import { playStore } from '@/store/play'
 import type { PlayStartResult } from '@/store/play'
 import { controlsStore, selectCanRedoControls, selectCanUndoControls } from '@/store/controls'
+import { redoSounds, soundsHistory, undoSounds } from '@/sounds-page/store'
+import { SOUNDS_VIEW } from '@/sounds-page/ui-store'
+import { useDataUi } from '@/game-data/ui-store'
 import { canRedoData, canUndoData, redoData, undoData } from '@/game-data/store'
 import { boardsStore, selectCanRedoBoard, selectCanUndoBoard } from '@/store/boards'
 import { deleteBoardSelection, duplicateBoardSelection, hasBoardSelection } from '@/panels/board/actions'
@@ -128,6 +131,7 @@ function undoTarget(): UndoTarget {
     return { canUndo: selectCanUndoControls(controls), canRedo: selectCanRedoControls(controls), undo: controls.undo, redo: controls.redo }
   }
   // The Data screen: its own steps (tables and inventories), which also join the world's Ctrl+Z.
+  if (shellStore.getState().screen === 'data' && useDataUi.getState().selected === SOUNDS_VIEW) return { canUndo: !!soundsHistory.lastUndo(), canRedo: !!soundsHistory.nextRedo(), undo: undoSounds, redo: redoSounds }
   if (shellStore.getState().screen === 'data') return { canUndo: canUndoData(), canRedo: canRedoData(), undo: undoData, redo: redoData }
   if (spritesScreenOpen()) {
     const sheet = sheetEditorHandle.current

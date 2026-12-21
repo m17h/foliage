@@ -1028,6 +1028,23 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   writes recipes and checks them with `describe_sound` (measurements and a
   spectrogram; `engine_reference("sound")`). See `src/shared/sound`,
   `src/runtime/sound` and `src/renderer/src/sound`.
+- **Songs are written, not only imported.** `music/<name>.song.json` (`foliage.song`,
+  `src/shared/music`) holds tempo, key, sections, layers, instruments and notes, chords and drum
+  patterns. The editor renders it off the main thread into Ogg Opus stems in `.foliage/music`; Play
+  and exports only load that audio (`songs/`), so games carry no synthesizer. 33 instruments and 3
+  drum kits are real recordings (CC0, credits in `src/shared/music/README.md`), the rest are
+  synthesized. A song plays as scene music or from code: `game.music.play`, `.layer(name, level)`
+  (calm and combat in one song), `.section(name)` and `.sting(song)`. Claude writes and changes songs
+  with `compose_song`, which refuses generic names and answers with loudness, balance, clashes,
+  repetition and a picture (`engine_reference("music")`). What the person set by hand (`hand`) stays
+  when Claude writes the song again.
+- **The Sounds page (Data screen > Music and sounds).** Every song, recipe, audio file and built-in
+  sound the game uses or owns: name, kind, length, waveform, where it is used, Play and Replace (an
+  own file, dropped or picked, or another sound). Names and replacements live in
+  `sounds/sounds.json` and count everywhere the sound is asked for, also in code; code that opens a
+  file by itself or works out a name while it runs is shown as such. A song opens with its tempo,
+  key, volume, instruments, sections and layers. See `src/renderer/src/sounds-page` and
+  `docs/design/2026-12-21-music-and-sounds.md`.
 - **Animations are shared.** A model also plays the animations of libraries
   listed in its `<model>.motion.json`, retargeted to its skeleton (any
   humanoid: the engine's convention, Mixamo, Rigify, VRM... with rest-pose

@@ -11,6 +11,8 @@ import { getTilemap } from '@/tilemap/store'
 import { PALETTE_FILE } from '@shared/kit2d/palette'
 import { useSoundSettings } from '@/sound/preview'
 import { isAudioPath, isSoundPath } from '@shared/sound/format'
+import { SOUND_BOOK_FILE } from '@shared/sound/book'
+import { whenSongReady } from '@/music/service'
 import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
@@ -1394,7 +1396,8 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     // Effect files too (a Particles setting changed by hand or by the AI): the game's effects take it at once.
     const effectFile = event.path.toLowerCase().endsWith('.effect.json')
     // Sounds too (the AI rewrote a recipe): the game renders it again.
-    const soundFile = isSoundPath(event.path) || isAudioPath(event.path)
+    // (Songs come from the song service below, once their new audio is there.)
+    const soundFile = isSoundPath(event.path) || isAudioPath(event.path) || event.path.replaceAll('\\', '/') === SOUND_BOOK_FILE
     // UI documents too (Claude rewrote a menu): the game's screens reload them (runtime/ui-doc/screens.ts).
     const uiFile = event.path.toLowerCase().endsWith('.ui.json')
     // The game palette too (its colors changed by hand or by Claude): the game draws its built-in art again.
@@ -1407,6 +1410,9 @@ export function startController(): { actions: PlayActions; stop: () => void } {
       changedArt = []
       if (session) post(session, { type: 'files-changed', paths })
     }, 60)
+  }))
+  unsubscribers.push(whenSongReady((path) => {
+    if (session) post(session, { type: 'files-changed', paths: [path] })
   }))
   const project = projectStore.getState().project
   if (project) onProjectChanged(project.path)

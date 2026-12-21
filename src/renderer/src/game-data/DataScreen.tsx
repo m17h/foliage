@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { CircleAlert, CopyPlus, Database, FolderOpen, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react'
+import { CircleAlert, CopyPlus, Database, FolderOpen, Music2, Plus, Redo2, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import {
   Button,
   ContextMenu,
@@ -46,6 +46,10 @@ import { InventoryView } from './InventoryView'
 import { canRedoData, canUndoData, inventoryEntries, redoData, removeDataFile, tableEntries, undoData, useGameData, type DataEntry } from './store'
 import { plural, TableView } from './TableView'
 import { useDataUi } from './ui-store'
+import { askAboutSound } from '@/sounds-page/actions'
+import { redoSounds, undoSounds, useSoundFiles } from '@/sounds-page/store'
+import { COMPOSE_REQUEST, SoundsView } from '@/sounds-page/SoundsView'
+import { SOUNDS_VIEW, useSoundsUi } from '@/sounds-page/ui-store'
 
 const AI_REQUESTS: { label: string; text: string }[] = [
   { label: 'Set up game data for this game', text: 'Look at this game and set up its game data (data/ tables and inventories): the tables it needs, with fields that fit it, a few good rows each, and an inventory if it has things to carry. Then tell me what you made and how the game uses it.' },
@@ -53,6 +57,12 @@ const AI_REQUESTS: { label: string; text: string }[] = [
   { label: 'Balance the numbers', text: 'Look at the numbers in my game data and balance them (prices, stats, speeds) so the game gets harder at a good pace. Tell me what you changed and why.' },
   { label: 'Use the data in the game', text: 'Make the game use its game data: read the tables with game.data in the code and behaviors where values are written by hand today, so changing a row in the Data screen changes the game.' },
   { label: 'Make pictures for the rows', text: 'Make a picture for every row of the table I have open in the Data screen that has none, in the game\'s art style, and set them in its picture field.' },
+]
+
+const SOUND_REQUESTS: { label: string; text: string }[] = [
+  { label: 'Compose music for this game', text: COMPOSE_REQUEST },
+  { label: 'Make the sounds this game is missing', text: 'Go through this game’s code and scenes, find moments that should make a sound and do not, and make sounds for them, each with a real name. Then tell me what you added.' },
+  { label: 'Balance the volumes', text: 'Check how loud the music, the ambience and the effects of this game are next to each other (describe_sound) and balance them. Tell me what you changed.' },
 ]
 
 export function DataScreen() {
@@ -66,6 +76,12 @@ export function DataScreen() {
     // Opened for one table or row ("Go to" from a behavior card): "data/items.data.json" or "data/items.data.json#potion".
     const focus = shellStore.getState().screenFocus
     if (focus) {
+      // "sounds", or one sound: "sounds:music/lantern-street.song.json".
+      if (focus === SOUNDS_VIEW || focus.startsWith(`${SOUNDS_VIEW}:`)) {
+        useDataUi.getState().select(SOUNDS_VIEW)
+        if (focus !== SOUNDS_VIEW) useSoundsUi.setState({ selected: focus.slice(SOUNDS_VIEW.length + 1), filter: 'all', query: '' })
+        return
+      }
       const [path, row] = focus.split('#')
       useDataUi.getState().select(path!)
       if (row) useDataUi.getState().selectRow(path!, row)
@@ -88,12 +104,20 @@ export function DataScreen() {
 }
 
 function Header() {
-  const undoLabel = useGameData((s) => s.past.at(-1)?.label ?? null)
-  const redoLabel = useGameData((s) => s.future.at(-1)?.label ?? null)
-  const canUndo = useGameData(canUndoData)
-  const canRedo = useGameData(canRedoData)
+  const sounds = useDataUi((s) => s.selected === SOUNDS_VIEW)
+  const data = {
+    undoLabel: useGameData((s) => s.past.at(-1)?.label ?? null),
+    redoLabel: useGameData((s) => s.future.at(-1)?.label ?? null),
+    canUndo: useGameData(canUndoData),
+    canRedo: useGameData(canRedoData),
+  }
+  const soundUndo = useSoundFiles((s) => s.past.at(-1)?.label ?? null)
+  const soundRedo = useSoundFiles((s) => s.future.at(-1)?.label ?? null)
+  const { undoLabel, redoLabel, canUndo, canRedo } = sounds ? { undoLabel: soundUndo, redoLabel: soundRedo, canUndo: soundUndo !== null, canRedo: soundRedo !== null } : data
   const connected = useGameData((s) => s.connected)
-  const saveError = useGameData((s) => s.saveError)
+  const dataError = useGameData((s) => s.saveError)
+  const soundError = useSoundFiles((s) => s.saveError)
+  const saveError = dataError ?? soundError
   return (
     <>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
@@ -102,8 +126,8 @@ function Header() {
         <HelpButton topic="place.data" quiet={false} />
         <p className="hidden min-w-0 truncate text-sm text-fg-subtle @min-[760px]/data:block">Everything your game has, with the numbers you can try and change</p>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <IconButton label={undoLabel ? `Undo ${undoLabel}` : 'Nothing to undo'} icon={Undo2} shortcut={shortcutOf('edit.undo')} disabled={!canUndo} onClick={undoData} />
-          <IconButton label={redoLabel ? `Redo ${redoLabel}` : 'Nothing to redo'} icon={Redo2} shortcut={shortcutOf('edit.redo')} disabled={!canRedo} onClick={redoData} />
+          <IconButton label={undoLabel ? `Undo ${undoLabel}` : 'Nothing to undo'} icon={Undo2} shortcut={shortcutOf('edit.undo')} disabled={!canUndo} onClick={sounds ? undoSounds : undoData} />
+          <IconButton label={redoLabel ? `Redo ${redoLabel}` : 'Nothing to redo'} icon={Redo2} shortcut={shortcutOf('edit.redo')} disabled={!canRedo} onClick={sounds ? redoSounds : redoData} />
           <div className="mx-1.5 h-4 w-px bg-line" aria-hidden />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -113,13 +137,13 @@ function Header() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-64" onCloseAutoFocus={(event) => event.preventDefault()}>
               <DropdownMenuLabel>The request opens in the AI panel for you to send</DropdownMenuLabel>
-              {AI_REQUESTS.map((r) => (
-                <DropdownMenuItem key={r.label} onSelect={() => draftAgentRequest(r.text)}>
+              {(sounds ? SOUND_REQUESTS : AI_REQUESTS).map((r) => (
+                <DropdownMenuItem key={r.label} onSelect={() => (sounds ? askAboutSound(null, r.text) : draftAgentRequest(r.text))}>
                   {r.label}
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => draftAgentRequest('About the game data (the Data screen, data/*.data.json): ')}>Write my own request…</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => (sounds ? askAboutSound(null, 'About the music and sounds of the game: ') : draftAgentRequest('About the game data (the Data screen, data/*.data.json): '))}>Write my own request…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="mx-1.5 h-4 w-px bg-line" aria-hidden />
@@ -141,16 +165,16 @@ function Body() {
   const selected = useDataUi((s) => s.selected)
   const tables = useMemo(() => tableEntries(files), [files])
   const inventories = useMemo(() => inventoryEntries(files), [files])
-  const entry = (selected && files[selected]) || tables[0] || inventories[0] || null
+  const sounds = selected === SOUNDS_VIEW
+  const entry = sounds ? null : (selected && files[selected]) || tables[0] || inventories[0] || null
   useEffect(() => {
-    if ((entry?.path ?? null) !== selected) useDataUi.getState().select(entry?.path ?? null)
-  }, [entry, selected])
+    if (!sounds && (entry?.path ?? null) !== selected) useDataUi.getState().select(entry?.path ?? null)
+  }, [entry, selected, sounds])
 
-  if (!tables.length && !inventories.length) return <Starts />
   return (
     <div className="flex min-h-0 flex-1">
-      <Sidebar tables={tables} inventories={inventories} selected={entry?.path ?? null} />
-      {entry ? <Shown entry={entry} /> : null}
+      <Sidebar tables={tables} inventories={inventories} selected={sounds ? SOUNDS_VIEW : (entry?.path ?? null)} />
+      {sounds ? <SoundsView /> : entry ? <Shown entry={entry} /> : <Starts />}
     </div>
   )
 }
@@ -192,14 +216,18 @@ function Broken({ entry }: { entry: DataEntry }) {
   )
 }
 
-/** The side list: tables, then inventories, each with a "+" for a new one. */
+/** The side list: tables, then inventories, each with a "+" for a new one, then the game's sounds. */
 function Sidebar({ tables, inventories, selected }: { tables: DataEntry[]; inventories: DataEntry[]; selected: string | null }) {
   return (
-    <nav aria-label="Tables and inventories" className="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-line bg-[color-mix(in_srgb,var(--color-app)_35%,var(--color-panel))] py-2">
+    <nav aria-label="Tables, inventories and sounds" className="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-line bg-[color-mix(in_srgb,var(--color-app)_35%,var(--color-panel))] py-2">
       <Group title="Tables" add={<NewTableMenu />}>
-        {tables.map((e) => (
-          <Item key={e.path} entry={e} selected={selected === e.path} />
-        ))}
+        {tables.length ? (
+          tables.map((e) => <Item key={e.path} entry={e} selected={selected === e.path} />)
+        ) : (
+          <button type="button" aria-current={selected === null ? 'page' : undefined} onClick={() => useDataUi.getState().select(null)} className="rounded-md px-2.5 py-1 text-left text-xs text-fg-subtle hover:bg-hover hover:text-fg">
+            Starting points
+          </button>
+        )}
       </Group>
       <Group title="Inventories" add={<NewInventoryMenu />}>
         {inventories.length ? (
@@ -208,11 +236,22 @@ function Sidebar({ tables, inventories, selected }: { tables: DataEntry[]; inven
           <p className="px-4 py-1 text-xs text-fg-subtle">A bag, equipment slots, a hotbar, a garage…</p>
         )}
       </Group>
+      <Group title="Sounds">
+        <button
+          type="button"
+          aria-current={selected === SOUNDS_VIEW ? 'page' : undefined}
+          onClick={() => useDataUi.getState().select(SOUNDS_VIEW)}
+          className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm', selected === SOUNDS_VIEW ? 'bg-active text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}
+        >
+          <Music2 size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-accent" />
+          Music and sounds
+        </button>
+      </Group>
     </nav>
   )
 }
 
-function Group({ title, add, children }: { title: string; add: ReactNode; children: ReactNode }) {
+function Group({ title, add, children }: { title: string; add?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="mb-3">
       <div className="flex h-7 items-center pr-1.5 pl-4">

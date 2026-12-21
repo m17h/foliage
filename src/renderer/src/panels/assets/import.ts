@@ -41,6 +41,8 @@ export interface ImportOptions {
   reveal?: boolean
   /** For a single image or sprite sheet, offer to add it to the world (default true). */
   offerNextStep?: boolean
+  /** Say something only when it fails (whoever asked says what happened). */
+  quiet?: boolean
 }
 
 /**
@@ -71,6 +73,7 @@ export async function importPaths(paths: string[], folder: string, options: Impo
     editorStore.getState().showBottomTab('assets')
     assetsStore.getState().revealFiles(parentFolder(first), summary.paths)
   }
+  if (options.quiet && (summary.kind === 'success' || summary.kind === 'info')) return summary.paths
   const single = summary.paths.length === 1 && first && isSpriteAssetPath(first) ? first : null
   // An effect file (.effect) became the project's effect with its pictures (main/my-effects); it can go to my effects too.
   const packages = result.value.files.filter((f) => f.ok && /\.effect$/i.test(f.source))

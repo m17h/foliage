@@ -6,14 +6,16 @@
  * under More. Scenes made before sound existed say so and offer one button.
  */
 import { useMemo } from 'react'
-import { Music2, Volume2, X } from 'lucide-react'
+import { Music2, SlidersHorizontal, Volume2, X } from 'lucide-react'
 import { AMBIENCE_CHOICES, AMBIENCE_LABELS, autoAmbience, SceneSoundSchema, type AmbienceChoice, type SceneSound } from '@shared/sound/scene'
 import { Button, Field, IconButton, More, Section, Select, Slider, Switch } from '@/components/ui'
 import { makeGesture } from '@/panels/inspector/edit'
 import { useSceneStore } from '@/store/scene'
 import { SliderSource } from '@/sliders/MakeSlider'
 import { openSoundPicker, PlayButton } from './SoundPicker'
-import { patchSceneSound, soundName, turnSceneSoundOn } from './actions'
+import { useSoundName } from '@/sounds-page/names'
+import { openSoundsPage } from '@/sounds-page/ui-store'
+import { patchSceneSound, turnSceneSoundOn } from './actions'
 
 type VolumeField = 'ambienceVolume' | 'musicVolume' | 'volume'
 
@@ -56,6 +58,10 @@ function VolumeRow({ field, label, hint, value }: { field: VolumeField; label: s
   )
 }
 
+function SoundName({ sound }: { sound: string }) {
+  return useSoundName(sound)
+}
+
 export function SceneSoundSection() {
   const raw = useSceneStore((s) => (s.doc?.environment as { sound?: unknown } | undefined)?.sound)
   const environment = useSceneStore((s) => s.doc?.environment ?? null)
@@ -89,11 +95,12 @@ export function SceneSoundSection() {
             data-testid="scene-music"
           >
             <Music2 size={12} strokeWidth={1.75} className="shrink-0 text-fg-subtle" aria-hidden />
-            <span className={sound.music ? 'truncate text-fg' : 'truncate text-fg-subtle'}>{sound.music ? soundName(sound.music) : 'None'}</span>
+            <span className={sound.music ? 'truncate text-fg' : 'truncate text-fg-subtle'}>{sound.music ? <SoundName sound={sound.music} /> : 'None'}</span>
           </button>
           {sound.music ? (
             <>
               <PlayButton sound={sound.music} />
+              <IconButton label="Change this music" icon={SlidersHorizontal} onClick={() => openSoundsPage(sound.music)} />
               <IconButton label="No music" icon={X} onClick={() => patchSceneSound('Remove scene music', { music: '' })} />
             </>
           ) : null}

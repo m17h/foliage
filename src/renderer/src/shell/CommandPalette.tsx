@@ -48,7 +48,7 @@ const KEYWORDS: Partial<Record<CommandId, string>> = {
   'view.plan': 'board story quests ideas cards',
   'view.make': 'make create build gallery features everything possible what can i start new ideas',
   'view.controls': 'keys input bindings controller gamepad keyboard',
-  'view.data': 'database items weapons armor enemies stats table spreadsheet inventory equipment slots values',
+  'view.data': 'database items weapons armor enemies stats table spreadsheet inventory equipment slots values music sounds songs audio soundtrack',
   'view.sliders': 'sliders slider toggles switches controls knobs tweak tune buttons filters custom panel',
   'view.world': 'scene editor viewport',
   'app.settings': 'preferences 3d tools blender connections pixellab token download',

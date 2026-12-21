@@ -5,6 +5,7 @@
  */
 import { app, dialog, shell } from 'electron'
 import { DEV_SEAMS } from '../dev-seams'
+import { AUDIO_EXTENSIONS } from '@shared/sound/format'
 import { heldBack } from './file-event-hold'
 import { editOrigin, noteEditorWrite } from './editor-writes'
 import type { EditOrigin } from '../../shared/agent'
@@ -691,12 +692,13 @@ export async function pickDirectory(options?: { title?: string }): Promise<strin
 }
 
 /** The system file picker for Import… (several files). Empty when cancelled. */
-export async function pickFilesToImport(): Promise<string[]> {
+export async function pickFilesToImport(sound = false): Promise<string[]> {
   const window = getMainWindow()
   const dialogOptions = {
-    title: 'Import files into the project',
-    buttonLabel: 'Import',
-    properties: ['openFile', 'multiSelections'] as Array<'openFile' | 'multiSelections'>,
+    title: sound ? 'Choose a sound or a piece of music' : 'Import files into the project',
+    buttonLabel: sound ? 'Use' : 'Import',
+    properties: (sound ? ['openFile'] : ['openFile', 'multiSelections']) as Array<'openFile' | 'multiSelections'>,
+    ...(sound ? { filters: [{ name: 'Sounds', extensions: [...AUDIO_EXTENSIONS] }] } : {}),
   }
   const result = window ? await dialog.showOpenDialog(window, dialogOptions) : await dialog.showOpenDialog(dialogOptions)
   return result.canceled ? [] : result.filePaths

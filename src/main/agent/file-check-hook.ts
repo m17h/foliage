@@ -19,8 +19,8 @@ const WRITERS = new Set(['Write', 'Edit', 'MultiEdit'])
 /** Type errors after code files changed (game/type-report.ts `typeReportAfterChange`), or null. */
 export type TypeReport = (root: string, files: readonly string[]) => Promise<string | null>
 
-/** Files that keep a record of what the user set by hand (`hand`): UI documents and effects. */
-const HAND_KEEPING = ['.ui.json', '.effect.json']
+/** Files that keep a record of what the user set by hand (`hand`): UI documents, effects and songs. */
+const HAND_KEEPING = ['.ui.json', '.effect.json', '.song.json']
 
 /**
  * Files whose text before a write matters to the check (UI documents and effects: what the user

@@ -26,6 +26,7 @@ import { observeProjectWrites } from '@/lib/bridge'
 import { terrainStore } from '@/terrain/store'
 import { slidersStore } from '@/sliders/store'
 import { uiDocsStore } from '@/ui-docs/store'
+import { soundFilesStore } from '@/sounds-page/store'
 import { gameDataStore } from '@/game-data/store'
 import { liveNumbersStore } from '@/live-numbers/store'
 import { currentAiOrigin, isAiEdit, observeAiCalls } from './ai-edits'
@@ -96,6 +97,10 @@ export function editorSteps(): Step[] {
   const gameData = gameDataStore.getState()
   for (const item of gameData.past) for (const c of item.changes) add(c.path, [item], [], stamped, labelled)
   for (const item of gameData.future) for (const c of item.changes) add(c.path, [], [item], stamped, labelled)
+  // Songs and sounds changed by hand (the Sounds page).
+  const sounds = soundFilesStore.getState()
+  for (const item of sounds.past) for (const c of item.changes) add(c.path, [item], [], stamped, labelled)
+  for (const item of sounds.future) for (const c of item.changes) add(c.path, [], [item], stamped, labelled)
   for (const [path, file] of Object.entries(pixelStore.getState().files)) {
     add(path, file.past, file.future, (e: { source: string; origin?: EditOrigin | null }) => ({ ai: e.source === 'ai' || !!e.origin, origin: e.origin ?? null }),
       (e: { source: string; label: string }) => (e.source === 'file' ? 'External change' : e.label))

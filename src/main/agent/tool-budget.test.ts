@@ -37,7 +37,8 @@ const EXCEPTION_LIMIT = 6_000
 // view_character, living water, colour cycles and plant sway in the tile map tools, and settings
 // objects (sprite.sway, shadow...) merging in update_entity. How each works stays in
 // engine_reference topics (water, wind, light2d-shadows, sprites), which cost nothing here.
-const TOTAL = 74_000
+// 75,000 for songs (compose_song, 1,000): the format and how to write music are in topics music and music-fields.
+const TOTAL = 75_000
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 

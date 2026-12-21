@@ -1,33 +1,53 @@
 /**
- * The AI's one sound tool: hear a sound by measuring it. Sounds are made by
- * writing `*.sound.json` recipes and `sound` components
- * (engine_reference("sound")); the AI cannot listen, so this describes what
- * it made: length, loudness over time, brightness, bands, pitch, and a
- * spectrogram picture.
+ * The AI's two sound tools. It cannot listen, so both answer with measurements and a picture.
+ * `describe_sound` hears a sound by measuring it; sounds are made by writing `*.sound.json` recipes
+ * and `sound` components (engine_reference("sound")). `compose_song` writes or changes a song
+ * (`*.song.json`, engine_reference("music")): it refuses one without a real name or with mistakes,
+ * saves it, and says how it sounds.
  */
 import { soundRpcSchemas, type SoundRpcMethods } from '../../shared/sound/rpc'
 import { compactTool } from './compact-tools'
 import type { EngineInvoker } from './types'
 
+async function answer(run: () => Promise<{ summary: string; picture: SoundRpcMethods['sound.describe']['result']['picture'] }>) {
+  try {
+    const r = await run()
+    return { content: [{ type: 'text' as const, text: r.summary }, { type: 'image' as const, data: r.picture.base64, mimeType: r.picture.mimeType }] }
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : String(error) }] }
+  }
+}
+
 export function soundTools(invoke: EngineInvoker) {
   return [
     compactTool(
       'describe_sound',
-      'Measure a sound you cannot hear: length, loudness over time, brightness, energy by band, pitch, attack and decay, loop seam, variants, and a spectrogram over the waveform. Pass a builtin:<id>, a .sound.json or audio file path, or an object id. Check every sound you write; how to judge: engine_reference("sound").',
+      'Measure a sound or song you cannot hear: length, loudness over time, brightness, energy by band, pitch, attack and decay, loop seam, variants, and a picture. Pass a builtin:<id>, a .sound.json, .song.json or audio file path, or an object id. Check every sound you write; how to judge: engine_reference("sound").',
       soundRpcSchemas['sound.describe'].shape,
       {},
-      async (p) => {
-        try {
-          const r = (await invoke('sound.describe', p)) as SoundRpcMethods['sound.describe']['result']
-          return { content: [{ type: 'text' as const, text: r.summary }, { type: 'image' as const, data: r.picture.base64, mimeType: r.picture.mimeType }] }
-        } catch (error) {
-          return { isError: true, content: [{ type: 'text' as const, text: error instanceof Error ? error.message : String(error) }] }
-        }
+      (p) => answer(() => invoke('sound.describe', p) as Promise<SoundRpcMethods['sound.describe']['result']>),
+    ),
+    compactTool(
+      'compose_song',
+      'Write music for the game as notes, chords and drum patterns (*.song.json), or change part of a song; saves it and answers with levels, clashes, repetition, what to improve and a picture of the notes. Only path: measure it again. Read engine_reference("music") first. The song needs a real, descriptive name.',
+      soundRpcSchemas['song.compose'].shape,
+      {
+        loose: {
+          song: 'The whole song: {name, tempo, key, sections: [{name, bars}], order?, layers?, tracks: [{name, instrument, gain, sends?, layer?, parts: [{in?, kind: melody|chords|steps|notes, ...}]}], loop?}',
+          changes: 'Or changes by place: [{at: "tracks/Piano/gain", to: -8}, {at: "tracks/+", to: {...}}, {at: "tempo", to: 96}]; to null removes',
+        },
+        topic: 'music',
       },
+      (p) => answer(() => invoke('song.compose', p) as Promise<SoundRpcMethods['song.compose']['result']>),
     ),
   ]
 }
 
 export function soundToolLabels(p: Record<string, unknown>): Record<string, string> {
-  return { describe_sound: `Listen to ${JSON.stringify(typeof p.sound === 'string' ? p.sound : typeof p.entity === 'string' ? p.entity : '')}` }
+  const song = p.song && typeof p.song === 'object' ? (p.song as { name?: unknown }).name : undefined
+  const what = typeof song === 'string' && song ? song : typeof p.path === 'string' ? p.path : ''
+  return {
+    describe_sound: `Listen to ${JSON.stringify(typeof p.sound === 'string' ? p.sound : typeof p.entity === 'string' ? p.entity : '')}`,
+    compose_song: `${p.song ? 'Compose' : p.changes ? 'Change' : 'Listen to'} ${JSON.stringify(what)}`,
+  }
 }

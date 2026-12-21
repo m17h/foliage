@@ -1466,9 +1466,21 @@ Codex, with far more control.
   Left: things already gone before a pause can't be tagged; code, gear and pixel-art tags have no picture.
 - [ ] UI scenarios 21 (effect workbench) and 24 (2D camera shake with shaking off) fail on the base commit too
   (21 in 4 of 4 runs, 24 in 2 of 4). Find out why.
-- [ ] **M5 Music and the Sounds page.** Agents compose with real notes (from the owner's Sound
-  Engine, `Documents/AI Projects/Sound Engine`). A Sounds page in Data: name, length, where used,
-  play, replace everywhere. Agents name every sound they make.
+- [x] **M5 Music and the Sounds page** (2026-12-21, b9a531aa; `docs/design/2026-12-21-music-and-sounds.md`).
+  `compose_song` writes songs as project files (notes, sections, layers) with 33 recorded instruments and 3 drum
+  kits (CC0). Data › Music and sounds lists every song and sound: play, length, uses, rename, replace everywhere, put
+  back, and change a song by hand. Songs and sounds are tags in the chat.
+- [ ] M5: the owner listens (`%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-music`), then tune levels and instruments.
+- [ ] M5 follow-ups: better guitar, choir and kick; `compose_song` renders a song twice; a second audio format for web
+  exports (older Safari); a Windows export and macOS with songs are not tried yet.
+- [ ] **M7 Sound that stands out** (owner, 2026-12-21, after hearing M5: "not super great"). The floor is the main menu
+  theme of Space Game 2, made by plain Opus 5.5 in code; the goal is better than that, for music and for effects.
+  What that theme has and Foliage's songs lack: a named genre, instruments built for the song (double-tracked guitars into
+  one amp, a gated snare), an arrangement with fills and risers, and a mix measured per instrument and section.
+  - [ ] a. Find the gap: rebuild that theme in Foliage and list what the engine or its guide prevents.
+  - [ ] b. Research: instruments, synthesis and generators that can be bundled or offered; how good game sound is made and
+    judged; effects.
+  - [ ] c. Design one system from it (`docs/design/`), build it, and let the owner compare by ear.
 - [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
 
 ---
@@ -2493,3 +2505,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   two (21, 24) also fail without it. No live Claude or Codex turn has used tags yet.
 - 2026-12-21: 4m M3 editability check merged after review. With tags also in: typecheck and lint clean, 1,720 nearby unit
   tests and 10 of 10 related UI scenarios pass. The full suites run once M1 and M5 are merged.
+- 2026-12-21: 4m M5 music and the Sounds page merged. Full unit suite: 5,209 passed, 3 failed: a forbidden field name from M3
+  (fixed) and two type-check timeouts that also happen without M5 on the busy PC. The owner listened and wants far better: M7.

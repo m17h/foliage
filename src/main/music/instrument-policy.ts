@@ -26,7 +26,8 @@ export const INSTRUMENT_LIMITS = {
 export const INSTRUMENT_PARTITION = 'foliage-instrument-sandbox'
 
 /**
- * Each call plays one track in a fresh worker and ends that worker with the answer or the time limit.
+ * Each call plays one track, or runs one program (src/shared/program), in a fresh worker and ends that
+ * worker with the answer or the time limit. A program's parts stay here until they are taken one by one.
  * The page keeps the sounds that were handed over and gives a worker the stretches it asks for, only
  * of the sounds its own job names.
  */
@@ -42,8 +43,8 @@ window.__takeSound = async ({ id, address, samples, scale, stereo }) => {
   return true;
 };
 window.__dropSounds = (ids) => { for (const id of ids) sounds.delete(id); };
-window.__playInstrument = ({ code, job, limitMs, timeoutMs }) => new Promise((resolve) => {
-  const mine = new Map(Object.values(job.sounds || {}).filter((id) => sounds.has(id)).map((id) => [id, sounds.get(id)]));
+const inWorker = (code, ids, timeoutMs, message) => new Promise((resolve) => {
+  const mine = new Map(ids.filter((id) => sounds.has(id)).map((id) => [id, sounds.get(id)]));
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   let worker;
   const finish = (result) => {
@@ -69,8 +70,24 @@ window.__playInstrument = ({ code, job, limitMs, timeoutMs }) => new Promise((re
   };
   worker.onerror = (event) => { event.preventDefault(); finish({ ok: false, error: String(event.message || 'Script error'), line: event.lineno | 0 }); };
   worker.onmessageerror = () => finish({ ok: false, error: 'The sound could not be read.' });
-  worker.postMessage({ job, limitMs, lengths: Object.fromEntries([...mine].map(([id, s]) => [id, s.left.length])) });
+  worker.postMessage(message(mine));
 });
+window.__playInstrument = ({ code, job, limitMs, timeoutMs }) =>
+  inWorker(code, Object.values(job.sounds || {}), timeoutMs, (mine) => ({ job, limitMs, lengths: Object.fromEntries([...mine].map(([id, s]) => [id, s.left.length])) }));
+const runs = new Map();
+window.__runProgram = async ({ token, code, job, timeoutMs }) => {
+  const done = await inWorker(code, [...Object.values(job.sounds || {}), ...(job.mix ? [job.mix] : [])], timeoutMs, (mine) => ({ program: job, sounds: Object.fromEntries(mine) }));
+  if (done.ok !== true || !Array.isArray(done.parts)) return done;
+  runs.set(token, done.parts);
+  return { ...done, parts: done.parts.map((p) => ({ name: String(p.name), scale: Number(p.scale), samples: p.L.length, stereo: !!p.R })) };
+};
+window.__takePart = (token, index) => {
+  const parts = runs.get(token);
+  const part = parts && parts[index];
+  if (part) parts[index] = null;
+  return part ? { L: part.L, R: part.R || null } : null;
+};
+window.__dropRun = (token) => { runs.delete(token); };
 `
 
 /** The worker's script: the player, then the instrument's code as a function. Its line numbers are the file's own. */

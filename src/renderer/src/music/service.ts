@@ -1,16 +1,19 @@
 /**
- * Keeps every song of the open project rendered, so Play and exports only load audio. A song file
+ * Keeps every song of the open project, and every sound made by a program, rendered, so Play and exports only load audio. A song file
  * that appears or changes is rendered in the background; the game hears about it when the new audio
  * is there (a game that plays the song goes on with it from the same bar).
  */
 import { create } from 'zustand'
 import type { FileNode } from '@shared/project'
 import { GAME_ORIGIN } from '@shared/play'
-import { isSongRef as isSong, isSongRender, SONG_ROUTE, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { isSongRef as isSong, SONG_ROUTE, songRenderId } from '@shared/music/rendered'
+import { isSoundPath } from '@shared/sound/format'
+import { anyAudioKey, isRendered } from '@shared/program/any'
+import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/program/rendered'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
-import { forgetSongCode, knownCode, loadSongCode, songNeeds } from './song-code'
+import { forgetSongCode, knownCode, loadSongCode, rememberCode, songNeeds } from './song-code'
 import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
@@ -18,7 +21,7 @@ export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROU
 
 export interface SongStatus {
   /** What the game plays now (null: never rendered). */
-  render: SongRender | null
+  render: AnyRender | null
   rendering: boolean
   /** Why it cannot be rendered. */
   error: string | null
@@ -53,12 +56,12 @@ const needsOf = new Map<string, string[]>()
 const queue: string[] = []
 let working: Promise<void> | null = null
 
-async function readRender(path: string): Promise<SongRender | null> {
+async function readRender(path: string): Promise<AnyRender | null> {
   try {
     const response = await fetch(songAudioUrl(`${songRenderId(path)}.json`), { cache: 'no-store' })
     if (response.ok) {
       const value: unknown = await response.json()
-      return isSongRender(value) ? value : null
+      return isAnyRender(value) ? value : null
     }
     await response.body?.cancel()
   } catch {
@@ -70,23 +73,27 @@ async function readRender(path: string): Promise<SongRender | null> {
 async function refresh(path: string, mine: number): Promise<void> {
   const text = await readProjectText(path)
   if (mine !== session) return
-  if (text === null) {
-    useSongs.setState(({ songs: { [path]: _gone, ...songs } }) => ({ songs }))
-    return
+  const forget = (): void => {
+    needsOf.delete(path)
+    if (useSongs.getState().songs[path]) useSongs.setState(({ songs: { [path]: _gone, ...songs } }) => ({ songs }))
   }
+  if (text === null) return forget()
   let song: unknown
   try {
     song = JSON.parse(text)
   } catch (error) {
+    // Other sounds say what is wrong with them where they are read (sounds-page/store).
+    if (!isSong(path) && !useSongs.getState().songs[path]) return
     set(path, { rendering: false, error: `Not valid JSON: ${error instanceof Error ? error.message : String(error)}` })
     return
   }
+  if (!isRendered(path, song)) return forget()
   song = await loadSongCode(song)
   if (mine !== session) return
   needsOf.set(path, songNeeds(song))
   const known = useSongs.getState().songs[path]?.render ?? (await readRender(path))
   if (mine !== session) return
-  if (known?.key === songAudioKey(song) && known.song === path) {
+  if (known?.key === anyAudioKey(path, song) && renderOf(known) === path) {
     set(path, { render: known, rendering: false, error: null })
   } else {
     set(path, { render: known, rendering: true, error: null })
@@ -126,10 +133,39 @@ export async function songsReady(): Promise<void> {
   while (working) await working
 }
 
+/**
+ * The files the game plays of a song or sound as it is written now, once they are on disk (places
+ * inside the project). Null when they cannot be made or are not there within `patience` ms.
+ */
+export function renderedFiles(path: string, key: string, patience = 60_000): Promise<string[] | null> {
+  const look = (): string[] | null | undefined => {
+    const now = useSongs.getState().songs[path]
+    if (now?.render?.key === key && !now.rendering) return renderFiles(now.render).map((file) => `.foliage/music/${file}`)
+    return now?.error && !now.rendering ? null : undefined
+  }
+  const here = look()
+  // An error may be about the version before this one.
+  if (here) return Promise.resolve(here)
+  return new Promise((resolve) => {
+    const done = (found: string[] | null): void => {
+      clearTimeout(timer)
+      stop()
+      resolve(found)
+    }
+    const timer = setTimeout(() => done(null), patience)
+    let busy = false
+    const stop = useSongs.subscribe(() => {
+      busy ||= !!useSongs.getState().songs[path]?.rendering
+      const found = look()
+      if (found || (found === null && busy)) done(found)
+    })
+  })
+}
+
 function songFiles(nodes: readonly FileNode[], out: string[] = []): string[] {
   for (const node of nodes) {
     if (node.kind === 'directory') songFiles(node.children ?? [], out)
-    else if (isSong(node.path)) out.push(node.path.replaceAll('\\', '/'))
+    else if (isSong(node.path) || isSoundPath(node.path)) out.push(node.path.replaceAll('\\', '/'))
   }
   return out
 }
@@ -148,6 +184,23 @@ async function openProject(path: string | null): Promise<void> {
   if (mine === session) await bridge.invoke('song:prune', Object.keys(useSongs.getState().songs))
 }
 
+/** Reads a file songs and sounds are made with again. Versions note what its text was when it is another now. */
+async function readAgain(file: string): Promise<void> {
+  const known = knownCode(file)
+  if (known === undefined) return forgetSongCode(file)
+  const text = await readProjectText(file)
+  if (text === known) return
+  if (typeof known === 'string') for (const fn of codeListeners) fn([...needsOf].filter(([, files]) => files.includes(file)).map(([song]) => song), file, known)
+  rememberCode(file, text)
+}
+
+/** The song or sound with its code and sounds as they are on disk now: word that a file changed may still be on its way. */
+export async function songWithFiles<T>(song: T): Promise<T> {
+  await loadSongCode(song)
+  for (const file of songNeeds(song)) await readAgain(file)
+  return loadSongCode(song)
+}
+
 export function startSongs(): void {
   void openProject(projectStore.getState().project?.path ?? null)
   projectStore.subscribe((state, before) => {
@@ -156,12 +209,9 @@ export function startSongs(): void {
   bridge.on('project:fileChanged', (event) => {
     if (event.isDirectory) return
     const path = event.path.replaceAll('\\', '/')
-    if (isSong(path)) return enqueue([path])
+    if (isSong(path) || isSoundPath(path)) return enqueue([path])
     const songs = [...needsOf].filter(([, files]) => files.includes(path)).map(([song]) => song)
     if (!songs.length) return
-    const text = knownCode(path)
-    if (typeof text === 'string') for (const fn of codeListeners) fn(songs, path, text)
-    forgetSongCode(path)
-    enqueue(songs)
+    void readAgain(path).then(() => enqueue(songs))
   })
 }

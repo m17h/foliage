@@ -265,6 +265,8 @@ export class OscillatorNode extends AudioScheduledSourceNode {
     this.frequency = new AudioParam(context, 440, 'frequency')
     this.detune = new AudioParam(context, 0, 'detune')
     const { periodicWave, ...rest } = options ?? {}
+    // { type: 'custom', periodicWave } is how a browser wants it written.
+    if (periodicWave && rest.type === 'custom') delete rest.type
     option(this, rest)
     if (periodicWave) this.setPeriodicWave(periodicWave as PeriodicWave)
   }
@@ -354,10 +356,15 @@ export class ConstantSourceNode extends AudioScheduledSourceNode {
   }
 }
 
+const bufferOnly = (buffer: AudioBuffer | null): AudioBuffer | null => {
+  if (buffer && !(buffer instanceof AudioBuffer)) throw new TypeError(`buffer needs an AudioBuffer, not ${(buffer as object) instanceof AudioNode ? 'a node: connect to that node instead' : 'something else: audio.createBuffer(channels, length, sampleRate) makes one'}.`)
+  return buffer
+}
+
 export class AudioBufferSourceNode extends AudioScheduledSourceNode {
   readonly playbackRate: AudioParam
   readonly detune: AudioParam
-  buffer: AudioBuffer | null = null
+  private sound: AudioBuffer | null = null
   loop = false
   loopStart = 0
   loopEnd = 0
@@ -370,6 +377,14 @@ export class AudioBufferSourceNode extends AudioScheduledSourceNode {
     this.playbackRate = new AudioParam(context, 1, 'playbackRate')
     this.detune = new AudioParam(context, 0, 'detune')
     option(this, options)
+  }
+
+  get buffer(): AudioBuffer | null {
+    return this.sound
+  }
+
+  set buffer(buffer: AudioBuffer | null) {
+    this.sound = bufferOnly(buffer)
   }
 
   override start(when?: number, offset = 0, duration = Infinity): void {
@@ -986,7 +1001,7 @@ export class ConvolverNode extends AudioNode {
   }
 
   set buffer(buffer: AudioBuffer | null) {
-    this.response = buffer
+    this.response = bufferOnly(buffer)
     this.sides = null
     if (!buffer) return
     let gain = 1
@@ -1216,12 +1231,17 @@ export class AudioGraph implements Clock {
 
   /** The next block of everything that reaches the destination. */
   next(): Signal {
+    return this.nextOf([this.destination])[0]!
+  }
+
+  /** The next block at several places of the graph at once. */
+  nextOf(nodes: readonly AudioNode[]): Signal[] {
     this.block++
     if (this.looked !== this.version && this.delays.size) this.findLoops()
-    const s = this.destination.pull(0)
+    const all = nodes.map((node) => node.pull(0))
     while (this.after.length) this.after.shift()!()
     this.frame += BLOCK
-    return s
+    return all
   }
 
   /** Which delays hear themselves again. */

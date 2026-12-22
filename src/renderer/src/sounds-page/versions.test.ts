@@ -12,7 +12,8 @@ vi.mock('@/lib/bridge', () => ({
 vi.mock('@/music/song-code', async () => {
   const { withSongCode } = await import('@shared/music/rendered')
   const songVersion = (song: unknown, code: Record<string, string>) => withSongCode(song, (file) => code[file] ?? data.code.get(file) ?? null)
-  return { knownCode: (file: string) => data.code.get(file), songVersion, songWithCode: (song: unknown) => songVersion(song, {}) }
+  const { songCodeFiles } = await import('@shared/music/rendered')
+  return { codeFilesOf: songCodeFiles, codeIsRead: () => true, knownCode: (file: string) => data.code.get(file), songVersion, songWithCode: (song: unknown) => songVersion(song, {}) }
 })
 
 const store = await import('./store')
@@ -125,7 +126,7 @@ describe('versions the AI offers', () => {
     v.keepVersion(SONG, side, all, { by: 'ai' })
     expect(now().tempo).toBe(70)
     expect(v.takeAnswers(null).lines).toEqual([])
-    expect(() => v.sideNamed(SONG, 'Fast')).toThrow('only the song as it is')
+    expect(() => v.sideNamed(SONG, 'Fast')).toThrow('only the file as it is')
   })
 
   it('are there after a restart, kept out of git; an answer is told once', async () => {

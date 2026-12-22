@@ -5,7 +5,11 @@ import type { SongReport } from '@shared/music/check'
 import type { KeptTrack } from '@shared/music/kept'
 import type { SongRender } from '@shared/music/rendered'
 import type { SongWork } from '@shared/music/work'
+import type { ProgramJob, RunInfo } from '@shared/program/job'
+import type { AnyRender } from '@shared/program/rendered'
+import type { ProgramDrawing } from '@shared/program/report'
 
+/** `song`: the file as written with its code in it; also a sound made by a program. */
 export type SongJob =
   /** Render a song file for the game: its audio as Ogg Opus with a description. */
   | { kind: 'files'; path: string; song: unknown }
@@ -13,10 +17,13 @@ export type SongJob =
   | { kind: 'listen'; path: string; song: unknown }
   /** Measure a song for someone who cannot hear it. */
   | { kind: 'check'; path: string; song: unknown }
+  /** The same for a song or sound made by a program. */
+  | { kind: 'report'; path: string; song: unknown }
 
 export interface StemSamples {
   layer: string
   left: Float32Array<ArrayBuffer>
+  /** The same array as `left`: one channel. */
   right: Float32Array<ArrayBuffer>
 }
 
@@ -26,9 +33,11 @@ export interface SongLanes {
 }
 
 export type SongResult =
-  | { kind: 'files'; render: SongRender; files: { name: string; data: Uint8Array<ArrayBuffer> }[]; ms: { render: number; encode: number } }
-  | { kind: 'listen'; render: SongRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
+  | { kind: 'files'; render: AnyRender; files: { name: string; data: Uint8Array<ArrayBuffer> }[]; ms: { render: number; encode: number } }
+  /** Of a sound made by a program: a stem per file its render names, in order. */
+  | { kind: 'listen'; render: AnyRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
   | { kind: 'check'; summary: string; report: SongReport; lanes: SongLanes }
+  | { kind: 'report'; summary: string; drawing: ProgramDrawing; loudness: number; faults: string[] }
 
 /** What only the editor can do for the worker, with the answer to each. */
 export interface SongAsks {
@@ -37,6 +46,12 @@ export interface SongAsks {
   /** A track kept on disk. */
   read: { with: string; answer: KeptTrack | null }
   keep: { with: { key: string; track: KeptTrack }; answer: null }
+  /** Run a program (or find the run it made before). `mix`: what its master step works on. */
+  program: { with: { job: ProgramJob; fresh: boolean; mix?: HandedSound }; answer: { key: string } & RunInfo }
+  /** A part of a run; null when it is gone. */
+  part: { with: { key: string; index: number }; answer: PlayedAudio | null }
+  /** A sound file of the project, decoded: "path#hash". */
+  file: { with: string; answer: HandedSound }
 }
 export type SongAsk = { [K in keyof SongAsks]: { what: K; with: SongAsks[K]['with'] } }[keyof SongAsks]
 export type SongAskAnswer = SongAsks[keyof SongAsks]['answer']

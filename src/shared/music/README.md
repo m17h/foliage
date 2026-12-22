@@ -1,5 +1,8 @@
 # Music
 
+**Songs made by a program** (`"code"` instead of `tracks`), the default for new music, are `../program`; they share the notation of
+notes, the engine's measurements, the sandbox, the caches and the rendered files described here. This folder is songs with tracks.
+
 Songs are project files (`music/<name>.song.json`, format `foliage.song`): notes, chords, drum
 patterns, instruments, sections and layers. The editor renders them to audio on the user's machine;
 the game only plays that audio.
@@ -21,7 +24,7 @@ the game only plays that audio.
 | `sources.ts` | Who recorded what, under which licence, which credit a song needs, and the text of `CREDITS.txt` |
 | `rendered.ts` | The description of a rendered song, its cache names and what makes it out of date |
 | `ogg.ts` | Writes and reads Ogg Opus files |
-| `guide.ts`, `craft.ts`, `code/guide.ts` | `engine_reference("music")`, `("music-craft")` and `("music-code")` |
+| `guide.ts`, `craft.ts`, `code/guide.ts` | `engine_reference("music")`, `("music-craft")` and `("music-code")`; the first read is `../program/guide.ts` |
 | `code/` | Instruments written as code: a Web Audio graph in plain JavaScript (`graph.ts`), a track played by one (`play.ts`), what a song needs played (`jobs.ts`), the sandbox's worker (`sandbox-worker.ts`) |
 | `engine/` | The synthesizer, effects, music theory, mastering and analysis |
 
@@ -31,7 +34,7 @@ Everything here runs without a browser: in the editor's worker, in tests and in 
 the work is done, and the sound does not depend on it. Tests and scripts do it on the spot (`doHere`). In the editor
 (`src/renderer/src/music`) `workshop.ts` gives it to up to six helper workers (`helpers.ts`), and code instruments to the sandbox.
 A made track is kept in memory (at most 384 MB) and, when it took 250 ms or more, on disk outside the project
-(`src/main/music/track-store.ts`: `song-tracks` in Foliage's own data folder, at most 1 GB, 30 days unused). Its name is a hash of
+(`src/main/music/track-store.ts`: `song-tracks` in Foliage's own data folder, at most 1 GB, 30 days unused; runs of programs lie there too). Its name is a hash of
 everything its sound depends on, so a volume, a pan, a mute or a master effect needs only the mix. `node scripts/song-speed.mjs
 <song>` measures the waits in the real app.
 
@@ -83,7 +86,7 @@ recording that is used, `prepare.mjs` trims, tunes, levels and loops them. To ad
 its notes there, its source in `sources.ts` and a preset in `engine/presets/instruments/recorded.ts`.
 
 Not brought over: the 135 MB SoundFont and its player, ffmpeg, granular synthesis, ambience and effect specs, and
-the paid generators (Foliage makes its effects with `src/shared/sound`).
+the paid generators (Foliage makes its effects with `src/shared/program` and `src/shared/sound`).
 
 Changed for Foliage: parts can stop at the end of a section (`until`), a track that did not change
 is not rendered again, mastering reports its gain so stems stay in balance

@@ -110,8 +110,8 @@ For a new game, level or place:
    flat light, or lights that disagree; one piece repeated; something
    floating, cut off or out of scale; a default nobody chose.
 6. **Play it** with \`input\` and \`watch\`: the first minute, the goal, losing,
-   starting over. Sound on: \`set_environment\` \`sound: {}\`, and a song that
-   fits (topic \`music\`).
+   starting over. Sound on: \`set_environment\` \`sound: {}\`, with a song and
+   effects made for this game (topic \`sound-as-code\`).
 
 A smaller request gets the same care at its own size: change what was asked
 and look at it as the player will.
@@ -231,8 +231,8 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather, impact; \`effects-fields\`: every field;
   \`effects-library\`: every built-in), \`layers\` (2D layers, light,
-  moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`music\`, \`music-craft\`, \`music-code\` (songs: \`compose_song\`),
+  moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound-as-code\`
+  (make music and effects), \`sound\` (play them), \`music\`, \`music-craft\`, \`music-code\`,
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`data\` (tables, inventories), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that

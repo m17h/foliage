@@ -1,17 +1,24 @@
 /**
- * Entry of the worker that plays an instrument written as code (bundled by the main process into
+ * Entry of the worker that plays an instrument written as code, or runs a program that makes a whole
+ * sound (../../program; bundled by the main process into
  * `runtime.js` of the sandbox page, src/main/music/instrument-sandbox.ts). The worker's first line
  * loads this file and holds the instrument's code as a function; the page then posts the job.
  *
  * What an instrument has no use for (network, storage, other workers, timers) leaves the worker's
  * scope before that code runs, on top of the page's CSP and the session that refuses every request.
  */
+import { PROGRAM_GLOBALS } from '../../program/audio'
+import type { ProgramJob } from '../../program/job'
+import { printer } from '../../program/printed'
+import { runProgram, type ProgramModule } from '../../program/run'
+import { shelfOf } from './shelf'
 import { playCode, type CodeJob, type LoadCode } from './play'
 import { inSixteenBits } from './rpc'
 import { SoundsNeeded, type HandedSound, type SoundNeed, type SoundShelf } from './sounds'
 
 declare const self: {
   __instrument?: (...globals: unknown[]) => Record<string, unknown>
+  __program?: (...globals: unknown[]) => ProgramModule
   postMessage(message: unknown, transfer?: unknown[]): void
 } & Record<string, unknown>
 
@@ -89,4 +96,30 @@ async function play({ job, limitMs, lengths }: { job: CodeJob; limitMs: number; 
   }
 }
 
-void next().then((data) => play(data as Parameters<typeof play>[0]))
+/** The places in the program an error went through, as the script has them. */
+function placesOf(error: unknown): { line: number; column: number }[] {
+  const stack = error instanceof Error ? String(error.stack ?? '') : ''
+  return [...stack.matchAll(/blob:[^\s)]+?:(\d+):(\d+)/g)].map((m) => ({ line: Number(m[1]), column: Number(m[2]) }))
+}
+
+async function run({ program: job, sounds }: { program: ProgramJob; sounds: Record<string, HandedSound> }): Promise<void> {
+  const { lines: logs, print } = printer()
+  for (const name of ['log', 'info', 'warn', 'error', 'debug', 'table'] as const) console[name] = print
+  try {
+    const load = (): ProgramModule => {
+      if (typeof self.__program !== 'function') throw new Error('The program did not load.')
+      return self.__program(...Object.values(PROGRAM_GLOBALS))
+    }
+    const { parts, ...info } = await runProgram(job, load, shelfOf((id) => sounds[id] ?? null))
+    const packed = parts.map(({ name, channels }) => {
+      const [left, right] = channels as [Float32Array, Float32Array?]
+      const { scale, L, R } = inSixteenBits(left, right ?? left)
+      return { name, scale, L, R: right ? R : null }
+    })
+    post({ ok: true, ...info, logs, parts: packed }, packed.flatMap((p) => (p.R ? [p.L.buffer, p.R.buffer] : [p.L.buffer])))
+  } catch (error) {
+    post({ ok: false, error: error instanceof Error ? error.message : String(error), at: placesOf(error), logs })
+  }
+}
+
+void next().then((data) => ('program' in (data as object) ? run(data as Parameters<typeof run>[0]) : play(data as Parameters<typeof play>[0])))

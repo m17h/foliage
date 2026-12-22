@@ -1025,10 +1025,15 @@ src/test-projects  Small projects only the tests open; never shipped
   in the editor except previews (play buttons); the speaker in the status bar
   mutes previews and Play. Game code: `game.sound`, `game.music`,
   `entity.sound`; behavior parameters of type `sound` show a picker. The AI
-  writes recipes and checks them with `describe_sound` (measurements and a
+  makes sounds with `compose_song` and measures any with `describe_sound` (numbers and a
   spectrogram; `engine_reference("sound")`). See `src/shared/sound`,
   `src/runtime/sound` and `src/renderer/src/sound`.
-- **Songs are written, not only imported.** `music/<name>.song.json` (`foliage.song`,
+- **Sound is written as code first of all.** A song or a sound with `"code": "<file>.js"` is made by that program: samples,
+  a Web Audio graph, recordings, or all of them, as named parts. It runs in a sandbox in the editor, once per change; Play
+  and exports only get the audio. The file beside it holds what the person controls: sliders, the level of each part, takes, notes
+  (when it has a `score`), and a slider the game can move while the sound plays. Audio made by a script outside (Python) keeps
+  that script beside it. Guide: `engine_reference("sound-as-code")`; code: `src/shared/program/README.md`.
+- **Songs can also be put together from instruments.** `music/<name>.song.json` (`foliage.song`,
   `src/shared/music`) holds tempo, key, sections, layers, instruments and notes, chords and drum
   patterns. The editor renders it off the main thread into Ogg Opus stems in `.foliage/music`; Play
   and exports only load that audio (`songs/`), so games carry no synthesizer. 33 instruments and 3

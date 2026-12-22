@@ -14,6 +14,7 @@ import { create } from 'zustand'
 import { revertChange } from '@shared/game-data/merge'
 import { isSongRef } from '@shared/music/rendered'
 import { songText } from '@shared/music/edit'
+import { isProgram } from '@shared/program/format'
 import { isSoundPath, parseSound } from '@shared/sound/format'
 import { EMPTY_SOUND_BOOK, parseSoundBook, SOUND_BOOK_FILE, soundBookText, type SoundBook } from '@shared/sound/book'
 import { stringifyPretty } from '@shared/scene'
@@ -85,11 +86,11 @@ const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) =
 export const followsSoundFile = (path: string): boolean => isSongRef(path) || isSoundPath(path) || norm(path) === SOUND_BOOK_FILE || holdsCode(norm(path))
 
 /** Code of an instrument that a chosen version of a song brought back: held as `{ text }`, so undo covers it too. */
-const isCode = (path: string): boolean => /\.[cm]?[jt]s$/i.test(path)
+const isCode = (path: string): boolean => /\.[cm]?[jt]s$/i.test(path) || (/\.json$/i.test(path) && !isSongRef(path) && !isSoundPath(path) && path !== SOUND_BOOK_FILE)
 const holdsCode = (path: string): boolean => isCode(path) && path in soundFilesStore.getState().files
 
 const serialize = (path: string, doc: SoundDocument): string =>
-  isCode(path) ? String(doc.text) : path === SOUND_BOOK_FILE ? soundBookText(doc as unknown as SoundBook) : isSongRef(path) ? songText(doc) : stringifyPretty(doc)
+  isCode(path) ? String(doc.text) : path === SOUND_BOOK_FILE ? soundBookText(doc as unknown as SoundBook) : isSongRef(path) || isProgram(doc) ? songText(doc) : stringifyPretty(doc)
 
 function parse(path: string, text: string): { ok: true; doc: SoundDocument } | { ok: false; error: string } {
   if (path === SOUND_BOOK_FILE) {

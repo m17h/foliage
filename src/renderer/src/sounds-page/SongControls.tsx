@@ -5,13 +5,14 @@
  */
 import { useMemo, useState } from 'react'
 import { ChevronDown, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
-import { Collapse, Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchList, Select, Slider, Switch } from '@/components/ui'
+import { Collapse, Field, IconButton, More, Popover, PopoverContent, PopoverTrigger, SearchList, Select, Switch } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { transposeKey } from '@shared/music/compile'
 import { instrumentLabel, instrumentList, kitPieces, validateSong, type SongDoc, type SongTrack } from '@shared/music/format'
 import { needsCredit } from '@shared/music/sources'
-import { changeSong, songGesture } from './actions'
+import { changeSong } from './actions'
 import { Part } from './Part'
+import { decimalsFor, SongSlider } from './SongSlider'
 import { CreditSwitch, SongSourcesPart, useCreditFree } from './Sources'
 import { useSoundFiles } from './store'
 
@@ -27,36 +28,6 @@ export function SongControls({ path }: { path: string }) {
 interface Props {
   path: string
   song: SongDoc
-}
-
-interface SongSliderProps {
-  path: string
-  /** The place in the song it changes. */
-  at: string
-  label: string
-  value: number
-  /** Where a double-click goes back to. */
-  reset?: number
-  min: number
-  max: number
-  step: number
-  precision?: number
-  unit?: string
-  withInput?: boolean
-  dimmed?: boolean
-}
-
-function SongSlider({ path, at, label, value, reset, ...range }: SongSliderProps) {
-  return (
-    <Slider
-      value={value}
-      aria-label={label}
-      inputClassName="w-16"
-      {...(reset === undefined ? {} : { marks: [reset], onReset: () => changeSong(path, label, [{ at, to: reset }]) })}
-      {...range}
-      {...songGesture(path, label, at)}
-    />
-  )
 }
 
 function Controls({ path, song }: Props) {
@@ -180,7 +151,7 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
           <InstrumentKnobs path={path} song={song} track={track} />
           <PresetKnobs path={path} song={song} track={track} at={at} />
           <Field label="Volume" hint="In decibels: 6 less is about half as strong">
-            <SongSlider {...slider} at={`${at}/gain`} label={`${track.name}: volume`} value={gain} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit="dB" />
+            <SongSlider {...slider} at={`${at}/gain`} label={`${track.name}: volume`} value={gain} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit=" dB" />
           </Field>
           <Field label="Left, right">
             <SongSlider {...slider} at={`${at}/pan`} label={`${track.name}: left, right`} value={typeof track.pan === 'number' ? track.pan : 0} min={-1} max={1} step={0.05} reset={0} />
@@ -192,14 +163,14 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
           )}
           {buses.map(([bus, label]) => (
             <Field key={bus} label={label} hint="How much of it is heard around the instrument">
-              <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${label.toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit="dB" />
+              <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${label.toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit=" dB" />
             </Field>
           ))}
           {song.sections && song.sections.length > 1 ? (
             <More id="sounds.track" changed={!!track.levels && Object.values(track.levels).some(Boolean)}>
               {song.sections.filter((s) => !s.name.includes('/')).map((section) => (
                 <Field key={section.name} label={section.name} hint="Louder or softer in this section only">
-                  <SongSlider {...slider} at={`${at}/levels/${section.name}`} label={`${track.name} in ${section.name}`} value={track.levels?.[section.name] ?? 0} min={-24} max={12} step={0.5} precision={1} reset={0} unit="dB" />
+                  <SongSlider {...slider} at={`${at}/levels/${section.name}`} label={`${track.name} in ${section.name}`} value={track.levels?.[section.name] ?? 0} min={-24} max={12} step={0.5} precision={1} reset={0} unit=" dB" />
                 </Field>
               ))}
             </More>
@@ -224,7 +195,7 @@ function InstrumentKnobs({ path, song, track }: Props & { track: SongTrack }) {
         const step = ('step' in knob && knob.step) || (knob.max - knob.min) / 100
         return (
           <Field key={name} label={label} hint={others.length ? `Also for ${others.join(', ')}` : undefined}>
-            <SongSlider path={path} at={at} label={`${track.name}: ${label.toLowerCase()}`} value={knob.value} min={Math.min(knob.min, knob.value)} max={Math.max(knob.max, knob.value)} step={step} precision={step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3} withInput {...('unit' in knob && knob.unit ? { unit: knob.unit } : {})} />
+            <SongSlider path={path} at={at} label={`${track.name}: ${label.toLowerCase()}`} value={knob.value} min={Math.min(knob.min, knob.value)} max={Math.max(knob.max, knob.value)} step={step} precision={decimalsFor(step)} withInput {...('unit' in knob && knob.unit ? { unit: knob.unit } : {})} />
           </Field>
         )
       })}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EffectSim, PARTICLE_STRIDE } from '../../runtime/effects/sim'
 import { bytesToBase64 } from '../pixel/base64'
+import { validateSound } from '../sound/format'
 import { validateEffect, type EffectDoc } from './format'
 import type { EffectRaw } from './edit'
 import {
@@ -115,6 +116,22 @@ describe('effect packages', () => {
     const sound = JSON.parse(dec.decode(target.files.get('effects/coin-burst/coin.sound.json')!))
     expect(sound.files).toEqual(['effects/coin-burst/coin.wav'])
     expect(validateEffect(effect).ok).toBe(true)
+  })
+
+  it('takes the audio of a sound made by a program, never its code', async () => {
+    const p = project({ 'sounds/coin.sound.json': JSON.stringify({ name: 'Coin', code: 'sounds/coin.js', takes: 2, volume: 0.5, sliders: { drive: { value: 0.4 } } }), 'sounds/coin.js': 'export default 1' })
+    const raw: EffectRaw = { format: 'foliage.effect', name: 'Coin', sound: 'sounds/coin.sound.json', emitters: [{ name: 'a' }] }
+    const { pkg, missing } = await packEffect(raw, p.read, { madeSound: async () => [1, 2].map((n) => ({ path: `coin-${n}.ogg`, bytes: new Uint8Array([n]) })) })
+    expect(missing).toEqual([])
+    expect(pkg.files.map((f) => f.path)).toEqual(['files/coin-1.ogg', 'files/coin-2.ogg', 'files/coin.sound.json'])
+    const sound = JSON.parse(dec.decode(pkg.files[2]!.bytes))
+    expect(sound).toEqual({ name: 'Coin', volume: 0.5, files: ['files/coin-1.ogg', 'files/coin-2.ogg'] })
+    expect(validateSound(sound).ok).toBe(true)
+    expect(readEffectPackage(effectPackageText(pkg)).ok).toBe(true)
+    // Never made: left out, and said.
+    const without = await packEffect(raw, p.read)
+    expect(without.missing).toEqual(['sounds/coin.sound.json'])
+    expect(without.pkg.effect.sound).toBeUndefined()
   })
 
   it('a used effect plays exactly as the original', async () => {

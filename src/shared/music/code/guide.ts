@@ -7,7 +7,10 @@ const recordings = (): string =>
     return pieces.length ? `${name}/{${pieces.join(', ')}}` : name
   }).join(', ')
 
-export const musicCodeReference = (): string => `## Instruments written as code
+export const musicCodeReference = (): string => `## Instruments written as code (for songs with tracks)
+
+To write a whole song as code, read \`sound-as-code\`. This is for a song with \`tracks\` that needs a sound of its own; its recordings, amps and
+nodes work in both.
 
 The sounds that carry a song are worth building for it, and any sound at all can be. An instrument is a function in a project file
 (\`music/<song>.js\`; write it with your file tools) that builds Web Audio nodes. It plays offline in a

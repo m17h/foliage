@@ -22,8 +22,9 @@ import { BAKE_FILE_SUFFIX, parseBakeRecipe } from './bake/recipe'
 import { parseSound, SOUND_FILE_SUFFIX } from './sound/format'
 import { parseSoundBook, SOUND_BOOK_FILE } from './sound/book'
 import { soundNameProblem } from './sound/names'
-import { parseSong, SONG_FILE_SUFFIX } from './music/format'
+import { SONG_FILE_SUFFIX } from './music/format'
 import { handChanged } from './music/edit'
+import { parseAnySong } from './program/song'
 import { parseUiDoc, UI_DOC_SUFFIX } from './ui-doc/format'
 import { handDropped } from './ui-doc/edit'
 import { effectHandDropped } from './effects/edit'
@@ -64,7 +65,7 @@ const KINDS: Kind[] = [
   { name: 'motion sidecar', test: suffix(MOTION_SIDECAR_SUFFIX), parse: parseSidecar, topic: 'models' },
   { name: 'pixel document', test: suffix(PIXEL_FILE_SUFFIX), parse: (text) => parsePixelDoc(text), topic: 'pixel-art' },
   { name: 'bake recipe', test: suffix(BAKE_FILE_SUFFIX), parse: parseBakeRecipe, topic: 'pixel-art-from-3d' },
-  { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound, topic: 'sound', named: 'sound' },
+  { name: 'sound', test: suffix(SOUND_FILE_SUFFIX), parse: parseSound, topic: 'sound', named: 'sound', compare: soundHandKept },
   { name: 'song', test: suffix(SONG_FILE_SUFFIX), parse: readSong, topic: 'music', named: 'song', compare: songHandKept },
   { name: 'sound list', test: rootFile(SOUND_BOOK_FILE), parse: parseSoundBook, topic: 'sound' },
   { name: 'UI document (screen)', test: suffix(UI_DOC_SUFFIX), parse: parseUiDoc, topic: 'ui', compare: uiHandKept },
@@ -107,15 +108,24 @@ export function effectHandKept(before: string, after: string): string | null {
 
 /** A song, without its note on ignored fields: `checkKind` finds those itself. */
 function readSong(text: string): Result {
-  const r = parseSong(text)
+  const r = parseAnySong(text)
   return r.ok ? { ...r, warnings: r.warnings.filter((w) => !w.startsWith('Not part of')) } : r
 }
 
 /** A song's settings the user made by hand (`hand`) that a write changed or dropped. Null when all are as they were. */
 export function songHandKept(before: string, after: string): string | null {
-  const [a, b] = [parseSong(before), parseSong(after)]
+  const [a, b] = [parseAnySong(before), parseAnySong(after)]
   if (!a.ok || !b.ok) return null
-  const lost = handChanged(a.doc, b.doc)
+  return handWords(handChanged(a.doc, b.doc))
+}
+
+/** The same for a sound file. */
+export function soundHandKept(before: string, after: string): string | null {
+  const [a, b] = [parseSound(before), parseSound(after)]
+  return a.ok && b.ok ? handWords(handChanged(a.doc, b.doc)) : null
+}
+
+function handWords(lost: { at: string; was: unknown }[]): string | null {
   if (!lost.length) return null
   return `The user set these by hand and this write changed or dropped them: ${lost.slice(0, 12).map(({ at, was }) => `${at} (${was === undefined ? 'nothing' : JSON.stringify(was).slice(0, 60)})`).join(', ')}. Put them back as they were (and keep the "hand" list), unless the user asked to change exactly these; compose_song keeps them for you (force: true only when asked).`
 }

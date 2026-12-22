@@ -115,6 +115,8 @@ export function documentSounds(path: string, raw: unknown): { uses: SoundUse[]; 
   } else if (kind === 'effect') add(doc.sound, 'effect', `The effect ${name}`)
   else if (kind === 'sound') for (const f of list(doc.files)) add(f, 'sound', `A version of the sound ${name}`)
   else if (kind === 'sequence') timeline(doc, `The timeline ${name}`, {}, add)
+  // Audio made elsewhere that is a part of a song or sound.
+  if (kind === 'sound' || kind === 'song') for (const part of list(doc.parts).map(object)) add(part.file, 'sound', `The part ${typeof part.name === 'string' ? part.name : ''} of ${name}`)
 
   if (kind === 'song' || kind === 'board') return { uses, behaviors }
   // Everything else that names one: screen buttons, table cells, components of the game's own.

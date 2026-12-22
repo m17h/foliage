@@ -1,0 +1,69 @@
+Recordings for sound programs
+============================
+
+All of these are in the public domain (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/).
+They may be used, changed and given away, in any game, without asking and without a credit.
+
+Sources
+  Red Library, USC / Sunset Editorial sound effect collection (Internet Archive)
+    https://archive.org/details/sound-effect-libraries-red-gold-sunset-editorial
+  Versilian Community Sample Library
+    https://github.com/sgossner/VCSL
+
+They were cut into single takes, cleaned of tape hiss and rumble, levelled and encoded for Foliage
+(scripts/sound-recordings).
+
+What comes from where
+  sword-clash: Red Library R26-32
+  sword-heavy: Red Library R26-33
+  sword-draw: Red Library R26-24
+  whoosh: Red Library R26-27
+  whoosh-heavy: Red Library R26-31
+  anvil: VCSL Anvil__Anvil_Hit1_v3_rr1_Mid, VCSL Anvil__Anvil_Hit2_v3_rr1_Mid, VCSL Anvil__Anvil_Hit3_v3_rr1_Mid
+  metal-hit: VCSL Brake_Drum__BrakeDrum1_Hammer_v3_rr1_Mid, VCSL Brake_Drum__BrakeDrum2_Hammer3_v3_rr1_Mid, VCSL Brake_Drum__BrakeDrum1_Hammer_v2_rr1_Mid, VCSL Brake_Drum__BrakeDrum2_Hammer3_v2_rr1_Mid
+  metal-clank: Red Library R27-37
+  metal-creak: VCSL Brake_Drum__BrakeDrum1_Bowed_rr2_Mid, VCSL Brake_Drum__BrakeDrum2_Bowed_rr1_Mid
+  gun-mechanism: Red Library R12-24
+  ratchet: VCSL Ratchet__Ratchet1_Crank_rr1_Mid, VCSL Ratchet__Ratchet2_Crank_v1_rr1_Mid
+  snap: VCSL Slapstick__slapstick_rr1, VCSL Slapstick__slapstick_rr2, VCSL Slapstick__slapstick_rr3
+  clap: VCSL Claps__SoloClap_vl3, VCSL Claps__SoloClap_vl4, VCSL Claps__SoloClap_vl2
+  slap: Red Library R15-17
+  punch: Red Library R17-40
+  punch-heavy: Red Library R19-27
+  thump: Red Library R24-08
+  boom: VCSL Bass_Drum_1__BDrumNew_hit_v7_rr1_Sum, VCSL Bass_Drum_1__BDrumNew_hit_v7_rr2_Sum
+  box-hit: VCSL Cajon__Cajon_hit1_fff_rr1, VCSL Cajon__Cajon_hit1_fff_rr2, VCSL Cajon__Cajon_hit2_f_rr1
+  wood-click: VCSL Woodblock__wood_click_ff, VCSL Woodblock__wood_click_f_rr1, VCSL Woodblock__wood_click_f_rr2, VCSL Woodblock__wood_click_mp
+  wood-break: Red Library R27-18
+  wood-debris: Red Library R17-38
+  glass-break: Red Library R28-11
+  gunshot: Red Library R30-21
+  gunshot-far: Red Library R12-23
+  rifle: Red Library R23-27
+  explosion: Red Library R30-06
+  explosion-debris: Red Library R09-48
+  explosion-deep: Red Library R09-47, Red Library R09-53
+  step-wood: Red Library R10-09
+  step-stone: Red Library R10-50
+  step-gravel: Red Library R11-03
+  step-snow: Red Library R10-35
+  step-leaves: Red Library R10-44
+  step-metal: Red Library R10-56
+  door-open: Red Library R09-23
+  door-slam: Red Library R09-10, Red Library R09-24
+  hinge-squeak: Red Library R18-51
+  creak-large: Red Library R26-05
+  coins: Red Library R15-81
+  jingle: Red Library R17-14
+  chimes: VCSL Stroke__BellTree_Stroke_1_Mid, VCSL Stroke__BellTree_Stroke_6_Mid
+  flexatone: VCSL Flexatone__flexatone_fast, VCSL Flexatone__flexatone_slap1
+  roar: Red Library R19-13
+  growl: Red Library R01-06
+  growl-dog: Red Library R11-45
+  rain-roof: Red Library R30-24
+  rain-inside: Red Library R22-17
+  fire: Red Library R09-66
+  motor: Red Library R16-51
+  water-step: Red Library R10-31
+  chain: Red Library R16-33
+  thunder: Red Library R30-28

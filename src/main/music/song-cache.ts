@@ -11,7 +11,12 @@ import { PROJECT_DATA_DIR } from '@shared/project'
 import { SOUND_HASH, songSoundFiles, withSongSounds } from '@shared/music/code/sounds'
 import { validateSong } from '@shared/music/format'
 import { songSources, type SoundSource } from '@shared/music/sources'
-import { isSongRender, SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songCodeFiles, songRenderId, withSongCode, type SongRender } from '@shared/music/rendered'
+import { SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songCodeFiles, songRenderId, withSongCode } from '@shared/music/rendered'
+import { programCode, readProgram, supply, programSoundFiles } from '@shared/program/code'
+import { isProgram } from '@shared/program/format'
+import { programAudioKey } from '@shared/program/frame'
+import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/program/rendered'
+import { programSources } from '@shared/program/sources'
 
 export interface SongAudioFile {
   name: string
@@ -36,16 +41,18 @@ async function put(folder: string, name: string, data: string | Uint8Array): Pro
 }
 
 /** Writes a render: the audio first, the description last, then the audio it replaces goes. */
-export async function saveSongRender(projectRoot: string, render: SongRender, files: readonly SongAudioFile[]): Promise<void> {
-  const id = songRenderId(render.song)
-  if (!isSongRender(render) || render.stems.some((stem) => !files.some((f) => f.name === stem.file) || !stem.file.startsWith(`${id}.`))) throw new Error('That is not a rendered song.')
+export async function saveSongRender(projectRoot: string, render: AnyRender, files: readonly SongAudioFile[]): Promise<void> {
+  if (!isAnyRender(render)) throw new Error('That is not a rendered song or sound.')
+  const id = songRenderId(renderOf(render))
+  const own = renderFiles(render)
+  if (own.some((file) => !files.some((f) => f.name === file) || !file.startsWith(`${id}.`))) throw new Error('That is not a rendered song or sound.')
   const folder = folderOf(projectRoot)
   await mkdir(folder, { recursive: true })
   // Rendered again from the song file at any time, so it never belongs in the project's history.
   await writeFile(join(folder, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => undefined)
-  for (const { file } of render.stems) await put(folder, file, files.find((f) => f.name === file)!.data)
+  for (const file of own) await put(folder, file, files.find((f) => f.name === file)!.data)
   await put(folder, `${id}.json`, JSON.stringify(render))
-  const kept = new Set(render.stems.map((s) => s.file))
+  const kept = new Set(own)
   for (const name of await readdir(folder)) if (name.startsWith(`${id}.`) && name.endsWith('.ogg') && !kept.has(name)) await rm(join(folder, name), { force: true }).catch(() => undefined)
 }
 
@@ -81,8 +88,20 @@ async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
   return withSongSounds(whole, (file) => sounds.get(file) ?? null)
 }
 
+/** The frame of a program with its code, what that imports, and a hash of every sound file it plays. */
+async function withProgram(projectRoot: string, frame: object): Promise<unknown> {
+  const entry = programCode(frame)
+  const code = entry ? await readProgram(entry, async (file) => (await readInside(projectRoot, file))?.toString('utf8') ?? null) : {}
+  const sounds = new Map<string, string>()
+  for (const file of programSoundFiles({ ...frame, $code: code })) {
+    const bytes = await readInside(projectRoot, file)
+    if (bytes) sounds.set(file, createHash('sha256').update(bytes).digest('hex').slice(0, SOUND_HASH))
+  }
+  return supply(frame, code, (file) => sounds.get(file) ?? null)
+}
+
 export interface ReadySong {
-  render: SongRender
+  render: AnyRender
   /** The files to carry, by name and place on disk. */
   files: { name: string; absolute: string }[]
   /** False when the song changed after it was rendered. */
@@ -98,16 +117,25 @@ export async function readSongRender(projectRoot: string, song: string): Promise
   const id = songRenderId(song)
   try {
     const render: unknown = JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8'))
-    if (!isSongRender(render)) return null
+    if (!isAnyRender(render)) return null
     const present = new Set(await readdir(folder))
-    if (render.stems.some((s) => !present.has(s.file))) return null
-    const written = await withCode(projectRoot, JSON.parse(await readFile(join(projectRoot, ...song.split('/')), 'utf8')))
+    const own = renderFiles(render)
+    if (own.some((file) => !present.has(file))) return null
+    const file: unknown = JSON.parse(await readFile(join(projectRoot, ...song.split('/')), 'utf8'))
+    const files = [`${id}.json`, ...own].map((name) => ({ name, absolute: join(folder, name) }))
+    const plain = (song.split('/').pop() ?? song).replace(/\.(?:song|sound)\.json$/i, '')
+    if (isProgram(file)) {
+      const whole = await withProgram(projectRoot, file as object)
+      const { name } = file as { name?: unknown }
+      return { render, files, fresh: render.key === programAudioKey(whole), name: typeof name === 'string' && name ? name : plain, sources: programSources(whole) }
+    }
+    const written = await withCode(projectRoot, file)
     const parsed = validateSong(written)
     return {
       render,
-      files: [`${id}.json`, ...render.stems.map((s) => s.file)].map((name) => ({ name, absolute: join(folder, name) })),
+      files,
       fresh: render.key === songAudioKey(written),
-      name: (parsed.ok && parsed.doc.name) || (song.split('/').pop() ?? song).replace(/\.song\.json$/i, ''),
+      name: (parsed.ok && parsed.doc.name) || plain,
       sources: parsed.ok ? songSources(parsed.doc).sources : [],
     }
   } catch {

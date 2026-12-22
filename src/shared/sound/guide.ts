@@ -18,6 +18,9 @@ const byCategory = (() => {
 
 export const SOUND_GUIDE = `## Sound
 
+To **make** music, ambience and effects read \`sound-as-code\` first: you write them as programs. This topic is
+about playing them in the game, the built-in sounds, and recipes.
+
 Sound plays in Play and in exported games, never in the editor (the user
 previews with play buttons). Scenes with \`environment.sound\` make their own
 sounds: ambience, weather (rain, wind, thunder), water lapping at terrain
@@ -38,7 +41,7 @@ Set it live with \`set_environment\` \`sound\` (fields merged; \`{}\` turns it o
 - \`ambience\`: auto (from the weather, mood, time of day and terrain; an empty world with only a sky is
   silent), none,
   ${AMBIENCE_IDS.join(', ')}.
-- \`music\`: a song you wrote (\`music/<name>.song.json\`, topic music), an audio file or a
+- \`music\`: a song you wrote (\`music/<name>.song.json\`), an audio file or a
   .sound.json, looping while the scene runs; the same track keeps playing into
   the next scene that names it; empty: none.
 - \`automatic: false\` silences what plays by itself (effects, weather, water,
@@ -70,13 +73,15 @@ game.sound.play('explosion', { at: entity.position })    // a place (Vector3 or 
 const hum = entity.sound.play('portal', { volume: 0.5 }) // follows the object
 hum?.fadeTo(0, 2); hum?.stop(0.5)
 entity.sound.play()                                      // the component's sound
+const motor = car.sound.play('sounds/motor.sound.json', { sliders: { rpm: 900 } })
+motor?.set('rpm', 2400)                                  // a sound's live slider; car.sound.set(...) works too
 game.sound.footstep(feet, { volume: 0.8, by: entity })   // picks the surface itself
 game.sound.surfaceAt(point)                              // 'grass' | 'stone' | ...
 game.music.play('assets/music/boss.ogg', { fade: 2 }); game.music.stop(3)
 game.sound.setVolume('music', 0.5)   // master, effects, ambience, music, voices, interface
 game.sound.ambience = 'cave'; game.sound.muted = true
 \`\`\`
-Options: volume, pitch, loop, at, radius, group, fadeIn, delay, muffle.
+Options: volume, pitch, loop, at, radius, group, fadeIn, delay, muffle, sliders.
 Behavior parameters of type \`"sound"\` show a sound picker:
 \`hit: { type: 'sound', default: 'builtin:hit', label: 'Hit sound' }\`, then
 \`game.sound.play(params.hit, { at: entity })\`. Pickups: play 'coin', 'gem' or
@@ -96,12 +101,14 @@ code goes on naming the original. Don't undo a swap unasked.
 
 ### Built-in sounds (* loops)
 
+For a quick test, or when the user asks for them: every game that uses them sounds alike.
+
 ${byCategory}
 
 ### Sound recipes (*.sound.json)
 
-Put them in \`sounds/\`. A recipe is layers the synthesizer renders (no audio
-files needed); \`"files": [...]\` instead plays audio files as variations.
+A shortcut for simple blips. Put them in \`sounds/\`. A recipe is layers the synthesizer renders;
+\`"files": [...]\` instead plays audio files as variations (\`script\`: what made them, kept with them), and \`"code"\` is a program (\`sound-as-code\`).
 
 \`\`\`json
 { "format": "foliage.sound", "version": 1, "name": "Zap", "category": "magic",
@@ -142,7 +149,8 @@ fade in or out), 4..9 s. "Make my own from this…" copies any built-in.
 
 ### Judging a sound you cannot hear
 
-Check every sound you write with \`describe_sound\`. Read it as:
+\`compose_song\` answers with the measurements when it writes a sound; \`describe_sound\` measures any, and several
+side by side with \`sounds\`, to balance them. Read it as:
 - Brightness (spectral centroid): < 500 Hz deep or dull (thuds, rumble),
   1-3 kHz present (voices, clicks, most effects), > 5 kHz hissy (too much
   white noise or FM index). Energy by band says where the weight is.

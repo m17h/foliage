@@ -28,6 +28,7 @@ export const SOUND_SOURCES: readonly SoundSource[] = [
   { id: 'vsco2', name: 'VSCO 2 Community Edition', by: 'Versilian Studios with Ivy Audio', url: 'https://github.com/sgossner/VSCO-2-CE', ...CC0 },
   { id: 'fsbs', name: 'Electric guitar FSBS, direct', by: 'the FreePats project', url: 'https://github.com/freepats/electric-guitar-FSBS-direct', ...CC0 },
   { id: 'rusty', name: 'Big Rusty Drums', by: 'Karoryfer Samples', url: 'https://github.com/sfzinstruments/karoryfer.big-rusty-drums', ...CC0 },
+  { id: 'red-library', name: 'Red Library, USC / Sunset Editorial sound effect collection', by: 'Sunset Editorial and USC, as published on the Internet Archive', url: 'https://archive.org/details/sound-effect-libraries-red-gold-sunset-editorial', ...CC0 },
   {
     id: 'muldjord',
     name: 'MuldjordKit',
@@ -54,6 +55,8 @@ const byId = (ids: Iterable<string>): SoundSource[] => {
   return SOUND_SOURCES.filter((s) => wanted.has(s.id))
 }
 const sourcesOf = (recordings: readonly string[]): SoundSource[] => byId(recordings.flatMap((name) => RECORDING_SOURCES[name] ?? []))
+/** The sources of recordings by name; `other` knows sets that are not instruments (null: it does not). */
+export const recordingSources = (names: readonly string[], other: (name: string) => string[] | null = () => null): SoundSource[] => byId(names.flatMap((name) => other(name) ?? RECORDING_SOURCES[name] ?? []))
 const asksCredit = (recording: string): boolean => sourcesOf([recording]).some((s) => s.credit)
 
 /** The recordings a song plays, in its instruments and in code. The code must be in it (`withSongCode`). */
@@ -128,7 +131,7 @@ export function creditsText(game: string, songs: readonly { name: string; source
     ...(asked.length
       ? ['These recordings may be used in any game, also one that is sold, as long as they are credited.', 'Keep this file with the game, or show these lines in its credits.', '', ...asked.flatMap((s) => [block(s), ''])]
       : []),
-    ...(free.length ? [asked.length ? 'These ask for nothing. With thanks to the people who recorded them:' : 'The music uses these recordings. They ask for no credit; this is a thank you to the people who made them.', '', ...free.flatMap((s) => [block(s), ''])] : []),
+    ...(free.length ? [asked.length ? 'These ask for nothing. With thanks to the people who recorded them:' : 'The game uses these recordings. They ask for no credit; this is a thank you to the people who made them.', '', ...free.flatMap((s) => [block(s), ''])] : []),
   ].join('\n').trimEnd() + '\n'
 }
 

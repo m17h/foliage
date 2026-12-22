@@ -1,9 +1,9 @@
 /**
  * Sound files (`*.sound.json`, format `foliage.sound`) and the `sound`
- * component. A sound is either a recipe the engine's synthesizer renders
- * (`layers`: noise, tones, struck resonators, crackles, bubbles, bird calls,
- * each shaped by an envelope and filters) or a list of audio files played as
- * variations (`files`). Either way it says how it plays: volume, mix group,
+ * component. A sound is either made by a program (`code`: ../program), or a
+ * recipe the engine's synthesizer renders (`layers`: noise, tones, struck
+ * resonators, crackles, bubbles, bird calls, each shaped by an envelope and
+ * filters), or a list of audio files played as variations (`files`). Either way it says how it plays: volume, mix group,
  * looping, how far it is heard and how much repeats vary. The built-in
  * library (`./library`) is written in exactly this format, so any built-in
  * can be copied into a project and tuned.
@@ -28,6 +28,7 @@
  */
 import { z } from 'zod'
 import { formatField } from '../naming'
+import { isProgram, PROGRAM_LIMITS, programProblems, soundProgramFields } from '../program/format'
 
 export const SOUND_FORMAT = 'foliage.sound'
 export const SOUND_VERSION = 1
@@ -290,8 +291,8 @@ export const SoundFieldsSchema = z.strictObject({
   /** Seconds before it can play again (0: any time). */
   cooldown: z.number().min(0).max(10).default(0),
   // --- a recipe -------------------------------------------------------------
-  /** Seconds the recipe renders (loops: one seamless cycle). */
-  length: z.number().min(0.01).max(30).default(1),
+  /** Seconds the recipe renders (loops: one seamless cycle). A sound made by a program may be longer, or leave it out and be as long as it is. */
+  length: z.number().min(0.01).max(PROGRAM_LIMITS.seconds).default(1),
   layers: z.array(SoundLayerSchema).max(16).optional(),
   reverb: ReverbSchema.optional(),
   /** Renders in stereo (wide ambiences); one-shots are mono and placed in the world. */
@@ -301,6 +302,10 @@ export const SoundFieldsSchema = z.strictObject({
   // --- or files -------------------------------------------------------------
   /** Audio files in the project (wav, mp3, ogg, flac, m4a); one is picked at random each play. */
   files: z.array(z.string().min(1).max(500)).min(1).max(16).optional(),
+  // --- or a program (../program) --------------------------------------------
+  ...soundProgramFields,
+  /** In 3D: at full volume within this many meters (left out: a few, by `radius`). A big sound carries. */
+  near: z.number().min(0).max(5000).optional(),
 })
 export type SoundFields = z.infer<typeof SoundFieldsSchema>
 
@@ -368,7 +373,21 @@ function rangeMax(range: SoundRange): number {
 function integrity(doc: SoundDoc): { error: string | null; warnings: string[] } {
   const warnings: string[] = []
   if (doc.layers && doc.files) return { error: 'A sound has either "layers" (a recipe) or "files" (audio files), not both.', warnings }
-  if (!doc.layers && !doc.files) return { error: 'A sound needs "layers" (a recipe the engine renders) or "files" (audio files in the project). See engine_reference("sound").', warnings }
+  const program = isProgram(doc)
+  if (program && (doc.layers || doc.files)) return { error: `A sound made by a program ("code") has no "${doc.layers ? 'layers' : 'files'}": what it is made of is in the program.`, warnings }
+  if (!doc.layers && !doc.files && !program) return { error: 'A sound needs "code" (a program that makes it), "layers" (a recipe the engine renders) or "files" (audio files in the project). See engine_reference("sound-as-code").', warnings }
+  if (!program) {
+    const only = (['sliders', 'parts', 'takes', 'live'] as const).find((field) => doc[field] !== undefined)
+    if (only) return { error: `${only}: only a sound made by a program ("code") has this.`, warnings }
+    if (doc.length > 30) return { error: 'length: a recipe can last 30 seconds. A sound made by a program ("code") can last longer.', warnings }
+  } else {
+    const wrong = programProblems(doc)
+    if (doc.parts?.some((p) => p.layer)) wrong.push('parts: "layer" is for songs.')
+    if (doc.parts?.some((p) => p.levels)) wrong.push('parts: "levels" is for songs with sections. Use "gain".')
+    if (wrong.length) return { error: wrong.slice(0, 6).join('\n'), warnings }
+    if (doc.reverb) warnings.push('"reverb" is for recipes and does nothing here: make the place in the program (dsp.space).')
+    if (doc.loop && doc.takes) warnings.push('A loop that has takes starts with one of them at random and stays with it.')
+  }
   if (doc.layers) {
     if (doc.layers.length === 0) return { error: 'layers: a recipe needs at least one layer.', warnings }
     doc.layers.forEach((layer, i) => {

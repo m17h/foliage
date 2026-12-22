@@ -7,13 +7,25 @@ const MASK = SIZE - 1
 const PER_OCTAVE = 3
 const RANGES = PER_OCTAVE * 11
 
+type WaveOptions = { real?: ArrayLike<number>; imag?: ArrayLike<number>; disableNormalization?: boolean }
+
+function lists(first: ArrayLike<number> | object, second: ArrayLike<number> | WaveOptions | undefined, normalize: boolean): { real: ArrayLike<number>; imag: ArrayLike<number>; normalize: boolean } {
+  if (typeof (first as ArrayLike<number>)?.length === 'number') return { real: first as ArrayLike<number>, imag: (second ?? []) as ArrayLike<number>, normalize }
+  const { real, imag, disableNormalization } = (second ?? {}) as WaveOptions
+  // One list alone stands beside zeros; none at all is a sine.
+  const n = (real ?? imag)?.length ?? 2
+  return { real: real ?? new Float64Array(n), imag: imag ?? (real ? new Float64Array(n) : Float64Array.of(0, 1)), normalize: !disableNormalization }
+}
+
 export class PeriodicWave {
   private readonly tables: (Float32Array | undefined)[] = []
   private readonly real: Float64Array
   private readonly imag: Float64Array
   private scale = 1
 
-  constructor(real: ArrayLike<number>, imag: ArrayLike<number>, normalize = true) {
+  /** Two lists, or as in a browser: `new PeriodicWave(audio, { real, imag, disableNormalization })`. */
+  constructor(first: ArrayLike<number> | object, second?: ArrayLike<number> | WaveOptions, third = true) {
+    const { real, imag, normalize } = lists(first, second, third)
     if (real.length !== imag.length || real.length < 2) throw new RangeError('createPeriodicWave(real, imag): two lists of the same length, at least 2.')
     const n = Math.min(SIZE / 2, real.length)
     this.real = Float64Array.from({ length: SIZE / 2 }, (_, i) => (i > 0 && i < n ? real[i]! : 0))

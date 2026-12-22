@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_IDS, demoInfo, type DemoId } from '@shared/demos'
 import type { ExportProgress } from '@shared/export'
 import { songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { supply } from '@shared/program/code'
+import { programAudioKey } from '@shared/program/frame'
 import { CREDITS_FILE } from '@shared/music/sources'
 import { PROJECT_MANIFEST_FILE, type ProjectInfo } from '@shared/project'
 import { readZip } from '../motion/zip'
@@ -287,6 +289,38 @@ describe('export game', () => {
     const synths = await exported({ Fight: 'supersaw-lead' })
     expect(existsSync(join(synths.folder, CREDITS_FILE))).toBe(false)
     expect(synths.notes.join(' ')).not.toContain('credited')
+  }, 60_000)
+
+  it('carries the audio of songs and sounds made by a program, never the program', async () => {
+    const code = 'export default (audio) => audio.recording("thunder")'
+    const song = { format: 'foliage.song', version: 1, name: 'Storm', code: 'music/storm.js', length: 4 }
+    const sound = { format: 'foliage.sound', version: 1, name: 'Bang', code: 'sounds/bang.js', takes: 2 }
+    const project = demoProject('ring-runner', {
+      'music/storm.song.json': JSON.stringify(song), 'music/storm.js': code, 'music/storm.py': 'print()',
+      'sounds/bang.sound.json': JSON.stringify(sound), 'sounds/bang.js': code,
+      'sounds/blip.sound.json': JSON.stringify({ format: 'foliage.sound', version: 1, name: 'Blip', layers: [{ source: { type: 'tone' } }] }),
+    })
+    const files: string[] = []
+    for (const [path, doc] of [['music/storm.song.json', song], ['sounds/bang.sound.json', sound]] as const) {
+      const key = programAudioKey(supply(doc, { [doc.code]: code }, () => null))
+      const name = (i: number) => `${songRenderId(path)}.${key}-${i}.ogg`
+      const render = 'takes' in doc
+        ? { version: 1, sound: path, key, loop: false, seconds: 1, lead: 0, takes: [[name(0)], [name(1)]], parts: [''], peaks: [], loudness: -20 }
+        : { version: 1, song: path, key, seconds: 4, lead: 0.25, loop: true, barSeconds: 1, sections: [], peaks: [], loudness: -16, stems: [{ layer: '', file: name(0) }] }
+      const made = 'takes' in doc ? [name(0), name(1)] : [name(0)]
+      await saveSongRender(project.path, render, made.map((n) => ({ name: n, data: new Uint8Array([1]) })))
+      files.push(...made)
+    }
+    const result = await exportGame({ web: true }, deps(project))
+    if (!result.ok) throw new Error(result.error)
+    const s = result.summary
+    expect(s.notes.join(' ')).not.toContain('not ready')
+    for (const folder of [gameFolderOf(s.appPath!, 'win32'), s.webFolder!]) {
+      for (const file of files) expect(existsSync(join(folder, 'songs', file)), file).toBe(true)
+      expect(existsSync(join(folder, 'project/sounds/bang.sound.json'))).toBe(true)
+      for (const left of ['music/storm.js', 'music/storm.py', 'sounds/bang.js']) expect(existsSync(join(folder, 'project', left)), left).toBe(false)
+      expect(readFileSync(join(folder, CREDITS_FILE), 'utf8')).toMatch(/Heard in: Storm, Bang|Heard in: Bang, Storm/)
+    }
   }, 60_000)
 
   it('stops before building when the editor could not save the latest changes', async () => {

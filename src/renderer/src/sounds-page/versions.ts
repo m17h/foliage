@@ -1,5 +1,5 @@
 /**
- * Earlier and offered versions of the project's songs, to compare by ear (Compare.tsx). The version
+ * Earlier and offered versions of the project's songs and sounds, to compare by ear (Compare.tsx). The version
  * before a round of changes is noted by itself, whoever makes them; the AI offers others with
  * `compose_song`. Rules and file format: shared/music/versions. Choosing one is one undo step, and
  * undoing it brings the comparison back.
@@ -7,10 +7,12 @@
 import { create } from 'zustand'
 import { PROJECT_DATA_DIR } from '@shared/project'
 import { changeSong } from '@shared/music/edit'
-import { isSongRef, songAudioKey, songCodeFiles } from '@shared/music/rendered'
+import { isSongRef } from '@shared/music/rendered'
+import { anyAudioKey } from '@shared/program/any'
+import { isSoundPath } from '@shared/sound/format'
 import { beforeAfterChange, handLost, parseVersions, VERSIONS_FILE, VERSIONS_FOLDER, versionsText, type ChangedBy, type SongVersion, type VersionEntry, type Versions } from '@shared/music/versions'
 import { bridge } from '@/lib/bridge'
-import { knownCode, songVersion, songWithCode } from '@/music/song-code'
+import { codeFilesOf, codeIsRead, knownCode, songVersion, songWithCode } from '@/music/song-code'
 import { soundName } from './names'
 import { commitSoundFiles, holdCode, soundDocument, soundFilesStore, undoSounds, whenSoundsChange, type SoundChange, type SoundDocument } from './store'
 
@@ -58,6 +60,9 @@ function set(ref: string, entry: VersionEntry): void {
   save()
 }
 
+/** Files that have versions: songs and sound files. */
+const hasVersions = (ref: string): boolean => isSongRef(ref) || isSoundPath(ref)
+
 const entryOf = (ref: string): VersionEntry => useVersions.getState().entries[ref] ?? {}
 
 /** Another project opened (null: none): its versions, without those of songs that are gone. */
@@ -77,7 +82,7 @@ export function pruneVersions(): void {
   const { files, loading } = soundFilesStore.getState()
   if (loading) return
   const { entries } = useVersions.getState()
-  const left = Object.entries(entries).filter(([ref]) => !isSongRef(ref) || files[ref])
+  const left = Object.entries(entries).filter(([ref]) => !hasVersions(ref) || files[ref])
   if (left.length === Object.keys(entries).length) return
   useVersions.setState({ entries: Object.fromEntries(left) })
   save()
@@ -87,7 +92,7 @@ export function pruneVersions(): void {
 
 /** A song as it is, with the code of its instruments as far as it has been read. */
 function versionOf(song: SoundDocument, changed: Record<string, string> = {}): SongVersion {
-  const code = Object.fromEntries(songCodeFiles(song).flatMap((file) => {
+  const code = Object.fromEntries(codeFilesOf(song).flatMap((file) => {
     const text = changed[file] ?? knownCode(file)
     return typeof text === 'string' ? [[file, text]] : []
   }))
@@ -109,15 +114,15 @@ export function noteCodeChange(songs: readonly string[], file: string, text: str
 }
 
 const songsWith = (file: string): string[] =>
-  Object.values(soundFilesStore.getState().files).flatMap((f) => (isSongRef(f.path) && f.doc && songCodeFiles(f.doc).includes(file) ? [f.path] : []))
+  Object.values(soundFilesStore.getState().files).flatMap((f) => (hasVersions(f.path) && f.doc && codeFilesOf(f.doc).includes(file) ? [f.path] : []))
 
 /** Follows every change of a song. `turn` names the AI replies running now (null: none). */
 export function followVersions(whoChanged: () => { by: ChangedBy; turn: string | null }): () => void {
   return whenSoundsChange((change, byHand) => {
     if (!change.before) return
     const { by, turn } = byHand ? { by: 'you' as const, turn: null } : whoChanged()
-    if (isSongRef(change.path)) {
-      if (change.after && songAudioKey(change.before) !== songAudioKey(change.after)) noteChange(change.path, versionOf(change.before), by, turn)
+    if (hasVersions(change.path)) {
+      if (change.after && anyAudioKey(change.path, change.before) !== anyAudioKey(change.path, change.after)) noteChange(change.path, versionOf(change.before), by, turn)
     } else if (typeof change.before.text === 'string') noteCodeChange(songsWith(change.path), change.path, change.before.text, by, turn)
   })
 }
@@ -126,9 +131,9 @@ export function followVersions(whoChanged: () => { by: ChangedBy; turn: string |
 
 /** The versions of a song worth comparing: nothing when all sound the same. */
 export function sidesOf(ref: string, entry: VersionEntry | undefined, song: SoundDocument | null): VersionSide[] {
-  if (!entry || !song || songCodeFiles(song).some((file) => knownCode(file) === undefined)) return []
-  const key = (version: SongVersion): string => songAudioKey(songVersion(version.song, version.code))
-  const nowKey = songAudioKey(songWithCode(song))
+  if (!entry || !song || !codeIsRead(song)) return []
+  const key = (version: SongVersion): string => anyAudioKey(ref, songVersion(version.song, version.code))
+  const nowKey = anyAudioKey(ref, songWithCode(song))
   const now: VersionSide = { id: NOW, name: 'As it is now', version: null }
   if (entry.offer) {
     const { choices: offered } = entry.offer
@@ -202,8 +207,8 @@ export function keepVersion(ref: string, side: VersionSide, others: readonly Ver
   const lost = lostWith(ref, side.version)
   const note = options.note?.trim()
   const what = open.offer
-    ? `chose ${side.version ? `"${side.name}"` : 'to keep the song as it was'} from the versions you offered (${others.map((o) => (o.version ? `"${o.name}"` : 'as it was')).join(', ')})`
-    : `compared the song before and after the last changes and kept ${side.version ? 'the one from BEFORE them' : 'it as it is NOW'}`
+    ? `chose ${side.version ? `"${side.name}"` : `to keep the ${isSongRef(ref) ? 'song' : 'sound'} as it was`} from the versions you offered (${others.map((o) => (o.version ? `"${o.name}"` : 'as it was')).join(', ')})`
+    : `compared the ${isSongRef(ref) ? 'song' : 'sound'} before and after the last changes and kept ${side.version ? 'the one from BEFORE them' : 'it as it is NOW'}`
   const answer = {
     at: Date.now(),
     told: false,
@@ -276,7 +281,7 @@ export function sideNamed(ref: string, name: string): { side: VersionSide; sides
   const wanted = name.trim().toLowerCase()
   const before: VersionSide[] = entry.before ? [{ id: BEFORE, name: 'Before', version: entry.before }] : []
   const side = [...sides, ...before].find((s) => s.id === wanted || s.name.toLowerCase() === wanted)
-  if (!side) throw new Error(`There is no version "${name}" of ${ref} to keep. There is: ${[...new Set([...sides, ...before].map((s) => (s.id === NOW || s.id === BEFORE ? s.id : s.name)))].join(', ') || 'only the song as it is'}.`)
+  if (!side) throw new Error(`There is no version "${name}" of ${ref} to keep. There is: ${[...new Set([...sides, ...before].map((s) => (s.id === NOW || s.id === BEFORE ? s.id : s.name)))].join(', ') || 'only the file as it is'}.`)
   return { side, sides }
 }
 

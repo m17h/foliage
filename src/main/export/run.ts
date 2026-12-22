@@ -38,6 +38,8 @@ import { brandWindowsExe } from './exe-resources'
 import { buildIcns, buildIco, defaultIconPngs, ICNS_SIZES, ICO_SIZES, type SizedPng } from './icons'
 import { listForZip, writeZip } from './zip-writer'
 import { SONG_ROUTE } from '@shared/music/rendered'
+import { isProgram } from '@shared/program/format'
+import { isSoundPath } from '@shared/sound/format'
 import { CREDITS_FILE, creditsText, type SoundSource } from '@shared/music/sources'
 import { readSongRender } from '../music/song-cache'
 
@@ -222,22 +224,22 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       served.push(`project/${file.path}`)
       projectBytes += file.size
     }
-    // Songs play as the audio the editor rendered from them.
+    // Songs, and sounds made by a program, play as the audio the editor rendered from them.
     const unrendered: string[] = []
     const heard: { name: string; sources: SoundSource[] }[] = []
     for (const file of plan.included) {
-      if (!isSongFile(file.path)) continue
+      if (!isSongFile(file.path) && !(isSoundPath(file.path) && (await isMadeByProgram(byPath.get(file.path)!.absolute)))) continue
       const song = await readSongRender(project.path, file.path)
       if (!song?.fresh) unrendered.push(file.path)
       if (song) heard.push(song)
       for (const part of song?.files ?? []) await put(`${SONG_ROUTE}/${part.name}`, await readFile(part.absolute))
     }
-    if (unrendered.length) notes.push(`${unrendered.length === 1 ? 'A song was' : `${unrendered.length} songs were`} not ready and may be silent or out of date in this export (${unrendered.slice(0, 3).join(', ')}${unrendered.length > 3 ? ', …' : ''}). Open the Sounds page, check them, then export again.`)
+    if (unrendered.length) notes.push(`${unrendered.length === 1 ? 'A song or sound was' : `${unrendered.length} songs or sounds were`} not ready and may be silent or out of date in this export (${unrendered.slice(0, 3).join(', ')}${unrendered.length > 3 ? ', …' : ''}). Open the Sounds page, check them, then export again.`)
     // Whoever recorded the instruments is named beside the game, in every version of it.
     const credits = creditsText(name, heard)
     if (credits) {
       await put(CREDITS_FILE, credits)
-      if (heard.some((song) => song.sources.some((s) => s.credit))) notes.push(`The music plays recordings that must be credited: keep ${CREDITS_FILE} with the game, or show its lines in the game's credits.`)
+      if (heard.some((song) => song.sources.some((s) => s.credit))) notes.push(`The game plays recordings that must be credited: keep ${CREDITS_FILE} with the game, or show its lines in the game's credits.`)
     }
     if (needsModelDecoders(plan.included.map((f) => f.path), packs)) {
       for (const decoder of DECODER_NAMES) {
@@ -394,6 +396,15 @@ export async function hasScene3d(files: readonly { path: string; absolute: strin
     }
   }
   return false
+}
+
+/** Sounds of a recipe are made by the game itself, so only those a program made have audio to carry. */
+async function isMadeByProgram(absolute: string): Promise<boolean> {
+  try {
+    return isProgram(JSON.parse(await readFile(absolute, 'utf8')))
+  } catch {
+    return false
+  }
 }
 
 /** Windows may hold a just-written folder for a moment (indexing, antivirus): try the rename a few times. */

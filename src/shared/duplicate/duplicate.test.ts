@@ -235,6 +235,12 @@ describe('materials, effects and sounds', () => {
     expect(doc).toMatchObject({ name: 'Gold burst 2', pixel: { palette: 'art/style.pixelstyle.json' }, sound: 'sounds/ting-2.sound.json' })
     expect(doc.emitters[0].render.picture.file).toBe('effects/burst-2/coin.pixel.json')
     expect(JSON.parse(out['sounds/ting-2.sound.json']!).files).toEqual(['sounds/ting.wav'])
+    // The code a sound or a song is made by: the copy can be reworked without changing the original.
+    const made: Files = { 'sounds/ting.sound.json': json({ name: 'Ting', code: 'sounds/ting.js' }), 'sounds/ting.js': 'export default 1', 'music/sea.song.json': json({ name: 'Sea', code: 'music/sea.js' }), 'music/sea.js': 'export default 2' }
+    const sound = (await duplicate(made, 'sounds/ting.sound.json')).files
+    expect(JSON.parse(sound['sounds/ting-2.sound.json']!)).toMatchObject({ code: 'sounds/Ting2.js' })
+    expect(sound['sounds/Ting2.js']).toBe('export default 1')
+    expect(names((await duplicate(made, 'music/sea.song.json')).files)).toEqual(['music/Sea2.js', 'music/sea-2.song.json'])
     // Asked for by itself, a recording is copied like any file.
     expect((await duplicate(files, 'sounds/ting.wav')).files).toEqual({ 'sounds/ting-2.wav': 'W' })
   })

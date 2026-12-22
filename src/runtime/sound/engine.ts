@@ -20,6 +20,7 @@ import { Vector3, type Object3D } from 'three'
 import type { SoundGroup } from '@shared/sound/format'
 import { SOUND_GROUPS } from '@shared/sound/format'
 import type { LoadedSound } from './assets'
+import { LiveSource } from './live'
 import { SongSource } from './song'
 import { airCutoff, chooseVictim, DEFAULT_VOLUMES, distanceGain, groupLevel, muffleGain, offscreenDistance, pan2d, pickVariant, stepDuck, type GroupVolumes, type Priority } from './mixer'
 
@@ -62,6 +63,8 @@ export interface VoiceSettings {
   variationGain: number
   /** Start this far into the sound (loops: a random phase so copies do not play in step). */
   offset: number
+  /** Values of the sound's live slider, by name. */
+  sliders?: Record<string, number>
 }
 
 type State = 'waiting' | 'playing' | 'virtual' | 'stopped'
@@ -75,6 +78,9 @@ export class Voice {
   private startTime = 0
   private source: AudioBufferSourceNode | null = null
   private song: SongSource | null = null
+  private stepped: LiveSource | null = null
+  /** The live slider's value. */
+  private value: number
   /** Layers raised or lowered so far, kept when the song stops and comes back. */
   private layers: Record<string, number> | null = null
   private media: HTMLAudioElement | null = null
@@ -111,6 +117,7 @@ export class Voice {
     this.created = ctx.currentTime
     this.startTime = ctx.currentTime + settings.delay - settings.offset
     this.userVolume = 1
+    this.value = this.startValue()
     this.out = ctx.createGain()
     this.out.gain.value = 0
     let last: AudioNode = this.out
@@ -155,6 +162,37 @@ export class Voice {
     return buffer ? buffer.duration / Math.max(0.01, this.settings.rate) : Infinity
   }
 
+  private startValue(): number {
+    const { live } = this.sound
+    if (!live) return 0
+    const asked = Object.entries(this.settings.sliders ?? {}).find(([name]) => name.toLowerCase() === live.slider.toLowerCase())?.[1]
+    return Number.isFinite(asked) ? asked! : live.value
+  }
+
+  /** Moves the sound's live slider; false when it has none by that name. */
+  setSlider(name: string, value: number): boolean {
+    const { live } = this.sound
+    if (!live || live.slider.toLowerCase() !== name.toLowerCase()) return false
+    this.value = value
+    this.settings.sliders = { ...this.settings.sliders, [live.slider]: value }
+    this.stepped?.set(value)
+    return true
+  }
+
+  /** A live slider called "distance" follows how far away it is heard: its lowest value at the ears, its highest where the sound ends. */
+  private hearFrom(share: number): void {
+    const { live } = this.sound
+    if (live?.slider === 'distance' && this.settings.sliders?.distance === undefined) {
+      this.value = live.min + (live.max - live.min) * Math.min(1, Math.max(0, share))
+      this.stepped?.set(this.value)
+    }
+  }
+
+  private near(radius: number): number | undefined {
+    const { near } = this.sound.doc
+    return near === undefined ? undefined : Math.max(0.1, Math.min(near, radius / 2))
+  }
+
   get volume(): number {
     return this.userVolume
   }
@@ -172,6 +210,7 @@ export class Voice {
     if (!Number.isFinite(value) || value <= 0) throw new RangeError('sound.pitch must be more than 0.')
     this.settings.rate = Math.min(4, Math.max(0.05, value))
     this.song?.setRate(this.settings.rate)
+    this.stepped?.setRate(this.settings.rate)
     if (this.source) this.source.playbackRate.setTargetAtTime(this.settings.rate, this.engine.context.currentTime, 0.02)
     if (this.media) this.media.playbackRate = this.settings.rate
   }
@@ -266,19 +305,27 @@ export class Voice {
       this.finish()
       return
     }
+    let offset = 0
+    if (this.settings.loop) offset = (((now - this.startTime) * this.settings.rate) % buffer.duration + buffer.duration) % buffer.duration
+    else offset = Math.max(0, (now - this.startTime) * this.settings.rate)
+    if (!this.settings.loop && offset >= buffer.duration) {
+      this.finish()
+      return
+    }
+    if (this.sound.live) {
+      const stepped = new LiveSource(ctx, this.sound.live, this.variant, this.out, this.settings.loop, this.value, this.settings.rate)
+      stepped.onended = () => {
+        if (this.stepped === stepped && !this.settings.loop) this.finish()
+      }
+      stepped.start(now, offset)
+      this.stepped = stepped
+      return
+    }
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.loop = this.settings.loop
     source.playbackRate.value = this.settings.rate
     source.connect(this.out)
-    let offset = 0
-    if (this.settings.loop) offset = (((now - this.startTime) * this.settings.rate) % buffer.duration + buffer.duration) % buffer.duration
-    else offset = Math.max(0, (now - this.startTime) * this.settings.rate)
-    if (!this.settings.loop && offset >= buffer.duration) {
-      source.disconnect()
-      this.finish()
-      return
-    }
     source.onended = () => {
       if (this.source === source && !this.settings.loop) this.finish()
     }
@@ -306,9 +353,9 @@ export class Voice {
   get position(): number | null {
     if (this.song) return this.song.position
     if (this.media) return this.media.currentTime
-    if (!this.source) return null
+    if (!this.source && !this.stepped) return null
     const at = Math.max(0, (this.engine.context.currentTime - this.startTime) * this.settings.rate)
-    const length = this.source.buffer?.duration || 1
+    const length = this.sound.buffers[this.variant]?.duration || 1
     return this.settings.loop ? at % length : Math.min(at, length)
   }
 
@@ -347,6 +394,14 @@ export class Voice {
   replaceSong(sound: LoadedSound): void {
     const before = this.sound
     this.sound = sound
+    if (!sound.song && !before.song && this.state === 'playing' && this.settings.loop && sound.buffers[this.variant] && !this.media) {
+      const at = this.position ?? 0
+      this.value = this.startValue()
+      this.stopSource()
+      this.startTime = this.engine.context.currentTime - at / this.settings.rate
+      this.start()
+      return
+    }
     if (!this.song || !sound.song || !before.song) return
     const progress = this.song.position / Math.max(0.001, before.song.render.barSeconds)
     const section = this.song.section
@@ -373,6 +428,8 @@ export class Voice {
   private stopSource(): void {
     this.song?.stop()
     this.song = null
+    this.stepped?.stop()
+    this.stepped = null
     const s = this.source
     this.source = null
     if (!s) return
@@ -434,7 +491,8 @@ export class Voice {
         this.muffled += (this.muffleTarget - this.muffled) * Math.min(1, dt / 0.15)
         if (ears.mode === '3d') {
           const d = at.distanceTo(ears.position)
-          distanceLevel = distanceGain(d, s.radius) * (s.muffle ? muffleGain(this.muffled) : 1)
+          this.hearFrom(d / s.radius)
+          distanceLevel = distanceGain(d, s.radius, this.near(s.radius)) * (s.muffle ? muffleGain(this.muffled) : 1)
           if (this.state === 'playing' && this.panner instanceof PannerNode) {
             const t = this.engine.context.currentTime
             glide(this.panner.positionX, at.x, t, 0.015, this.placed)
@@ -444,7 +502,8 @@ export class Voice {
           }
         } else {
           const d = offscreenDistance(at.x, at.y, ears.cameraX, ears.cameraY, ears.halfWidth, ears.halfHeight)
-          distanceLevel = distanceGain(d, s.radius)
+          this.hearFrom(d / s.radius)
+          distanceLevel = distanceGain(d, s.radius, this.near(s.radius))
           if (this.state === 'playing' && this.panner instanceof StereoPannerNode) {
             const t = this.engine.context.currentTime
             glide(this.panner.pan, pan2d(at.x, ears.cameraX, ears.halfWidth), t, 0.02, this.placed)

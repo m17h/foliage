@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { SONG_RENDER_VERSION } from '@shared/music/rendered'
 import { handle } from '../context'
 import { getCurrentProject } from '../project/state'
-import { handSound, playInstrument, shutdownInstrumentSandbox } from './instrument-sandbox'
+import { handSound, playInstrument, programRuntime, runProgramJob, shutdownInstrumentSandbox } from './instrument-sandbox'
+import { keepRuns } from './program-runs'
 import { projectSoundUses } from './sound-uses'
 import { pruneSongRenders, saveSongRender } from './song-cache'
 import { openTrackStore } from './track-store'
@@ -39,6 +40,9 @@ export function registerMusic(): void {
   })
   handle('song:playInstrument', (job) => playInstrument(job))
   handle('song:handSound', (id, sound) => handSound(id, sound))
+  const programs = keepRuns(runProgramJob, programRuntime, tracks)
+  handle('song:runProgram', (job, fresh) => programs.run(job, fresh === true))
+  handle('song:programPart', (key, index) => programs.part(String(key), Number(index)))
   handle('project:soundUses', async () => {
     const project = getCurrentProject()
     return project ? projectSoundUses(project.path) : { uses: [], behaviors: [], unclear: [] }

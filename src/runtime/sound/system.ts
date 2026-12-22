@@ -93,6 +93,8 @@ export class EntitySound implements SoundPlayer {
   /** The component's looping or autoplayed voice. */
   voice: SoundHandle | null = null
   private readonly owned = new Set<SoundHandle>()
+  /** Where the live sliders of its sounds are. */
+  private readonly sliders: Record<string, number> = {}
   private started = false
   private wasActive = false
   private offEvent: (() => void) | null = null
@@ -129,6 +131,13 @@ export class EntitySound implements SoundPlayer {
     return false
   }
 
+  set(slider: string, value: number): void {
+    const v = Number(value)
+    if (!Number.isFinite(v)) throw new TypeError(`entity.sound.set("${slider}", value): the value must be a number.`)
+    this.sliders[slider] = v
+    for (const h of [this.voice, ...this.owned]) if (h?.playing) h.move(slider, v)
+  }
+
   play(name?: string, options: PlaySoundOptions = {}): SoundInstance | null {
     const c = this.component()
     const sound = name ?? c?.sound
@@ -139,6 +148,7 @@ export class EntitySound implements SoundPlayer {
       ...(own ? { volume: own.volume, pitch: own.pitch, radius: own.radius, group: own.group, muffle: own.muffle, loop: own.loop } : {}),
       ...(own && !own.spatial ? { at: undefined } : {}),
       ...options,
+      sliders: { ...this.sliders, ...options.sliders },
     }, this.entity)
     if (handle instanceof SoundHandle) {
       this.owned.add(handle)
@@ -196,7 +206,7 @@ export class EntitySound implements SoundPlayer {
   }
 
   private settingsOf(c: SoundComponent): PlaySoundOptions {
-    return { at: c.spatial ? this.entity : undefined, volume: c.volume, pitch: c.pitch, radius: c.radius, group: c.group, fadeIn: c.fadeIn, muffle: c.muffle, ...(c.loop !== undefined ? { loop: c.loop } : {}) }
+    return { at: c.spatial ? this.entity : undefined, volume: c.volume, pitch: c.pitch, radius: c.radius, group: c.group, fadeIn: c.fadeIn, muffle: c.muffle, sliders: { ...this.sliders }, ...(c.loop !== undefined ? { loop: c.loop } : {}) }
   }
 
   private listen(name: string | undefined): void {
@@ -241,6 +251,7 @@ export class SoundSystem implements Sounds {
   private readonly effectSounds: { ref: string; anchor: Object3D; alive: () => boolean; at: number }[] = []
   /** When each sound was last played by game code or a behavior (`play`), by ref. */
   private readonly lastPlayed = new Map<string, number>()
+  private readonly warned = new Set<string>()
   private water: { handle: SoundHandle; at: Vector3; volume: number } | null = null
   private waterCheck = 0
   private time = 0
@@ -656,19 +667,25 @@ export class SoundSystem implements Sounds {
     return this.playSound(name, options, owner, extra)
   }
 
+  private warnOnce(message: string): void {
+    if (this.warned.has(message)) return
+    this.warned.add(message)
+    this.host.warn(message)
+  }
+
   private playSound(name: string, options: PlaySoundOptions = {}, owner: object | null = null, extra: { offsetRandom?: boolean } = {}): SoundInstance | null {
     if (!this.engine) return null
     const ref = soundRef(name)
-    const handle = new SoundHandle(ref)
+    const handle = new SoundHandle(ref, (message) => this.warnOnce(message))
     const loaded = this.assets.get(ref)
     const asked = this.time
     const go = (sound: LoadedSound | null) => {
       if (!sound) {
-        // A song the editor is still rendering starts when it is ready.
-        if (!isSong(ref) || !this.host.songUrl) return handle.attach(null)
+        // What the editor is still rendering starts when it is ready, if it goes on: a late one-shot is wrong.
+        if (!this.host.songUrl || !(isSong(ref) || this.assets.preparing(ref))) return handle.attach(null)
         const off = this.assets.subscribe(ref, (ready) => {
           if (ready || !handle.playing) off()
-          if (ready && handle.playing) handle.attach(this.start(ready, options, owner, extra))
+          if (ready && handle.playing) handle.attach(isSong(ref) || (options.loop ?? ready.doc.loop) ? this.start(ready, options, owner, extra) : null)
         })
         return
       }
@@ -707,6 +724,7 @@ export class SoundSystem implements Sounds {
       duck: doc.duck,
       owner,
       variationGain: random.gain,
+      ...(options.sliders ? { sliders: options.sliders } : {}),
       offset: loop && extra.offsetRandom ? Math.random() * Math.max(0.1, sound.duration) : 0,
     }
     return engine.play(sound, settings)

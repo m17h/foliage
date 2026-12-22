@@ -35,6 +35,15 @@ describe('the audio graph', () => {
     }
   })
 
+  it('takes its own waves the ways a browser takes them', () => {
+    const tone = (wave: string) => play(`export function x(audio) { const o = new OscillatorNode(audio, { frequency: 300, ${wave} }); o.connect(audio.out); o.start(0) }`).L.slice(0, 2000)
+    const plain = tone('periodicWave: audio.createPeriodicWave(new Float32Array(3), Float32Array.of(0, 1, 0.5))')
+    expect(Math.max(...plain)).toBeGreaterThan(0.5)
+    expect(tone("type: 'custom', periodicWave: new PeriodicWave(audio, { real: new Float32Array(3), imag: Float32Array.of(0, 1, 0.5) })")).toEqual(plain)
+    expect(tone('periodicWave: new PeriodicWave(audio, { imag: [0, 1, 0.5] })')).toEqual(plain)
+    expect(() => tone("type: 'custom'")).toThrow(/no wave "custom"/)
+  })
+
   it('moves values in time the way Web Audio does', () => {
     const { L } = play(`export function x(audio) {
       const one = new ConstantSourceNode(audio, { offset: 0 })

@@ -97,11 +97,13 @@ export function beforeAfterChange(known: BeforeVersion | undefined, was: SongVer
 
 const WORDS: Record<string, string> = { gain: 'volume', pan: 'left and right', on: 'on or off', loopFrom: 'where it goes round', transpose: 'key', humanize: 'loose timing', instrument: 'instrument', levels: 'volume in', sends: 'echo and room' }
 
-/** A place in a song in plain words: "tracks/Harp/gain" is "Harp volume". */
+/** A place in a song or sound in plain words: "tracks/Harp/gain" is "Harp volume". */
 export function placeWords(at: string): string {
   const [first = '', name, field, ...rest] = at.split('/')
   const word = (step: string): string => WORDS[step] ?? step
-  if (name === undefined || !['tracks', 'sections', 'layers', 'buses'].includes(first)) return word(first)
+  if (first === 'sliders' && name) return name
+  if (first === 'score' && name) return `notes of ${name}`
+  if (name === undefined || !['parts', 'tracks', 'sections', 'layers', 'buses'].includes(first)) return word(first)
   return [name, field ? word(field) : '', field === 'levels' ? rest[0] : ''].filter(Boolean).join(' ')
 }
 

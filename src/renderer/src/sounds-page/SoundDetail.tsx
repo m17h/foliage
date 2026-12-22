@@ -17,6 +17,7 @@ import { KIND_LABELS, textOfUse, type SoundItem } from './list'
 import { Part } from './Part'
 import { playerPosition, playSound, seekPlayer, usePlayer } from './player'
 import { RoundPlay } from './RoundPlay'
+import { ProgramControls } from './ProgramControls'
 import { SongControls } from './SongControls'
 import { undoSounds } from './store'
 import { Wave } from './Wave'
@@ -91,6 +92,7 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
       </div>
 
       {item.source === 'song' && !item.swap ? <SongControls path={item.ref} /> : null}
+      {(item.source === 'song' || item.source === 'recipe') && !item.swap ? <ProgramControls item={item} /> : null}
       <Uses item={item} mayPlay={mayPlay} />
     </aside>
   )
@@ -101,11 +103,12 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
   const playing = usePlayer((s) => s.ref === item.ref && !s.loading)
   const updating = usePlayer((s) => s.updating && s.ref === item.ref)
   const playError = usePlayer((s) => (s.ref === null || s.ref === item.ref ? s.error : null))
-  const song = useSongs((s) => (isSongRef(heard) ? s.songs[heard] : undefined))
+  const song = useSongs((s) => s.songs[heard])
   const problem = item.error ?? song?.error ?? playError
   // While versions are compared, the one heard is drawn.
   const shape = usePlayer((s) => (s.ref === item.ref ? s.shape : null))
-  const sections = (shape ?? song?.render)?.sections ?? []
+  const drawn = shape ?? song?.render
+  const sections = drawn && 'sections' in drawn ? drawn.sections : []
   const { seconds, peaks } = shape ?? facts ?? { seconds: 0, peaks: null }
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3">
@@ -133,7 +136,7 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
             <Clock playing={playing} />
             {updating || song?.rendering ? (
               <span className="flex items-center gap-1.5">
-                <Spinner size={11} label={updating ? 'Making your change' : 'Preparing the music'} />
+                <Spinner size={11} label={updating ? 'Making your change' : `Preparing the ${isSongRef(heard) ? 'music' : 'sound'}`} />
                 {updating ? 'Making your change' : 'Preparing'}
               </span>
             ) : null}
@@ -152,7 +155,7 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
           <Button size="sm" icon={Undo2} onClick={undoSounds}>
             Undo
           </Button>
-          <Button size="sm" variant="accent" icon={Sparkles} onClick={() => askAboutSound(item, `This song has a mistake and cannot be played:\n${song.error}\nFix it with compose_song and keep the rest as it is.`)}>
+          <Button size="sm" variant="accent" icon={Sparkles} onClick={() => askAboutSound(item, `This ${isSongRef(heard) ? 'song' : 'sound'} has a mistake and cannot be played:\n${song.error}\nFix it and keep the rest as it is.`)}>
             Fix with AI
           </Button>
         </div>

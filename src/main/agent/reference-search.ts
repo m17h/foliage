@@ -19,7 +19,7 @@ const SYNONYMS: Record<string, string[]> = {
   jump: ['platformer'], walk: ['move', 'movement', 'run'], move: ['movement', 'walk', 'velocity'], player: ['character', 'hero'], hero: ['character', 'player'],
   enemy: ['patroller', 'wanderer', 'chase', 'npc'], chase: ['enemy', 'wanderer', 'patroller'], topdown: ['top-down', 'rpg'], rpg: ['topdown', 'top-down'],
   tile: ['tilemap', 'tiles', 'autotile'], map: ['tilemap', 'terrain', 'tiles'], ground: ['terrain', 'tile', 'floor'], sprite: ['sprites', 'sheet'],
-  animation: ['animations', 'clip', 'clips', 'motion'], animations: ['animation', 'clip', 'motion'], sound: ['audio', 'music', 'ambience'], music: ['sound'],
+  animation: ['animations', 'clip', 'clips', 'motion'], animations: ['animation', 'clip', 'motion'], sound: ['audio', 'music', 'ambience'], music: ['sound', 'song'], song: ['music', 'melody'], soundtrack: ['music', 'song'], sfx: ['sound', 'effect'], noise: ['sound'],
   light: ['lighting', 'mood', 'look'], look: ['mood', 'sky', 'fog', 'grade'], prettier: ['look', 'mood', 'materials'], better: ['look', 'mood'],
   camera: ['follow', 'followcamera2d'], pickup: ['coin', 'trigger', 'collect'], coin: ['pickup', 'trigger'], door: ['trigger', 'interact'],
   model: ['models', 'blender', 'glb'], blender: ['model', 'builder'], pixel: ['pixel-art', 'sprite'], bake: ['pixel-art-from-3d', 'model_to_pixel_art'],

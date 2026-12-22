@@ -29,6 +29,7 @@
  */
 import { z } from 'zod'
 import { stringifyPretty } from '../scene'
+import { isProgram, soundProgramFields } from '../program/format'
 import { AUDIO_EXTENSIONS } from '../sound/format'
 import { base64ToBytes, bytesToBase64 } from '../pixel/base64'
 import { BUILTIN_PALETTES } from '../pixel/palettes'
@@ -224,9 +225,10 @@ export type ReadProjectFile = (path: string) => Promise<Uint8Array | null>
  * its audio files, a palette style with its document) and every path in the
  * effect and in those files rewritten. Files that cannot be read are left
  * out and their setting taken away (a picture then shows its engine shape),
- * listed in `missing`. Throws when the effect itself is not valid.
+ * listed in `missing`. A package holds no code: a sound made by a program
+ * comes as its audio (`madeSound`), and is missing when there is none. Throws when the effect itself is not valid.
  */
-export async function packEffect(raw: EffectRaw, read: ReadProjectFile, options: { name?: string; thumbnail?: Uint8Array | null; savedAt?: string } = {}): Promise<{ pkg: EffectPackage; missing: string[] }> {
+export async function packEffect(raw: EffectRaw, read: ReadProjectFile, options: { name?: string; thumbnail?: Uint8Array | null; savedAt?: string; madeSound?: (path: string) => Promise<PackageFile[] | null> } = {}): Promise<{ pkg: EffectPackage; missing: string[] }> {
   const checked = validateEffect(raw)
   if (!checked.ok) throw new Error(`The effect is not valid: ${checked.error}`)
   const effect = clone(raw)
@@ -258,8 +260,24 @@ export async function packEffect(raw: EffectRaw, read: ReadProjectFile, options:
       missing.push(projectPath)
       return null
     }
+    const program = /\.sound\.json$/i.test(projectPath) ? parseObject(bytes) : null
+    const made = isProgram(program) ? ((await options.madeSound?.(projectPath)) ?? []) : null
+    if (made && (!made.length || made.some((f) => tooBig(f.bytes)))) {
+      missing.push(projectPath)
+      return null
+    }
     const path = claim(projectPath)
     byProject.set(projectPath, path)
+    if (program && made) {
+      for (const name of Object.keys(soundProgramFields)) delete program[name]
+      program.files = made.map((take) => {
+        const packed = { path: claim(take.path), bytes: take.bytes }
+        files.push(packed)
+        return packed.path
+      })
+      files.push({ path, bytes: textBytes(jsonText(program)) })
+      return path
+    }
     const lower = projectPath.toLowerCase()
     const folder = dirName(projectPath)
     if (lower.endsWith('.sprite.json')) {

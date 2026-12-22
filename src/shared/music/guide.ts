@@ -18,9 +18,12 @@ const kits = (): string => instrumentList().filter((i) => i.kit && !i.recorded).
 
 let text: string | undefined
 /** Built on first use: listing the instruments reads every preset. */
-export const musicReference = (): string => (text ??= `## Music (songs you write)
+export const musicReference = (): string => (text ??= `## Music (songs from instrument lists)
 
-A song is a project file, \`music/<name>.song.json\`: notes, chords and drum patterns the editor
+Songs are written as code first of all (\`sound-as-code\`): any sound, any form. This topic is the shortcut, songs of ready instruments and
+synths, and the notation of notes, chords and drum rows, which a \`score\` uses too.
+
+A song with tracks is a project file, \`music/<name>.song.json\`: notes, chords and drum patterns the editor
 renders to audio in the background. The user plays it, changes tempo, key, volumes and instruments
 by hand, and swaps it on the Sounds page (Data screen), so it needs a real name ("Lantern Street
 at dusk", not "Theme 1"). \`compose_song\` checks the notes, saves, measures the result (you can't

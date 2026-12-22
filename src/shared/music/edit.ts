@@ -58,9 +58,20 @@ export function changeSong<T extends Record<string, unknown>>(song: T, changes: 
   for (const { at, to } of changes) {
     const steps = at.split('/').map((s) => s.trim()).filter(Boolean)
     if (!steps.length) throw new Error('A change needs "at": the place to change, like "tempo" or "tracks/Piano/gain".')
+    out = withPart(out as Record<string, unknown>, steps, to)
     out = change(out, steps, to, at)
   }
   return renameEverywhere(song, out as Record<string, unknown>) as T
+}
+
+/**
+ * Parts of a sound made by a program are listed in its file only once something is set for them:
+ * setting the first thing ("parts/Drums/gain") adds the entry.
+ */
+function withPart(doc: Record<string, unknown>, [list, name, field]: readonly string[], to: unknown): Record<string, unknown> {
+  if (list !== 'parts' || name === undefined || field === undefined || name === '+' || to === undefined || to === null || doc.tracks !== undefined) return doc
+  const parts = Array.isArray(doc.parts) ? (doc.parts as unknown[]) : []
+  return parts.some((p, i) => nameOf(p).toLowerCase() === name.toLowerCase() || String(i + 1) === name) ? doc : { ...doc, parts: [...parts, { name }] }
 }
 
 /** A renamed section, layer or track keeps its uses: `in`, `order`, `loopFrom`, `levels`, `layer` and the ducking key follow. */
@@ -75,7 +86,9 @@ function renameEverywhere(before: Record<string, unknown>, after: Record<string,
   const sections = renamed('sections')
   const layers = renamed('layers')
   const tracks = renamed('tracks')
-  if (!sections.size && !layers.size && !tracks.size) return after
+  const score = renamed('score')
+  const parts = renamed('parts')
+  if (!sections.size && !layers.size && !tracks.size && !score.size && !parts.size) return after
   const walk = (value: unknown, key: string): unknown => {
     if (Array.isArray(value)) return value.map((item) => walk(item, key))
     if (isJson(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [key === 'levels' ? (sections.get(k) ?? k) : k, walk(v, k)]))
@@ -85,12 +98,12 @@ function renameEverywhere(before: Record<string, unknown>, after: Record<string,
     if (key === 'key') return tracks.get(value) ?? value
     return value
   }
-  const lists: Record<string, Map<string, string>> = { sections, layers, tracks }
+  const lists: Record<string, Map<string, string>> = { sections, layers, tracks, score, parts }
   const hand = handPlaces(after).map((at) => {
     const [list, name, ...rest] = at.split('/')
     const now = name === undefined ? undefined : lists[list ?? '']?.get(name)
     const place = now ? [list, now, ...rest] : [list, ...(name === undefined ? [] : [name]), ...rest]
-    if (list === 'tracks' && rest[0] === 'levels' && rest[1] !== undefined) place[3] = sections.get(rest[1]) ?? rest[1]
+    if ((list === 'tracks' || list === 'parts') && rest[0] === 'levels' && rest[1] !== undefined) place[3] = sections.get(rest[1]) ?? rest[1]
     return place.join('/')
   })
   // The song's own "key" is musical, not a track.

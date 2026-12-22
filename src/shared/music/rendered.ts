@@ -12,7 +12,7 @@ export const SONG_CACHE_FOLDER = 'music'
 /** Where the game page finds them: `songs/<file>` next to `project/<file>`. */
 export const SONG_ROUTE = 'songs'
 /** File names the cache holds; anything else is never written or served. */
-export const SONG_CACHE_FILE = /^[a-z0-9-]{1,80}(?:\.[0-9a-f]{16}-[0-9]\.ogg|\.json)$/
+export const SONG_CACHE_FILE = /^[a-z0-9-]{1,80}(?:\.[0-9a-f]{16}-[0-9]{1,3}\.ogg|\.json)$/
 
 /** Whether a sound reference is a song file. */
 export const isSongRef = (path: string): boolean => path.toLowerCase().endsWith('.song.json')
@@ -41,6 +41,8 @@ export interface SongRender {
   barSeconds: number
   sections: { name: string; start: number; end: number }[]
   stems: SongStemFile[]
+  /** The parts of a song made by a program, as it named them. */
+  parts?: string[]
   /** Lowest and highest sample of 240 slices of the song, -1..1, for a waveform. */
   peaks: number[]
   /** Integrated loudness, LUFS. */
@@ -63,10 +65,10 @@ export function hashText(text: string, seed = 0): string {
 /** 128 bits of it, for a cache that holds thousands of tracks for a long time. */
 export const longHash = (text: string): string => hashText(text) + hashText(text, 0x5f3759df)
 
-/** The cache name of a song file: "music/Lantern street.song.json" -> "lantern-street-1a2b3c4d". */
+/** The cache name of a song or sound file: "music/Lantern street.song.json" -> "lantern-street-1a2b3c4d". */
 export function songRenderId(path: string): string {
   const clean = path.replaceAll('\\', '/')
-  const base = (clean.split('/').pop() ?? clean).replace(/\.song\.json$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'song'
+  const base = (clean.split('/').pop() ?? clean).replace(/\.(?:song|sound)\.json$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'song'
   return `${base}-${hashText(clean.toLowerCase()).slice(0, 8)}`
 }
 

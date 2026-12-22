@@ -106,7 +106,7 @@ export function scriptOf(code: string, file: string): { text: string; names: str
 
 const LETTERS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
 
-function midiOf(note: unknown): number {
+export function midiOf(note: unknown): number {
   if (typeof note === 'number' && Number.isFinite(note)) return note
   const match = /^([A-Ga-g])([#b]*)(-?\d+)$/.exec(String(note).trim())
   if (!match) throw new TypeError(`"${String(note)}" is not a note. Write it like "E2", "F#4" or as a MIDI number.`)
@@ -124,6 +124,13 @@ export function seeded(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
+}
+
+export interface RoomOptions {
+  seconds?: number
+  darken?: number
+  delay?: number
+  shape?: number
 }
 
 /** What a note looks like to the code. */
@@ -166,7 +173,7 @@ export class SongAudio extends AudioGraph {
   /** While `asking`: the recordings the code wants. */
   readonly wanted = new Map<string, SoundNeed>()
 
-  constructor(private readonly job: CodeJob, from: number, notes: readonly PlayedNote[], private readonly shelf: SoundShelf | null, asking = false) {
+  constructor(protected readonly job: CodeJob, from: number, notes: readonly PlayedNote[], protected readonly shelf: SoundShelf | null, asking = false) {
     super(job.sampleRate, from, asking)
     this.out = this.destination
     this.song = job.song
@@ -208,8 +215,9 @@ export class SongAudio extends AudioGraph {
   }
 
   /** A room to send sound into: a convolver with a decaying noise tail, darker as it dies. */
-  room = (seconds = 2, options: { darken?: number; delay?: number; shape?: number } = {}): AudioNode => {
+  room = (time: number | RoomOptions = 2, options: RoomOptions = typeof time === 'object' ? time : {}): AudioNode => {
     const { darken = 0.6, delay = 0.012, shape = 2.4 } = options
+    const seconds = typeof time === 'number' ? time : (time.seconds ?? 2)
     const wait = Math.round(delay * this.sampleRate)
     const n = Math.ceil(Math.min(12, Math.max(0.05, seconds)) * this.sampleRate)
     const buffer = this.createBuffer(2, n + wait, this.sampleRate)
@@ -233,7 +241,7 @@ export class SongAudio extends AudioGraph {
   }
 
   /** A stretch of handed-over sound as a buffer. */
-  private bufferOf(need: SoundNeed, gain: number, how: '' | 'mute' | 'dead', hz: number, velocity: number): AudioBuffer {
+  protected bufferOf(need: SoundNeed, gain: number, how: '' | 'mute' | 'dead', hz: number, velocity: number): AudioBuffer {
     const hard = how === 'mute' ? Math.round(velocity * 5) / 5 : 1
     const key = `${need.id}/${need.from}/${how}/${hard}`
     let buffer = this.buffers.get(key)
@@ -315,7 +323,7 @@ export class SongAudio extends AudioGraph {
   }
 }
 
-function placeOf(song: CodeSong, time: number): { section: string; bar: number; beat: number } {
+export function placeOf(song: CodeSong, time: number): { section: string; bar: number; beat: number } {
   const at = song.intro > 0 && time + 0.03 >= song.seconds ? time - song.seconds + song.intro : time
   const beats = (at + 0.03) / song.beat
   const bar = Math.floor(beats / song.beatsPerBar)
@@ -326,7 +334,7 @@ function placeOf(song: CodeSong, time: number): { section: string; bar: number; 
 const TOUCH = 0.04
 
 /** The notes as the code gets them; a loop's also a round earlier and later, all linked in a row. */
-function played(job: CodeJob, rounds: readonly number[]): PlayedNote[] {
+export function played(job: Pick<CodeJob, 'notes' | 'song'>, rounds: readonly number[]): PlayedNote[] {
   const sorted = [...job.notes].sort((a, b) => a.time - b.time)
   const notes = rounds.flatMap((by) => sorted.map((n, index): PlayedNote => ({ ...n, time: n.time + by, hz: Number.isFinite(n.midi) ? 440 * 2 ** ((n.midi - 69) / 12) : 0, index, ...placeOf(job.song, n.time), previous: null, next: null, phrase: null })))
   notes.forEach((n, i) => {

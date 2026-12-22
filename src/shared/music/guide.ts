@@ -65,8 +65,8 @@ Recorded: real players, note by note. Best for anything acoustic. Stay in the ra
 changes the tone, not only the loudness; held notes hold, struck and plucked ones ring out.
 ${recorded()}
 
-Synthesized: electronic, retro and strange sounds (no recorded guitar or choir yet: nylon-pluck and
-vowel-choir-pad stand in for them).
+Synthesized: electronic, retro and strange sounds (no recorded nylon guitar or choir yet:
+nylon-pluck and vowel-choir-pad stand in for them).
 ${instruments()}
 Kits (steps rows):
 ${kits()}

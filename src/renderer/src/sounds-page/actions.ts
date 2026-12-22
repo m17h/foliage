@@ -83,6 +83,11 @@ export async function addSounds(paths?: string[]): Promise<string | null> {
   return added[0] ?? null
 }
 
+/** Whether instruments that need a credit are offered in this project, here and to the AI. */
+export function setCreditFree(on: boolean): void {
+  changeSoundBook(on ? 'Only instruments that need no credit' : 'All instruments', ({ creditFree: _was, ...book }) => (on ? { ...book, creditFree: true } : book))
+}
+
 // --- names and use --------------------------------------------------------------------------------
 
 export function renameSound(ref: string, name: string): void {

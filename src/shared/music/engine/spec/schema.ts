@@ -469,6 +469,7 @@ export const CodeInstrument = z
     type: z.literal('code'),
     file: z.string().regex(/^(?!.*\.\.)[^\\:*?"<>|]+\.js$/i, 'a .js file of the project, like "music/rig.js"').optional().describe('The project file its function is in: "music/rig.js".'),
     code: z.string().max(200_000).optional().describe('The code itself, for something short. With `file` it is filled in from the file.'),
+    sounds: z.record(z.string(), z.string()).optional().describe('Filled in by Foliage: the project files its code plays with audio.sample, so the song is rendered again when one changes.'),
     play: z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a function name').describe('The function that plays: export function <play>(audio, params) { ... return (note) => { ... } }.'),
     params: z.record(z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a name like "drive"'), CodeParam).optional().describe('Named values the code reads and the person gets sliders for.'),
     pieces: z.array(z.string().min(1).max(40)).min(1).max(40).optional().describe('Makes it a kit: the names `steps` rows may use. A note then has `piece`.'),

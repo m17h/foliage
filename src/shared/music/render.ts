@@ -31,7 +31,7 @@ export interface RenderedSong {
 }
 
 /** What the instruments written as code played, by track (./code/jobs.ts asks for it, the sandbox plays it). */
-export type PlayedTracks = ReadonlyMap<string, Stereo>
+export type PlayedTracks = Pick<ReadonlyMap<string, Stereo>, 'get'>
 
 /** Seconds the end of a loop with an intro glides into what the loop holds before its start. */
 const GLIDE = 0.03

@@ -47,6 +47,17 @@ export const SANDBOX_CSP = [
   "form-action 'none'",
 ].join('; ')
 
+/** Where the instrument sandbox's page picks up sound that was handed to it (../music/instrument-sandbox.ts): from memory, once, by a name nobody can guess. */
+export const SANDBOX_HANDED = '/handed/'
+/** The CSP of a sandbox that sound is handed to: its page may read that one address of its own, and nothing else. */
+export const SANDBOX_CSP_HANDED = SANDBOX_CSP.replace("connect-src 'none'", `connect-src ${SANDBOX_ORIGIN}${SANDBOX_HANDED}`)
+/** The name in the address of something handed over, or null for any other request. */
+export function handedName(method: string, raw: string): string | null {
+  if (method !== 'GET' || !raw.startsWith(`${SANDBOX_ORIGIN}${SANDBOX_HANDED}`)) return null
+  const name = raw.slice(SANDBOX_ORIGIN.length + SANDBOX_HANDED.length)
+  return /^[0-9a-f]{32}$/.test(name) ? name : null
+}
+
 export type SandboxRoute = 'page' | 'page-script' | 'runtime' | null
 
 /** Which sandbox file a request is for; null for everything else (refused). */

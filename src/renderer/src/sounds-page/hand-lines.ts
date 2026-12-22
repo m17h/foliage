@@ -18,6 +18,7 @@ function bookChanges(before: SoundBook | null, after: SoundBook | null): string[
     lines.push(!now ? `${ref} plays itself again` : was?.to === now.to ? `volume of the replacement of ${ref} → ${now.volume}` : `${ref} now plays ${now.to} everywhere (the game goes on asking for ${ref}; keep it so)`)
   }
   for (const ref of Object.keys({ ...before?.names, ...after?.names })) if (before?.names[ref] !== after?.names[ref]) lines.push(`${ref} is called ${text(after?.names[ref])}`)
+  if (!!before?.creditFree !== !!after?.creditFree) lines.push(after?.creditFree ? 'only instruments that need no credit are wanted in songs' : 'instruments that need a credit are fine again')
   return lines
 }
 

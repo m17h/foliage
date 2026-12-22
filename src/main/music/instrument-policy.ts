@@ -5,7 +5,7 @@
  */
 import { NODES } from '@shared/music/code/graph'
 import { scriptOf, type CodeJob } from '@shared/music/code/play'
-import type { PlayedInstrument } from '@shared/music/code/rpc'
+import { MOST_SAMPLES, type HandedSound, type PlayedInstrument } from '@shared/music/code/rpc'
 import { SANDBOX_RUNTIME } from '../pixel/policy'
 
 export const INSTRUMENT_LIMITS = {
@@ -16,16 +16,33 @@ export const INSTRUMENT_LIMITS = {
   /** Tracks played side by side. */
   parallel: 3,
   maxCodeLength: 400_000,
+  /** Sound the sandbox keeps to play from. */
+  handedMb: 384,
   /** Longest audio of one track, in samples: 12 minutes. */
   maxSamples: 48_000 * 60 * 12,
 } as const
 
 export const INSTRUMENT_PARTITION = 'foliage-instrument-sandbox'
 
-/** Each call plays one track in a fresh worker and ends that worker with the answer or the time limit. */
+/**
+ * Each call plays one track in a fresh worker and ends that worker with the answer or the time limit.
+ * The page keeps the sounds that were handed over and gives a worker the stretches it asks for, only
+ * of the sounds its own job names.
+ */
 export const INSTRUMENT_PAGE_SCRIPT = `
 "use strict";
+const sounds = new Map();
+window.__takeSound = async ({ id, address, samples, scale, stereo }) => {
+  const response = await fetch(address);
+  if (!response.ok) return false;
+  const all = new Int16Array(await response.arrayBuffer());
+  if (all.length !== samples * (stereo ? 2 : 1)) return false;
+  sounds.set(id, { scale, left: all.subarray(0, samples), right: stereo ? all.subarray(samples) : null });
+  return true;
+};
+window.__dropSounds = (ids) => { for (const id of ids) sounds.delete(id); };
 window.__playInstrument = ({ code, job, limitMs, timeoutMs }) => new Promise((resolve) => {
+  const mine = new Map(Object.values(job.sounds || {}).filter((id) => sounds.has(id)).map((id) => [id, sounds.get(id)]));
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   let worker;
   const finish = (result) => {
@@ -35,11 +52,23 @@ window.__playInstrument = ({ code, job, limitMs, timeoutMs }) => new Promise((re
     resolve(result);
   };
   const timer = setTimeout(() => finish({ ok: false, error: 'timeout' }), timeoutMs);
+  const cut = (x, need) => x.slice(Math.max(0, need.from | 0), Math.max(0, need.to | 0));
+  const give = (needs) => {
+    const list = needs.slice(0, 20000).map((need) => {
+      const sound = mine.get(String(need && need.id));
+      return sound ? { scale: sound.scale, left: cut(sound.left, need), right: sound.right && cut(sound.right, need) } : null;
+    });
+    worker.postMessage({ sounds: list }, list.flatMap((s) => (s ? (s.right ? [s.left.buffer, s.right.buffer] : [s.left.buffer]) : [])));
+  };
   try { worker = new Worker(url); } catch (e) { finish({ ok: false, error: 'The sandbox could not start a worker: ' + e }); return; }
-  worker.onmessage = (event) => finish(event.data && typeof event.data === 'object' ? event.data : { ok: false, error: 'The instrument gave no sound.' });
+  worker.onmessage = (event) => {
+    const data = event.data;
+    if (data && Array.isArray(data.needs)) { try { give(data.needs); } catch (e) { finish({ ok: false, error: String(e) }); } }
+    else finish(data && typeof data === 'object' ? data : { ok: false, error: 'The instrument gave no sound.' });
+  };
   worker.onerror = (event) => { event.preventDefault(); finish({ ok: false, error: String(event.message || 'Script error'), line: event.lineno | 0 }); };
   worker.onmessageerror = () => finish({ ok: false, error: 'The sound could not be read.' });
-  worker.postMessage({ job, limitMs });
+  worker.postMessage({ job, limitMs, lengths: Object.fromEntries([...mine].map(([id, s]) => [id, s.left.length])) });
 });
 `
 
@@ -53,7 +82,7 @@ export function instrumentScript(job: Pick<CodeJob, 'code' | 'file' | 'play'>): 
 
 /** What came back, checked: it was made by code we do not trust. */
 export function readPlayed(raw: unknown, job: Pick<CodeJob, 'file' | 'track' | 'code'>): PlayedInstrument {
-  const answer = (raw ?? {}) as { ok?: unknown; L?: unknown; R?: unknown; warnings?: unknown; error?: unknown; line?: unknown }
+  const answer = (raw ?? {}) as { ok?: unknown; scale?: unknown; L?: unknown; R?: unknown; warnings?: unknown; error?: unknown; line?: unknown }
   if (answer.ok !== true) {
     if (answer.error === 'timeout') return { ok: false, error: `${job.file}: "${job.track}" takes too long to play and was stopped. Look for an endless loop, stop every source, and build shared parts once instead of per note.` }
     const line = Number(answer.line)
@@ -61,7 +90,13 @@ export function readPlayed(raw: unknown, job: Pick<CodeJob, 'file' | 'track' | '
     return { ok: false, error: line > 0 && line <= job.code.split('\n').length ? `${job.file}:${line}: ${message}` : message }
   }
   const { L, R } = answer
-  if (!(L instanceof Float32Array) || !(R instanceof Float32Array) || L.length !== R.length || !L.length || L.length > INSTRUMENT_LIMITS.maxSamples) return { ok: false, error: `${job.file}: "${job.track}" gave something that is not sound.` }
-  for (const x of [L, R]) for (let i = 0; i < x.length; i++) if (!(x[i]! > -1000 && x[i]! < 1000)) x[i] = 0
-  return { ok: true, L, R, warnings: Array.isArray(answer.warnings) ? answer.warnings.slice(0, 20).map((w) => String(w).slice(0, 500)) : [] }
+  const scale = Number(answer.scale)
+  if (!(L instanceof Int16Array) || !(R instanceof Int16Array) || !(scale > 0 && scale < 1) || L.length !== R.length || !L.length || L.length > INSTRUMENT_LIMITS.maxSamples) return { ok: false, error: `${job.file}: "${job.track}" gave something that is not sound.` }
+  return { ok: true, scale, L: L as Int16Array<ArrayBuffer>, R: R as Int16Array<ArrayBuffer>, warnings: Array.isArray(answer.warnings) ? answer.warnings.slice(0, 20).map((w) => String(w).slice(0, 500)) : [] }
+}
+
+/** Whether something is sound that may be handed to the sandbox. */
+export function isHandedSound(id: unknown, sound: unknown): sound is HandedSound {
+  const { left, right, scale } = (sound ?? {}) as Partial<HandedSound>
+  return typeof id === 'string' && id.length > 0 && id.length < 600 && left instanceof Int16Array && left.length > 0 && left.length <= MOST_SAMPLES && (right === null || (right instanceof Int16Array && right.length === left.length)) && typeof scale === 'number' && scale > 0 && scale <= 1
 }

@@ -9,7 +9,9 @@ import type { CodeInstrument } from '../engine/spec/schema'
 import type { Stereo } from '../engine/types'
 import { compileSong } from '../compile'
 import type { SongDoc } from '../format'
+import { recording } from '../recorded'
 import { hashText } from '../rendered'
+import { codeSounds, insideProject, type HandedSound, type SoundShelf } from './sounds'
 import { playCode, loadHere, HERE_OFFSET, type CodeJob, type CodeSection } from './play'
 
 /** Seconds a song that plays once may ring on. */
@@ -23,6 +25,20 @@ export interface TrackJob extends CodeJob {
 export const paramValue = (param: NonNullable<CodeInstrument['params']>[string]): number => (typeof param === 'number' ? param : param.value)
 
 export const hasCode = (doc: Pick<SongDoc, 'instruments'>): boolean => Object.values(doc.instruments ?? {}).some((i) => i.type === 'code')
+
+/** The recordings and files a piece of code plays, by name, with the id their sound is handed over under: a file's changes with what is in it. */
+function soundsOf(instrument: CodeInstrument, file: string): Record<string, string> | undefined {
+  const { recordings, files } = codeSounds(instrument.code)
+  if (!recordings.length && !files.length) return undefined
+  const out: Record<string, string> = Object.fromEntries(recordings.map((name) => [name, name]))
+  for (const path of files) {
+    if (!insideProject(path)) throw new Error(`${file} plays "${path}", which is outside the project. Copy the sound into the project and write its path from there: "sounds/clank.wav".`)
+    const hash = instrument.sounds?.[path]
+    if (!hash) throw new Error(`${file} plays "${path}", and there is no such sound file in the project.`)
+    out[path] = `${path}#${hash}`
+  }
+  return out
+}
 
 /** The jobs of a song, none for songs without such instruments. Its code must be in it (`withSongCode`). */
 export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
@@ -39,6 +55,7 @@ export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
     if (instrument?.type !== 'code' || (track.mute && !keys.has(name))) return []
     const file = instrument.file ?? `the code of "${track.instrument}"`
     if (!instrument.code) throw new Error(`${file} was not found, so "${name}" cannot play. Write the file, or give the track another instrument.`)
+    const sounds = soundsOf(instrument, file)
     const job: CodeJob = {
       file,
       code: instrument.code,
@@ -60,6 +77,7 @@ export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
         sections,
       },
       sampleRate,
+      ...(sounds ? { sounds } : {}),
       seed: ((spec.seed ?? 1) * 7919 + hashString(name)) >>> 0,
       samples: plan.songSamples,
       loops: plan.loop,
@@ -69,14 +87,31 @@ export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
   })
 }
 
+/** A shelf over whole sounds: `get` gives one by its id. */
+export function shelfOf(get: (id: string) => HandedSound | null | undefined): SoundShelf {
+  return {
+    length: (id) => get(id)?.left.length ?? null,
+    take: ({ id, from, to }) => {
+      const sound = get(id)
+      return sound ? { scale: sound.scale, left: sound.left.slice(from, to), right: sound.right?.slice(from, to) ?? null } : null
+    },
+  }
+}
+
+/** The recordings loaded here (../recorded.ts), for a shelf. */
+export function loadedSound(name: string): HandedSound | null {
+  const set = recording(name)
+  return set ? { left: set.left, right: set.right === set.left ? null : set.right, scale: 1 / 32768 } : null
+}
+
 /** Plays the jobs right here. For the code of this repository (tests, scripts), never a project's. */
-export function playHere(doc: SongDoc, sampleRate: number, kept?: Map<string, Stereo>): { played: Map<string, Stereo>; warnings: string[] } {
+export function playHere(doc: SongDoc, sampleRate: number, kept?: Map<string, Stereo>, get: (id: string) => HandedSound | null | undefined = loadedSound): { played: Map<string, Stereo>; warnings: string[] } {
   const played = new Map<string, Stereo>()
   const warnings: string[] = []
   for (const job of codeJobs(doc, sampleRate)) {
     let audio = kept?.get(job.key)
     if (!audio) {
-      const { L, R, warnings: more } = playCode(job, loadHere, { lineOffset: HERE_OFFSET })
+      const { L, R, warnings: more } = playCode(job, loadHere, { lineOffset: HERE_OFFSET, shelf: shelfOf(get) })
       warnings.push(...more)
       audio = { sampleRate, L, R }
       kept?.set(job.key, audio)

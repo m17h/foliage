@@ -36,6 +36,8 @@ const SETS = list as unknown as Record<string, { held: boolean; zones: RecordedN
 const loaded = new Map<string, Recording>()
 
 export const recordingNames = (): string[] => Object.keys(SETS)
+/** Every note or hit of a set, with its place in the set's audio (also where that is not loaded). */
+export const recordedZones = (name: string): readonly RecordedNote[] | undefined => (Object.hasOwn(SETS, name) ? SETS[name]!.zones : undefined)
 export const recording = (name: string): Recording | undefined => loaded.get(name)
 
 const small = (audio: Float32Array): Int16Array => {

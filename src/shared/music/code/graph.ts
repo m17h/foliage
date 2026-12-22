@@ -7,7 +7,9 @@
  * Sounds are pulled block by block from the output. A node that will never sound again leaves the
  * graph, so thousands of notes cost only what is heard at the time.
  */
+import { AMP_MODELS, CABINETS, cabinetResponse, GuitarAmp, type AmpSettings, type CabinetKind } from '../engine/dsp/amp'
 import { RealFFT, type RealSpectrum } from '../engine/dsp/fft'
+import { sinc, SINC_PHASES, SINC_TAPS } from '../engine/dsp/sinc'
 import { Halfband } from '../engine/dsp/twice'
 import { AudioParam, BLOCK, signal, type Clock, type Signal, type Source, type Wire } from './param'
 import { Compressor } from './compressor'
@@ -26,14 +28,17 @@ export class AudioBuffer {
   readonly length: number
   readonly sampleRate: number
   readonly numberOfChannels: number
+  /** A recording: read between its samples as finely as recorded instruments are. */
+  readonly fine: boolean = false
   private readonly data: Float32Array[]
 
-  constructor(options: { length: number; sampleRate: number; numberOfChannels?: number }) {
+  constructor(options: { length: number; sampleRate: number; numberOfChannels?: number; channels?: Float32Array[] }) {
     this.length = Math.max(1, Math.floor(finite(options.length, 1)))
     this.sampleRate = finite(options.sampleRate, 48000)
     this.numberOfChannels = Math.min(2, Math.max(1, Math.floor(finite(options.numberOfChannels, 1))))
     if (this.length > 48000 * 400) throw new RangeError('A buffer can hold 400 seconds at most.')
-    this.data = Array.from({ length: this.numberOfChannels }, () => new Float32Array(this.length))
+    if (options.channels) this.fine = true
+    this.data = options.channels ?? Array.from({ length: this.numberOfChannels }, () => new Float32Array(this.length))
   }
 
   get duration(): number {
@@ -80,6 +85,7 @@ export abstract class AudioNode implements Source {
     if (!(target instanceof AudioNode) && !(target instanceof AudioParam)) throw new TypeError('connect() needs a node or a parameter of this audio context.')
     if (output >= this.numberOfOutputs) throw new RangeError(`This node has ${this.numberOfOutputs} output${this.numberOfOutputs === 1 ? '' : 's'}.`)
     if (target instanceof AudioNode && input >= target.numberOfInputs) throw new RangeError(`That node has ${target.numberOfInputs} input${target.numberOfInputs === 1 ? '' : 's'}.`)
+    if (this.context.asking) return target instanceof AudioNode ? target : undefined
     if (!this.targets.some((t) => t.node === target && t.output === output && t.input === input)) {
       this.targets.push({ node: target, output, input })
       this.plug(target, output, input)
@@ -399,6 +405,7 @@ export class AudioBufferSourceNode extends AudioScheduledSourceNode {
     L.fill(0)
     R.fill(0)
     const speed = rate / sampleRate
+    const table = sinc()
     const bent = this.detune.moving ? null : 2 ** (this.detune.steady / 1200)
     let { position } = this
     for (let i = span[0]; i < span[1]; i++) {
@@ -409,7 +416,16 @@ export class AudioBufferSourceNode extends AudioScheduledSourceNode {
       if (looping && position >= to) position = from + ((position - from) % (to - from))
       const k = Math.floor(position)
       const x = position - k
-      if (x === 0) {
+      if (buffer.fine) {
+        const row = Math.round(x * SINC_PHASES) * SINC_TAPS
+        const first = k - SINC_TAPS / 2 + 1
+        let l = 0
+        let r = 0
+        for (let t = 0; t < SINC_TAPS; t++) l += (a[first + t] ?? 0) * table[row + t]!
+        if (stereo) for (let t = 0; t < SINC_TAPS; t++) r += (b[first + t] ?? 0) * table[row + t]!
+        L[i] = l
+        if (stereo) R[i] = r
+      } else if (x === 0) {
         L[i] = a[k]!
         if (stereo) R[i] = b[k]!
       } else {
@@ -1043,6 +1059,45 @@ export class ProcessNode extends AudioNode {
   }
 }
 
+/** A guitar amplifier with its cabinet: everything that plays through it is distorted together. Two for a sound that differs left and right. */
+export class AmpNode extends AudioNode {
+  private readonly amps: { amp: GuitarAmp; box: Convolution | null }[] = []
+  private readonly between = new Float32Array(BLOCK)
+  private readonly make: () => { amp: GuitarAmp; box: Convolution | null }
+  private readonly level: number
+  private quiet = Infinity
+
+  constructor(context: AudioGraph, options: AmpOptions = {}) {
+    super(context)
+    const { model = 'crunch', cabinet = model === 'clean' ? 'open' : 'closed' } = options
+    if (!AMP_MODELS.includes(model)) throw new TypeError(`amp(): model is one of ${AMP_MODELS.map((m) => `"${m}"`).join(', ')}.`)
+    if (!CABINETS.includes(cabinet)) throw new TypeError(`amp(): cabinet is one of ${CABINETS.map((c) => `"${c}"`).join(', ')}.`)
+    const knob = (name: 'drive' | 'tone' | 'bass' | 'mid' | 'treble' | 'presence'): number => Math.max(0, Math.min(10, finite(options[name], 5)))
+    const settings: AmpSettings = { model, drive: knob('drive'), bass: knob('bass'), mid: knob('mid'), treble: knob('treble'), presence: knob('presence') }
+    const { sampleRate } = context
+    this.level = 10 ** (finite(options.level, 0) / 20)
+    this.make = () => ({ amp: new GuitarAmp(settings, sampleRate), box: cabinet === 'none' ? null : new Convolution(cabinetResponse(cabinet, knob('tone'), sampleRate)) })
+  }
+
+  protected run(): void {
+    const out = this.outs[0]!
+    const s = this.gather()
+    if (s.channels === 0) {
+      if (this.quiet > this.context.sampleRate) return this.rest(out)
+      this.quiet += BLOCK
+    } else this.quiet = 0
+    const sides = Math.max(1, s.channels, this.amps.length)
+    while (this.amps.length < sides) this.amps.push(this.make())
+    this.amps.forEach(({ amp, box }, c) => {
+      const to = c ? out.R : out.L
+      amp.block(s.channels === 0 ? ZERO : c && s.channels === 2 ? s.R : s.L, box ? this.between : to)
+      box?.run(this.between, to)
+      for (let i = 0; i < BLOCK; i++) to[i] = to[i]! * this.level
+    })
+    out.channels = sides as 1 | 2
+  }
+}
+
 class AudioDestinationNode extends AudioNode {
   override readonly numberOfOutputs = 1
   protected run(): void {
@@ -1053,6 +1108,14 @@ class AudioDestinationNode extends AudioNode {
     out.L.set(s.L)
     out.R.set(s.channels === 2 ? s.R : s.L)
   }
+}
+
+export interface AmpOptions extends Partial<AmpSettings> {
+  cabinet?: CabinetKind
+  /** 0..10: the microphone from the edge of the speaker to its middle. */
+  tone?: number
+  /** dB. */
+  level?: number
 }
 
 /** The context an instrument is given. */
@@ -1067,7 +1130,8 @@ export class AudioGraph implements Clock {
   private looked = -1
   private readonly delays = new Set<DelayNode>()
 
-  constructor(readonly sampleRate: number, startFrame = 0) {
+  /** `asking`: nothing is played, only looked at for the recordings it wants; nodes are not kept. */
+  constructor(readonly sampleRate: number, startFrame = 0, readonly asking = false) {
     this.frame = startFrame
     this.destination = new AudioDestinationNode(this)
   }
@@ -1116,6 +1180,7 @@ export class AudioGraph implements Clock {
   }
 
   track(node: DelayNode): void {
+    if (this.asking) return
     this.delays.add(node)
   }
 
@@ -1134,6 +1199,8 @@ export class AudioGraph implements Clock {
   createChannelMerger = (): ChannelMergerNode => new ChannelMergerNode(this)
   createBuffer = (numberOfChannels: number, length: number, sampleRate: number): AudioBuffer => new AudioBuffer({ numberOfChannels, length, sampleRate })
   createPeriodicWave = (real: ArrayLike<number>, imag: ArrayLike<number>, options?: { disableNormalization?: boolean }): PeriodicWave => new PeriodicWave(real, imag, !options?.disableNormalization)
+  /** A guitar amplifier: "clean", "crunch" or "high-gain", its knobs from 0 to 10. */
+  amp = (options?: AmpOptions): AmpNode => new AmpNode(this, options)
   /** A node whose sound a function works out, 128 samples at a time. */
   process = (work: ProcessFunction): ProcessNode => new ProcessNode(this, work)
 }

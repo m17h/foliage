@@ -36,8 +36,11 @@ import { GEAR_REFERENCE } from '../../shared/gear/reference'
 import { PAUSE_REFERENCE } from '../../shared/pause-reference'
 import { musicCodeReference } from '../../shared/music/code/guide'
 import { musicReference } from '../../shared/music/guide'
+import { realInstrumentsReference } from '../../shared/music/real-instruments'
+import { withoutCredited } from '../../shared/music/sources'
 import { Effect, SynthInstrument } from '../../shared/music/engine/spec/schema'
 import { PLAYBOOKS_GUIDE } from '../../shared/agent-core'
+import { creditFreeOnly } from '../music/credit-free'
 import { answerQuestion, sectionsOf, type Section } from './reference-search'
 
 /** Tool topics: name -> text (built on first use). */
@@ -68,7 +71,7 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   data: () => DATA_REFERENCE,
   gear: () => GEAR_REFERENCE,
   pause: () => PAUSE_REFERENCE,
-  music: () => musicReference(),
+  music: () => `${musicReference()}\n${realInstrumentsReference()}`,
   'music-code': () => musicCodeReference(),
   'music-fields': () => `${referenceText('A song\'s own instrument: instruments {"mine": {type: "synth", ...}}', SynthInstrument)}\n\n${referenceText('Effects of tracks, buses and the master (list of {type, ...})', z.array(Effect), { discriminator: 'type' })}`,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings; with recipe, null restores the default)', bakeSettingsInput),
@@ -111,7 +114,8 @@ export function referenceTool() {
       const unique = new Set(asked)
       const parts = Array.from(unique, referenceFor)
       if (question) parts.push(referenceAnswer(question, unique))
-      const text = parts.join('\n\n') || `Give topics or a question. Topics: ${topics.join(', ')}.`
+      const all = parts.join('\n\n')
+      const text = (all && (await creditFreeOnly()) ? withoutCredited(all) : all) || `Give topics or a question. Topics: ${topics.join(', ')}.`
       return { content: [{ type: 'text' as const, text }] }
     },
     // The instructions send the agent here before most work: listed up front even when tool search defers the rest.

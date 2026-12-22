@@ -5,34 +5,12 @@
  */
 import { recording, type RecordedNote, type Recording } from '../../../recorded'
 import type { RecordedInstrument } from '../../spec/schema'
+import { sinc, SINC_PHASES as PHASES, SINC_TAPS as TAPS } from '../../dsp/sinc'
 import type { RenderContext } from '../../types'
 import { Accum, panGains, velocityGain } from '../buffer'
 import type { TimedNote } from '../groove'
 
 const RATE = 48000
-const TAPS = 12
-const PHASES = 2048
-export { TAPS as SINC_TAPS, PHASES as SINC_PHASES }
-let kernel: Float32Array | undefined
-
-/** Windowed-sinc weights for every fraction of a sample. */
-export function sinc(): Float32Array {
-  if (kernel) return kernel
-  kernel = new Float32Array((PHASES + 1) * TAPS)
-  for (let p = 0; p <= PHASES; p++) {
-    let sum = 0
-    for (let k = 0; k < TAPS; k++) {
-      const d = p / PHASES - (k - TAPS / 2 + 1)
-      const x = Math.PI * d
-      const w = 0.42 + 0.5 * Math.cos((2 * x) / TAPS) + 0.08 * Math.cos((4 * x) / TAPS)
-      kernel[p * TAPS + k] = (d === 0 ? 1 : Math.sin(x) / x) * w
-      sum += kernel[p * TAPS + k]!
-    }
-    for (let k = 0; k < TAPS; k++) kernel[p * TAPS + k]! /= sum
-  }
-  return kernel
-}
-
 /** A recorded note at another pitch, worked out as far as it is needed. */
 export class Tuned {
   L: Float32Array = new Float32Array(0)

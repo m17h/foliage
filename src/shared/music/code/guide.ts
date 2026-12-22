@@ -1,4 +1,12 @@
+import { recordedZones, recordingNames } from '../recorded'
+
 /** `engine_reference("music-code")`: instruments and whole scores written as code. Its examples are run by code.test.ts. */
+const recordings = (): string =>
+  recordingNames().map((name) => {
+    const pieces = [...new Set(recordedZones(name)!.flatMap((z) => z.piece ?? []))]
+    return pieces.length ? `${name}/{${pieces.join(', ')}}` : name
+  }).join(', ')
+
 export const musicCodeReference = (): string => `## Instruments written as code
 
 When the sound you want is not in the list, build it. An instrument is a function in a project file
@@ -106,6 +114,40 @@ export function lead(audio) {
   }
 }
 
+// Real recordings, bent to the song. audio.sample gives a buffer source: tuned, at an even loudness, not started
+// yet. Six strings strummed by hand into one amp, and a snare that is sucked in backwards before its hit.
+export function strummed(audio, params) {
+  const amp = audio.amp({ model: 'crunch', drive: params.drive, tone: 5 })
+  amp.connect(audio.out)
+  return (note) => {
+    const mute = note.how === 'mute'
+    const strings = mute ? [0, 7] : [0, 7, 12, 16, 19]
+    strings.forEach((step, i) => {
+      const t = note.time + i * 0.012
+      const string = audio.sample('electric-guitar', { note: note.midi + step, velocity: note.velocity, how: note.how })
+      const hand = new GainNode(audio, { gain: 0.3 * note.velocity })
+      hand.gain.setTargetAtTime(0, t + note.duration, 0.03)
+      string.connect(hand).connect(amp) // before the amp: the strings distort together
+      string.start(t)
+      string.stop(t + note.duration + 0.3)
+    })
+  }
+}
+export function suckedIn(audio) {
+  return (note) => {
+    const hit = audio.sample('garage-kit/snare', { velocity: note.velocity })
+    hit.connect(new GainNode(audio, { gain: note.velocity })).connect(audio.out)
+    hit.start(note.time)
+    const { buffer } = audio.sample('garage-kit/crash', { take: 0 })
+    const back = audio.createBuffer(1, buffer.length, buffer.sampleRate)
+    back.getChannelData(0).set(buffer.getChannelData(0).slice().reverse())
+    const swell = new AudioBufferSourceNode(audio, { buffer: back })
+    const length = Math.min(audio.song.beat, buffer.duration)
+    swell.connect(new GainNode(audio, { gain: 0.4 })).connect(audio.out)
+    swell.start(note.time - length, buffer.duration - length, length)
+  }
+}
+
 // No notes needed: a whole texture, or a whole score, can play itself.
 export function rain(audio) {
   audio.each(0.25, ({ time, duration, section }) => {
@@ -132,9 +174,20 @@ Panner or worklets. And: \`audio.out\` (connect here); \`audio.song\` {tempo, be
 seconds, key, transpose, sections [{name, start, end, bar, bars}]}; \`audio.notes\`; \`audio.hz("E2")\` (follows the song's
 key slider; use it for every pitch you write yourself); \`audio.at(bar, beat)\` seconds;
 \`audio.noise("white" | "pink" | "brown", seconds, channels)\`; \`audio.room(seconds, {darken, delay})\` a reverb;
-\`audio.random()\` (the same every time); \`audio.each(beats, fn)\`;
+\`audio.sample(name, options)\` and \`audio.amp(options)\` (below); \`audio.random()\` (the same every time); \`audio.each(beats, fn)\`;
 \`audio.process((output, input, time) => {})\` a node with your own DSP, sample by sample: \`output[channel][i]\`,
 blocks of 128.
+
+**Recordings**: \`audio.sample("electric-guitar", { note: note.midi })\`, \`audio.sample("rock-kit/snare")\` (or
+\`{ piece: note.piece }\`), and sound files of the project: \`audio.sample("sounds/clank.wav", { note, root: "C3" })\` (without
+\`note\` it plays as it is). Options: note (\`note.midi\`, or "E2", which follows the key), velocity (picks a softer or harder
+recording; set the loudness yourself), take (0, 1, 2; left out: another one every time, so no two hits are alike; give two guitars
+different takes to double them), how ("mute": palm on the strings; "dead"). You get an AudioBufferSource to connect, start and stop:
+bend it with \`detune\`, slide with \`playbackRate\`; held ones (strings, winds) loop until you stop them. Write names whole and in quotes, not
+put together from parts. Recordings: ${recordings()}.
+**An amp**: \`audio.amp({ model: "clean" | "crunch" | "high-gain", drive, tone, bass, mid, treble, presence, cabinet: "closed" | "open" |
+"none", level })\`, knobs 0 to 10 (5: the middle), level in dB. Everything that should break up together goes into one amp; double-tracked
+sides need one each.
 
 - Plain JavaScript, one file, no imports. No network, files, timers or DOM.
 - Take times from \`note.time\`, never \`audio.currentTime\`. Loops need nothing from you: what rings over the

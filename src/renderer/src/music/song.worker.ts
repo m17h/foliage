@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 /** Renders songs off the editor's main thread (./worker-client starts it, one job at a time). */
-import { codeJobs, type TrackJob } from '@shared/music/code/jobs'
+import { codeJobs, loadedSound, type TrackJob } from '@shared/music/code/jobs'
 import { checkSong, describeSong, planSong } from '@shared/music/check'
 import { measureLoudness } from '@shared/music/engine/analysis/loudness'
 import { songRecordings, validateSong, type SongDoc } from '@shared/music/format'
@@ -8,7 +8,7 @@ import { RecentTracks, renderSong, SONG_SAMPLE_RATE, type PlayedTracks, type Ren
 import { SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
 import { encodeOpus } from './encode'
 import { loadRecordings } from './recordings'
-import type { PlayedTrack, SongAnswer, SongNeeds, SongOrder, SongResult, SongJob, StemSamples } from './protocol'
+import type { PlayedTrack, SongAnswer, SongDecoded, SongNeeds, SongOrder, SongResult, SongJob, StemSamples } from './protocol'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -35,12 +35,24 @@ async function playedBy(id: number, doc: SongDoc): Promise<{ played: PlayedTrack
     asked.set(id, { resolve, reject })
     self.postMessage({ id, needs } satisfies SongNeeds)
   })
-  const wide = (x: Int16Array, scale: number): Float32Array => {
-    const out = new Float32Array(x.length)
-    for (let i = 0; i < x.length; i++) out[i] = x[i]! * scale
-    return out
+  return { played: new Widening(played), warnings }
+}
+
+/** The tracks in the 16 bits they came in, each made wide only while it is mixed: together they would fill hundreds of megabytes. */
+class Widening implements PlayedTracks {
+  constructor(private readonly tracks: readonly PlayedTrack[]) {}
+
+  get(name: string): Stereo | undefined {
+    const track = this.tracks.find((t) => t.track === name)
+    if (!track) return undefined
+    const { sampleRate, scale } = track
+    const wide = (x: Int16Array): Float32Array => {
+      const out = new Float32Array(x.length)
+      for (let i = 0; i < x.length; i++) out[i] = x[i]! * scale
+      return out
+    }
+    return { sampleRate, L: wide(track.L), R: wide(track.R) }
   }
-  return { played: new Map(played.map(({ track, sampleRate, scale, L, R }) => [track, { sampleRate, L: wide(L, scale), R: wide(R, scale) }])), warnings }
 }
 
 function describe(path: string, song: unknown, doc: SongDoc, rendered: RenderedSong, lead: number): SongRender {
@@ -123,6 +135,10 @@ async function run(id: number, job: SongJob): Promise<{ result: SongResult; tran
 self.onmessage = (event: MessageEvent<SongOrder>) => {
   const order = event.data
   const { id } = order
+  if ('decode' in order) {
+    void loadRecordings([order.decode]).then(() => self.postMessage({ id, sound: loadedSound(order.decode) } satisfies SongDecoded))
+    return
+  }
   if (!('job' in order)) {
     const question = asked.get(id)
     asked.delete(id)

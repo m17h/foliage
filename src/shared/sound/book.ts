@@ -5,7 +5,8 @@
  *   {
  *     "format": "foliage.sounds", "version": 1,
  *     "names": { "assets/sfx/jump07.wav": "Frog jump" },
- *     "swaps": { "builtin:coin": { "to": "assets/sfx/my-coin.wav", "gain": -3.5 } }
+ *     "swaps": { "builtin:coin": { "to": "assets/sfx/my-coin.wav", "gain": -3.5 } },
+ *     "creditFree": true
  *   }
  *
  * A swap replaces a sound everywhere at once: scenes, objects, behaviors, effects and game code go
@@ -34,6 +35,8 @@ export const SoundBookSchema = z.object({
   /** Names for audio files (songs and recipes hold their own). */
   names: z.record(z.string(), z.string().max(80)).default({}),
   swaps: z.record(z.string(), SoundSwapSchema).default({}),
+  /** Offer only instruments whose recordings ask for no credit, to the person and to the AI. */
+  creditFree: z.boolean().optional(),
 })
 export type SoundBook = z.infer<typeof SoundBookSchema>
 
@@ -55,7 +58,7 @@ export function parseSoundBook(text: string): SoundBookResult {
 
 export function soundBookText(book: SoundBook): string {
   const sorted = <T>(map: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(map).sort(([a], [b]) => (a < b ? -1 : 1)))
-  return `${JSON.stringify({ format: SOUND_BOOK_FORMAT, version: 1, names: sorted(book.names), swaps: sorted(book.swaps) }, null, 2)}\n`
+  return `${JSON.stringify({ format: SOUND_BOOK_FORMAT, version: 1, names: sorted(book.names), swaps: sorted(book.swaps), ...(book.creditFree ? { creditFree: true } : {}) }, null, 2)}\n`
 }
 
 /** What plays for `ref`: itself, or what it was replaced with. One step only, so two sounds can trade places. */

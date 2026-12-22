@@ -7,6 +7,7 @@ import { renderSong, SONG_SAMPLE_RATE } from '../render'
 import { songAudioKey, songCodeFiles, withSongCode } from '../rendered'
 import { musicCodeReference } from './guide'
 import { codeJobs, playHere } from './jobs'
+import { codeSounds, type SoundShelf } from './sounds'
 import { HERE_OFFSET, loadHere, playCode, scriptOf, type CodeJob } from './play'
 
 const RATE = 48000
@@ -165,8 +166,12 @@ describe('the examples agents read', () => {
   const file = /```js\n([\s\S]*?)```/.exec(musicCodeReference())![1]!
   const melody = [{ ...note(0.5, 52, 0.5), how: 'mute' }, note(1, 55, 0.5), note(1.5, 57, 0.6)]
   const drums = [{ ...note(0.5), piece: 'snare' }, { ...note(1), piece: 'riser' }]
-  it.each([['guitars', melody], ['kit', drums], ['lead', melody], ['rain', []]] as const)('%s plays', (name, notes) => {
-    const { L, R, warnings } = play(file, { play: name, notes: [...notes], params: { drive: 9 }, samples: RATE * 3 })
+  it.each([['guitars', melody], ['kit', drums], ['lead', melody], ['rain', []], ['strummed', melody], ['suckedIn', drums.slice(0, 1)]] as const)('%s plays', (name, notes) => {
+    // Stands in for the recordings: a burst that dies away.
+    const shelf: SoundShelf = { length: () => null, take: ({ from, to }) => ({ left: Int16Array.from({ length: to - from }, (_, i) => Math.sin(i * 0.02) * 20000 * Math.exp(-i / 9000)), right: null, scale: 1 / 32768 }) }
+    const sounds = Object.fromEntries(codeSounds(file).recordings.map((r) => [r, r]))
+    expect(Object.keys(sounds)).toEqual(['electric-guitar', 'garage-kit'])
+    const { L, R, warnings } = playCode(job(file, { play: name, notes: [...notes], params: { drive: name === 'strummed' ? 6 : 9 }, samples: RATE * 3, sounds }), loadHere, { lineOffset: HERE_OFFSET, shelf })
     expect(warnings).toEqual([])
     expect(rms(L, 0, 3) + rms(R, 0, 3)).toBeGreaterThan(0.001)
     expect(Math.max(...[L, R].map((x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)))).toBeLessThan(1.5)

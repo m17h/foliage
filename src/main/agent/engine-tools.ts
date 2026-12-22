@@ -7,13 +7,14 @@ import { TRANSITION_KINDS } from '../../shared/transition/format'
 import { compareAdvice, QUALITY_METHOD } from '../../shared/performance-help'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
-import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import { GAME_INPUT_LIMITS, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
 import { parsePictureSize } from '../../shared/player-view'
 import type { PlayStatus } from '../../shared/play'
+import { GameInputSteps, readableStep } from '../../shared/play-input'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
 import { referenceTool } from './reference-tool'
-import { playStarted, playTest, withReach } from './play-test'
+import { playStarted, playTest } from './play-test'
 import { compactTool, explainIssues, slimToolListing } from './compact-tools'
 import { pixelTools } from './pixel-tools'
 import { rigTools } from './rig-tools'
@@ -40,20 +41,6 @@ const transform = z.object({
   position: Vec3Schema.optional().describe('Local, meters; Y-up, -Z forward'),
   rotation: Vec3Schema.optional().describe('Local XYZ Euler degrees'),
   scale: Vec3Schema.optional().describe('Local XYZ scale factors'),
-}).strict()
-const axis = z.number().min(-1).max(1)
-const inputStep = z.object({
-  actions: z.record(z.string().regex(ACTION_ID_PATTERN), z.union([z.boolean(), axis, z.tuple([axis, axis])]))
-    .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
-    .optional()
-    .describe('PREFERRED: actions from controls.json held for the step: true (button), [x, y] (direction, x right, y forward/up, -1..1), -1..1 (amount)'),
-  keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional()
-    .describe('Raw keys held, KeyboardEvent.code ("KeyW", "Space") or Mouse0/1/2; only to test a key'),
-  look: z.object({
-    dx: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement right (+) / left (-) in pixels'),
-    dy: z.number().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook).describe('Mouse movement down (+) / up (-) in pixels'),
-  }).strict().optional().describe('Mouse movement spread over the step'),
-  ms: z.number().min(0).max(GAME_INPUT_LIMITS.maxStepMs).describe('Step length in ms (nothing held: just waits; held at least 50 ms)'),
 }).strict()
 /** Loose on the wire; checked field by field in the editor (engine_reference("look")). */
 const part = z.record(z.string(), z.unknown()).nullable().optional()
@@ -116,19 +103,19 @@ export const engineSchemas = {
     mode: z.enum(PLAY_MODES).optional().describe('start: save, rebuild, play. running: use active game (default). stop: return to editor'),
     scene: z.string().min(1).max(500).optional().describe('start: scene path (default: open scene)'),
     restart: z.boolean().optional().describe('start: restart with latest code and scene (default true)'),
-    waitMs: z.number().int().min(0).max(10_000).optional().describe('start: ms to run before reporting (default 1500)'),
-    input: z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).optional(),
+    waitMs: z.number().int().min(0).max(60_000).optional().describe('start: ms to run before reporting (default 1500)'),
+    input: z.preprocess((steps) => (Array.isArray(steps) ? steps.map(readableStep) : steps && typeof steps === 'object' ? [readableStep(steps)] : steps), GameInputSteps.min(1)).optional(),
     watch: z.array(z.string().min(1).max(WATCH_LIMITS.length)).max(WATCH_LIMITS.count).optional().describe('Entity ids or names reported after each step (default: the player)'),
     capture: z.union([z.boolean(), z.literal('colliders'), z.literal('navmesh')]).optional().describe('Final picture. colliders: physics outlines. navmesh (3D): walkable area, walker routes orange'),
     frames: z.number().optional().describe('2-8 pictures over time after the input'),
     every: z.number().optional().describe('ms between frames (100)'),
     stop: z.boolean().optional().describe('Stop the game at the end'),
-    consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines returned, newest last (default 30)'),
+    consoleLimit: z.number().int().min(0).max(1000).optional().describe('Console lines returned, newest last (default 30)'),
     sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id'),
     entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
     maxSize: z.number().int().positive().max(4096).optional().describe('Longest side, px (default 1280)'),
     size: pictureSize.optional().describe('Picture shape, as in capture_viewport'),
-    pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
+    pause: z.boolean().optional().describe('true pauses (after input), false continues'),
     transition: z.union([z.literal(true), z.enum(TRANSITION_KINDS)]).optional().describe('Plays a scene transition: true (the scene’s own) or a kind'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
     view: z.object({ at: point, from: point.optional() }).strict().optional(),
@@ -256,35 +243,50 @@ type Content = { type: 'text'; text: string } | { type: 'image'; data: string; m
 type Result = { isError?: boolean; content: Content[] }
 
 /**
- * The paused game: pause or continue, pick (what is at a point), view (a picture from elsewhere while
- * paused), then whatever else the call asks of the running game (input, capture, stop, report), in that
- * order. Without a mode these act on the running game (mode "running").
+ * Pausing, picking and looking from elsewhere, around whatever else the call asks. Read the way it is meant:
+ * what is played (a start, input) comes first, then the pause, pick and picture. A `view` or `pick` of a game
+ * that runs on its own holds it for the picture and lets it go on, so looking anywhere never takes two calls.
  */
 async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> {
-  const { pause, pick, view, ...rest } = p
-  const mode = rest.mode ?? 'running'
-  const named = ['pause', 'pick', 'view'].filter((k) => p[k as keyof PlayInput] !== undefined).join(', ')
-  if (mode !== 'running') return fail(`${named} act on the running game: use mode "running" (or leave mode out).`)
-  if (pause && rest.input) return fail('input plays the game: give pause: false to continue first, or leave pause out.')
-  if (view && pause === false) return fail('view works on the paused game: leave out pause: false (continue after the picture).')
+  const { pause, pick, view, stop, ...rest } = p
+  if (rest.mode === 'stop') return fail('mode "stop" stops the game: to look first and then stop, leave mode out and give stop: true.')
   const out: Content[] = []
-  const step = async (result: Promise<Result>) => {
-    const r = await result
+  let failed = false
+  const step = async (result: Promise<unknown>) => {
+    const r = (await result) as Result
     out.push(...r.content)
+    if (r.isError) failed = true
     return !r.isError
   }
-  if (pause !== undefined && !(await step(engineToolCall(invoke, 'game.pause', { pause })))) return { isError: true, content: out }
-  if (pick && !(await step(engineToolCall(invoke, 'game.pick', { ...pick, ...sized(rest.size) })))) return { isError: true, content: out }
-  if (view) {
-    const colliders = rest.capture === 'colliders' ? { colliders: true as const } : rest.capture === 'navmesh' ? { navmesh: true } : {}
-    if (!(await step(viewCapture(invoke, toView(view), { maxSize: rest.maxSize, ...sized(rest.size), ...colliders })))) return { isError: true, content: out }
+  const done = () => ({ ...(failed ? { isError: true } : {}), content: out })
+  let status = await playStatus(invoke)
+  const starts = rest.mode === 'start' || rest.scene !== undefined || rest.restart !== undefined || rest.waitMs !== undefined || (status === 'stopped' && rest.mode !== 'running' && pause !== false)
+  const colliders = rest.capture === 'colliders' ? { colliders: true as const } : rest.capture === 'navmesh' ? { navmesh: true } : {}
+  // Asked for along with a view, `capture: true` is that view's picture, not a second one.
+  const plays = { ...rest, capture: view ? undefined : rest.capture }
+  const played = starts || plays.input || plays.frames
+  if (played) {
+    if (status === 'paused' && !starts && (pause === false || plays.input) && !(await step(engineToolCall(invoke, 'game.pause', { pause: false })))) return done()
+    await step(playGameAs(invoke, { ...plays, ...(starts ? { mode: 'start' as const } : { mode: 'running' as const }) }))
+    status = await playStatus(invoke)
+    if (status === 'stopped') return done()
   }
-  const more = { ...rest, mode: 'running' as const, capture: view ? undefined : rest.capture }
-  if (more.input || more.watch || more.capture || more.stop) {
-    const r = await playGameAs(invoke, more)
-    return { ...(r.isError ? { isError: true } : {}), content: [...out, ...(r.content as Content[])] }
+  const held = Boolean(pick || view) && status !== 'paused' && pause !== true
+  if (pause === true || held) {
+    const paused = await engineToolCall(invoke, 'game.pause', { pause: true })
+    if (pause || paused.isError) out.push(...(paused.content as Content[]))
+    if (paused.isError) return { isError: true, content: out }
   }
-  return { content: out }
+  if (pick) await step(engineToolCall(invoke, 'game.pick', { ...pick, ...sized(rest.size) }))
+  if (view) await step(viewCapture(invoke, toView(view), { maxSize: rest.maxSize, ...sized(rest.size), ...colliders }))
+  if (held || (pause === false && status === 'paused')) {
+    const on = await engineToolCall(invoke, 'game.pause', { pause: false })
+    if (pause === false || on.isError) await step(Promise.resolve(on))
+    else out.push({ type: 'text', text: 'The game was held for this and goes on.' })
+  }
+  if (!played && (plays.watch || plays.capture || stop)) await step(playGameAs(invoke, { ...plays, mode: 'running', stop }))
+  else if (stop) await step(engineToolCall(invoke, 'game.stop', {}))
+  return done()
 }
 
 /** A picture of the paused game from `view` (Look around); the user's view is put back unless they were looking around. */
@@ -337,8 +339,7 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
   const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
   if (mode === 'stop') {
-    const extra = given({ scene, restart, waitMs, input, watch, capture, frames })
-    if (extra.length) return fail(`mode "stop" only stops the game (got ${extra.join(', ')}). To test and then stop, give stop: true with mode "start" or "running".`)
+    if (input || watch || capture || frames) return noted(playGameIn(invoke, { ...p, stop: true }, 'running'), 'Read as: do this on the running game, then stop it.')
     return noted(engineToolCall(invoke, 'game.stop', {}), ignoredNote(given({ consoleLimit, sinceConsoleId, entities, maxSize }), 'mode "stop" gives no report'))
   }
   if (mode === 'start') {
@@ -349,13 +350,13 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
     return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize, ...size }), note), types)
   }
   const extra = given({ scene, restart, waitMs })
-  if (extra.length) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
+  if (scene !== undefined || restart) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
+  if (extra.length) return noted(playGameIn(invoke, { ...p, restart: undefined, waitMs: undefined, ...(waitMs && !input ? { input: [{ ms: waitMs }] } : {}) }, 'running'), waitMs && !input ? `waitMs belongs to a start; the running game played on for ${waitMs} ms instead.` : `Ignored ${extra.join(', ')}: for mode "start".`)
   if (input) {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report without input; with input, watch picks what is reported')
-    if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize, ...size }), note)
-    return noted(withReach(invoke, engineToolCall(invoke, 'game.input', { steps: input, consoleLimit })), note)
+    return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize, ...size }), note)
   }
-  if (watch) return fail('watch reports after input steps. To check objects in the running game, use input: [{ms: 0}] with watch.')
+  if (watch) return playTest(invoke, null, { steps: [{ ms: 0 }], watch, capture, frames, stop, consoleLimit, maxSize, ...size })
   if (capture || stop || frames) {
     const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
     if (frames) return noted(playTest(invoke, null, { capture, frames, stop, maxSize, ...size }), note)
@@ -411,7 +412,7 @@ export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] 
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run checks or combine input, watch, capture, frames and stop. Reports errors, placement, events, pose and console. Mode running alone: console ids, file:line, performance advice and entities. Pictures show what a player sees, HUD included.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the last picture): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run checks or combine input, watch, capture, frames and stop. Reports errors, placement, events, pose and console. Mode running alone: console ids, file:line, performance advice and entities. Pictures show what a player sees, HUD included.', engineSchemas.play_game, { loose: { input: `Steps like a player, in order: {actions? (controls.json, PREFERRED): true, [x, y] (x right, y forward/up) or -1..1; keys?: ["KeyW"]; look?: {dx, dy} px or {at: AIM}; mouse?: {at: AIM, to? (drag), button?: "left"|"right"|"middle" (held for ms), wheel?}; run?: JS run in the game ({game, entity, THREE, engine, input}; return shows a value); until?: JS, ends the step when true; picture?: true (while held); ms}. AIM: object id/name, UI text or "#node", [x,y,z] or picture [0..1,0..1]. E.g. [{"actions":{"move":[0,1]},"ms":900},{"mouse":{"at":"Start","button":"left"}},{"look":{"at":"boss"},"ms":400},{"run":"return entity('boss').position"}]`, pick: 'What is here (0..1 of the last picture): UI, objects', view: 'Picture of the game from anywhere (a running game is held for it)' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

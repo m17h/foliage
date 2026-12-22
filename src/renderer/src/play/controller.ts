@@ -17,7 +17,7 @@ import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
 import type { QualityComparison } from '@shared/performance-help'
-import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput, type UiBox } from '@shared/play'
+import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HandsAsk, type HostMessage, type SnapshotReading, type SyntheticInput, type UiBox } from '@shared/play'
 import type { ViewSize } from '@shared/player-view'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
@@ -573,6 +573,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'hands': {
+      const waiting = hands.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        hands.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve({ ok: message.ok, said: message.said })
+      }
+      break
+    }
     case 'reach': {
       const waiting = reaches.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -1082,6 +1091,23 @@ export function placementLines(): Promise<string[] | null> {
     }, PLACEMENT_TIMEOUT_MS)
     placements.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'placement', requestId })
+  })
+}
+
+const hands = new Map<number, { session: PlaySession; resolve: (answer: { ok: boolean; said: string }) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** Asks the running game's hands for something (runtime/edit/hands.ts): the pointer, turning the view, code run in the game. */
+export function askHands(ask: HandsAsk, timeoutMs = 15_000): Promise<{ ok: boolean; said: string }> {
+  const current = running()
+  if (!current) return Promise.resolve({ ok: false, said: 'The game is not running.' })
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      hands.delete(requestId)
+      resolve({ ok: false, said: `The game did not answer within ${Math.round(timeoutMs / 1000)} s (it may still be busy with it).` })
+    }, timeoutMs)
+    hands.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'hands', requestId, ask })
   })
 }
 

@@ -82,9 +82,13 @@ describe('testing a game in one call', () => {
 
   it('fails when a watched object is not in the game (B13)', async () => {
     const { invoke } = fake()
-    const r = await playTest(invoke, {}, { steps: [{ ms: 100 }], watch: ['Hero', 'Oak'] })
+    const r = await playTest(invoke, {}, { steps: [{ ms: 100 }], watch: ['Hero'] })
     expect(r.isError).toBe(true)
     expect((r.content[0] as { text: string }).text.split('\n')[0]).toBe('FAILED: watched "Hero" not in the running game')
+    // One of several is not there yet (an enemy that has not come): news, not a failed test.
+    const some = await playTest(fake().invoke, {}, { steps: [{ ms: 100 }], watch: ['Hero', 'Oak'] })
+    expect(some.isError).toBeUndefined()
+    expect((some.content[0] as { text: string }).text.split('\n')[0]).toBe('watched "Hero" not in the running game now')
     const ok = await playTest(fake().invoke, {}, { steps: [{ ms: 100 }], watch: ['player', 'Oak'] })
     expect(ok.isError).toBeUndefined()
     const blind = (async (m: string) => (m === 'game.play' ? { ok: true, ...state([]), snapshot: null } : { ...state([]), snapshot: null })) as unknown as EngineInvoker
@@ -96,6 +100,28 @@ describe('testing a game in one call', () => {
     expect(pickWatched(all).map((e: { id: string }) => e.id)).toEqual(['player'])
     expect(pickWatched(all, ['Oak']).map((e: { id: string }) => e.id)).toEqual(['tree'])
     expect(entityLine(tree as never)).toBe('Oak (tree) at [5, 2, 0]')
+  })
+
+  it('points, runs code, waits and takes pictures mid-step', async () => {
+    const { invoke, calls } = fake()
+    const said = (async (m: string, p: never) => (m === 'game.input' ? { ...(await (invoke as never as (m: string, p: never) => Promise<object>)(m, p)), said: ['boss.hp = 3'] } : invoke(m as never, p))) as unknown as EngineInvoker
+    const r = await playTest(said, null, { steps: [
+      { mouse: { at: 'Start', button: 'left' }, ms: 0 }, { run: 'const hp: number = 3; return hp', ms: 0 }, { actions: { aim: true }, until: "entity('boss').data.hp < 2", picture: true, ms: 900 },
+    ] })
+    expect(r.isError).toBeUndefined()
+    const inputs = calls.filter(([m]) => m === 'game.input').map(([, p]) => p as { steps: { run?: string; until?: string }[]; aspect?: number; hold?: boolean })
+    expect(inputs[0]!.aspect).toBeCloseTo(16 / 9)
+    expect(inputs[1]!.steps[0]!.run).not.toContain(': number')
+    expect(inputs[2]).toMatchObject({ hold: true })
+    expect(inputs[2]!.steps[0]!.until).toMatch(/return entity\("boss"\)\.data\.hp < 2/)
+    // Held through the picture, then let go.
+    expect(calls.map(([m]) => m)).toEqual(['game.input', 'game.input', 'game.input', 'game.capture', 'game.input'])
+    expect(inputs[3]!.steps).toEqual([])
+    const text = (r.content[0] as { text: string }).text
+    expect(text).toContain('after step 1 (mouse left button "Start", 0 ms)')
+    expect(text).toContain('boss.hp = 3')
+    const wrong = await playTest(fake().invoke, null, { steps: [{ run: 'const = 3', ms: 0 }] })
+    expect((wrong.content[0] as { text: string }).text).toMatch(/FAILED: The code to run in the game has a mistake: .*line 1/)
   })
 
   it('requests only watched ids and names at startup and at every step', async () => {

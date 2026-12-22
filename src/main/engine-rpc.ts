@@ -94,8 +94,14 @@ export function setEngineRouter(next: EngineRouter | null): void {
   router = next
 }
 /** How long a call may take in the editor (its own limit, or the method's). */
-export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number): number =>
-  Number.isFinite(timeoutMs) ? Math.max(1, Math.min(timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000
+export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number, params?: unknown): number => {
+  if (Number.isFinite(timeoutMs)) return Math.max(1, Math.min(timeoutMs!, 120_000))
+  const own = DEFAULT_TIMEOUTS[method] ?? 15_000
+  // Input takes as long as its steps, plus code run in the game and the report after it.
+  if (method !== 'game.input') return own
+  const steps = (params as { steps?: { ms?: number }[] } | undefined)?.steps
+  return own + (Array.isArray(steps) ? steps.reduce((sum, step) => sum + (Number(step?.ms) || 0), 0) : 0)
+}
 
 /** Tells the editor main no longer waits for request `id` (it refuses the call if it has not changed anything yet). */
 function cancelInEditor(id: number): void {
@@ -113,7 +119,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
   options: EngineCallOptions = {},
 ): Promise<EngineRpcResult<M>> {
   if (options.project && router) {
-    const routed = router(method, params, { ...options, timeoutMs: engineTimeout(method, options.timeoutMs) })
+    const routed = router(method, params, { ...options, timeoutMs: engineTimeout(method, options.timeoutMs, params) })
     if (routed) return routed.then((value) => (value === ROUTED_TO_WINDOW ? invokeEngine(method, params, { ...options, project: undefined }) : value)) as Promise<EngineRpcResult<M>>
   }
   const local = localHandlers.get(method)
@@ -165,7 +171,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
       signal?.removeEventListener('abort', onAbort)
       cancelInEditor(id)
       reject(new Error(`The editor did not answer "${method}" in time. ${ENGINE_TIMEOUT_HINT}`))
-    }, engineTimeout(method, options.timeoutMs))
+    }, engineTimeout(method, options.timeoutMs, params))
 
     pending.set(id, {
       resolve: settle(resolve as (value: unknown) => void),

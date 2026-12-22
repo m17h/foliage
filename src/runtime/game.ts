@@ -49,6 +49,7 @@ import { PictureLayout } from './picture'
 import { ReachWatch } from './reach'
 import type { ReachFacts } from '@shared/reach'
 import { projectSubjects } from './capture-subjects'
+import type { HandsContext, PlayHands } from './edit/hands'
 import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
 import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
@@ -1243,7 +1244,15 @@ export class GameRuntime implements Game {
         break
       }
       case 'input':
-        if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
+        if (Array.isArray(message.events)) {
+          this.input.applySynthetic(message.events)
+          if (message.events.some((event) => event?.kind === 'release-all')) this.hands?.letGo()
+        }
+        break
+      case 'hands':
+        void this.playHands().then((hands) => hands.ask(message.requestId, message.ask)).catch((error) => {
+          this.host.post({ type: 'hands', requestId: message.requestId, ok: false, said: errorParts(error).message })
+        })
         break
       case 'compare-quality':
         this.host.post({ type: 'quality-comparison', requestId: message.requestId, result: this.compareQuality() })
@@ -1420,6 +1429,21 @@ export class GameRuntime implements Game {
         this.editQueue = []
         this.report(new Error(`Changing the paused game could not start: ${errorParts(error).message}`), { hook: 'edit' })
       })
+  }
+
+  private hands: PlayHands | null = null
+  private handsLoading: Promise<PlayHands> | null = null
+
+  /** What agents test the game with (runtime/edit/hands.ts): loaded in the editor on the first call. */
+  private playHands(): Promise<PlayHands> {
+    this.handsLoading ??= (async () => {
+      const load = this.options.loadEditHost
+      if (!this.options.editor || typeof load !== 'function') throw new Error('Only in the editor.')
+      const create = (await load()).createPlayHands as (context: HandsContext) => PlayHands
+      this.hands = create({ game: this, input: this.input, canvas: this.view.canvas, ui: this.ui, camera: () => this.active, post: (message) => this.host.post(message) })
+      return this.hands
+    })()
+    return this.handsLoading
   }
 
   private editContext(): EditContext {
@@ -1601,6 +1625,7 @@ ${error}`)
       plan = clock.singleStep()
     }
     if (!this.options.replay) this.input.updateGamepads(pollGamepads())
+    this.hands?.frame()
     if (!runFrame(this, plan, this.isLoading)) return
     // Hit-stops end and flashes fade on real time.
     this.impact.frame(clock.unscaledDelta)

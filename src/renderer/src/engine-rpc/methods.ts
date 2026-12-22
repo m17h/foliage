@@ -7,15 +7,13 @@ import { applyDirection } from '@/palette/direction'
 import { applyPaletteInput } from '@/palette/store'
 import { PaletteInputSchema } from '@shared/kit2d/palette'
 import {
-  ACTION_ID_PATTERN,
-  GAME_INPUT_LIMITS,
-  KEY_CODE_PATTERN,
   WATCH_LIMITS,
   type EngineCapture,
   type EngineRpcMethods,
   type EntitySummary,
   type RendererEngineRpcMethod,
 } from '@shared/engine-rpc'
+import { GameInputSteps } from '@shared/play-input'
 import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc, type Transform } from '@shared/scene'
 import { patchEnvironment } from '@shared/look/patch'
 import { findMood, sceneTimeOfDay } from '@shared/look/moods'
@@ -404,24 +402,6 @@ export const handlers: Handlers = {
   ...editorHandlers,
 }
 
-const axis = z.number().finite().min(-1).max(1)
-const actionValue = z.union([z.boolean(), axis, z.tuple([axis, axis])])
-const inputStep = z.strictObject({
-  actions: z.record(z.string().regex(ACTION_ID_PATTERN), actionValue)
-    .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
-    .optional(),
-  keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional(),
-  look: z.strictObject({
-    dx: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
-    dy: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
-  }).optional(),
-  ms: z.number().finite().min(0).max(GAME_INPUT_LIMITS.maxStepMs),
-})
-const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).refine(
-  (steps) => steps.reduce((total, step) => total + step.ms, 0) <= GAME_INPUT_LIMITS.maxTotalMs,
-  `The steps may last at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total.`,
-)
-
 const viewSize = z.strictObject({ width: z.number().min(16).max(4096), height: z.number().min(16).max(4096) })
 
 const id = z.string().min(1)
@@ -484,7 +464,7 @@ export const schemas = {
     sinceConsoleId: z.number().int().min(0).optional(),
     entities: z.boolean().optional(),
   }),
-  'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional(), watch }),
+  'game.input': z.strictObject({ steps: GameInputSteps, consoleLimit: z.number().int().min(0).max(1000).optional(), watch, hold: z.boolean().optional(), aspect: z.number().positive().optional() }),
   'game.viewRect': z.strictObject({}),
   'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional(), size: viewSize.optional() }),
   'game.pictureBegin': z.strictObject({ size: viewSize.optional(), still: z.string().startsWith('data:image/').optional() }),

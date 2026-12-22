@@ -481,7 +481,8 @@ src/test-projects  Small projects only the tests open; never shipped
   and named from their context ("Jump power", "Delay (after)"); declared
   behavior parameters, indexes, loop and equality numbers, state and types are
   left out (`src/main/live-numbers/scan.ts`). A behavior card lists its file's
-  under "Numbers in its code" with the usual controls (the rest in its More),
+  under "Values in its code" with the usual controls (the rest in its More, in named groups
+  with a search, and the values and words of the project files it uses),
   and the code view highlights them: drag one left or right, or click it to
   type a value. A change shows in the running or paused game at once: the
   editor's Play build reads each value from a small table (`__flv(slot, 7)`,

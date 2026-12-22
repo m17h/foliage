@@ -76,6 +76,16 @@ export function selectTargetFor(doc: SceneDoc, selection: readonly string[], id:
   return inside ? id : root
 }
 
+/**
+ * A quick click on the selection's handles, which sit on the middle of the thing: the part under
+ * them when it belongs to what is selected (the next click goes inside, as anywhere else on it),
+ * else null (an arrow over something else is not a click on that). Pure.
+ */
+export function partUnderHandles(doc: SceneDoc, selection: readonly string[], id: string): string | null {
+  const target = selectTargetFor(doc, selection, id)
+  return selection.some((s) => s !== target && isDescendantOf(doc, target, s)) ? target : null
+}
+
 /** The outermost copy a part belongs to, or null for anything that is not a part. */
 function copyOfPart(doc: SceneDoc, id: string): string | null {
   const owners = ownersOf(id, (prefix) => {

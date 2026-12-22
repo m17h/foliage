@@ -50,7 +50,8 @@ import { replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-
 import { worldMatrix } from '@/world/transforms'
 import { pixelArtScaleStep } from '@/world/placed-art'
 import { loadGameWords, wordsOnScreen } from '@/live-numbers/words'
-import { backdropReason, clickTarget } from './click'
+import { backdropReason, clickTarget, isBackdropHit } from './click'
+import { partUnderHandles } from '@/world/structure'
 import { loadUiDoc } from '@/ui-docs/store'
 import { editTarget, nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
 import { beginPausedUiDrag, type PausedUiDrag } from './ui-drag'
@@ -70,6 +71,8 @@ import type { LocalPose } from './undo-memory'
 import { ViewCamera } from './view-camera'
 
 const CLICK_SLOP_PX = 4
+/** A press on the handles let go sooner than this, without moving, is a click on what they cover. */
+const HANDLE_CLICK_MS = 350
 /** A 2D drag's edges snap to a grid line closer than this (screen px). */
 const SNAP_NEAR_PX = 8
 /** 2D arrow keys: which way they nudge (x right, y up). */
@@ -102,7 +105,7 @@ type Press = {
   halo?: boolean
 }
 type LookDrag = { kind: 'look'; pointerId: number; button: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean; pan: boolean; menu: boolean; alt: boolean }
-type HandleDrag = { kind: 'handles'; pointerId: number; button: number }
+type HandleDrag = { kind: 'handles'; pointerId: number; button: number; startX: number; startY: number; at: number; moved: boolean }
 type DragState = Press | LookDrag | HandleDrag
 
 interface Step {
@@ -563,7 +566,7 @@ export class PausedEditOverlay implements PauseEditHandle {
     if (e.button === 0) {
       this.placeGizmo()
       const handle = e.altKey ? null : this.pickHandle(x, y)
-      if (handle && this.startHandleDrag(handle.id, handle.point, x, y)) drag = { kind: 'handles', pointerId: e.pointerId, button: 0 }
+      if (handle && this.startHandleDrag(handle.id, handle.point, x, y)) drag = { kind: 'handles', pointerId: e.pointerId, button: 0, startX: x, startY: y, at: performance.now(), moved: false }
       else {
         const pick = session.pick(x, y, { max: PICK_MAX })
         const edit = pauseEditStore.getState()
@@ -600,6 +603,7 @@ export class PausedEditOverlay implements PauseEditHandle {
       return
     }
     if (drag.kind === 'handles') {
+      if (Math.hypot(x - drag.startX, y - drag.startY) > CLICK_SLOP_PX) drag.moved = true
       this.modifierCtrl = e.ctrlKey || e.metaKey
       this.modifierShift = e.shiftKey
       this.updateDrag()
@@ -664,8 +668,19 @@ export class PausedEditOverlay implements PauseEditHandle {
     requestAnimationFrame(() => {
       if (!this.disposed && !this.drag) this.hoverAt(x, y)
     })
-    if (drag.kind === 'handles') this.finishDrag(false)
-    else if (drag.kind === 'press') {
+    if (drag.kind === 'handles') {
+      // The handles sit on the middle of the thing: a quick click there is a click on it (the part inside), not a drag.
+      const click = !drag.moved && performance.now() - drag.at < HANDLE_CLICK_MS
+      this.finishDrag(click)
+      if (click) {
+        void session.pick(drag.startX, drag.startY, { max: PICK_MAX }).then((answer) => {
+          const { doc, selection, select } = sceneStore.getState()
+          const hit = answer?.hits.find((h) => !isLocked(h.id) && !isBackdropHit(h, doc))
+          const part = hit && doc && !this.disposed ? partUnderHandles(doc, selection, hit.id) : null
+          if (part) select(part, 'replace')
+        })
+      }
+    } else if (drag.kind === 'press') {
       if (drag.body === 'ui') this.endUiDrag(false)
       else if ((drag.onUi || drag.halo) && drag.moved) return
       else if (drag.body === 'moving') this.finishDrag(false)

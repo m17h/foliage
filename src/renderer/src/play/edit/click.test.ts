@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyScene, type Entity, type SceneDoc } from '@shared/scene'
 import type { PickHit, UiHit } from '@shared/play'
+import { partUnderHandles } from '@/world/structure'
 import { clickTarget } from './click'
 
 const entity = (id: string, patch: Partial<Entity> = {}): Entity => ({
@@ -68,6 +69,10 @@ describe('what a click on the paused game selects', () => {
     // The nearest thing with a life of its own; a group that holds such things is not one.
     expect(click('finger', [])).toMatchObject({ id: 'arm' })
     expect(click('quay', [])).toMatchObject({ id: 'quay' })
+    // A click on the handles in the middle of the thing goes inside too, never to something else under an arrow.
+    expect(partUnderHandles(sub, ['sub'], 'hull')).toBe('hull')
+    expect(partUnderHandles(sub, ['sub'], 'quay')).toBeNull()
+    expect(partUnderHandles(sub, ['quay'], 'quay')).toBeNull()
   })
 
   it('Alt goes to what is behind the current pick, and around', () => {

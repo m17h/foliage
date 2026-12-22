@@ -82,7 +82,7 @@ was changed meanwhile), so it was left as it is.").
   the first choice for tunable values.
 
 ## Where people see them
-- **Behavior card, "Numbers in its code"** (`live-numbers/CodeNumbers.tsx`): the values of the behavior's
+- **Behavior card, "Values in its code"** (`live-numbers/CodeNumbers.tsx`): the values of the behavior's
   file (its own and the file's top-level ones) after its settings, with the same controls (slider with a
   typeable value, switch, color, text field, x/y/z row), a quiet `</>` mark (hover: file:line and the line
   of code; click: View in code) and "View in code". The first six show; the rest and the minor ones go in

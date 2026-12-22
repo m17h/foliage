@@ -79,6 +79,10 @@ export interface LiveNumber {
   quote?: string
   /** The function it is written in ("Say line", "Update"), for telling a long file's values apart. */
   place?: string
+  /** The comment beside or above it in the code, in the author's words. */
+  note?: string
+  /** The name of an easing curve (`ease: 'backOut'`): picked from the curves (shared/tween/ease.ts). */
+  ease?: true
   /** Parts of one vector (`new Vector3(0, 2, 0)`, `{ x: 1, y: 2 }`): shown as one x/y/z row. */
   vector?: { key: string; axis: number; size: number; label: string }
 }

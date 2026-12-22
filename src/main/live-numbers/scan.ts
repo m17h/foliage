@@ -45,7 +45,9 @@ import {
   type LiveBinding,
   type N,
 } from './ast'
+import { commentNotes, localParams, mathName, valueName } from './names'
 import { findWords, type CodeEdit } from './words'
+import { easeNameOf } from '@shared/tween/ease'
 import {
   MAX_LIVE_PER_FILE,
   humanizeName,
@@ -201,6 +203,8 @@ interface Candidate {
   vector?: { key: string; axis: number; size: number; label: string }
   /** The anchor's path (named things around it). */
   path: string[]
+  /** An easing curve's name: a choice, anchored apart from the texts. */
+  ease?: true
 }
 
 interface VectorPart {
@@ -263,6 +267,7 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
   const program = (ast.program as N | undefined) ?? ast
   const reassigned = reassignedNames(program)
   const vectors = new Map<N, VectorPart>()
+  const params = localParams(program)
   const candidates: Candidate[] = []
   /** The behavior a node is inside (the `name` given to `defineBehavior`). */
   const sections: { node: N; name: string }[] = []
@@ -302,10 +307,11 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
 
     if (node.type === 'NewExpression' || node.type === 'CallExpression') noteVector(node, stack, vectors)
     if (node.type === 'ObjectExpression') noteObjectVector(node, stack, vectors)
+    if (node.type === 'ArrayExpression') noteArrayVector(node, stack, vectors)
 
     // A literal (a minus sign and a number count as one).
     if (node.type === 'NumericLiteral' || node.type === 'StringLiteral' || node.type === 'BooleanLiteral' || numericValue(node)) {
-      const found = classify(node, stack, { reassigned, vectors, section: sectionOf(stack), text })
+      const found = classify(node, stack, { reassigned, vectors, params, section: sectionOf(stack), text })
       if (found) candidates.push(found)
       return
     }
@@ -331,10 +337,11 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
   const numbers = finish(candidates, text, file)
   const taken = new Set(candidates.filter((c) => c.kind === 'text' || c.kind === 'color').map((c) => c.node.start))
   const lines = text.split(/\r\n|\r|\n/)
+  const noteAt = commentNotes((ast.comments as N[] | undefined) ?? [], lines)
   const anchors = new Map<number, string>()
   const found = findWords(program, { text, taken, sectionOf, reassigned, keep: keptWords.get(file), anchors })
   for (const n of numbers) {
-    if (n.kind !== 'text') continue
+    if (n.kind !== 'text' || n.ease) continue
     n.words = true
     n.wordsAnchor = anchors.get(n.start)
   }
@@ -369,6 +376,10 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
       ...(w.live ? { live: w.live } : {}),
       ...(w.still ? { still: true } : {}),
     })
+  }
+  for (const n of numbers) {
+    const note = noteAt(n.line, n.column)
+    if (note) n.note = note
   }
   return numbers
 }
@@ -433,8 +444,26 @@ function noteObjectVector(node: N, stack: Frame[], vectors: Map<N, VectorPart>):
   for (const p of axes) vectors.set(unwrap(p.value as N), { key: `${node.start}`, axis: order.indexOf(keyName(p)!), size: Math.max(2, ...axes.map((a) => order.indexOf(keyName(a)!) + 1)), label: humanizeName(label) })
 }
 
+/** `position: [0, 2, 0]`, and each point of a list of points (`[[0, 0.6], [0.5, 0.2]]`, a curve): one row of numbers. */
+function noteArrayVector(node: N, stack: Frame[], vectors: Map<N, VectorPart>): void {
+  const items = ((node.elements as (N | null)[]) ?? []).map((e) => (e ? unwrap(e) : null))
+  if (items.length < 2 || items.length > 3 || !items.every((e) => e && numericValue(e))) return
+  const up = stack.at(-1)
+  const list = up?.node.type === 'ArrayExpression' ? up.node : null
+  const name = contextName(stack, node)?.name
+  if (!name) return
+  if (list) {
+    // Points of one list, all alike: [x, y] and [x, y] …
+    if (!((list.elements as (N | null)[]) ?? []).every((e) => e && unwrap(e).type === 'ArrayExpression' && ((unwrap(e).elements as unknown[]) ?? []).length === items.length)) return
+  } else if (!VECTOR_RECEIVERS.test(name)) return
+  const label = list ? `${humanizeName(name)} ${up!.index + 1}` : humanizeName(name)
+  items.forEach((item, axis) => vectors.set(item!, { key: `${node.start}`, axis, size: items.length, label }))
+}
+
 interface ClassifyContext {
   reassigned: Set<string>
+  /** The file's own functions: their parameters' names. */
+  params: Map<string, (string | null)[]>
   vectors: Map<N, VectorPart>
   section: string
   text: string
@@ -484,6 +513,7 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
   let owner: string | null = nameHere?.owner ?? null
   let minor = false
   let ms = false
+  let ease = false
   let unit: string | undefined
   let role: 'named' | 'decl' | 'prop' | 'default' | 'field' | 'assign' | 'arg' | 'element' | 'math' | 'compare' | 'fallback' | 'branch' | 'return' | null = null
   let declKind: string | null = null
@@ -551,6 +581,10 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
     if (role !== 'decl' && role !== 'prop' && role !== 'default' && role !== 'field') return null
     label = nameHere?.name ?? null
     if (!label) return null
+  } else if (kind === 'text' && /^(?:ease|easing)$/i.test(nameHere?.name ?? '') && (role === 'prop' || role === 'decl' || role === 'default') && easeNameOf(String(value))) {
+    // How a movement speeds up and slows down (`ease: 'backOut'`): a choice of curves.
+    label = nameHere!.name
+    ease = true
   } else if (kind === 'text') {
     if (!looksLikeText(String(value))) return null
     if (role === 'arg') {
@@ -636,7 +670,7 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
           if (callee === 'min' || callee === 'max') {
             // Math.min(speed, 12): a cap; Math.max(0.2, x): a floor.
             if (n === 0 || n === 1 || n === -1) return null
-            const around = contextName(stack.slice(0, depth), parent)?.name
+            const around = valueName(stack.slice(0, depth), parent) ?? contextName(stack.slice(0, depth), parent)?.name
             label = `${around ? humanizeName(around) : 'Value'} ${callee === 'min' ? 'cap' : 'floor'}`
             minor = true
             break
@@ -647,19 +681,31 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
           if (known) {
             const name = known.names[index]
             if (name === undefined || name === null) return null
-            label = name
+            // "Position x lowest": what a clamp, a blend or a factor is for, when the code says.
+            const around = /^(Lowest|Highest|Blend|Smoothing|Factor|Divisor)$/.test(name) ? valueName(stack.slice(0, depth), parent) : null
+            label = around ? `${humanizeName(around)} ${name.toLowerCase()}` : name
             ms = known.ms === true
             break
           }
           // Another call: named after it ("Fill rect 3"), and less obvious.
           if (n === 0 || n === 1 || n === -1) return null
           const numeric = args.filter((a) => isNumericNode(a)).length
+          const param = ctx.params.get(callee!)?.[index]
+          if (param) {
+            label = `${humanizeName(param)} (${humanizeName(callee!).toLowerCase()})`
+            minor = true
+            break
+          }
           label = numeric > 1 ? `${humanizeName(callee!)} ${index + 1}` : humanizeName(callee!)
           minor = true
           break
         }
         case 'element': {
           const arr = parent
+          if (vector) {
+            label = vector.label
+            break
+          }
           const around = contextName(stack.slice(0, depth), arr)
           if (!around) return null
           label = `${humanizeName(around.name)} ${at.index + 1}`
@@ -672,7 +718,7 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
           // A number next to Math.PI is an angle conversion.
           const other = key === 'left' ? (parent.right as N) : (parent.left as N)
           if (memberChain(other)?.join('.') === 'Math.PI') return null
-          label = nameHere?.name ?? null
+          label = mathName(stack, depth, node) ?? nameHere?.name ?? null
           minor = true
           break
         }
@@ -699,6 +745,15 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
     }
   }
   if (!label) return null
+  // "Sea bowl X", not "X": a letter says nothing without what it is of.
+  if (!vector && owner && /^[a-z]{1,2}$/i.test(label) && !/^(setup|update|fixedUpdate|lateUpdate|start)$/.test(owner)) {
+    label = `${humanizeName(owner)} ${label.length === 1 ? label.toUpperCase() : label}`
+    owner = null
+  }
+
+  // What a changing value starts from (`let sinceBump = 9`), or one bare number of a pair or a turn: after the ones that say what they do.
+  if (role === 'decl' && declKind !== 'const' && nameHere && ctx.reassigned.has(nameHere.name)) minor = true
+  if (kind === 'number' && !vector && /^[a-z]$/i.test(label)) minor = true
 
   const path = anchorPath(stack)
   return {
@@ -717,6 +772,7 @@ function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | nu
     binding: bindingFor(stack, node, ctx.reassigned),
     vector: vector ? { ...vector } : undefined,
     path,
+    ...(ease ? { ease: true as const } : {}),
   }
 }
 
@@ -752,9 +808,8 @@ function finish(candidates: Candidate[], text: string, file: string): ScannedNum
   for (const group of byLabel.values()) {
     if (group.length < 2 || group.every((c) => c.vector && c.vector.key === group[0]!.vector?.key)) continue
     const owners = new Set(group.map((c) => c.owner))
-    if (owners.size === group.length && !owners.has(null)) {
-      for (const c of group) c.label = `${c.owner} ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`
-    } else {
+    if (owners.size > 1) for (const c of group) if (c.owner) c.label = `${c.owner} ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`
+    if (owners.size < group.length) {
       const seen = new Map<string, number>()
       for (const c of group) {
         if (c.vector) continue
@@ -766,7 +821,7 @@ function finish(candidates: Candidate[], text: string, file: string): ScannedNum
   }
   for (const c of candidates) {
     if (out.length >= MAX_LIVE_PER_FILE) break
-    const letter = c.kind === 'number' ? 'n' : c.kind === 'color' ? 'c' : c.kind === 'boolean' ? 'b' : 't'
+    const letter = c.kind === 'number' ? 'n' : c.kind === 'color' ? 'c' : c.kind === 'boolean' ? 'b' : c.ease ? 'e' : 't'
     const base = `${c.path.join('.') || 'top'}@${letter}`
     const n = counts.get(base) ?? 0
     counts.set(base, n + 1)
@@ -797,9 +852,17 @@ function finish(candidates: Candidate[], text: string, file: string): ScannedNum
       reads: c.binding ? 'binding' : 'inline',
       ...(range ? { min: range.min, max: range.max, step: range.step, ...(range.unit ? { unit: range.unit } : {}) } : {}),
       ...(c.vector ? { vector: c.vector } : {}),
+      ...(c.ease ? { ease: true as const } : {}),
       ...(c.binding ? { binding: c.binding } : {}),
       span: [c.node.start, c.node.end],
     })
+  }
+  // `const SMILE = 0`, `const FROWN = 1`, `const OH = 2`: names for cases, not settings.
+  const named = out.filter((n) => n.kind === 'number' && /^[A-Z][A-Z0-9_]*@n0$/.test(n.anchor))
+  for (let i = 0; i < named.length; i++) {
+    let end = i
+    while (named[i]!.value === 0 && end + 1 < named.length && named[end + 1]!.value === end + 1 - i && named[end + 1]!.line - named[end]!.line <= 1) end++
+    if (end - i >= 2) for (; i <= end; i++) named[i]!.minor = true
   }
   // The parts of one vector share a range and step (x, y and z of a place go both ways).
   const vectors = new Map<string, ScannedNumber[]>()

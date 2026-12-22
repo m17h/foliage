@@ -353,11 +353,11 @@ function ReadyBody({
   const row = (key: string) => <ParamRow key={key} ids={ids} behavior={name} behaviorTitle={title} paramKey={key} spec={info.params[key]!} overridesList={overridesList} />
   // Values written in its code (Live numbers): after its settings; the rest in the same More.
   const code = useCodeNumbers(info.source, name)
-  const codeCount = code.rows.length + code.extra.length
+  const codeCount = code.rows.length + code.extra
   const more =
-    moreGroups.length || code.extra.length ? (
+    moreGroups.length || code.extra ? (
       // Groups the code names "More" (and "More: Fighting"...) and the rest of its code's values: the app's one disclosure, remembered per behavior.
-      <More key="more-settings" id={`behavior.${name}`} count={moreCount + code.extra.length}>
+      <More key="more-settings" id={`behavior.${name}`} count={moreCount + code.extra}>
         {[...moreGroups].sort((a, b) => Number(a.title !== 'More') - Number(b.title !== 'More')).map((g) =>
           g.title === 'More' ? (
             g.keys.map(row)

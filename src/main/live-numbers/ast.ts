@@ -131,6 +131,11 @@ export function contextName(stack: Frame[], from: N): { name: string; owner: str
       case 'FunctionExpression':
         if (isNode(node.id)) name = String((node.id as N).name)
         break
+      case 'CallExpression':
+      case 'OptionalCallExpression':
+        // `play(params.lowSound, { volume: 0.8 })`: the low sound's volume.
+        if (found !== null && key === 'arguments' && child.type === 'ObjectExpression') name = subjectOf((node.arguments as N[])[0], child)
+        break
     }
     if (name && /^\d+$/.test(name)) name = null
     if (name) {
@@ -141,6 +146,17 @@ export function contextName(stack: Frame[], from: N): { name: string; owner: str
   }
   void child
   return found === null ? null : { name: found, owner: null }
+}
+
+/** What a call is about: its first argument's name (`params.lowSound`, `'camera-shake'`, `'sounds/door.sound.json'`), when it has one. */
+function subjectOf(first: N | undefined, child: N): string | null {
+  const arg = first && unwrap(first)
+  if (!arg || arg === child) return null
+  if (arg.type === 'StringLiteral') {
+    const text = String(arg.value).split('/').at(-1)!.replace(/\..*$/, '')
+    return /^[A-Za-z][\w -]{1,30}$/.test(text) ? text : null
+  }
+  return memberChain(arg)?.at(-1) ?? null
 }
 
 /** The anchor path: named things around the value, outermost first. */

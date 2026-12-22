@@ -92,7 +92,7 @@ describe('finding live numbers', () => {
     expect(found.get('Color')).toMatchObject({ kind: 'color', value: '#ff0000' })
     expect(found.get('Emissive')).toMatchObject({ kind: 'color', value: '#112233' })
     expect(found.get('Position Y limit')).toMatchObject({ value: -30, minor: true })
-    expect(found.get('Wobble')).toMatchObject({ value: 13.7, minor: true })
+    expect(found.get('Wobble sway speed')).toMatchObject({ value: 13.7, minor: true })
   })
 
   it('groups vectors and leaves unit axes out', () => {
@@ -127,6 +127,37 @@ describe('finding live numbers', () => {
     expect(broken.error).toBeTruthy()
   })
 
+  it('says what a number in a formula does, and names the file\x27s own functions\x27 arguments', () => {
+    const text = `function glow(target, strength) { return target * strength }
+const SHADOW = [[0, 0.62], [0.55, 0.3]] // how dark it is, from the middle out
+const SEAT = { x: 0, y: 0.1, r: 4 }
+function update(dt) {
+  // It breathes.
+  entity.position.y = Math.sin(time * 1.4) * 0.14 + base
+  const size = 0.55 + power * 0.18
+  const near = 1 - Math.exp(-6 * dt)
+  glow(lamp, 0.7)
+  game.tween(entity.scale, 1, { seconds: 0.4, ease: 'backOut' })
+}
+`
+    const numbers = scanLiveNumbers(text, 'game.ts').numbers
+    const s = byLabel(numbers)
+    expect(s.get('Position Y sway speed')).toMatchObject({ value: 1.4, minor: true, note: 'It breathes.' })
+    expect(s.get('Position Y sway amount')?.value).toBe(0.14)
+    expect(s.get('Size')?.value).toBe(0.55)
+    expect(s.get('Size per power')?.value).toBe(0.18)
+    expect(s.get('Near quickness')?.value).toBe(-6)
+    expect(s.get('Strength (glow)')?.value).toBe(0.7)
+    expect(s.get('Seat Y')?.value).toBe(0.1)
+    // Each point of a list is one row; the comment beside it explains it.
+    const points = numbers.filter((n) => n.vector)
+    expect(points.map((n) => [n.vector!.label, n.vector!.axis, n.value])).toEqual([['Shadow 1', 0, 0], ['Shadow 1', 1, 0.62], ['Shadow 2', 0, 0.55], ['Shadow 2', 1, 0.3]])
+    expect(points[0]!.note).toBe('how dark it is, from the middle out')
+    // A curve is a choice with an anchor of its own: texts keep theirs.
+    expect(s.get('Ease')).toMatchObject({ kind: 'text', value: 'backOut', ease: true, anchor: 'update.tween().ease@e0' })
+    expect(s.get('Ease')!.words).toBeUndefined()
+  })
+
   it('names from context: defaults, class fields, clamp, setTimeout, degToRad, comparisons', () => {
     const text = `class Spawner {
   rate = 0.25
@@ -144,8 +175,8 @@ if (player.hp <= 20) warn()
     expect([...s.keys()].some((k) => k.endsWith('cap') && s.get(k)!.value === 12)).toBe(true)
     expect(s.get('Max slope')).toMatchObject({ value: 50, unit: '°' })
     expect(s.get('Delay (setTimeout)')).toMatchObject({ value: 750, unit: 'ms' })
-    expect(s.get('Lowest')?.value).toBe(0.2)
-    expect(s.get('Highest')?.value).toBe(8)
+    expect(s.get('T lowest')?.value).toBe(0.2)
+    expect(s.get('T highest')?.value).toBe(8)
     expect(s.get('HP limit')?.value).toBe(20)
   })
 

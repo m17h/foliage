@@ -1054,7 +1054,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   own file, dropped or picked, or another sound). Names and replacements live in
   `sounds/sounds.json` and count everywhere the sound is asked for, also in code; code that opens a
   file by itself or works out a name while it runs is shown as such. A song opens with its tempo,
-  key, volume, instruments, sections and layers. See `src/renderer/src/sounds-page` and
+  key, volume, instruments, sections and layers. After a change, Compare plays the version before and
+  the one now from the same place, equally loud, and keeps either; Claude offers versions to choose
+  from the same way. See `src/renderer/src/sounds-page` and
   `docs/design/2026-12-21-music-and-sounds.md`.
 - **Animations are shared.** A model also plays the animations of libraries
   listed in its `<model>.motion.json`, retargeted to its skeleton (any

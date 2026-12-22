@@ -4314,3 +4314,5 @@ scenarios.push({
     await app.call('game.stop', {})
   },
 })
+import { compareScenario } from './compare.mjs'
+scenarios.push(compareScenario)

@@ -10,8 +10,8 @@ import { isSongRef as isSong, isSongRender, SONG_ROUTE, songAudioKey, songRender
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
-import { forgetSongCode, loadSongCode, songNeeds } from './song-code'
-import { backgroundSongs, liveSongs } from './worker-client'
+import { forgetSongCode, knownCode, loadSongCode, songNeeds } from './song-code'
+import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
 export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROUTE}/${encodeURIComponent(file)}`
@@ -33,6 +33,14 @@ const listeners = new Set<(path: string) => void>()
 export function whenSongReady(fn: (path: string) => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
+}
+
+type CodeListener = (songs: string[], file: string, text: string) => void
+const codeListeners = new Set<CodeListener>()
+/** Calls `fn` with the text a code file had when it changes, and the songs whose instruments it plays. */
+export function whenSongCodeChanges(fn: CodeListener): () => void {
+  codeListeners.add(fn)
+  return () => codeListeners.delete(fn)
 }
 
 function set(path: string, change: Partial<SongStatus>): void {
@@ -83,9 +91,9 @@ async function refresh(path: string, mine: number): Promise<void> {
   } else {
     set(path, { render: known, rendering: true, error: null })
     try {
-      await liveSongs.checked()
+      await songWorker.checked()
       if (mine !== session) return
-      const { render, files, ms } = await backgroundSongs.run({ kind: 'files', path, song })
+      const { render, files, ms } = await songWorker.run({ kind: 'files', path, song })
       if (mine !== session) return
       const saved = await bridge.invoke('song:saveRender', render, files)
       if (mine !== session) return
@@ -151,6 +159,8 @@ export function startSongs(): void {
     if (isSong(path)) return enqueue([path])
     const songs = [...needsOf].filter(([, files]) => files.includes(path)).map(([song]) => song)
     if (!songs.length) return
+    const text = knownCode(path)
+    if (typeof text === 'string') for (const fn of codeListeners) fn(songs, path, text)
     forgetSongCode(path)
     enqueue(songs)
   })

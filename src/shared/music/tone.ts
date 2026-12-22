@@ -16,29 +16,43 @@ export interface Tone {
 /** How far the air (5 to 14 kHz) sits under the middle (400 Hz to 3 kHz) in a clear mix, in dB. */
 const AIR = -18
 
-function power(x: Float32Array): number {
+/** Samples filtered at a time: a small piece goes through all filters without leaving the processor's own memory. */
+const PIECE = 4096
+
+/** Measures how loud a mix is between two frequencies. */
+export interface BandWork {
+  kind: 'band'
+  audio: Float32Array
+  sampleRate: number
+  from: number
+  to: number
+}
+
+/** Power between two frequencies, in dB. */
+export function bandPower({ audio, sampleRate, from, to }: BandWork): number {
+  const filters = [0.5412, 1.3066].flatMap((q) => [new Biquad(sampleRate, 'highpass', from, q), new Biquad(sampleRate, 'lowpass', to, q)])
+  const room = new Float32Array(PIECE)
   let sum = 0
-  for (let i = 0; i < x.length; i++) sum += x[i]! * x[i]!
-  return 10 * Math.log10(Math.max(1e-12, sum / Math.max(1, x.length)))
-}
-
-function band(x: Float32Array, rate: number, from: number, to: number): number {
-  const y = x.slice()
-  for (const q of [0.5412, 1.3066]) {
-    new Biquad(rate, 'highpass', from, q).processBuffer(y)
-    new Biquad(rate, 'lowpass', to, q).processBuffer(y)
+  for (let at = 0; at < audio.length; at += PIECE) {
+    const y = room.subarray(0, Math.min(PIECE, audio.length - at))
+    y.set(audio.subarray(at, at + y.length))
+    for (const filter of filters) filter.processBuffer(y)
+    for (let i = 0; i < y.length; i++) sum += y[i]! * y[i]!
   }
-  return power(y)
+  return 10 * Math.log10(Math.max(1e-12, sum / Math.max(1, audio.length)))
 }
 
-export function findTone(mixes: readonly Stereo[]): Tone {
-  const rate = mixes[0]!.sampleRate
-  const mono = new Float32Array(Math.max(...mixes.map((m) => m.L.length)))
-  for (const { L, R } of mixes) for (let i = 0; i < L.length; i++) mono[i]! += L[i]! + R[i]!
-  const middle = band(mono, rate, 400, 3000)
-  const air = band(mono, rate, 5000, 14000) - middle
-  const thick = band(mono, rate, 170, 400) - middle
-  return { air: Math.max(0, Math.min(6, (AIR - air) * 0.7)), thick: Math.max(0, Math.min(3, (thick - 1) * 0.5)) }
+/** What has to be measured to find the tone of these mixes together: `toneOf` takes the answers. */
+export function toneBands(mixes: readonly Stereo[]): [BandWork, BandWork, BandWork] {
+  const { sampleRate } = mixes[0]!
+  const audio = new Float32Array(Math.max(...mixes.map((m) => m.L.length)))
+  for (const { L, R } of mixes) for (let i = 0; i < L.length; i++) audio[i]! += L[i]! + R[i]!
+  const band = (from: number, to: number): BandWork => ({ kind: 'band', audio, sampleRate, from, to })
+  return [band(400, 3000), band(5000, 14000), band(170, 400)]
+}
+
+export function toneOf([middle, high, low]: readonly [number, number, number]): Tone {
+  return { air: Math.max(0, Math.min(6, (AIR - (high - middle)) * 0.7)), thick: Math.max(0, Math.min(3, (low - middle - 1) * 0.5)) }
 }
 
 /** In place. A loop is filtered as if it had already been playing, so the seam stays clean. */

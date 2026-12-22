@@ -12,9 +12,28 @@ export interface Stereo {
   R: Float32Array;
 }
 
-export interface TrackCache {
-  get(key: string): Stereo | undefined;
-  set(key: string, buf: Stereo): void;
+/** What an instrument written as code played, in the 16 bits it came in (times `scale`): half the memory. */
+export interface Narrow {
+  sampleRate: number;
+  scale: number;
+  L: Int16Array;
+  R: Int16Array;
+}
+
+/** A track's sound. `key`: the same key is the same sound. */
+export type TrackAudio = (Stereo | Narrow) & { key?: string };
+
+export const isNarrow = (audio: Stereo | Narrow): audio is Narrow => audio.L instanceof Int16Array;
+
+export function widen(audio: Stereo | Narrow): Stereo {
+  if (!isNarrow(audio)) return audio;
+  const { sampleRate, scale } = audio;
+  const wide = (x: Int16Array): Float32Array => {
+    const out = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) out[i] = x[i] * scale;
+    return out;
+  };
+  return { sampleRate, L: wide(audio.L), R: wide(audio.R) };
 }
 
 /** Context for the note currently being rendered (music voices only). */
@@ -35,12 +54,8 @@ export interface RenderContext {
   note?: NoteContext;
   /** Sidechain key lookup for the `duck` effect (sfx: layer names, music: track names). */
   getKey?(name: string): Stereo | undefined;
-  /** Finished tracks of earlier renders, so changing one instrument does not render the others again. */
-  tracks?: TrackCache;
   /** What an instrument written as code played for a track (../code/play.ts works it out beforehand). */
-  played?(track: string): Stereo | undefined;
-  /** Hears every track as it goes into the mix (after its effects and gain). */
-  onTrack?(name: string, buf: Stereo): void;
+  played?(track: string): TrackAudio | undefined;
 }
 
 export function makeStereo(length: number, sampleRate: number): Stereo {

@@ -6,10 +6,11 @@ vi.mock('@/lib/bridge', () => ({ bridge: { invoke: async (_: string, path: strin
 vi.mock('@/lib/project-files', () => ({ readProjectText: async (path: string) => files.get(path) ?? null }))
 vi.mock('@/store/scene', () => ({ sceneStore: { getState: () => ({ doc: null }) } }))
 vi.mock('./picture', () => ({ drawSong: () => ({ base64: '', mimeType: 'image/png' }) }))
-vi.mock('./song-code', () => ({ loadSongCode: async (song: unknown) => song }))
-vi.mock('./worker-client', () => ({ liveSongs: { run: async () => ({ summary: 'measured', report: {}, lanes: [] }) } }))
+vi.mock('./song-code', () => ({ loadSongCode: async (song: unknown) => song, songWithCode: (song: unknown) => song, songVersion: (song: unknown) => song, knownCode: () => null }))
+vi.mock('./worker-client', () => ({ songWorker: { run: async () => ({ summary: 'measured', report: {}, lanes: [] }) } }))
 
 const { composeSong } = await import('./compose')
+const { useVersions } = await import('@/sounds-page/versions')
 const slip = { name: 'Copper kettle', tempo: 90, bars: 1, tracks: [{ name: 'Tune', instrument: 'soft-pluck', parts: [{ kind: 'melody', notes: 'A4:4' }] }], master: [] }
 const PATH = 'music/copper-kettle.song.json'
 
@@ -31,4 +32,30 @@ it('changes the saved song again once the draft is used or replaced', async () =
   const faster = await composeSong({ path: PATH, changes: [{ at: 'volume', to: 0.5 }, { at: 'tempo', to: 100 }] })
   expect(faster.summary).not.toContain('changed only the mix')
   expect(JSON.parse(files.get(PATH)!)).toMatchObject({ tempo: 100, volume: 0.5 })
+})
+
+const tune = (notes: string, tempo = 90) => ({ ...slip, tempo, master: {}, tracks: [{ name: 'Tune', instrument: 'soft-pluck', parts: [{ kind: 'melody', notes }] }] })
+
+it('offers versions of a new song: the first is the file, the user chooses', async () => {
+  const { summary, more } = await composeSong({ ask: 'Which tune?', versions: [{ name: 'Rising', song: tune('A4:4') }, { name: 'Falling', about: 'comes down', song: tune('E4:4') }] } as never)
+  expect(summary).toContain('holds "Rising" until the user picks one')
+  expect(more).toHaveLength(1)
+  expect(JSON.parse(files.get(PATH)!).tracks[0].parts[0].notes).toBe('A4:4')
+  const { offer } = useVersions.getState().entries[PATH]!
+  expect([offer?.ask, offer?.choices.map((c) => [c.name, c.about])]).toEqual(['Which tune?', [['Rising', undefined], ['Falling', 'comes down']]])
+  expect((await composeSong({ path: PATH })).summary).toContain('Offered to the user and not chosen yet: "Rising", "Falling"')
+})
+
+it('offers versions of a song there is without touching it, and keeps what was set by hand in each', async () => {
+  const text = JSON.stringify({ format: 'foliage.song', version: 1, ...tune('A4:4', 77), hand: ['tempo'] })
+  files.set(PATH, text)
+  await composeSong({ path: PATH, versions: [{ name: 'Fast', song: tune('A4:4', 140) }, { name: 'Loud', changes: [{ at: 'tracks/Tune/gain', to: 3 }] }] } as never)
+  expect(files.get(PATH)).toBe(text)
+  expect(useVersions.getState().entries[PATH]!.offer!.choices.map((c) => c.song.tempo)).toEqual([77, 77])
+})
+
+it('offers nothing when one version has a mistake, and says which', async () => {
+  await expect(composeSong({ versions: [{ name: 'Good', song: tune('A4:4') }, { name: 'Bad', song: slip }, { name: 'Empty' }] } as never)).rejects.toThrow(/Nothing was offered.*Version "Bad".*master.*Version "Empty" needs song/s)
+  await expect(composeSong({ versions: [{ name: 'Now', song: tune('A4:4') }, { name: 'B', song: tune('A4:4') }] } as never)).rejects.toThrow('name of its own')
+  expect(files.size).toBe(0)
 })

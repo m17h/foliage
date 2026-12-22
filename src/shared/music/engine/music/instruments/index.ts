@@ -4,7 +4,7 @@ import type { Effect, Instrument, Num } from '../../spec/schema';
 import { getPreset } from '../../presets/index';
 import { applyEffects, applyLoopEffects, effectsTail } from '../../effects/index';
 import { num, resolveRandom } from '../../render/params';
-import { dbToGain, makeStereo, type RenderContext, type Stereo } from '../../types';
+import { dbToGain, makeStereo, widen, type RenderContext, type Stereo } from '../../types';
 import { Accum, scaleInPlace, wrapLoop } from '../buffer';
 import type { TimedNote } from '../groove';
 import { renderKit, resolveKitPieces } from './kit';
@@ -63,7 +63,7 @@ export function renderInstrument(instrument: Instrument, notes: TimedNote[], ctx
       const played = ctx.played?.(label);
       if (!played) ctx.warn(`"${label}" plays an instrument written as code, which was not rendered here, so it is silent.`);
       acc = new Accum(sr, capacity);
-      if (played) acc.add(played, 0);
+      if (played) acc.add(widen(played), 0);
       break;
     }
     case 'recorded': {

@@ -1,8 +1,10 @@
-/** Messages between the editor and its song worker (song.worker.ts). */
+/** Messages between the editor and its song worker (song.worker.ts), and between that one and its helpers. */
 import type { TrackJob } from '@shared/music/code/jobs'
 import type { HandedSound, PlayedAudio } from '@shared/music/code/rpc'
 import type { SongReport } from '@shared/music/check'
+import type { KeptTrack } from '@shared/music/kept'
 import type { SongRender } from '@shared/music/rendered'
+import type { SongWork } from '@shared/music/work'
 
 export type SongJob =
   /** Render a song file for the game: its audio as Ogg Opus with a description. */
@@ -28,19 +30,34 @@ export type SongResult =
   | { kind: 'listen'; render: SongRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
   | { kind: 'check'; summary: string; report: SongReport; lanes: SongLanes }
 
-export type PlayedTrack = PlayedAudio & { track: string; sampleRate: number }
-
-/** The worker cannot run a project's code: it asks the editor for what those instruments play, then goes on. */
-export interface SongNeeds {
-  id: number
-  needs: TrackJob[]
+/** What only the editor can do for the worker, with the answer to each. */
+export interface SongAsks {
+  /** Play a track whose instrument is code: the worker never runs a project's code. */
+  play: { with: TrackJob; answer: PlayedAudio & { warnings: string[] } }
+  /** A track kept on disk. */
+  read: { with: string; answer: KeptTrack | null }
+  keep: { with: { key: string; track: KeptTrack }; answer: null }
 }
-/** What the worker is told: a job, the instruments it asked for, or a bundled recording to decode for them. */
-export type SongOrder = { id: number; decode: string } | { id: number; job: SongJob } | { id: number; played: PlayedTrack[]; warnings: string[] } | { id: number; failed: string }
+export type SongAsk = { [K in keyof SongAsks]: { what: K; with: SongAsks[K]['with'] } }[keyof SongAsks]
+export type SongAskAnswer = SongAsks[keyof SongAsks]['answer']
 
-export type SongAnswer = { id: number; ok: true; result: SongResult } | { id: number; ok: false; error: string }
-/** A bundled recording, decoded; null when it could not be. */
-export interface SongDecoded {
-  id: number
-  sound: HandedSound | null
-}
+/** What the worker is told: a job, a bundled recording to decode for the instrument sandbox, the answer to something it asked. */
+export type ToSongWorker =
+  | { type: 'job'; id: number; job: SongJob }
+  | { type: 'decode'; id: number; name: string }
+  | { type: 'answer'; id: number; answer: SongAskAnswer }
+  | { type: 'refused'; id: number; error: string }
+
+export type FromSongWorker =
+  | { type: 'done'; id: number; result: SongResult }
+  | { type: 'failed'; id: number; error: string }
+  /** Null when it could not be decoded. */
+  | { type: 'sound'; id: number; sound: HandedSound | null }
+  | ({ type: 'ask'; id: number } & SongAsk)
+
+/** One piece of a song for a helper. */
+export type ToHelper = SongWork
+export type FromHelper =
+  /** `standIn`: a recording could not be loaded and something else played. `ms`: what the work took. */
+  | { ok: true; result: unknown; ms: number; standIn: boolean }
+  | { ok: false; error: string }

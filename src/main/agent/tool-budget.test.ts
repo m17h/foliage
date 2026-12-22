@@ -38,7 +38,8 @@ const EXCEPTION_LIMIT = 6_000
 // objects (sprite.sway, shadow...) merging in update_entity. How each works stays in
 // engine_reference topics (water, wind, light2d-shadows, sprites), which cost nothing here.
 // 75,000 for songs (compose_song, 1,000): the format and how to write music are in topics music and music-fields.
-const TOTAL = 75_000
+// 75,500 for versions of a song the user compares by ear (compose_song versions, ask, keep).
+const TOTAL = 75_500
 
 type Listed = { name: string; description?: string; inputSchema: unknown }
 

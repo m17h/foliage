@@ -38,35 +38,45 @@ function kWeightingFilters(sr: number): [Biquad, Biquad] {
   return [shelf, hp];
 }
 
-/** Squared K-weighted signal summed over channels (L+R weights = 1). Both stages of both channels
- * run in one pass, in transposed form: this is where measuring a song spends its time. */
-export function kPower(buf: Stereo): Float64Array {
-  const [s, h] = kWeightingFilters(buf.sampleRate);
-  const { b0, b1, b2, a1, a2 } = s;
-  const { b0: c0, b1: c1, b2: c2, a1: d1, a2: d2 } = h;
-  const L = buf.L;
-  const R = buf.R;
-  const n = L.length;
-  const p = new Float64Array(n);
-  let l1 = 0, l2 = 0, l3 = 0, l4 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0;
-  for (let i = 0; i < n; i++) {
-    // The tiny offset keeps silence from decaying into denormal numbers, which are about 40 times slower.
-    const x = L[i] + 1e-15;
-    const y = b0 * x + l1;
-    l1 = b1 * x - a1 * y + l2;
-    l2 = b2 * x - a2 * y;
-    const w = c0 * y + l3;
-    l3 = c1 * y - d1 * w + l4;
-    l4 = c2 * y - d2 * w;
-    const u = R[i] + 1e-15;
-    const v = b0 * u + r1;
-    r1 = b1 * u - a1 * v + r2;
-    r2 = b2 * u - a2 * v;
-    const z = c0 * v + r3;
-    r3 = c1 * v - d1 * z + r4;
-    r4 = c2 * v - d2 * z;
-    p[i] = w * w + z * z;
+/** K-weighted power of audio that comes in pieces: squared and summed over the channels (L+R weights = 1).
+ * Both stages of both channels run in one pass, in transposed form: this is where measuring a song spends its time. */
+export class KMeter {
+  private readonly filters: [Biquad, Biquad];
+  private readonly state = new Float64Array(8);
+  constructor(sampleRate: number) {
+    this.filters = kWeightingFilters(sampleRate);
   }
+
+  /** The next samples of the audio; their power goes into `out`. */
+  measure(L: Float32Array, R: Float32Array, out: Float64Array): void {
+    const [{ b0, b1, b2, a1, a2 }, { b0: c0, b1: c1, b2: c2, a1: d1, a2: d2 }] = this.filters;
+    let [l1, l2, l3, l4, r1, r2, r3, r4] = this.state;
+    for (let i = 0; i < L.length; i++) {
+      // The tiny offset keeps silence from decaying into denormal numbers, which are about 40 times slower.
+      const x = L[i] + 1e-15;
+      const y = b0 * x + l1;
+      l1 = b1 * x - a1 * y + l2;
+      l2 = b2 * x - a2 * y;
+      const w = c0 * y + l3;
+      l3 = c1 * y - d1 * w + l4;
+      l4 = c2 * y - d2 * w;
+      const u = R[i] + 1e-15;
+      const v = b0 * u + r1;
+      r1 = b1 * u - a1 * v + r2;
+      r2 = b2 * u - a2 * v;
+      const z = c0 * v + r3;
+      r3 = c1 * v - d1 * z + r4;
+      r4 = c2 * v - d2 * z;
+      out[i] = w * w + z * z;
+    }
+    this.state.set([l1, l2, l3, l4, r1, r2, r3, r4]);
+  }
+}
+
+/** The K-weighted power of every sample. */
+export function kPower(buf: Stereo): Float64Array {
+  const p = new Float64Array(buf.L.length);
+  new KMeter(buf.sampleRate).measure(buf.L, buf.R, p);
   return p;
 }
 
@@ -127,9 +137,9 @@ export function integratedWithGain(power: Float64Array, gain: Float32Array, sr: 
   return gatedLoudness(blocks(power, sr, 0.4, 0.1, prefix));
 }
 
-export function measureLoudness(buf: Stereo): LoudnessStats {
+/** `p`: its K-weighted power, when that is known already. */
+export function measureLoudness(buf: Stereo, p = kPower(buf)): LoudnessStats {
   const sr = buf.sampleRate;
-  const p = kPower(buf);
   const prefix = prefixSum(p);
   const m = blocks(p, sr, 0.4, 0.1, prefix);
   const st = blocks(p, sr, 3, 0.1, prefix);
@@ -146,9 +156,54 @@ export function measureLoudness(buf: Stereo): LoudnessStats {
 }
 
 /** Momentary loudness curve (400 ms window, `step` seconds hop), LUFS. */
-export function momentaryCurve(buf: Stereo, step = 0.05): number[] {
-  return blocks(kPower(buf), buf.sampleRate, 0.4, step);
+export function momentaryCurve(buf: Stereo, step = 0.05, power = kPower(buf)): number[] {
+  return blocks(power, buf.sampleRate, 0.4, step);
 }
+
+/** Mean power of the blocks loudness is gated by (400 ms, ten times a second), from K-weighted power that comes
+ * in pieces: a track measured once is known at every level. */
+export class BlockMeter {
+  private readonly size: number;
+  private readonly step: number;
+  /** Where blocks start and end, and the sum of all power before each. */
+  private readonly places: number[];
+  private readonly before = new Map<number, number>();
+  private sum = 0;
+  private at = 0;
+  private next = 0;
+  constructor(private readonly samples: number, sampleRate: number) {
+    this.size = Math.max(1, Math.round(0.4 * sampleRate));
+    this.step = Math.max(1, Math.round(0.1 * sampleRate));
+    const places = new Set<number>();
+    for (const start of this.starts()) places.add(start).add(Math.min(samples, start + this.size));
+    this.places = [...places].sort((a, b) => a - b);
+  }
+
+  private starts(): number[] {
+    const last = Math.max(0, this.samples - this.size);
+    return Array.from({ length: Math.floor(last / this.step) + 1 }, (_, i) => i * this.step);
+  }
+
+  add(power: Float64Array): void {
+    let { sum } = this;
+    let i = 0;
+    for (;;) {
+      const place = this.next < this.places.length ? this.places[this.next] - this.at : Infinity;
+      for (const stop = Math.min(power.length, place); i < stop; i++) sum += power[i];
+      if (i !== place) break;
+      this.before.set(this.places[this.next++], sum);
+    }
+    this.sum = sum;
+    this.at += power.length;
+  }
+
+  blocks(): Float64Array {
+    return Float64Array.from(this.starts(), (start) => fromLufs(toLufs((this.before.get(Math.min(this.samples, start + this.size)) - this.before.get(start)) / this.size)));
+  }
+}
+
+/** Integrated loudness of audio with these block powers, played `gain` times as loud. */
+export const loudnessAt = (powers: Float64Array, gain: number): number => gatedLoudness(Array.from(powers, (p) => toLufs(p * gain * gain)));
 
 /** Sample peak, dBFS. */
 export function samplePeakDb(buf: Stereo): number {

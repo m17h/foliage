@@ -11,7 +11,7 @@
  */
 import { app, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
-import { availableParallelism } from 'node:os'
+import { availableParallelism, totalmem } from 'node:os'
 import type { CodeJob, HandedSound, PlayedInstrument } from '@shared/music/code/rpc'
 import { SANDBOX_HANDED, SANDBOX_ORIGIN } from '../pixel/policy'
 import { createSandbox } from '../pixel/sandbox'
@@ -28,7 +28,7 @@ const pickUp = (name: string): Uint8Array<ArrayBuffer> | null => {
 }
 
 const sandbox = createSandbox({ handed: pickUp, partition: INSTRUMENT_PARTITION, pageScript: INSTRUMENT_PAGE_SCRIPT, runtime: ['music', 'code', 'sandbox-worker.ts'] })
-const parallel = Math.max(1, Math.min(INSTRUMENT_LIMITS.parallel, availableParallelism() - 2))
+const parallel = Math.max(1, Math.min(totalmem() < 15 * 2 ** 30 ? INSTRUMENT_LIMITS.smallParallel : INSTRUMENT_LIMITS.parallel, availableParallelism() - 2))
 
 const waiting: (() => void)[] = []
 let playing = 0

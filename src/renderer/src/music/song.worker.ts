@@ -1,14 +1,20 @@
 /// <reference lib="webworker" />
-/** Renders songs off the editor's main thread (./worker-client starts it, one job at a time). */
-import { codeJobs, loadedSound, type TrackJob } from '@shared/music/code/jobs'
-import { checkSong, describeSong, planSong } from '@shared/music/check'
+/**
+ * Renders and checks songs off the editor's main thread (./worker-client starts it). It plans a song
+ * and mixes it; the tracks are made by helpers (./helpers.ts) or were made before (./workshop.ts).
+ */
+import { codeJobs } from '@shared/music/code/jobs'
+import { checkSteps, describeSong, planSong } from '@shared/music/check'
 import { measureLoudness } from '@shared/music/engine/analysis/loudness'
-import { songRecordings, validateSong, type SongDoc } from '@shared/music/format'
-import { RecentTracks, renderSong, SONG_SAMPLE_RATE, type PlayedTracks, type RenderedSong, type Stereo } from '@shared/music/render'
-import { SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { validateSong, type SongDoc } from '@shared/music/format'
+import { fromKept, toKeep } from '@shared/music/kept'
+import { renderSteps, SONG_SAMPLE_RATE, type RenderedSong, type Stereo } from '@shared/music/render'
+import { longHash, SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
 import { encodeOpus } from './encode'
-import { loadRecordings } from './recordings'
-import type { PlayedTrack, SongAnswer, SongDecoded, SongNeeds, SongOrder, SongResult, SongJob, StemSamples } from './protocol'
+import { beHelper, HELPER_NAME, helperCount, Helpers } from './helpers'
+import { decodeRecording } from './recordings'
+import type { FromSongWorker, SongAsk, SongAsks, SongJob, SongResult, StemSamples, ToSongWorker } from './protocol'
+import { Workshop } from './workshop'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -16,43 +22,57 @@ declare const self: DedicatedWorkerGlobalScope
 const LEAD = 0.25
 const PEAKS = 240
 
-/** Room for every instrument of a long song: 16 minutes of tracks. */
-const tracks = new RecentTracks(48000 * 60 * 16)
+const send = (message: FromSongWorker, transfer: Transferable[] = []): void => self.postMessage(message, transfer)
+
+const asked = new Map<number, { resolve(answer: never): void; reject(error: Error): void }>()
+let asks = 0
+/** Asks the editor for something this worker cannot do itself. */
+function ask<K extends keyof SongAsks>(what: K, about: SongAsks[K]['with'], transfer: Transferable[] = []): Promise<SongAsks[K]['answer']> {
+  return new Promise((resolve, reject) => {
+    const id = ++asks
+    asked.set(id, { resolve, reject })
+    send({ type: 'ask', id, ...({ what, with: about } as SongAsk) }, transfer)
+  })
+}
+
+/** Tracks on disk belong to this very script: another build may make them differently. While the app is being worked on none are kept. */
+const MADE_BY = import.meta.env.DEV ? null : (self.location.pathname.split('/').pop() ?? '')
+const placeOf = (key: string): string => longHash(`${MADE_BY} ${key}`)
+
+function openWorkshop(): Workshop {
+  const { hardwareConcurrency, deviceMemory = 8 } = navigator as WorkerNavigator & { deviceMemory?: number }
+  const helpers = new Helpers(helperCount(hardwareConcurrency, deviceMemory))
+  // One at a time, so keeping tracks never fills the memory with copies.
+  let keeping: Promise<unknown> = Promise.resolve()
+  return new Workshop(
+    {
+      do: (work, urgent) => helpers.do(work, urgent),
+      play: async (job) => {
+        const { scale, L, R, warnings } = await ask('play', job)
+        return { audio: { key: job.key, sampleRate: job.sampleRate, scale, L, R }, warnings }
+      },
+      read: async (key) => {
+        const kept = MADE_BY === null ? null : await ask('read', placeOf(key))
+        return kept && fromKept(key, kept)
+      },
+      keep: (key, made) => {
+        if (MADE_BY === null) return
+        const write = (): Promise<null> => {
+          const track = toKeep(made)
+          return ask('keep', { key: placeOf(key), track }, [track.data.buffer])
+        }
+        keeping = keeping.then(write).catch((error: unknown) => console.warn(error))
+      },
+    },
+    (deviceMemory < 8 ? 192 : 384) * 2 ** 20,
+  )
+}
+let workshop: Workshop | null = null
 
 function read(song: unknown): SongDoc {
   const parsed = validateSong(song)
   if (!parsed.ok) throw new Error(parsed.error)
   return parsed.doc
-}
-
-const asked = new Map<number, { resolve(answer: { played: PlayedTrack[]; warnings: string[] }): void; reject(error: Error): void }>()
-
-/** What the instruments written as code play. */
-async function playedBy(id: number, doc: SongDoc): Promise<{ played: PlayedTracks; warnings: string[] }> {
-  const needs: TrackJob[] = codeJobs(doc, SONG_SAMPLE_RATE)
-  if (!needs.length) return { played: new Map(), warnings: [] }
-  const { played, warnings } = await new Promise<{ played: PlayedTrack[]; warnings: string[] }>((resolve, reject) => {
-    asked.set(id, { resolve, reject })
-    self.postMessage({ id, needs } satisfies SongNeeds)
-  })
-  return { played: new Widening(played), warnings }
-}
-
-/** The tracks in the 16 bits they came in, each made wide only while it is mixed: together they would fill hundreds of megabytes. */
-class Widening implements PlayedTracks {
-  constructor(private readonly tracks: readonly PlayedTrack[]) {}
-
-  get(name: string): Stereo | undefined {
-    const track = this.tracks.find((t) => t.track === name)
-    if (!track) return undefined
-    const { sampleRate, scale } = track
-    const wide = (x: Int16Array): Float32Array => {
-      const out = new Float32Array(x.length)
-      for (let i = 0; i < x.length; i++) out[i] = x[i]! * scale
-      return out
-    }
-    return { sampleRate, L: wide(track.L), R: wide(track.R) }
-  }
 }
 
 function describe(path: string, song: unknown, doc: SongDoc, rendered: RenderedSong, lead: number): SongRender {
@@ -90,7 +110,8 @@ function describe(path: string, song: unknown, doc: SongDoc, rendered: RenderedS
 
 /** The loop with its own end before it and its own start after it. One with an intro (`start`: samples to where it goes round) begins in silence. */
 function around(audio: Float32Array, lead: number, start = 0): Float32Array<ArrayBuffer> {
-  if (!lead) return audio as Float32Array<ArrayBuffer>
+  // Always samples of its own: they are given away, and the song may be asked for again.
+  if (!lead) return audio.slice() as Float32Array<ArrayBuffer>
   const n = audio.length
   const out = new Float32Array(n + lead * 2)
   for (let i = 0; i < lead; i++) {
@@ -103,18 +124,31 @@ function around(audio: Float32Array, lead: number, start = 0): Float32Array<Arra
 
 const samples = (layer: string, audio: Stereo, lead: number, start: number): StemSamples => ({ layer, left: around(audio.L, lead, start), right: around(audio.R, lead, start) })
 
-async function run(id: number, job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
+/** The song made last: what was just checked is what the game and a listener want next. */
+let last: { key: string; rendered: RenderedSong } | null = null
+
+async function run(job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
   const doc = read(job.song)
-  await loadRecordings(songRecordings(doc))
+  const key = songAudioKey(job.song)
+  const urgent = job.kind !== 'files'
+  const shop = (workshop ??= openWorkshop())
   const started = performance.now()
-  const { played, warnings } = await playedBy(id, doc)
   if (job.kind === 'check') {
-    const { report, rendered } = checkSong(doc, { tracks, played })
+    const { played, warnings } = await shop.play(codeJobs(doc, SONG_SAMPLE_RATE))
+    const { value: { report, rendered }, sure } = await shop.run(checkSteps(doc, { played }), urgent)
+    last = sure ? { key, rendered } : null
     const plan = planSong(doc)
     const lanes = { tracks: plan.tracks.filter((t) => !t.track.mute).map((t) => ({ name: t.name, notes: t.notes.map((n) => ({ time: n.time, seconds: n.dur, midi: Number.isFinite(n.midi) ? n.midi : -1, velocity: n.velocity })) })) }
     return { result: { kind: 'check', summary: [describeSong(doc, rendered, report, job.path), ...warnings].join('\n'), report, lanes }, transfer: [] }
   }
-  const rendered = renderSong(doc, job.kind === 'listen' ? { tracks, played } : { played })
+  let rendered = last?.key === key ? last.rendered : null
+  if (!rendered) {
+    const { played } = await shop.play(codeJobs(doc, SONG_SAMPLE_RATE))
+    const { value, sure } = await shop.run(renderSteps(doc, { played }), urgent)
+    rendered = value.rendered
+    // A song made in the background does not take the place of the one someone works on.
+    if (sure && urgent) last = { key, rendered }
+  }
   const ms = Math.round(performance.now() - started)
   const rate = rendered.mix.sampleRate
   const lead = doc.loop ? Math.round(LEAD * rate) : 0
@@ -132,22 +166,25 @@ async function run(id: number, job: SongJob): Promise<{ result: SongResult; tran
   return { result: { kind: 'files', render, files, ms: { render: ms, encode: Math.round(performance.now() - encoding) } }, transfer: files.map((f) => f.data.buffer) }
 }
 
-self.onmessage = (event: MessageEvent<SongOrder>) => {
-  const order = event.data
-  const { id } = order
-  if ('decode' in order) {
-    void loadRecordings([order.decode]).then(() => self.postMessage({ id, sound: loadedSound(order.decode) } satisfies SongDecoded))
-    return
-  }
-  if (!('job' in order)) {
+function onMessage({ data }: MessageEvent<ToSongWorker>): void {
+  const { id } = data
+  if (data.type === 'job') {
+    void run(data.job).then(
+      ({ result, transfer }) => send({ type: 'done', id, result }, transfer),
+      (error: unknown) => send({ type: 'failed', id, error: error instanceof Error ? error.message : String(error) }),
+    )
+  } else if (data.type === 'decode') {
+    void decodeRecording(data.name).then(
+      (sound) => send({ type: 'sound', id, sound }, sound.right ? [sound.left.buffer, sound.right.buffer] : [sound.left.buffer]),
+      () => send({ type: 'sound', id, sound: null }),
+    )
+  } else {
     const question = asked.get(id)
     asked.delete(id)
-    if ('failed' in order) question?.reject(new Error(order.failed))
-    else question?.resolve(order)
-    return
+    if (data.type === 'answer') question?.resolve(data.answer as never)
+    else question?.reject(new Error(data.error))
   }
-  void run(id, order.job).then(
-    ({ result, transfer }) => self.postMessage({ id, ok: true, result } satisfies SongAnswer, transfer),
-    (error: unknown) => self.postMessage({ id, ok: false, error: error instanceof Error ? error.message : String(error) } satisfies SongAnswer),
-  )
 }
+
+if (self.name === HELPER_NAME) beHelper(self)
+else self.onmessage = onMessage

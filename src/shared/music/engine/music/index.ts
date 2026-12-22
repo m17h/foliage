@@ -5,15 +5,15 @@
  * With `loop`, the output is exactly `bars` long and everything past the end is folded
  * back onto the start so the file loops seamlessly.
  */
-import type { Effect, MusicSpec, Param, Track } from '../spec/schema';
+import type { Bus, Effect, Instrument, MusicSpec, Param, Track } from '../spec/schema';
 import { applyEffects, applyLoopEffects, effectsTail } from '../effects/index';
 import { isStatic, num, paramArray, resolveRandom } from '../render/params';
-import { dbToGain, type RenderContext, type Stereo } from '../types';
+import { createRng } from '../rng';
+import { dbToGain, isNarrow, makeStereo, widen, type Narrow, type RenderContext, type Stereo, type TrackAudio } from '../types';
 import { Accum, padTo, panGains, scaleInPlace, wrapLoop } from './buffer';
 import { applyGroove, type TimedNote } from './groove';
-import { recording } from '../../recorded';
+import { longHash, SONG_RENDER_VERSION } from '../../rendered';
 import { instrumentDuckKeys, instrumentPieceNames, renderInstrument } from './instruments/index';
-import { instrumentRecordings } from '../presets/index';
 import { expandPart, type SeqEvent } from './parts';
 import { parseKey, type Key } from './theory';
 
@@ -98,39 +98,89 @@ export function planMusic(spec: MusicSpec, ctx: RenderContext): MusicPlan {
   return { tempo, beatsPerBar, key, songBeats, songSeconds, songSamples, loop, tracks };
 }
 
-function copyStereo(b: Stereo): Stereo {
-  return { sampleRate: b.sampleRate, L: b.L.slice(), R: b.R.slice() };
-}
-
 /** Seconds a level takes to move at the start of a section. */
 const STEP_TIME = 0.03;
+/** Samples mixed at a time: what is worked on stays in the processor's own memory. */
+const CHUNK = 4096;
+
+export type LevelSteps = { time: number; db: number }[];
+
+/** Samples `start` to `end` of a track, going from one gain to another over `ramp` samples (0: `from` all through). */
+interface Stretch { start: number; end: number; from: number; to: number; ramp: number }
 
 /** Levels that change at moments of the song, ready just before each moment. */
-function scaleSteps(buf: Stereo, steps: { time: number; db: number }[], loop: boolean): void {
-  const n = buf.L.length;
-  const sr = buf.sampleRate;
+function stretches(steps: LevelSteps, n: number, sr: number, loop: boolean): Stretch[] {
   const ramp = Math.max(1, Math.round(STEP_TIME * sr));
   // A loop's last level goes back to its first at the end.
   const moves = loop ? [...steps, { time: n / sr, db: steps[0].db }] : steps;
+  const out: Stretch[] = [];
+  const add = (stretch: Stretch) => { if (stretch.end > stretch.start) out.push(stretch); };
   let from = dbToGain(steps[0].db);
   let k = 0;
   for (const { time, db } of moves) {
     const to = dbToGain(db);
     const at = Math.min(n, Math.max(0, Math.round(time * sr) - ramp));
-    for (; k < at; k++) {
-      buf.L[k] *= from;
-      buf.R[k] *= from;
+    if (at > k) {
+      add({ start: k, end: at, from, to: from, ramp: 0 });
+      k = at;
     }
-    for (let i = 0; i < ramp && k < n && at > 0; i++, k++) {
-      const g = from + ((to - from) * i) / ramp;
-      buf.L[k] *= g;
-      buf.R[k] *= g;
+    if (at > 0) {
+      const end = Math.min(n, k + ramp);
+      add({ start: k, end, from, to, ramp });
+      k = end;
     }
     from = to;
   }
-  for (; k < n; k++) {
-    buf.L[k] *= from;
-    buf.R[k] *= from;
+  add({ start: k, end: n, from, to: from, ramp: 0 });
+  return out;
+}
+
+/** A finished track at its level, read piece by piece: nothing is copied to change how loud it is. */
+export class Leveled {
+  readonly length: number;
+  private readonly stretches: Stretch[];
+  constructor(readonly audio: Stereo | Narrow, private readonly gain = 1, steps?: LevelSteps, loop = false) {
+    this.length = audio.L.length;
+    this.stretches = steps?.length ? stretches(steps, this.length, audio.sampleRate, loop) : [];
+  }
+
+  /** Samples `at` to `at + count` into `L` and `R`. False when they are all silent: then nothing is written. */
+  read(at: number, count: number, L: Float32Array, R: Float32Array): boolean {
+    const { audio, gain } = this;
+    const { L: left, R: right } = audio;
+    let first = 0;
+    while (first < count && left[at + first] === 0 && right[at + first] === 0) first++;
+    if (first === count) return false;
+    if (isNarrow(audio)) {
+      const { scale } = audio;
+      for (let i = 0; i < count; i++) {
+        L[i] = Math.fround(left[at + i] * scale) * gain;
+        R[i] = Math.fround(right[at + i] * scale) * gain;
+      }
+    } else for (let i = 0; i < count; i++) {
+      L[i] = left[at + i] * gain;
+      R[i] = right[at + i] * gain;
+    }
+    for (const { start, end, from, to, ramp } of this.stretches) {
+      if (start >= at + count) break;
+      if (end <= at) continue;
+      for (let i = Math.max(0, start - at), last = Math.min(count, end - at); i < last; i++) {
+        const g = ramp ? from + ((to - from) * (at + i - start)) / ramp : from;
+        L[i] *= g;
+        R[i] *= g;
+      }
+    }
+    return true;
+  }
+
+  /** All of it as samples of its own. */
+  whole(): Stereo {
+    const out = makeStereo(this.length, this.audio.sampleRate);
+    for (let at = 0; at < this.length; at += CHUNK) {
+      const end = Math.min(this.length, at + CHUNK);
+      this.read(at, end - at, out.L.subarray(at, end), out.R.subarray(at, end));
+    }
+    return out;
   }
 }
 
@@ -138,64 +188,47 @@ function duckKeys(effects: Effect[] | undefined): string[] {
   return (effects ?? []).filter((e) => e.type === 'duck' && !e.bypass).map((e) => (e as { key: string }).key);
 }
 
-/**
- * Mix `src` into several destinations (each with its own gain) with the same panning: the pan
- * automation and its per-sample cos/sin are computed once instead of once per destination.
- * Per destination the arithmetic is exactly that of mixPanned.
- */
-function mixPannedMulti(dsts: { acc: Accum; gain: number }[], src: Stereo, pan: Param | undefined, tempo: number): void {
+/** Adds a track to several places, each with its own gain, with constant-power panning (static or moving). `plain` gets it as it is, without panning. */
+function mixPanned(dsts: { acc: Accum; gain: number }[], src: Leveled, pan: Param | undefined, tempo: number, plain?: Accum): void {
   const live = dsts.filter((d) => d.gain !== 0);
-  if (!live.length) return;
-  if (isStatic(pan) || live.length === 1) {
-    for (const d of live) mixPanned(d.acc, src, pan, d.gain, tempo);
-    return;
+  const n = src.length;
+  for (const acc of [...live.map((d) => d.acc), ...(plain ? [plain] : [])]) {
+    acc.ensure(n);
+    if (n > acc.length) acc.length = n;
   }
-  const n = src.L.length;
-  for (const d of live) d.acc.ensure(n);
-  const p = paramArray(pan, n, src.sampleRate, { tempo, salt: 7 });
-  const sL = src.L;
-  const sR = src.R;
-  const D = live.length;
-  const Ls = live.map((d) => d.acc.L);
-  const Rs = live.map((d) => d.acc.R);
-  const gs = live.map((d) => d.gain);
-  for (let i = 0; i < n; i++) {
-    const x = p[i] < -1 ? -1 : p[i] > 1 ? 1 : p[i];
-    const th = ((x + 1) * Math.PI) / 4;
-    const cl = Math.min(1, Math.cos(th) * Math.SQRT2);
-    const cr = Math.min(1, Math.sin(th) * Math.SQRT2);
-    const l = sL[i];
-    const r = sR[i];
-    for (let k = 0; k < D; k++) {
-      Ls[k][i] += l * (cl * gs[k]);
-      Rs[k][i] += r * (cr * gs[k]);
+  const still = isStatic(pan) ? panGains(num(pan as never, 0)) : undefined;
+  const moving = still ? undefined : paramArray(pan, n, src.audio.sampleRate, { tempo, salt: 7 });
+  const l = new Float32Array(CHUNK);
+  const r = new Float32Array(CHUNK);
+  const left = new Float64Array(CHUNK);
+  const right = new Float64Array(CHUNK);
+  for (let at = 0; at < n; at += CHUNK) {
+    const count = Math.min(CHUNK, n - at);
+    if (!src.read(at, count, l, r)) continue;
+    if (moving) for (let i = 0; i < count; i++) {
+      const p = moving[at + i];
+      const x = p < -1 ? -1 : p > 1 ? 1 : p;
+      const th = ((x + 1) * Math.PI) / 4;
+      left[i] = Math.min(1, Math.cos(th) * Math.SQRT2);
+      right[i] = Math.min(1, Math.sin(th) * Math.SQRT2);
+    }
+    for (const { acc: { L, R }, gain } of live) {
+      if (still) {
+        const gl = still[0] * gain;
+        const gr = still[1] * gain;
+        for (let i = 0; i < count; i++) L[at + i] += l[i] * gl;
+        for (let i = 0; i < count; i++) R[at + i] += r[i] * gr;
+      } else for (let i = 0; i < count; i++) {
+        L[at + i] += l[i] * (left[i] * gain);
+        R[at + i] += r[i] * (right[i] * gain);
+      }
+    }
+    if (plain) {
+      const { L, R } = plain;
+      for (let i = 0; i < count; i++) L[at + i] += l[i];
+      for (let i = 0; i < count; i++) R[at + i] += r[i];
     }
   }
-  for (const d of live) if (n > d.acc.length) d.acc.length = n;
-}
-
-/** Mix `src` into `dst` with gain, constant-power panning (static or automated). */
-function mixPanned(dst: Accum, src: Stereo, pan: Param | undefined, gain: number, tempo: number): void {
-  if (gain === 0) return;
-  if (isStatic(pan)) {
-    const [gl, gr] = panGains(num(pan as never, 0));
-    dst.add(src, 0, gl * gain, gr * gain);
-    return;
-  }
-  const n = src.L.length;
-  dst.ensure(n);
-  const p = paramArray(pan, n, src.sampleRate, { tempo, salt: 7 });
-  const L = dst.L;
-  const R = dst.R;
-  for (let i = 0; i < n; i++) {
-    const x = p[i] < -1 ? -1 : p[i] > 1 ? 1 : p[i];
-    const th = ((x + 1) * Math.PI) / 4;
-    const gl = Math.min(1, Math.cos(th) * Math.SQRT2) * gain;
-    const gr = Math.min(1, Math.sin(th) * Math.SQRT2) * gain;
-    L[i] += src.L[i] * gl;
-    R[i] += src.R[i] * gr;
-  }
-  if (n > dst.length) dst.length = n;
 }
 
 /** Stable topological order (Kahn) of `names` given `deps[name]` = names it depends on. Returns order + names left in cycles. */
@@ -219,12 +252,111 @@ function topoOrder(names: string[], deps: Map<string, string[]>): { order: strin
   return { order: [...order, ...cyclic], cyclic };
 }
 
-export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
+/**
+ * The work a song is made of. Each piece holds all it needs, so any worker can do it, and gives the
+ * same samples wherever it is done. `musicSteps` asks for them in rounds; the pieces of a round can
+ * be done side by side.
+ */
+export interface TrackWork {
+  kind: 'track';
+  /** The same key is the same sound. */
+  key: string;
+  name: string;
+  instrument: Instrument;
+  effects?: Effect[];
+  notes: TimedNote[];
+  tempo: number;
+  seed: number;
+  sampleRate: number;
+  songSamples: number;
+  loopSamples?: number;
+  /** The tracks it ducks under, as loud as they are in the mix. */
+  under: Record<string, Stereo>;
+  /** What its code played. */
+  played?: TrackAudio;
+}
+export interface BusWork {
+  kind: 'bus';
+  name: string;
+  bus: Bus;
+  /** What was sent to it: the first `length` samples. Nobody needs it afterwards. */
+  input: Stereo;
+  length: number;
+  tempo: number;
+  seed: number;
+  sampleRate: number;
+  loopSamples?: number;
+  under: Record<string, Stereo>;
+}
+export type MusicWork = TrackWork | BusWork;
+export interface Made {
+  audio: TrackAudio;
+  warnings: string[];
+}
+
+function makeTrack({ name, instrument, notes, effects, sampleRate: sr, songSamples, loopSamples }: TrackWork, ctx: RenderContext): Stereo {
+  const rng = ctx.rng.fork(`track:${name}`);
+  let buf = renderInstrument(instrument, notes, { ...ctx, rng }, name, songSamples, loopSamples);
+  const fx = effects?.length ? resolveRandom(effects, rng.fork('fx')) : undefined;
+  const tailS = fx && !loopSamples ? Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, ctx))) * sr) : 0;
+  buf = loopSamples ? wrapLoop(buf, loopSamples) : padTo(buf, buf.L.length + tailS);
+  if (fx) (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, ctx);
+  return buf;
+}
+
+function makeBus({ name, bus, input, length, sampleRate: sr, loopSamples }: BusWork, ctx: RenderContext): Stereo {
+  const rng = ctx.rng.fork(`bus:${name}`);
+  const fx = resolveRandom(bus.effects, rng.fork('fx'));
+  const tailS = Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, ctx))) * sr);
+  const sent: Stereo = { sampleRate: sr, L: input.L.subarray(0, length), R: input.R.subarray(0, length) };
+  const buf = loopSamples ? wrapLoop(sent, loopSamples) : makeStereo(length + tailS, sr);
+  if (!loopSamples) {
+    buf.L.set(sent.L);
+    buf.R.set(sent.R);
+  }
+  (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, ctx);
+  scaleInPlace(buf, dbToGain(num(resolveRandom(bus.gain, rng.fork('gain')), 0)));
+  return buf;
+}
+
+export function makeMusic(work: MusicWork): Made {
+  const warnings: string[] = [];
+  const ctx: RenderContext = {
+    sampleRate: work.sampleRate,
+    tempo: work.tempo,
+    rng: createRng(work.seed),
+    getKey: (name) => (Object.hasOwn(work.under, name) ? work.under[name] : undefined),
+    played: () => (work.kind === 'track' ? work.played : undefined),
+    warn: (message) => {
+      if (!warnings.includes(message)) warnings.push(message);
+    },
+  };
+  return { audio: work.kind === 'track' ? makeTrack(work, ctx) : makeBus(work, ctx), warnings };
+}
+
+/** A track as it goes into the mix: its sound, and how loud it is played. */
+export interface HeardTrack {
+  name: string;
+  key: string;
+  audio: TrackAudio;
+  gain: number;
+  steps?: LevelSteps;
+}
+
+export interface MusicMix {
+  mix: Stereo;
+  tracks: HeardTrack[];
+  /** The tracks `options.sum` picks, added up without panning, buses or master. */
+  sum: Stereo | null;
+}
+
+/** Renders a song: yields the work to do, takes what was made of it (in the same order), returns the mix. */
+export function* musicSteps(spec: MusicSpec, ctx: RenderContext, options: { sum?: (track: string) => boolean } = {}): Generator<MusicWork[], MusicMix, Made[]> {
   const sr = ctx.sampleRate;
   const plan = planMusic(spec, ctx);
   const { tempo, songSamples, loop } = plan;
   const loopSamples = loop ? songSamples : undefined;
-  const mctx: RenderContext = { ...ctx, tempo };
+  const { seed } = ctx.rng;
   const buses = spec.buses ?? {};
   const busNames = Object.keys(buses);
 
@@ -266,9 +398,58 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
   if (cyclic.length) ctx.warn(`duck: circular sidechain between tracks ${cyclic.join(', ')} — those keys are unavailable`);
 
   // ── render tracks ──
+  /** Everything a track's sound depends on: its notes, instrument and effects, and the tracks that duck it. */
+  const keys = new Map<string, string>();
+  const trackKey = (name: string): string => {
+    const known = keys.get(name);
+    if (known !== undefined) return known;
+    keys.set(name, name);
+    const tp = byName.get(name);
+    if (!tp) return name;
+    const under = (deps.get(name) ?? []).map((d) => [byName.get(d)?.track.gain, byName.get(d)?.track.steps, trackKey(d)]);
+    const key = longHash(JSON.stringify([SONG_RENDER_VERSION, name, seed, tp.notes, spec.instruments[tp.track.instrument], ctx.played?.(name)?.key, tp.track.effects, tempo, sr, songSamples, loop, under]));
+    keys.set(name, key);
+    return key;
+  };
+
+  const finished = new Map<string, HeardTrack>();
   const keyBufs = new Map<string, Stereo>();
-  const tctx: RenderContext = { ...mctx, getKey: (name) => keyBufs.get(name) };
-  const master = new Accum(sr, songSamples + Math.round(4 * sr));
+  const pick = (names: string[]): Record<string, Stereo> => Object.fromEntries(names.flatMap((n) => (keyBufs.has(n) ? [[n, keyBufs.get(n)!]] : [])));
+  let waiting = order.filter((name) => spec.instruments[byName.get(name)!.track.instrument]);
+  while (waiting.length) {
+    const ready = waiting.filter((name) => !(deps.get(name) ?? []).some((d) => d !== name && waiting.includes(d)));
+    // Of tracks that duck each other the first goes without.
+    const round = ready.length ? ready : waiting.slice(0, 1);
+    waiting = waiting.filter((name) => !round.includes(name));
+    const sounds = new Map<string, TrackAudio>();
+    const work = round.flatMap((name): TrackWork[] => {
+      const { track, notes } = byName.get(name)!;
+      const instrument = spec.instruments[track.instrument];
+      const played = instrument.type === 'code' ? ctx.played?.(name) : undefined;
+      // What code played and nothing is done to is finished as it is.
+      if (played && !track.effects?.length && !instrument.effects?.length && instrument.gain === undefined && (loopSamples ? played.L.length === loopSamples : played.L.length >= songSamples)) {
+        sounds.set(name, played);
+        return [];
+      }
+      return [{ kind: 'track', key: trackKey(name), name, instrument, effects: track.effects, notes, tempo, seed, sampleRate: sr, songSamples, loopSamples, under: pick(deps.get(name) ?? []), played }];
+    });
+    const made = work.length ? yield work : [];
+    work.forEach(({ name }, i) => {
+      made[i].warnings.forEach(ctx.warn);
+      sounds.set(name, made[i].audio);
+    });
+    for (const [name, audio] of sounds) {
+      const { track } = byName.get(name)!;
+      const gain = dbToGain(num(resolveRandom(track.gain, ctx.rng.fork(`track:${name}`).fork('gain')), 0));
+      finished.set(name, { name, key: trackKey(name), audio, gain, steps: track.steps });
+      if (keyNames.has(name)) keyBufs.set(name, new Leveled(audio, gain, track.steps, loop).whole());
+    }
+  }
+
+  // ── mix ──
+  const room = songSamples + Math.round(4 * sr);
+  const master = new Accum(sr, room);
+  const sum = options.sum ? new Accum(sr, room) : undefined;
   const busIn = new Map<string, Accum>();
   const busAcc = (bus: string, from: string): Accum | undefined => {
     if (!(bus in buses)) {
@@ -277,61 +458,25 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     }
     let acc = busIn.get(bus);
     if (!acc) {
-      acc = new Accum(sr, songSamples + Math.round(4 * sr));
+      acc = new Accum(sr, room);
       busIn.set(bus, acc);
     }
     return acc;
   };
-  const sendTo = (bus: string, from: string, src: Stereo, pan: Param | undefined, db: number) => {
-    const acc = busAcc(bus, from);
-    if (acc) mixPanned(acc, src, pan, dbToGain(db), tempo);
-  };
-
-  /** Everything a track's audio depends on: its notes, instrument and effects, and the tracks that duck it. */
-  const keys = new Map<string, string>();
-  const trackKey = (name: string): string => {
-    const known = keys.get(name);
-    if (known !== undefined) return known;
-    keys.set(name, name);
-    const tp = byName.get(name);
-    const key = tp
-      ? JSON.stringify([name, ctx.rng.fork(`track:${name}`).next(), tp.notes, spec.instruments[tp.track.instrument], instrumentRecordings(spec.instruments[tp.track.instrument]).map((r) => !!recording(r)), tp.track.effects, tempo, sr, songSamples, loop, (deps.get(name) ?? []).map((d) => [byName.get(d)?.track.gain, trackKey(d)])])
-      : name;
-    keys.set(name, key);
-    return key;
-  };
-
+  const tracks: HeardTrack[] = [];
   for (const name of order) {
-    const tp = byName.get(name)!;
-    const track = tp.track;
-    const inst = spec.instruments[track.instrument];
-    if (!inst) continue;
-    const trng = ctx.rng.fork(`track:${name}`);
-    // What code played comes with every render, so without effects there is nothing worth keeping.
-    const given = inst.type === 'code' && !inst.effects?.length && !track.effects?.length;
-    const cacheKey = ctx.tracks && !given && trackKey(name);
-    const kept = cacheKey ? ctx.tracks!.get(cacheKey) : undefined;
-    let buf = kept ? copyStereo(kept) : renderInstrument(inst, tp.notes, { ...tctx, rng: trng }, name, songSamples, loopSamples);
-    const fx = track.effects?.length ? resolveRandom(track.effects, trng.fork('fx')) : undefined;
-    if (!kept) {
-      const tailS = fx && !loopSamples ? Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, tctx))) * sr) : 0;
-      buf = loopSamples ? wrapLoop(buf, loopSamples) : padTo(buf, buf.L.length + tailS);
-      if (fx) (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, tctx);
-      if (cacheKey) ctx.tracks!.set(cacheKey, copyStereo(buf));
-    }
-    scaleInPlace(buf, dbToGain(num(resolveRandom(track.gain, trng.fork('gain')), 0)));
-    if (track.steps?.length) scaleSteps(buf, track.steps, loop);
-    if (keyNames.has(name)) keyBufs.set(name, buf);
-    if (!inMix(track)) continue;
-    ctx.onTrack?.(name, buf);
-    const pan = track.pan !== undefined ? resolveRandom(track.pan, trng.fork('pan')) : undefined;
+    const heard = finished.get(name);
+    const { track } = byName.get(name)!;
+    if (!heard || !inMix(track)) continue;
+    tracks.push(heard);
+    const pan = track.pan !== undefined ? resolveRandom(track.pan, ctx.rng.fork(`track:${name}`).fork('pan')) : undefined;
     const through = track.out ? busAcc(track.out, `track "${name}"`) : undefined;
     const dsts: { acc: Accum; gain: number }[] = [{ acc: through ?? master, gain: 1 }];
     for (const [bus, db] of Object.entries(track.sends ?? {})) {
       const acc = busAcc(bus, `track "${name}"`);
       if (acc) dsts.push({ acc, gain: dbToGain(db) });
     }
-    mixPannedMulti(dsts, buf, pan, tempo);
+    mixPanned(dsts, new Leveled(heard.audio, heard.gain, heard.steps, loop), pan, tempo, options.sum?.(name) ? sum : undefined);
   }
 
   // ── buses (in send order; sends that would form a cycle are dropped) ──
@@ -359,25 +504,37 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     }
   }
   const busOrder = topoOrder(busNames, busDeps).order;
-  for (const b of busOrder) {
-    const input = busIn.get(b);
-    if (!input || input.length === 0) continue;
-    const bus = buses[b];
-    const brng = ctx.rng.fork(`bus:${b}`);
-    const fx = resolveRandom(bus.effects, brng.fork('fx'));
-    const tailS = Math.ceil(Math.min(30, Math.max(0, effectsTail(fx, tctx))) * sr);
-    const buf = loopSamples ? wrapLoop(input.toStereo(), loopSamples) : input.toStereo(input.length + tailS);
-    busIn.delete(b);
-    (loopSamples ? applyLoopEffects : applyEffects)(buf, fx, tctx);
-    scaleInPlace(buf, dbToGain(num(resolveRandom(bus.gain, brng.fork('gain')), 0)));
-    master.add(buf, 0);
-    for (const [target, db] of Object.entries(bus.sends ?? {})) if (accepted.has(`${b}>${target}`)) sendTo(target, `bus "${b}"`, buf, undefined, db);
+  const busOut = new Map<string, Stereo>();
+  let left = busOrder;
+  while (left.length) {
+    const ready = left.filter((b) => !busDeps.get(b)!.some((d) => left.includes(d)));
+    left = left.filter((b) => !ready.includes(b));
+    const work = ready.flatMap((b): BusWork[] => {
+      for (const from of busOrder) {
+        if (!busOut.has(from) || !accepted.has(`${from}>${b}`)) continue;
+        const [gl, gr] = panGains(0);
+        const gain = dbToGain(buses[from].sends[b]);
+        busAcc(b, `bus "${from}"`)!.add(busOut.get(from)!, 0, gl * gain, gr * gain);
+      }
+      const input = busIn.get(b);
+      busIn.delete(b);
+      if (!input || input.length === 0) return [];
+      return [{ kind: 'bus', name: b, bus: buses[b], input: { sampleRate: sr, L: input.L, R: input.R }, length: input.length, tempo, seed, sampleRate: sr, loopSamples, under: pick(duckKeys(buses[b].effects)) }];
+    });
+    const made = work.length ? yield work : [];
+    work.forEach(({ name }, i) => {
+      made[i].warnings.forEach(ctx.warn);
+      busOut.set(name, widen(made[i].audio));
+    });
   }
+  for (const b of busOrder) if (busOut.has(b)) master.add(busOut.get(b)!, 0);
 
   // ── output ──
-  if (loopSamples) return wrapLoop(master.toStereo(), loopSamples, 0);
+  const filled = (acc: Accum): Stereo => ({ sampleRate: sr, L: acc.L.subarray(0, acc.length), R: acc.R.subarray(0, acc.length) });
+  const result = (mix: Stereo): MusicMix => ({ mix, tracks, sum: sum ? filled(sum) : null });
+  if (loopSamples) return result(wrapLoop(filled(master), loopSamples, 0));
   const full = master.toStereo(Math.max(songSamples, master.length));
   let end = full.L.length;
   while (end > songSamples && Math.abs(full.L[end - 1]) < 1e-5 && Math.abs(full.R[end - 1]) < 1e-5) end--;
-  return end === full.L.length ? full : { sampleRate: sr, L: full.L.slice(0, end), R: full.R.slice(0, end) };
+  return result(end === full.L.length ? full : { sampleRate: sr, L: full.L.slice(0, end), R: full.R.slice(0, end) });
 }

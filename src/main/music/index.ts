@@ -1,9 +1,15 @@
 /** IPC for songs and the Sounds page: keeping rendered songs, and finding where sounds are used. */
+import { app } from 'electron'
+import { join } from 'node:path'
+import { SONG_RENDER_VERSION } from '@shared/music/rendered'
 import { handle } from '../context'
 import { getCurrentProject } from '../project/state'
 import { handSound, playInstrument, shutdownInstrumentSandbox } from './instrument-sandbox'
 import { projectSoundUses } from './sound-uses'
 import { pruneSongRenders, saveSongRender } from './song-cache'
+import { openTrackStore } from './track-store'
+
+declare const __APP_VERSION__: string
 
 export { shutdownInstrumentSandbox }
 
@@ -21,6 +27,15 @@ export function registerMusic(): void {
   handle('song:prune', async (songs) => {
     const project = getCurrentProject()
     if (project && Array.isArray(songs)) await pruneSongRenders(project.path, songs.filter((s): s is string => typeof s === 'string')).catch(() => undefined)
+  })
+  const tracks = openTrackStore(join(app.getPath('userData'), 'song-tracks'), `${__APP_VERSION__}-${SONG_RENDER_VERSION}`)
+  // Not while the app starts.
+  setTimeout(() => void tracks.tidy(), 60_000).unref()
+  handle('song:readTrack', (key) => tracks.read(String(key)))
+  handle('song:keepTrack', async (key, track) => {
+    // Only a cache: a full disk must not stop a song.
+    await tracks.keep(String(key), track).catch(() => undefined)
+    return null
   })
   handle('song:playInstrument', (job) => playInstrument(job))
   handle('song:handSound', (id, sound) => handSound(id, sound))

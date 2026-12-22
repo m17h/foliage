@@ -44,6 +44,8 @@ export interface SoundStep {
   label: string
   changes: SoundChange[]
   stamp: number
+  /** A version the person chose by ear: the AI is told that instead of what is different (versions.ts). */
+  chosen?: boolean
 }
 
 export interface SoundFilesState {
@@ -80,16 +82,21 @@ let gesture: { path: string; base: SoundDocument; label: string; last: SoundDocu
 
 const norm = (path: string): string => path.replaceAll('\\', '/').replace(/^\.\//, '')
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
-export const followsSoundFile = (path: string): boolean => isSongRef(path) || isSoundPath(path) || norm(path) === SOUND_BOOK_FILE
+export const followsSoundFile = (path: string): boolean => isSongRef(path) || isSoundPath(path) || norm(path) === SOUND_BOOK_FILE || holdsCode(norm(path))
+
+/** Code of an instrument that a chosen version of a song brought back: held as `{ text }`, so undo covers it too. */
+const isCode = (path: string): boolean => /\.[cm]?[jt]s$/i.test(path)
+const holdsCode = (path: string): boolean => isCode(path) && path in soundFilesStore.getState().files
 
 const serialize = (path: string, doc: SoundDocument): string =>
-  path === SOUND_BOOK_FILE ? soundBookText(doc as unknown as SoundBook) : isSongRef(path) ? songText(doc) : stringifyPretty(doc)
+  isCode(path) ? String(doc.text) : path === SOUND_BOOK_FILE ? soundBookText(doc as unknown as SoundBook) : isSongRef(path) ? songText(doc) : stringifyPretty(doc)
 
 function parse(path: string, text: string): { ok: true; doc: SoundDocument } | { ok: false; error: string } {
   if (path === SOUND_BOOK_FILE) {
     const r = parseSoundBook(text)
     return r.ok ? { ok: true, doc: r.book as unknown as SoundDocument } : r
   }
+  if (isCode(path)) return { ok: true, doc: { text } }
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -163,13 +170,31 @@ function show(changes: readonly { path: string; doc: SoundDocument | null }[]): 
   })
 }
 
-function pushStep(label: string, changes: SoundChange[]): void {
-  const step: SoundStep = { label, changes, stamp: newEditStamp() }
+const listeners = new Set<(change: SoundChange, byHand: boolean) => void>()
+/** Calls `fn` with every new change of a file: by hand here, or from outside (the AI, another program). Not with undo and redo. */
+export function whenSoundsChange(fn: (change: SoundChange, byHand: boolean) => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+const tell = (change: SoundChange, byHand: boolean): void => {
+  for (const fn of listeners) fn(change, byHand)
+}
+
+function pushStep(label: string, changes: SoundChange[], chosen = false): void {
+  const step: SoundStep = { label, changes, stamp: newEditStamp(), ...(chosen ? { chosen } : {}) }
   soundFilesStore.setState((s) => ({ past: [...s.past, step].slice(-MAX_HISTORY), future: [] }))
+  if (!chosen) for (const change of changes) tell(change, true)
+}
+
+/** Holds the code of an instrument as it is on disk, so a step may change it. */
+export function holdCode(path: string, text: string | null): void {
+  const p = norm(path)
+  sync(p).disk = text
+  show([{ path: p, doc: text === null ? null : { text } }])
 }
 
 /** Changes files by hand: one undo step (none when nothing changed). `doc` null removes the file. */
-export function commitSoundFiles(label: string, changes: readonly { path: string; doc: SoundDocument | null }[]): boolean {
+export function commitSoundFiles(label: string, changes: readonly { path: string; doc: SoundDocument | null }[], options: { chosen?: boolean } = {}): boolean {
   if (gesture) endSoundGesture()
   const { files } = soundFilesStore.getState()
   const real = changes
@@ -177,7 +202,7 @@ export function commitSoundFiles(label: string, changes: readonly { path: string
     .filter((c) => !same(c.before, c.after))
   if (!real.length) return false
   show(real.map((c) => ({ path: c.path, doc: c.after })))
-  pushStep(label, real)
+  pushStep(label, real, options.chosen)
   for (const c of real) save(c.path, c.after)
   return true
 }
@@ -292,10 +317,14 @@ export async function soundFileChanged(path: string): Promise<void> {
   f.disk = text
   if (text === null) {
     if (doc || soundFilesStore.getState().files[p]) show([{ path: p, doc: null }])
+    tell({ path: p, before: doc, after: null }, false)
     return
   }
   const r = parse(p, text)
-  if (r.ok) show([{ path: p, doc: r.doc }])
+  if (r.ok) {
+    show([{ path: p, doc: r.doc }])
+    if (!same(doc, r.doc)) tell({ path: p, before: doc, after: r.doc }, false)
+  }
   // A broken write: the last good document stays, and is not written over it.
   else soundFilesStore.setState((s) => ({ files: { ...s.files, [p]: { path: p, doc, error: r.error } } }))
 }

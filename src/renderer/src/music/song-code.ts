@@ -23,8 +23,14 @@ export function forgetSongCode(file: string | null): void {
   }
 }
 
+/** The text of a code file as last read (null: it is missing; undefined: not read yet). */
+export const knownCode = (file: string): string | null | undefined => files.get(file)
+
+/** A version of a song with the code it had then; what `code` leaves out, and its sounds, are the project's. */
+export const songVersion = <T>(song: T, code: Record<string, string>): T => withSongSounds(withSongCode(song, (file) => code[file] ?? files.get(file) ?? null), (file) => hashes.get(file) ?? null)
+
 /** The song with its code and sounds as far as they have been read: for comparing versions. */
-export const songWithCode = <T>(song: T): T => withSongSounds(withSongCode(song, (file) => files.get(file) ?? null), (file) => hashes.get(file) ?? null)
+export const songWithCode = <T>(song: T): T => songVersion(song, {})
 
 /** The code and sound files a song needs; its code must have been read. */
 export const songNeeds = (song: unknown): string[] => [...songCodeFiles(song), ...songSoundFiles(songWithCode(song))]
@@ -43,15 +49,15 @@ async function readBytes(file: string): Promise<ArrayBuffer | null> {
 const hashOf = async (bytes: ArrayBuffer): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, SOUND_HASH)
 
-/** The song with the code and sounds of its instruments, read when they have not been yet. */
-export async function loadSongCode<T>(song: T): Promise<T> {
+/** The song with the code and sounds of its instruments, read when they have not been yet. `code`: files as they were in that version. */
+export async function loadSongCode<T>(song: T, code: Record<string, string> = {}): Promise<T> {
   for (const file of songCodeFiles(song)) if (!files.has(file)) files.set(file, await readProjectText(file))
-  for (const file of songSoundFiles(songWithCode(song))) {
+  for (const file of songSoundFiles(songVersion(song, code))) {
     if (hashes.has(file)) continue
     const bytes = await readBytes(file)
     hashes.set(file, bytes ? await hashOf(bytes) : null)
   }
-  return songWithCode(song)
+  return songVersion(song, code)
 }
 
 /** Bytes of the largest sound file an instrument may play. */

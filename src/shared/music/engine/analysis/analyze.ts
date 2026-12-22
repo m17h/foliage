@@ -157,11 +157,15 @@ function spectralStats(spec: Float64Array, sr: number, n: number): Analysis['spe
   return { centroid: Math.round(centroid), rolloff85: Math.round(rolloff), flatness: r3(flatness), bands, peaks, tonalEnergy: r3(tonalEnergy) };
 }
 
-export function analyzeAudio(buf: Stereo): Analysis {
+/** The average spectrum of the whole buffer: the slow half of an analysis, which can be worked out elsewhere. */
+export const spectrumOf = (buf: Stereo): Analysis['spectrum'] => spectralStats(averageSpectrum(mid(buf), 8192), buf.sampleRate, 8192);
+
+/** `known`: what has been worked out before (`power`: kPower). */
+export function analyzeAudio(buf: Stereo, known: { power?: Float64Array; spectrum?: Analysis['spectrum'] } = {}): Analysis {
   const sr = buf.sampleRate;
   const n = buf.L.length;
   const duration = n / sr;
-  const loud = measureLoudness(buf);
+  const loud = measureLoudness(buf, known.power);
   const peakSample = samplePeakDb(buf);
   const peakTrue = truePeakDb(buf);
 
@@ -260,7 +264,7 @@ export function analyzeAudio(buf: Stereo): Analysis {
   }
   if (!onsets.length && absPeak > 0) onsets.push(r3(onset / sr));
 
-  const spectrum = spectralStats(averageSpectrum(mid(buf), 8192), sr, 8192);
+  const spectrum = known.spectrum ?? spectrumOf(buf);
 
   return {
     duration: r3(duration),
@@ -297,9 +301,9 @@ export function measureLoopSeam(buf: Stereo): number {
   let worst = 0;
   for (const ch of [buf.L, buf.R]) {
     const stride = Math.max(1, Math.floor(n / 200000));
-    const diffs: number[] = [];
-    for (let i = 1; i < n; i += stride) diffs.push(Math.abs(ch[i] - ch[i - 1]));
-    diffs.sort((a, b) => a - b);
+    const diffs = new Float64Array(Math.ceil((n - 1) / stride));
+    for (let i = 1, k = 0; i < n; i += stride) diffs[k++] = Math.abs(ch[i] - ch[i - 1]);
+    diffs.sort();
     const p99 = diffs[Math.floor(0.99 * (diffs.length - 1))] || 1e-9;
     const seam = Math.abs(ch[0] - ch[n - 1]);
     worst = Math.max(worst, seam / Math.max(p99, 1e-6));

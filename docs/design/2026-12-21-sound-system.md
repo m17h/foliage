@@ -46,7 +46,7 @@ no scorer we tried could tell good music from damaged music.
 | 2 | **Can a fresh agent do it?** Live turns with only the guide, in different genres; fix the guide from what they do | Songs from agents that never saw this work are ready for the owner to hear |
 | 3 | Recordings in code, guitar, kit, credits | The theme's guitars and drums can be played by real ones; every export lists its sources |
 | 4 | Effects into the same sandbox and cache, after the owner has listened | The effects the owner preferred are in, and a scene starts as fast as before |
-| 5 | Compare versions on the Sounds page | The person can A/B a change blind and keep either |
+| 5 | Compare versions on the Sounds page | Built 2026-12-21: the person can A/B a change blind and keep either; the agent offers versions with `compose_song` `versions` and is told the choice. Not yet for effects written as recipes (`*.sound.json`) |
 | 6 | Choir, electronic pack, mixing tools (Airwindows), optional AI effects | One at a time, each kept only if the owner hears the difference |
 
 ## Not doing
@@ -56,5 +56,5 @@ built-in route: they can't be edited note by note.
 
 ## Known limits today
 
-Checking a 66 s song with 12 code tracks takes 22 s the first time, and the editor's memory reached 1.7 GB. No tempo changes
-inside a song. macOS is not tried.
+Checking a 66 s song with 12 code tracks takes about 10 s the first time and 3 to 4 s after a small change; the editor's memory
+reaches about 2 GB. No tempo changes inside a song. macOS is not tried.

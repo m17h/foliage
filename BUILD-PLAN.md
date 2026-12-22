@@ -1488,8 +1488,12 @@ Codex, with far more control.
     2026-12-21: fresh agents wrote songs with only the guide, which was rewritten from what they did
     (`docs/research/2026-12-21-music-fresh-agents.md`). Real
     guitar (CC0) through an amp in code, two rock kits, recordings inside code instruments, credits in every export
-    (`docs/research/2026-12-21-real-instruments.md`, 16 MB more). Next: effects, after the owner has listened; faster checks of
-    long songs (21 to 24 s for 66 s with 12 code tracks); comparing two versions on the Sounds page.
+    (`docs/research/2026-12-21-real-instruments.md`, 16 MB more). Songs are made faster with
+    bit-identical sound (first check of a 66 s song with 12 code tracks 16 to 10 s, one volume 9 to 4 s; tracks kept between
+    sessions, at most 1 GB), and the Sounds page compares before and now, or up to five versions an agent offers, by ear.
+    Next: effects, after the owner has listened.
+  - [ ] M7 follow-ups: compare recipe effects too; one changed volume under 3 s; memory of plain songs rose to 2.3 GB while they are
+    made; a live agent has not offered versions yet.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
     `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
     `4-real-instruments\Listen here.html` (real guitar and drums).

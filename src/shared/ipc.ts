@@ -131,6 +131,9 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null, expected?: FileVersion]; result: FileWriteResult }
   /** Keeps a song the editor rendered, for Play and exports (main/music/song-cache.ts). */
   'song:saveRender': { args: [render: import('./music/rendered').SongRender, files: { name: string; data: Uint8Array }[]]; result: Result<null> }
+  /** A finished track of a song kept on this computer, by its key (main/music/track-store.ts). */
+  'song:readTrack': { args: [key: string]; result: import('./music/kept').KeptTrack | null }
+  'song:keepTrack': { args: [key: string, track: import('./music/kept').KeptTrack]; result: null }
   /** Forgets the renders of songs that are not in this list. */
   'song:prune': { args: [songs: string[]]; result: void }
   /** Plays one track whose instrument is code, in the instrument sandbox (see src/main/music/instrument-sandbox.ts). */
@@ -368,6 +371,8 @@ export const IPC_INVOKE_CHANNELS = [
   'project:writeFile',
   'project:writeBytes',
   'song:saveRender',
+  'song:readTrack',
+  'song:keepTrack',
   'song:prune',
   'song:playInstrument',
   'song:handSound',

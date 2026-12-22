@@ -470,7 +470,7 @@ export const schemas = {
   'game.state': z.strictObject({
     compareQuality: z.boolean().optional(),
     replayFrame: z.string().uuid().optional(),
-    consoleLimit: z.number().int().min(0).max(200).optional(),
+    consoleLimit: z.number().int().min(0).max(1000).optional(),
     sinceConsoleId: z.number().int().min(0).optional(),
     entities: z.boolean().optional(),
   }),

@@ -59,7 +59,7 @@ export class PlayHands {
 
   ask(requestId: number, ask: HandsAsk): void {
     const answer = (said: string, ok = true) => this.ctx.post({ type: 'hands', requestId, ok, said: said.slice(0, 40_000) })
-    const fail = (error: unknown) => answer(error instanceof Error ? `${error.name}: ${error.message}` : String(error), false)
+    const fail = (error: unknown) => answer(error instanceof EvalError ? 'EvalError: games run no text as code (eval, new Function). Put the code in the step itself or in a file of the project.' : error instanceof Error ? `${error.name}: ${error.message}` : String(error), false)
     try {
       if (ask.do === 'let-go') {
         const turned = this.aim ? this.turned(this.aim) : ''
@@ -71,7 +71,23 @@ export class PlayHands {
       else void this.run(ask.code).then((test) => {
         const started = performance.now()
         const took = () => Math.round(performance.now() - started)
-        this.polls.push({ test, until: started + ask.ms, busy: false, answer: (value, timedOut) => answer(timedOut ? `until: still not true after ${took()} ms (last value: ${describeValue(value)})` : `until: true after ${took()} ms`) })
+        let last: unknown
+        // Frames can stop (a busy graphics card, a test that never ends): the answer comes in time all the same.
+        const late = setTimeout(() => {
+          this.polls = this.polls.filter((p) => p !== poll)
+          answer(`until: still not true after ${took()} ms (last value: ${describeValue(last)}${frames ? '' : '; the game drew no frame in that time'})`)
+        }, ask.ms + 1000)
+        let frames = 0
+        const poll = {
+          test: () => { frames++; return Promise.resolve(test()).then((value) => (last = value)) },
+          until: started + ask.ms,
+          busy: false,
+          answer: (value: unknown, timedOut: boolean) => {
+            clearTimeout(late)
+            answer(timedOut ? `until: still not true after ${took()} ms (last value: ${describeValue(value)})` : `until: true after ${took()} ms`)
+          },
+        }
+        this.polls.push(poll)
       }, fail)
     } catch (error) {
       fail(error)
@@ -116,17 +132,27 @@ export class PlayHands {
 
   /** The code (a module with a default function, main/agent/snippet.ts, or just its body) as a function of the running game. From a blob: the game page allows no eval. */
   private async run(code: string): Promise<() => unknown> {
-    const source = /^\s*(?:var|export)\b[\s\S]*\bdefault\b/.test(code) ? code : `export default async ({ game, THREE, engine, entity, input }) => {\n${code}\n}`
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
-    try {
-      const [module, engine] = await Promise.all([import(/* @vite-ignore */ url) as Promise<{ default: (scope: object) => unknown }>, import('../index')])
-      const { game } = this.ctx
-      const scope = { game, THREE, engine, input: game.input, entity: (name: string) => this.entity(name) ?? raise(`There is no object "${name}" in the running game.`) }
-      return () => module.default(scope)
-    } finally {
-      URL.revokeObjectURL(url)
+    const { game } = this.ctx
+    const engine = await import('../index')
+    const scope = { game, THREE, engine, input: game.input, entity: (name: string) => this.entity(name) ?? raise(`There is no object "${name}" in the running game.`) }
+    let made = this.made.get(code)
+    if (!made) {
+      // A busy computer can fail or stall a load that works a moment later.
+      for (let round = 1; !made; round++) {
+        try {
+          made = await loadCode(code, 5000 * round)
+        } catch (error) {
+          if (round >= 3 || error instanceof SyntaxError) throw error
+        }
+      }
+      if (this.made.size >= 50) this.made.clear()
+      this.made.set(code, made)
     }
+    const run = made
+    return () => run(scope)
   }
+
+  private readonly made = new Map<string, OwnCode>()
 
   // --- finding things ------------------------------------------------------------------------------
 
@@ -397,4 +423,21 @@ function slide(element: Element, clientX: number): void {
 /** Made by the running game on the first call that needs hands. */
 export function createPlayHands(context: HandsContext): PlayHands {
   return new PlayHands(context)
+}
+
+type OwnCode = (scope: object) => unknown
+
+/** Code as a module's default function; gives up after `ms`. */
+async function loadCode(code: string, ms: number): Promise<OwnCode> {
+  const source = /^\s*(?:var|export)\b[\s\S]*\bdefault\b/.test(code) ? code : `export default async ({ game, THREE, engine, entity, input }) => {\n${code}\n}`
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The game was too busy to load the code.')), ms) })
+    const module = await Promise.race([import(/* @vite-ignore */ url) as Promise<{ default: OwnCode }>, late])
+    return module.default
+  } finally {
+    clearTimeout(timer)
+    URL.revokeObjectURL(url)
+  }
 }

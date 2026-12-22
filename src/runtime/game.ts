@@ -68,7 +68,8 @@ import { swayWindOf } from '@shared/sway'
 import { effectRef, EffectsManager } from './effects/runtime'
 import { WaterSystem } from './water/system'
 import { waterMovers } from './water/movers'
-import { sceneWarmList } from './warm'
+import { preloadPlan, type PreloadPlan } from './preload'
+import { sceneWarmList, type WarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
 import { isObjectPath } from '@shared/objects/format'
@@ -974,6 +975,35 @@ export class GameRuntime implements Game {
     return owner ? withOwner(owner, make) : make()
   }
 
+  /** What game code will make later, ready before it is first seen (preload.ts). */
+  async preload(names: string | readonly string[]): Promise<void> {
+    const plan = preloadPlan(typeof names === 'string' ? [names] : names, (path) => this.objects.parts(path))
+    if (this.loading) {
+      // Asked for while the scene is built: made ready with what the scene names itself, before the first frame.
+      return new Promise((done) => this.asked.push({ plan, done }))
+    }
+    await this.makeReady([plan])
+    this.effects.endWarm()
+  }
+
+  private asked: { plan: PreloadPlan; done: () => void }[] = []
+
+  private async makeReady(plans: readonly PreloadPlan[], more: WarmList = { effects: [], sounds: [] }): Promise<number> {
+    const entities = plans.flatMap((p) => p.entities)
+    const used = sceneWarmList({ entities }, (name) => this.options.registry.byName.get(name)?.info, { effects: 1000, sounds: 1000 })
+    const effects = [...new Set([...more.effects, ...plans.flatMap((p) => p.effects), ...used.effects])]
+    if (entities.length) await this.world.preload({ entities } as SceneDoc)
+    await this.effects.warm(effects).catch(() => undefined)
+    const carried = effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
+    const sounds = [...new Set([...more.sounds, ...plans.flatMap((p) => p.sounds), ...used.sounds, ...carried])]
+    const heard = this.soundSystem.preload(sounds).catch(() => undefined)
+    if (!this.loading) {
+      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
+      await heard
+    }
+    return sounds.length
+  }
+
   private async doLoad(path: string): Promise<void> {
     // Let the current frame finish before tearing the scene down.
     await Promise.resolve()
@@ -1018,20 +1048,20 @@ export class GameRuntime implements Game {
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
       // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).
-      await this.effects.warm(warm.effects).catch(() => undefined)
-      const carried = warm.effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
-      void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)
+      // So is what game code asked for (`game.preload`).
+      const sounds = await this.makeReady(this.asked.map((a) => a.plan), warm)
       const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
       const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms)).catch(() => undefined)
       if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
       this.effects.endWarm()
-      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds: warm.sounds.length + carried.length }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
+      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
     } catch (error) {
       this.report(error, undefined, true)
       throw error
     } finally {
       this.loading = false
+      for (const { done } of this.asked.splice(0)) done()
     }
   }
 

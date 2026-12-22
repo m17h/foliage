@@ -50,3 +50,18 @@ it('stays inside the project and checks what comes back', async () => {
   expect(failed.error).toBe('art/a.js:4: boom')
   expect(readDrawing({ ok: true, pictures: [{ path: 'a.png', bytes: new Uint8Array([1]) }] }, 'art/a.js', where, 1000).ok).toBe(false)
 })
+
+it('hands over a picture whose name the script puts together, with its folder, and saves beside or above the script', async () => {
+  await mkdir(join(root, 'art/world'))
+  for (const name of ['a.png', 'b.png']) await writeFile(join(root, 'art/world', name), PNG(1))
+  const seen: string[][] = []
+  const asks: Draw = async (_file, _code, files) => {
+    seen.push([...files.keys()])
+    if (!files.has('art/world/b.png')) return { ok: false, error: 'missing', missing: '../world/b.png' }
+    return { ok: true, pictures: [{ path: '../ui/title.png', width: 1, height: 1, bytes: PNG(1) }], sheet: null, logs: [] }
+  }
+  const { text } = await paintPictures(root, { script_path: 'art/src/all.draw.js', script: SCRIPT.replace('"art/ref.png"', '`../world/${"b"}.png`') }, asks)
+  expect(seen).toEqual([[], ['art/world/b.png', 'art/world/a.png']])
+  expect(text).toContain('art/ui/title.png 1 × 1')
+  await expect(paintPictures(root, { script_path: 'art/src/none.draw.js', script: SCRIPT }, async () => ({ ok: false, error: 'There is no x', missing: '../../../x.png' }))).rejects.toThrow('There is no x')
+})

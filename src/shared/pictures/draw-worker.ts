@@ -3,10 +3,10 @@
  * Bundled into `runtime.js` of its own sandbox page (main/pictures/draw-sandbox.ts); like the
  * other sandboxes' workers it first takes the network, storage and nested workers out of reach.
  */
-export {}
+import { placesOf } from './places'
 
 interface Given { path: string; bytes: ArrayBuffer }
-interface Job { draw: true; files: Given[]; seed: number; most: number; side: number }
+interface Job { draw: true; files: Given[]; base: string; seed: number; most: number; side: number }
 interface Painted { path: string; width: number; height: number; bytes: Uint8Array }
 
 declare const self: {
@@ -54,10 +54,11 @@ async function run(job: Job): Promise<void> {
   const files = new Map(job.files.map((f) => [f.path, f.bytes]))
   const kept = new Map<string, { path: string; canvas: OffscreenCanvas; quality?: number }>()
   const given = (path: string): ArrayBuffer => {
-    const clean = String(path).replaceAll('\\', '/').replace(/^\.\//, '')
-    const bytes = files.get(clean)
-    if (!bytes) throw new Error(`There is no "${clean}" in the project, or its name is put together by the script: write the whole path in quotes, e.g. paint.image("art/ref.png").`)
-    return bytes
+    for (const place of placesOf(String(path), job.base)) {
+      const bytes = files.get(place)
+      if (bytes) return bytes
+    }
+    throw Object.assign(new Error(`There is no "${path}" in the project. Paths count from the project's folder, e.g. paint.image("art/ref.png").`), { missing: String(path) })
   }
   let fonts = 0
   const paint = {
@@ -151,6 +152,7 @@ self.onmessage = (event) => {
   run(job).catch((reason: unknown) => {
     const error = reason instanceof Error ? reason : new Error(String(reason))
     const at = [...String(error.stack ?? '').matchAll(/:(\d+):(\d+)\)?$/gm)].map((m) => ({ line: Number(m[1]), column: Number(m[2]) }))
-    post({ ok: false, error: error.message || String(reason), at })
+    const { missing } = error as { missing?: string }
+    post({ ok: false, error: error.message || String(reason), at, ...(missing ? { missing } : {}) })
   })
 }

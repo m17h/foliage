@@ -12,7 +12,7 @@ import { DRAW_LIMITS, readDrawing, type Drawing } from './draw-policy'
 
 const PAGE = `
 "use strict";
-window.__draw = async ({ code, files, seed, most, side, timeoutMs }) => {
+window.__draw = async ({ code, files, base, seed, most, side, timeoutMs }) => {
   const given = [];
   for (const { path, address } of files) {
     const response = await fetch(address);
@@ -28,7 +28,7 @@ window.__draw = async ({ code, files, seed, most, side, timeoutMs }) => {
       worker.onmessage = (event) => resolve(event.data && typeof event.data === 'object' ? event.data : { ok: false, error: 'The script gave no picture.' });
       worker.onerror = (event) => { event.preventDefault(); resolve({ ok: false, error: String(event.message || 'Script error'), at: [{ line: event.lineno | 0, column: event.colno | 0 }] }); };
       worker.onmessageerror = () => resolve({ ok: false, error: 'The pictures could not be read.' });
-      worker.postMessage({ draw: true, files: given, seed, most, side }, given.map((g) => g.bytes));
+      worker.postMessage({ draw: true, files: given, base, seed, most, side }, given.map((g) => g.bytes));
     });
   } catch (e) {
     return { ok: false, error: String(e) };
@@ -91,7 +91,7 @@ async function now(file: string, bundled: BundledProgram, files: ReadonlyMap<str
     const raw = await new Promise<unknown>((resolve, reject) => {
       page.once('render-process-gone', () => reject(new Error(ended ?? 'The picture sandbox stopped.')))
       hard = setTimeout(() => end(`${file} did not stop at the time limit.`), timeoutMs + 5000)
-      page.executeJavaScript(`window.__draw(${JSON.stringify({ code, files: given, seed: 1, most: DRAW_LIMITS.pictures, side: DRAW_LIMITS.side, timeoutMs })})`, false).then(resolve, reject)
+      page.executeJavaScript(`window.__draw(${JSON.stringify({ code, files: given, base: file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '', seed: 1, most: DRAW_LIMITS.pictures, side: DRAW_LIMITS.side, timeoutMs })})`, false).then(resolve, reject)
     })
     return readDrawing(raw, file, bundled, timeoutMs)
   } catch (error) {

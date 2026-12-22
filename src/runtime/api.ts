@@ -1477,6 +1477,13 @@ export interface Game {
    * many times, a reusable object with `spawn` is lighter.
    */
   addScene(path: string, options?: SpawnOptions): Promise<Entity>
+  /**
+   * Makes what your code will spawn or play later ready now, so the first explosion or the first of a new kind of enemy
+   * does not stall a frame: `game.preload(['effects/burst.effect.json', 'assets/objects/crab', 'sounds/hit.sound.json'])`,
+   * in `start()` or during a calm moment. Takes effects, reusable objects (with the pictures, models, effects and sounds
+   * they use), sprites, pictures, models and sounds. What the scene's objects and parameters name is ready without it.
+   */
+  preload(names: string | readonly string[]): Promise<void>
   /** Covering and uncovering the view yourself: `await game.transition.out('iris')`, then `game.transition.in()`. */
   readonly transition: ScreenTransition
   /**

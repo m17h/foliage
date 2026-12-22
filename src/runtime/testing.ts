@@ -174,6 +174,7 @@ export async function createTestGame(
       await world.preload(next.doc)
       return world.spawn(sceneSpec(next.doc, (id) => !!world.getEntity(id), (name) => registry.byName.get(name)?.info.params), o, { template: path })
     },
+    preload: async () => undefined,
     get camera() {
       if (chosenCamera && !chosenCamera.entity?.destroyed) return chosenCamera.camera
       return world.cameraEntities.find((e) => e.active)?.camera ?? fallbackCamera

@@ -14,7 +14,7 @@ export const DRAW_LIMITS = {
 } as const
 
 export interface Picture { path: string; width: number; height: number; bytes: Uint8Array }
-export type Drawing = { ok: true; pictures: Picture[]; sheet: Uint8Array | null; logs: string[] } | { ok: false; error: string }
+export type Drawing = { ok: true; pictures: Picture[]; sheet: Uint8Array | null; logs: string[] } | { ok: false; error: string; /** A file it asked for and was not given. */ missing?: string }
 
 const FIRST_LINE = 2
 
@@ -30,13 +30,14 @@ export function readDrawing(raw: unknown, file: string, { where }: BundledProgra
   const answer = (raw ?? {}) as Record<string, unknown>
   if (answer.ok !== true) {
     if (answer.error === 'timeout') return { ok: false, error: `${file} did not finish within ${timeoutMs / 1000} s and was stopped. Look for an endless loop, or give it more time (timeout_seconds).` }
+    const missing = typeof answer.missing === 'string' ? { missing: answer.missing } : {}
     const message = String(answer.error ?? 'It gave no picture.').replace(/^Uncaught /, '').slice(0, 2000)
     for (const place of Array.isArray(answer.at) ? answer.at.slice(0, 30) : []) {
       const { line, column } = (place ?? {}) as { line?: number; column?: number }
       const found = where(Number(line) - FIRST_LINE + 1, Number(column))
-      if (found) return { ok: false, error: `${found.file}:${found.line}: ${message}` }
+      if (found) return { ok: false, error: `${found.file}:${found.line}: ${message}`, ...missing }
     }
-    return { ok: false, error: `${file}: ${message}` }
+    return { ok: false, error: `${file}: ${message}`, ...missing }
   }
   const pictures: Picture[] = []
   for (const p of (Array.isArray(answer.pictures) ? answer.pictures : []).slice(0, DRAW_LIMITS.pictures) as Partial<Picture>[]) {

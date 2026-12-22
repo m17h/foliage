@@ -3,13 +3,14 @@
  * the project beside its pictures, which are ordinary image files: the person can click, tint, swap or
  * paint over them, and running the script again replaces only what it made and nobody changed since.
  */
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { tool } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
 import { readManifest, recordFor, replaceableOutputs, updateRecord, writeManifest } from '../blender/outputs'
 import { readProgramFiles } from '../music/packages'
 import { bundleProgram } from '../music/program-bundle'
+import { placesOf } from '@shared/pictures/places'
 import { DRAW_LIMITS, type Drawing } from './draw-policy'
 
 export const paintSchema = {
@@ -28,6 +29,7 @@ export function insidePath(root: string, path: string): string | null {
   return !rel || rel.startsWith('..') || isAbsolute(rel) || /^(?:\.|node_modules(?:\/|$))/.test(rel) ? null : rel
 }
 
+const FILE = /\.(?:png|jpe?g|webp|gif|avif|bmp|ttf|otf|woff2?)$/i
 const GIVEN = /(['"`])((?:(?!\1)[^\\\n]){1,300}\.(?:png|jpe?g|webp|gif|avif|bmp|ttf|otf|woff2?))\1/gi
 
 /** The project's images and fonts a script names (those it only saves do no harm). */
@@ -51,16 +53,34 @@ export async function paintPictures(root: string, input: { script_path: string; 
   const bundled = await bundleProgram(file, code)
   const files = new Map<string, Uint8Array<ArrayBuffer>>()
   let size = 0
-  for (const name of namedFiles(Object.values(code))) {
-    const path = insidePath(root, name)
-    const bytes = path ? await readFile(join(root, path)).catch(() => null) : null
-    if (!bytes) continue
-    size += bytes.length
-    if (size > DRAW_LIMITS.handedBytes) throw new Error(`The pictures ${file} reads are over ${DRAW_LIMITS.handedBytes / 2 ** 20} MB together.`)
-    files.set(name, new Uint8Array(bytes))
+  const folder = file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : ''
+  /** Hands the script a file it names; false when there is none. */
+  const hand = async (name: string): Promise<string | null> => {
+    for (const place of placesOf(name, folder)) {
+      const path = insidePath(root, place)
+      if (!path || !FILE.test(path)) continue
+      if (files.has(path)) return path
+      const bytes = await readFile(join(root, path)).catch(() => null)
+      if (!bytes) continue
+      size += bytes.length
+      if (size > DRAW_LIMITS.handedBytes) throw new Error(`The pictures ${file} reads are over ${DRAW_LIMITS.handedBytes / 2 ** 20} MB together.`)
+      files.set(path, new Uint8Array(bytes))
+      return path
+    }
+    return null
   }
+  for (const name of namedFiles(Object.values(code))) await hand(name)
   const seconds = Math.min(DRAW_LIMITS.mostSeconds, Math.max(1, input.timeout_seconds ?? DRAW_LIMITS.seconds))
-  const drawing = await draw(file, bundled, files, seconds * 1000, signal)
+  let drawing = await draw(file, bundled, files, seconds * 1000, signal)
+  // A name the script puts together ("art/" + name + ".png") is known once it asks: it gets the file, with the others of its folder, and starts again.
+  for (let round = 0; !drawing.ok && drawing.missing && round < 24; round++) {
+    const before = files.size
+    const found = await hand(drawing.missing)
+    if (!found || files.size === before) break
+    const beside = dirname(found).replaceAll('\\', '/')
+    for (const other of await readdir(join(root, beside)).catch(() => [])) if (FILE.test(other)) await hand(beside === '.' ? `/${other}` : `/${beside}/${other}`).catch(() => null)
+    drawing = await draw(file, bundled, files, seconds * 1000, signal)
+  }
   if (!drawing.ok) throw new Error(drawing.error)
 
   const manifest = await readManifest(root)
@@ -71,7 +91,8 @@ export async function paintPictures(root: string, input: { script_path: string; 
   const kept: string[] = []
   for (const picture of drawing.pictures) {
     const name = clean(picture.path)
-    const path = insidePath(root, name.includes('/') ? name : `${dirname(file).replaceAll('\\', '/')}/${name}`)
+    // A bare name goes beside the script, "../ui/x.png" is counted from it, anything else from the project's folder.
+    const path = insidePath(root, (name.includes('/') || !folder ? placesOf(picture.path, folder)[0] : `${folder}/${name}`) ?? '')
     if (!path) throw new Error(`"${picture.path}" is not a place in the project.`)
     const target = join(root, path)
     if ((await stat(target).catch(() => null)) && !mine.has(path.toLowerCase())) {

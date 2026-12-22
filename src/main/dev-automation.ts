@@ -389,13 +389,13 @@ async function runCall(ctx: CallContext, index: number, method: EngineRpcMethod,
       const result = await devAgentTurn(String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
       return { method, ms: Date.now() - started, result }
     }
-    // "dev:chat" {text, timeoutMs?, model?}: the same, sent from the chat panel as the user does
+    // "dev:chat" {text, timeoutMs?, model?, effort?}: the same, sent from the chat panel as the user does
     // (its editor context, in its conversation: a second dev:chat is a follow-up).
     if ((method as string) === 'dev:chat') {
       if (process.env.FOLIAGE_LIVE_AGENT !== '1') throw new Error('dev:chat runs a real (paid) turn: set FOLIAGE_LIVE_AGENT=1 to allow it.')
       const { devChatTurn } = await import('./agent')
-      const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null }
-      const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null })
+      const p = (params ?? {}) as { text?: string; timeoutMs?: number; model?: string | null; effort?: string | null }
+      const result = await devChatTurn(window.webContents, String(p.text ?? ''), { timeoutMs: p.timeoutMs, model: p.model ?? null, effort: p.effort ?? null })
       return { method, ms: Date.now() - started, result }
     }
     // "dev:scriptedChat" {text, calls: [[method, params]...]}: a reply sent from the chat panel whose

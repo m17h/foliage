@@ -96,6 +96,7 @@ unknown field is left out and named. What could mean two things is still refused
 | Tile map 4,096 cells a side, 255 terrains, 3,840 tiles | file format |
 | Colors a particle palette can snap to: 64 | one shader loop per pixel |
 | Flash strength and rate | players with photosensitive epilepsy |
+| Games run no text as code (`eval`, `new Function`) | the page's security rule, the same in exported games. Code can still be loaded from a file or a blob, so it protects little; packages that need `eval` do not run. **Worth a decision by the owner** |
 | Shell commands 8,000 characters (Codex) | Windows' own limit; longer things go in a file |
 | Six (Codex) and eight sub-agents at a time | memory of the computer |
 | One reference answer 48,000 characters | longer ones were moved to a file and read again in pieces |
@@ -127,9 +128,12 @@ Tried in scratch projects with real calls, each looked at in pictures. All work.
 2. **`paint_pictures`**: a canvas script paints full-color pictures, many at once, and shows them. The script stays
    beside them. Running it again never replaces a picture the person changed.
 3. **`engine_reference` answers any name in the API**, with its types.
-4. **`game.onDraw`** and **`game.addScene`**. In the paused game an added scene's objects say which scene they are
+4. **`game.preload(names)`** makes effects, objects, pictures and sounds that code will use later ready before they
+   are first seen. The lighthouse's agent spent its last half hour on stalls of 0.3 to 2.4 s at first use, and built
+   a behavior of its own that keeps one speck of everything on screen.
+5. **`game.onDraw`** and **`game.addScene`**. In the paused game an added scene's objects say which scene they are
    from and open it.
-5. **Repair with a word about it**, instead of a refused call.
+6. **Repair with a word about it**, instead of a refused call.
 
 Both providers get the same tools and the tool budget test still passes.
 

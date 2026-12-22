@@ -374,7 +374,8 @@ src/test-projects  Small projects only the tests open; never shipped
   short, and keep what they make changeable by hand. `game.onDraw` draws the
   frame itself (split screen, a pass of its own; `src/runtime/own-draw.ts`),
   `game.addScene` puts another scene's objects beside the running ones
-  (`src/runtime/scene-add.ts`; paused, their card opens that scene), a UI document
+  (`src/runtime/scene-add.ts`; paused, their card opens that scene), `game.preload` makes
+  what code will use later ready before it is first seen (`src/runtime/preload.ts`), a UI document
   takes its own CSS and fonts, a particle part its own shader or picture, weather
   a picture, a scene change a gray picture or `game.transition.add(name, draw)`.
   `paint_pictures` runs a canvas script in a sandbox without network

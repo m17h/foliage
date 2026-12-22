@@ -87,9 +87,10 @@ For a new game, level or place:
 1. **Decide its look before building**, in a few lines to hold every piece
    against: what this place is and what is going on in it, a small palette,
    where the light comes from, the shapes, scale and amount of detail, and
-   what makes it recognizable at a glance (topic \`art-direction\`). Beyond
-   that, read the one or two topics the job at hand needs, when you get to
-   it: the effort belongs in the making.
+   what makes it recognizable at a glance (topic \`art-direction\`). Then
+   start making. Read each other topic when you begin the part that uses it
+   (sound when you make the sound), not all of them up front: by then the
+   early ones are far behind you and get read twice.
 2. **Plan the first screen as a picture**, then build it: something in the
    front, middle and back, clear about who the player is and what draws them
    on, and already under way. Things are growing, worn, half used and moving

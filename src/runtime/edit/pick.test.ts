@@ -255,8 +255,10 @@ describe('picking the game\x27s UI', () => {
     const sell = el(panel, { uiNode: 'sell' }, { left: 300, top: 330, width: 50, height: 20 }, 'Sell')
     expect(pickUi(env(root, [sell, panel, shop, root], styles, names), 210, 285)).toMatchObject({ node: 'sell', outer: { node: 'panel', rect: { x: 180, y: 230, width: 200, height: 100 } } })
     expect(pickUi(env(root, [buy, shop, root], styles, names), 210, 255)!.outer).toBeUndefined()
-    // A piece that is not shown now has no box.
-    card.rect = { left: 0, top: 0, width: 0, height: 0 }
+    // A wrapper with no size of its own is as big as what is in it; a piece that is not shown now has no box.
+    card.rect = { left: 0, top: 0, width: 800, height: 0 }
+    expect(uiRectOf(root as unknown as UiElementLike, card as unknown as UiElementLike)).toEqual({ x: 350, y: 250, width: 100, height: 30 })
+    card.rect = start.rect = { left: 0, top: 0, width: 0, height: 0 }
     expect(uiRectOf(root as unknown as UiElementLike, card as unknown as UiElementLike)).toBeNull()
   })
 })

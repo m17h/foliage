@@ -3934,6 +3934,9 @@ scenarios.push(platformerScenario)
 import { demoGameScenarios } from './demo-games.mjs'
 scenarios.push(...demoGameScenarios)
 
+import { deepEditScenario } from './deep-edits.mjs'
+scenarios.push(deepEditScenario)
+
 import { replayScenario } from './replay.mjs'
 scenarios.push(replayScenario)
 

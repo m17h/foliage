@@ -125,9 +125,20 @@ export function findUi(root: UiElementLike & { querySelectorAll?(selector: strin
   return null
 }
 
+/** An element's box; for one with no size of its own (everything in it is placed absolutely), the box around what is in it. */
+function around(element: UiElementLike, depth = 3): { left: number; top: number; width: number; height: number } {
+  const own = element.getBoundingClientRect()
+  const inner = element.children
+  if ((own.width > 0 && own.height > 0) || !inner?.length || depth <= 0) return own
+  const boxes = Array.from(inner as ArrayLike<UiElementLike>).slice(0, 60).map((e) => around(e, depth - 1)).filter((b) => b.width > 0 && b.height > 0)
+  if (!boxes.length) return own
+  const [left, top] = [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top))]
+  return { left, top, width: Math.max(...boxes.map((b) => b.left + b.width)) - left, height: Math.max(...boxes.map((b) => b.top + b.height)) - top }
+}
+
 /** The box of an element on the game view, or null when it shows nothing (hidden, or no size). */
 export function uiRectOf(root: UiElementLike, element: UiElementLike): UiRect | null {
-  const box = element.getBoundingClientRect()
+  const box = around(element)
   if (!(box.width > 0) && !(box.height > 0)) return null
   const origin = root.getBoundingClientRect()
   const r = (n: number) => Math.round(n * 100) / 100

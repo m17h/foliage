@@ -1233,7 +1233,7 @@ export class GameRuntime implements Game {
           // The style sheet on the page has the new color now: nothing needs to start again.
           if (swapShownColors(this.ui.ownerDocument.querySelectorAll('style'), shown.css, String(shown.from), String(shown.to))) reads = 'live'
         } else if (shown && typeof shown.from === 'string' && typeof shown.to === 'string') {
-          swapShownWords(this.ui, shown.from, shown.to)
+          if (swapShownWords(this.ui, shown.from, shown.to)) reads = 'live'
           this.screens.swapWords(shown.from, shown.to)
         }
         this.needsRender = true

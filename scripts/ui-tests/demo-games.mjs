@@ -5,7 +5,7 @@ const S = 'window.__foliage'
 const PLAY = '[role=group][aria-label="Play controls"] button'
 
 const GAMES = [
-  { title: 'What the Water Kept', start: 'Take her down', rules: "findByBehavior('GameRules')[0]", hero: 'dunnock', pick: 'dunnock-hull', check: 'tests/first-keepsake.playcheck.json' },
+  { title: 'What the Water Kept', start: 'Take her down', rules: "findByBehavior('GameRules')[0]", hero: 'dunnock', pick: 'dunnock', check: 'tests/first-keepsake.playcheck.json' },
   { title: 'A Slight Chance of Me', start: 'float in', rules: "findByBehavior('GameRules')[0]", hero: 'storm', pick: 'storm', check: 'tests/turnips.playcheck.json' },
 ]
 

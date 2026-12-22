@@ -1477,7 +1477,9 @@ Codex, with far more control.
   theme of Space Game 2, made by plain Opus 5.5 in code; the goal is better than that, for music and for effects.
   What that theme has and Foliage's songs lack: a named genre, instruments built for the song (double-tracked guitars into
   one amp, a gated snare), an arrangement with fills and risers, and a mix measured per instrument and section.
-  - [ ] a. Find the gap: rebuild that theme in Foliage and list what the engine or its guide prevents.
+  - [x] (2026-12-21, on branch `t3/music-gap-research-and-prototype`, not merged) a. Find the gap: rebuild that theme in Foliage and list what the engine or its guide prevents.
+    `docs/research/2026-12-21-music-gap.md`. Prototype: instruments written as code in a sandbox, `loopFrom`, levels per section, a mix
+    table, a new guide. Three new pieces wait for the owner's ear in `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound\1-gap`.
   - [ ] b. Research: instruments, synthesis and generators that can be bundled or offered; how good game sound is made and
     judged; effects.
   - [ ] c. Design one system from it (`docs/design/`), build it, and let the owner compare by ear.
@@ -2507,3 +2509,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   tests and 10 of 10 related UI scenarios pass. The full suites run once M1 and M5 are merged.
 - 2026-12-21: 4m M5 music and the Sounds page merged. Full unit suite: 5,209 passed, 3 failed: a forbidden field name from M3
   (fixed) and two type-check timeouts that also happen without M5 on the busy PC. The owner listened and wants far better: M7.
+- 2026-12-21: 4m M7 a, the music gap, researched and prototyped on a branch. The theme rebuilt in Foliage is within about 0.2 dB of the
+  original for nearly every instrument and section; judged by measurement only, nobody has listened yet.

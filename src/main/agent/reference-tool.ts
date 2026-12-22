@@ -34,6 +34,7 @@ import { UI_REFERENCE } from '../../shared/ui-doc/reference'
 import { DATA_REFERENCE } from '../../shared/game-data/reference'
 import { GEAR_REFERENCE } from '../../shared/gear/reference'
 import { PAUSE_REFERENCE } from '../../shared/pause-reference'
+import { musicCodeReference } from '../../shared/music/code/guide'
 import { musicReference } from '../../shared/music/guide'
 import { Effect, SynthInstrument } from '../../shared/music/engine/spec/schema'
 import { PLAYBOOKS_GUIDE } from '../../shared/agent-core'
@@ -68,6 +69,7 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   gear: () => GEAR_REFERENCE,
   pause: () => PAUSE_REFERENCE,
   music: () => musicReference(),
+  'music-code': () => musicCodeReference(),
   'music-fields': () => `${referenceText('A song\'s own instrument: instruments {"mine": {type: "synth", ...}}', SynthInstrument)}\n\n${referenceText('Effects of tracks, buses and the master (list of {type, ...})', z.array(Effect), { discriminator: 'type' })}`,
   'bake-settings': () => referenceText('Pixel art bake settings (model_to_pixel_art settings; with recipe, null restores the default)', bakeSettingsInput),
 }

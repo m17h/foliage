@@ -16,7 +16,8 @@ declare const self: DedicatedWorkerGlobalScope
 const LEAD = 0.25
 const PEAKS = 240
 
-const tracks = new RecentTracks()
+/** Room for every instrument of a long song: 16 minutes of tracks. */
+const tracks = new RecentTracks(48000 * 60 * 16)
 
 function read(song: unknown): SongDoc {
   const parsed = validateSong(song)
@@ -34,7 +35,12 @@ async function playedBy(id: number, doc: SongDoc): Promise<{ played: PlayedTrack
     asked.set(id, { resolve, reject })
     self.postMessage({ id, needs } satisfies SongNeeds)
   })
-  return { played: new Map(played.map(({ track, ...audio }) => [track, audio])), warnings }
+  const wide = (x: Int16Array, scale: number): Float32Array => {
+    const out = new Float32Array(x.length)
+    for (let i = 0; i < x.length; i++) out[i] = x[i]! * scale
+    return out
+  }
+  return { played: new Map(played.map(({ track, sampleRate, scale, L, R }) => [track, { sampleRate, L: wide(L, scale), R: wide(R, scale) }])), warnings }
 }
 
 function describe(path: string, song: unknown, doc: SongDoc, rendered: RenderedSong, lead: number): SongRender {

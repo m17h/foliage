@@ -48,12 +48,12 @@ Change part of it: \`{ "path": "music/lantern-street.song.json", "changes": [{ "
 
 Song fields: name, description, tempo, key ("D minor", "F# dorian"), transpose (semitones, all),
 timeSignature [4, 4], swing 0..1, loop (true; false: a stinger that rings out), volume 0..1 (in the
-game), sections [{name, bars, on}], order, bars (without sections), layers [{name, on}], tracks,
+game), sections [{name, bars, on}], order, loopFrom (the section it goes round to; what comes before plays once), bars (without sections), layers [{name, on}], tracks,
 instruments (your own), buses, master, humanize {timing ms, velocity}, seed.
-Track: name, instrument, gain dB, pan -1..1, mute, layer, transpose, sends {room|hall|echo: dB},
+Track: name, instrument, gain dB, levels {section: dB} (louder or softer there), out (a bus it plays through, for one amp or compressor over several tracks), pan -1..1, mute, layer, transpose, sends {room|hall|echo: dB},
 effects, parts. Part: in (section or list; left out: every section), bar (from 1, in the section),
 repeat (number or "fill"), velocity (multiplier; [0.6, 1] swells from one to the other over the part), transpose, mute, and its kind:
-- melody: \`notes\` "D5:1 F5:0.5 A5:0.5:0.9 r:1" (pitch:beats:velocity, r rests, C4+E4+G4 together, | is only for the eye).
+- melody: \`notes\` "D5:1 F5:0.5 A5:0.5:0.9 r:1" (pitch:beats:velocity:how, r rests; how is a word for instruments written as code, like mute; C4+E4+G4 together, | is only for the eye).
 - chords: \`progression\` "Dm7 Bbmaj7 F:2 C/E:2" (a bar each, or :beats; m 7 maj7 m7 dim aug sus2 sus4 add9 9 11 13 m7b5), style block|pad|stab|arp|strum|broken|bass|root, octave, voicing close|open|drop2|spread, rhythm "x..x..x." (stab, strum, bass), arp {pattern, rate "1/16", octaves, gate}.
 - steps: \`rows\` {piece or note: "x...X..o"} (x hit, X accent, o ghost, 1-9 level, _ holds, . rest; 16 a bar; stepsPerBeat 3 for triplets).
 - notes: \`notes\` [{t beat, n pitch, d beats, v 0..1}].
@@ -73,7 +73,9 @@ ${kits()}
 
 Mix both worlds when it suits the game: strings over a synth bass, a kalimba over an 808.
 
-Your own: \`instruments: { "mine": { "type": "preset", "name": "round-synth-bass", "transpose": 12, "effects": [...] } }\` or a synth
+Written as code: any sound at all, with sliders for the person: \`engine_reference("music-code")\`.
+
+Your own from these: \`instruments: { "mine": { "type": "preset", "name": "round-synth-bass", "transpose": 12, "effects": [...] } }\` or a synth
 of layers. Effects (tracks, buses, master): filter {mode, freq}, eq {bands}, drive, compressor,
 transient, delay {time "1/8d"}, chorus, phaser, reverb {preset, decay}, widener, gain, limiter, duck {key: track,
 amount dB} (steps back when that track plays: bass and pads under the kick). Every field:
@@ -81,35 +83,50 @@ amount dB} (steps back when that track plays: bass and pads under the kick). Eve
 
 ### Writing something good
 
-- Mood first: tempo, key, which instruments. Minor or dorian: adventure, mystery, sadness; major or
-  lydian: cozy, wonder, heroic; phrygian: danger; mixolydian: upbeat. Cozy 70-95 BPM, exploring
-  80-115, combat 125-160, boss 90-110 half time or 150+. Fewer, well chosen instruments beat many.
+Work like a producer. The bar is a theme people leave the menu open for.
+
+1. **Name it first**: a genre and two or three qualities ("80s arena rock, heroic, neon"; "quiet piano, one
+   cello, forgiving"), then who plays: usually 6 to 12 parts with one job each (floor, rhythm, chords, tune,
+   answer, air, moments). If you could swap the instruments of two of your songs, neither has a sound yet.
+2. **Build its sound.** One to three instruments made for this song carry its identity; the rest can come from the
+   lists. Genres live in how things are played and recorded: two takes of a guitar panned apart into one amp, a
+   snare in a room that is cut off, a bass that growls on some notes only, a voice that slides between vowels. Write those
+   as code (\`engine_reference("music-code")\`), or as a synth of layers when that is enough: vibrato that comes
+   late (\`lfo\` with \`delay\` and \`fadeIn\`), a scoop into the note (points on \`pitch\`), a second take (\`start\` and
+   \`pan\` per layer), one amp for all notes (\`effects\` of the instrument).
+3. **Arrange it.** 45 to 100 s, 3 to 5 sections, no two with the same instruments. An opening that plays once, then
+   \`"loopFrom": "verse"\`. Hold something back for the last section. Announce every new section: a fill in the bar before, a
+   riser that stops dead, a beat of silence, a crash and a low boom on the one. Vary a part when it returns.
+4. **Mix it in passes**, with the table \`compose_song\` gives (below).
+
 - Harmony: i VI III VII epic; i iv v i dark; I V vi IV bright; ii7 V7 Imaj7 warm; i VII VI VII
-  heroic minor; I II lydian wonder. 7ths and 9ths soften, sus opens. Give the bridge other chords,
-  and let the last bar lead back to the first.
+  heroic minor; I II lydian wonder; phrygian danger. 7ths and 9ths soften, sus opens. Another section gets other
+  chords, and its last bar leads back.
+- Tempo: cozy 70-95 BPM, exploring 80-115, combat 125-160, boss 90-110 half time or 150+.
 - Melody: a short motif people can hum, repeated with a change (A A' B A'), mostly steps, one leap
   a phrase that then falls back, a single high point, a rest at every phrase end. Chord tones on
-  strong beats and long notes. About an octave and a half. Velocities follow the phrase (0.6 in,
-  0.9 at the peak, 0.55 at the end); never all alike.
+  strong beats and long notes. Velocities follow the phrase (0.6 in, 0.9 at the peak, 0.55 at the end).
 - Bass locks to the kick and moves (fifths, octaves, steps into the next chord). Drums: ghost notes
-  and accents make the groove, a fill every 4 or 8 bars. Kick/snare/hats: four on the floor
+  and accents make the groove. Kick/snare/hats: four on the floor
   \`x...x...x...x...\` \`....x.......x...\` \`..x...x...x...x.\`; laid back \`x.....x...x.....\` \`....x..o....x..o\`
   \`x.xox.x.x.xox.x.\`; driving \`x..x..x.x..x..x.\` toms with \`....X.......X...\`.
-- It loops for as long as the player stays: 45 to 100 s, 3 to 5 sections, no two sections with the
-  same instruments. Start sparse, build, breathe, come back changed. Quiet parts are part of it.
-- Mix: kick 0, snare -2, bass -3, lead -4, keys -6, pad -10, hats -10. Bass, kick and lead in the
-  middle, others to the sides. High-pass chords and pads at 150-250 Hz. Sends: pads and leads -8 to
-  -14, bass and kick none.
 
 ### Judging it without hearing it
 
-\`compose_song\` answers with findings; fix every one that is not marked (idea), and read the numbers:
-- Every loop lands near -16 LUFS; crest under 8 dB sounds squashed (lower gains, less drive).
-- Track levels: the melody within 6 LU of the mix; nothing under -25 unless it is a texture.
-- Energy: low bands under about 60%, something in the presence and air bands.
-- Sections 1 to 4 LU apart make a journey. The picture shows the notes per track: the tune should
-  look like hills, not a flat line or a zigzag, and no two sections alike.
-Then say plainly that no one has listened yet, and what to listen for.
+\`compose_song\` answers with a table: every instrument's level in every section, in brackets how far it stands out of all the
+others in its clearest band, then where its energy is and how wide it is. Two to four passes, one question each:
+
+1. **Is what matters on top?** In each section the tune and what carries the genre stand out (above 0); support sits
+   from -2 to -8; under -12 nobody hears it. Change \`gain\`, or \`levels\` for one section ({"verse": -6}).
+2. **Does everyone have a place?** One owner under 100 Hz at a time, others high-passed; duck bass and pads under the
+   kick. Two parts in one band: move one an octave, cut it there, or let them take turns.
+3. **Does it move?** Sections 1 to 4 LU apart, quiet pieces up to 8, the climax loudest. Crest under 8 dB sounds squashed.
+4. **Is it wide and clear?** Bass, kick, snare and lead in the middle; doubled parts, pads and percussion to the sides
+   (sides around -3 to -8). Energy above 2 kHz near zero sounds muffled, unless that is the idea.
+
+Then fix the findings that are not marked (idea). They come from averages: a genre can be right to ignore one; say why. The picture
+should show a tune like hills, and no two sections alike. Say plainly that no one has listened yet, and what to
+listen for.
 
 ### Playing it
 

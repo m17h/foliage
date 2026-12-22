@@ -5,6 +5,7 @@ import { validateSong, type SongDoc } from '../format'
 import { mixFindings } from '../mix'
 import { renderSong, SONG_SAMPLE_RATE } from '../render'
 import { songAudioKey, songCodeFiles, withSongCode } from '../rendered'
+import { musicCodeReference } from './guide'
 import { codeJobs, playHere } from './jobs'
 import { HERE_OFFSET, loadHere, playCode, scriptOf, type CodeJob } from './play'
 
@@ -157,5 +158,17 @@ describe('a song with code in it', () => {
     const row = report.table.rows[0]!
     expect(row.sections[0]! - row.sections[1]!).toBeGreaterThan(10)
     expect(mixFindings(report.table)).toEqual([])
+  })
+})
+
+describe('the examples agents read', () => {
+  const file = /```js\n([\s\S]*?)```/.exec(musicCodeReference())![1]!
+  const melody = [{ ...note(0.5, 52, 0.5), how: 'mute' }, note(1, 55, 0.5), note(1.5, 57, 0.6)]
+  const drums = [{ ...note(0.5), piece: 'snare' }, { ...note(1), piece: 'riser' }]
+  it.each([['guitars', melody], ['kit', drums], ['lead', melody], ['rain', []]] as const)('%s plays', (name, notes) => {
+    const { L, R, warnings } = play(file, { play: name, notes: [...notes], params: { drive: 9 }, samples: RATE * 3 })
+    expect(warnings).toEqual([])
+    expect(rms(L, 0, 3) + rms(R, 0, 3)).toBeGreaterThan(0.001)
+    expect(Math.max(...[L, R].map((x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)))).toBeLessThan(1.5)
   })
 })

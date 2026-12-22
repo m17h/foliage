@@ -27,8 +27,13 @@ export type SongResult =
   | { kind: 'listen'; render: SongRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
   | { kind: 'check'; summary: string; report: SongReport; lanes: SongLanes }
 
-/** An instrument written as code, played by the sandbox. */
-export type PlayedTrack = { track: string; sampleRate: number; L: Float32Array<ArrayBuffer>; R: Float32Array<ArrayBuffer> }
+/** What an instrument written as code played, in 16 bits (times `scale`) to keep a long song's instruments in little memory. */
+export interface PlayedAudio {
+  scale: number
+  L: Int16Array<ArrayBuffer>
+  R: Int16Array<ArrayBuffer>
+}
+export type PlayedTrack = PlayedAudio & { track: string; sampleRate: number }
 
 /** The worker cannot run a project's code: it asks the editor for what those instruments play, then goes on. */
 export interface SongNeeds {

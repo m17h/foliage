@@ -8,8 +8,9 @@ import { buildEngineGuideFile } from '../../shared/agent-guide'
 import { terrainReference } from './terrain-tools'
 import { tilemapReference } from './tilemap-tools'
 import { materialsReference } from './surface-tools'
+import { musicCodeReference } from '../../shared/music/code/guide'
 import { musicReference } from '../../shared/music/guide'
 
 export function engineGuideFileText(): string {
-  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), musicReference()])
+  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), musicReference(), musicCodeReference()])
 }

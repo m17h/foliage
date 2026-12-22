@@ -1,7 +1,7 @@
 /** `engine_reference("music-code")`: instruments and whole scores written as code. Its examples are run by code.test.ts. */
 export const musicCodeReference = (): string => `## Instruments written as code
 
-When the sound you want is not in the list, build it. An instrument is a function in a project file
+The sounds that carry a song are worth building for it, and any sound at all can be. An instrument is a function in a project file
 (\`music/<song>.js\`; write it with your file tools) that builds Web Audio nodes. It plays offline in a
 sandbox, once per change, and the game gets the audio: heavy graphs cost the player nothing.
 

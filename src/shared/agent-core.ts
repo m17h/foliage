@@ -294,7 +294,7 @@ for the sections that answer it. Topics:
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather; \`effects-library\`: every built-in), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`music\` (songs you compose with \`compose_song\`),
+  \`music\`, \`music-craft\`, \`music-code\` (songs: \`compose_song\`),
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`data\` (tables, inventories), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that

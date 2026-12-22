@@ -41,6 +41,8 @@ export interface MixRow {
 export interface MixTable {
   sections: string[]
   rows: MixRow[]
+  /** Tracks of layers that are off when the song starts. */
+  waiting: string[]
 }
 
 const SIZE = 4096
@@ -57,7 +59,8 @@ function weight(hz: number): number {
   return a * 1.26
 }
 
-export function mixTable(tracks: readonly { name: string; audio: Stereo }[], sections: readonly MixSection[]): MixTable {
+/** `waiting`: tracks not heard when the song starts. They are held against everything, and nothing is held against them. */
+export function mixTable(tracks: readonly { name: string; audio: Stereo }[], sections: readonly MixSection[], waiting: ReadonlySet<string> = new Set()): MixTable {
   const rate = tracks[0]?.audio.sampleRate ?? 48000
   const binHz = rate / SIZE
   const weights = Float64Array.from({ length: SIZE / 2 + 1 }, (_, k) => weight(k * binHz))
@@ -136,31 +139,31 @@ export function mixTable(tracks: readonly { name: string; audio: Stereo }[], sec
         const mine = heard.reduce((sum, m) => sum + m.bands[b]!, 0)
         // Only where it really lives: a trace of hiss up high does not make a bass clear.
         if (mine < total * 0.08) return
-        const others = heard.reduce((sum, m) => sum + energy.reduce((more, e, i) => (i === t ? more : more + (e[s]![m.f]?.[b] ?? 0)), 0), 0)
+        const others = heard.reduce((sum, m) => sum + energy.reduce((more, e, i) => (i === t || (waiting.has(tracks[i]!.name) && !waiting.has(row.name)) ? more : more + (e[s]![m.f]?.[b] ?? 0)), 0), 0)
         best = Math.max(best, db(mine + 1e-12) - db(others + 1e-12))
       })
       return tenth(Math.min(40, best))
     })
   })
-  return { sections: sections.map((s) => s.name), rows }
+  return { sections: sections.map((s) => s.name), rows, waiting: rows.filter((r) => waiting.has(r.name)).map((r) => r.name) }
 }
 
-/** What the table says is wrong. */
+/** What stands out in the table: observations, not verdicts. */
 export function mixFindings(table: MixTable): Finding[] {
   const out: Finding[] = []
   const covered = table.rows.flatMap((row) => {
     const where = table.sections.filter((_, s) => row.clear[s] !== null && row.clear[s]! < -14)
     return where.length ? [`"${row.name}"${where.length < table.sections.length ? ` in ${where.join(', ')}` : ''}`] : []
   })
-  if (covered.length) out.push({ level: 'info', code: 'covered', message: `Hardly heard, because other instruments are more than 14 dB louder everywhere they play: ${covered.join('; ')}.`, fix: 'Raise it there (the track\'s "levels"), cut its range out of what covers it (eq), move it an octave, or leave it out of that section.' })
+  if (covered.length) out.push({ level: 'info', code: 'covered', message: `Hardly heard, because others are more than 14 dB louder everywhere they play: ${covered.join('; ')}.`, fix: 'A shadow behind another part, or lost? ("levels" raises it there; or thin out what covers it, move it an octave, leave it out.)' })
   const crowds = new Map<string, string[]>()
   table.sections.forEach((name, s) => {
-    const low = table.rows.filter((r) => r.sections[s]! > -60 && r.bands[0]! > 0.5).map((r) => ({ r, l: r.sections[s]! })).sort((a, b) => b.l - a.l)
+    const low = table.rows.filter((r) => !table.waiting.includes(r.name) && r.sections[s]! > -60 && r.bands[0]! > 0.5).map((r) => ({ r, l: r.sections[s]! })).sort((a, b) => b.l - a.l)
     if (low.length < 3 || low[2]!.l <= low[0]!.l - 6) return
     const who = low.slice(0, 3).map((x) => `"${x.r.name}"`).sort().join(', ')
     crowds.set(who, [...(crowds.get(who) ?? []), name])
   })
-  for (const [who, where] of crowds) out.push({ level: 'info', code: 'crowded-lows', message: `${who} all fill the lows${where.length < table.sections.length ? ` in ${where.join(', ')}` : ''}: it turns to mud.`, fix: 'Let one or two own what is under 150 Hz and high-pass the rest.' })
+  for (const [who, where] of crowds) out.push({ level: 'info', code: 'crowded-lows', message: `${who} all fill the lows${where.length < table.sections.length ? ` in ${where.join(', ')}` : ''}.`, fix: 'Weight, or mud? One or two usually own what is under 150 Hz.' })
   return out
 }
 

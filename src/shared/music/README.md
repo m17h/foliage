@@ -9,13 +9,14 @@ the game only plays that audio.
 | `format.ts` | The file format, validation with errors that name the place and what is allowed |
 | `compile.ts` | Lays the sections out and turns a song into the engine's own spec |
 | `render.ts` | Song to audio: one stem per layer, all under the full mix's mastering gain |
-| `check.ts`, `mix.ts` | What a composer who cannot hear needs: levels, clashes, repetition, the melody's shape, and every instrument in every section |
+| `check.ts`, `mix.ts` | What a composer who cannot hear needs: every instrument in every section, faults to fix, and observations (clashes, repetition) that can be meant |
+| `heard.ts` | The song read back from its notes: what each section has, what happens at each change, where the tune returns |
 | `edit.ts` | Changes by place ("tracks/Piano/gain"), for the agent's tool and the hand controls |
 | `tone.ts` | A last touch to the whole mix: air for a dull one, less 250 Hz for a thick one |
 | `recorded.ts`, `recorded.json` | The recorded instruments: which note is where in which file |
 | `rendered.ts` | The description of a rendered song, its cache names and what makes it out of date |
 | `ogg.ts` | Writes and reads Ogg Opus files |
-| `guide.ts`, `code/guide.ts` | `engine_reference("music")` and `("music-code")` |
+| `guide.ts`, `craft.ts`, `code/guide.ts` | `engine_reference("music")`, `("music-craft")` and `("music-code")` |
 | `code/` | Instruments written as code: a Web Audio graph in plain JavaScript (`graph.ts`), a track played by one (`play.ts`), what a song needs played (`jobs.ts`), the sandbox's worker (`sandbox-worker.ts`) |
 | `engine/` | The synthesizer, effects, music theory, mastering and analysis |
 

@@ -11,7 +11,8 @@
  *   - High quality draws them at full resolution straight into the scene;
  *     Medium and Low into a half-resolution target (a quarter of the
  *     pixels: big smoke costs a quarter of the fill), mixed back in with an
- *     upsample that follows depth edges (Medium; Low blends plainly).
+ *     upsample that follows depth edges (Medium; Low blends plainly). The
+ *     pixel look's picture is small: into a target of its full size.
  *
  * Without the post stack (plain scenes, 2D) effects are drawn with the scene
  * as before.
@@ -171,8 +172,11 @@ export class EffectsPass {
     }
   }
 
-  /** After the scene: draw the effects reading its depth, into `target` (or half resolution, then mixed in). */
-  after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality): void {
+  /**
+   * After the scene: draw the effects reading its depth, into `target` (or half resolution, then mixed in).
+   * `artPixels`: the pixel look, whose picture is small already: always at its full size.
+   */
+  after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality, artPixels = false): void {
     const started = performance.now()
     const list = this.objects
     try {
@@ -185,7 +189,10 @@ export class EffectsPass {
       const info = effectDepth.uDepthInfo.value
       info.set(cam.near, cam.far, cam.isOrthographicCamera ? 1 : 0, 1)
       effectDepth.uSceneDepth.value = depth
-      const halfRes = quality !== 'high'
+      const halfRes = quality !== 'high' && !artPixels
+      // Without multisampling (Low, the pixel look) the scene's depth is attached to the target itself: a draw into
+      // the target that has it as a texture, read or not, is refused by WebGL and nothing of it shows.
+      const readable = target.samples > 0
       const savedLayers = camera.layers.mask
       const savedAutoClear = renderer.autoClear
       const savedShadowAuto = renderer.shadowMap.autoUpdate
@@ -195,11 +202,10 @@ export class EffectsPass {
       renderer.shadowMap.autoUpdate = false
       renderer.shadowMap.needsUpdate = false
       scene.background = null
-      // Sparks, trails and rings: full resolution. Without multisampling (Low) the scene's depth is attached
-      // to the target, so these draw with the depth test only (no soft edges; they are small).
+      // Sparks, trails and rings: full resolution. Where the depth cannot be read, these draw with the depth
+      // test only (no soft edges; they are small).
       const drawFull = () => {
         camera.layers.set(EFFECT_LAYER)
-        const readable = target.samples > 0
         info.w = readable ? 1 : 0
         effectDepth.uSceneDepth.value = readable ? depth : null
         effectDepth.uDepthSize.value.set(target.width, target.height)
@@ -209,7 +215,7 @@ export class EffectsPass {
         effectDepth.uSceneDepth.value = depth
       }
       try {
-        if (!halfRes) {
+        if (!halfRes && readable) {
           this.lastMode = 'full'
           camera.layers.set(EFFECT_LAYER)
           camera.layers.enable(EFFECT_LAYER_HEAVY)
@@ -221,9 +227,9 @@ export class EffectsPass {
           drawFull()
         } else {
           camera.layers.set(EFFECT_LAYER_HEAVY)
-          this.lastMode = 'half'
-          const w = Math.max(1, Math.ceil(target.width / 2))
-          const h = Math.max(1, Math.ceil(target.height / 2))
+          this.lastMode = halfRes ? 'half' : 'full'
+          const w = Math.max(1, halfRes ? Math.ceil(target.width / 2) : target.width)
+          const h = Math.max(1, halfRes ? Math.ceil(target.height / 2) : target.height)
           if (!this.half || this.half.width !== w || this.half.height !== h) {
             this.half?.dispose()
             this.half = new WebGLRenderTarget(w, h, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false })
@@ -233,12 +239,11 @@ export class EffectsPass {
           renderer.setClearColor(0x000000, 0)
           renderer.clear(true, false, false)
           renderer.render(stage, camera)
-          // Mix back in. Low quality (no multisampling) has the depth attached to the scene target, so it
-          // cannot be read while drawing into it: a plain blend there.
+          // Mix back in, by depth where it can be read; a plain blend elsewhere.
           const u = this.quad.material.uniforms
           u.tParticles!.value = this.half.texture
-          u.tDepth!.value = depth
-          u.uDepthAware!.value = target.samples > 0 ? 1 : 0
+          u.tDepth!.value = readable ? depth : null
+          u.uDepthAware!.value = readable && halfRes ? 1 : 0
           ;(u.uHalfTexel!.value as Vector2).set(1 / w, 1 / h)
           renderer.setRenderTarget(target)
           renderer.render(this.quad, this.quadCamera)

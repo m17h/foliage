@@ -166,7 +166,7 @@ export class WorldLook {
    */
   /** Lightning in storms (runtime/sound): extra exposure for a moment, 0 none. */
   flash = 0
-  effects: { lights(look: WorldLook): void; pass: { compile?(renderer: WebGLRenderer, objects: readonly Object3D[], camera: Camera, scene: Scene): void; before(): void; after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality): void } | null } | null = null
+  effects: { lights(look: WorldLook): void; pass: { compile?(renderer: WebGLRenderer, objects: readonly Object3D[], camera: Camera, scene: Scene): void; before(): void; after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality, artPixels?: boolean): void } | null } | null = null
   /** Light from the sky this frame (linear; null without a sky): lit smoke takes it. */
   readonly skyLight = new Color()
   hasSkyLight = false
@@ -633,7 +633,7 @@ export class WorldLook {
     if (this.usesPost) {
       const pass = this.effects?.pass
       const quality = this.quality
-      const withEffects: PostRenderOptions = pass && !options.output ? { ...options, beforeScene: () => pass.before(), afterScene: (target, depth) => pass.after(renderer, this.scene, camera, target, depth, quality) } : options
+      const withEffects: PostRenderOptions = pass && !options.output ? { ...options, beforeScene: () => pass.before(), afterScene: (target, depth) => pass.after(renderer, this.scene, camera, target, depth, quality, this.pixelSettings !== null) } : options
       this.post.flash = this.flash
       this.post.render(renderer, this.scene, camera, clearColor, withEffects)
       renderer.setRenderTarget(null)

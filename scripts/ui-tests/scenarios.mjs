@@ -4276,3 +4276,5 @@ scenarios.push({
 })
 import { compareScenario } from './compare.mjs'
 scenarios.push(compareScenario)
+import { programSongScenario, programSoundScenario } from './programs.mjs'
+scenarios.push(programSongScenario, programSoundScenario)

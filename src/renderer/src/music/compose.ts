@@ -30,7 +30,7 @@ import { describeLoaded, loadFresh } from '@/sound/measure-sound'
 import { toast } from '@/components/ui'
 import { drawSong } from './picture'
 import { drawProgram } from './program-picture'
-import { renderedFiles } from './service'
+import { renderedFiles, songWithFiles } from './service'
 import { loadSongCode } from './song-code'
 import { songWorker } from './worker-client'
 
@@ -73,7 +73,7 @@ interface Measured {
 }
 
 async function measure(path: string, song: Song): Promise<Measured> {
-  const whole = await loadSongCode(song)
+  const whole = await songWithFiles(song)
   const volume = typeof song.volume === 'number' ? song.volume : 0.8
   if (isProgram(song)) {
     const { summary, drawing, loudness, faults } = await songWorker.run({ kind: 'report', path, song: whole })
@@ -253,7 +253,9 @@ export async function composeSong(p: Compose['params']): Promise<Compose['result
   }
   if (p.scene) notes.push(playInScene(path))
   notes.push(...versionNotes(path, !writes))
-  const { summary, picture: drawn } = await measure(path, song)
+  const { summary, picture: drawn } = await measure(path, song).catch((error: unknown) => {
+    throw new Error([...notes, `${path} makes no sound yet:`, error instanceof Error ? error.message : String(error)].join('\n'))
+  })
   const mixOnly = !!p.changes?.length && (p.changes as SongChange[]).every((c) => MIX_ONLY.test(c.at))
   if (byProgram || isSoundPath(path)) {
     const files = await audioLine(path, song)

@@ -90,6 +90,15 @@ describe('a program', () => {
     expect(by.pitch!.channels[0]!.length).toBeLessThan(0.16 * RATE)
   })
 
+  it('makes steady sound go round for as long as asked, also when there is less of it', async () => {
+    const run = await runHere(job('export default (audio, dsp) => ({ long: dsp.loop(dsp.noise(3), 1, 0.2), short: dsp.loop(dsp.noise(0.4), 1, 0.1), tiny: dsp.loop(dsp.noise(0.4), 0.05, 0.1) })', { loops: false, samples: null }))
+    for (const { name, channels: [x] } of run.parts) {
+      const level = (from: number, to: number) => Math.sqrt(x!.slice(from, to).reduce((s, v) => s + v * v, 0) / (to - from))
+      const slices = Array.from({ length: 10 }, (_, i) => level(Math.floor((i * x!.length) / 10), Math.floor(((i + 1) * x!.length) / 10)))
+      expect(Math.min(...slices) / Math.max(...slices), name).toBeGreaterThan(0.85)
+    }
+  })
+
   it('runs a master over a finished mix', async () => {
     const run = await runHere(job('export default () => new Float32Array(8); export function master(mix, audio, dsp) { return dsp.gain(mix, -6) }', { kind: 'master', mix: 'mix', samples: 4 }), { length: () => 4, take: () => ({ left: Int16Array.of(0, 32767, 0, -32767), right: null, scale: 1 / 32767 }) })
     expect(run.master).toBe(true)

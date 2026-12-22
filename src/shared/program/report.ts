@@ -16,6 +16,7 @@ import type { SoundDoc } from '../sound/format'
 import { liveValues } from './format'
 import { loudest } from './loudness'
 import type { Made, MadeRun } from './make'
+import { isMono } from './mix'
 import { asTracks, songTimes, type ProgramSong } from './song'
 
 /** A part as it was mixed: measured once, whatever its level. */
@@ -393,7 +394,7 @@ export function soundReport(made: Made, measures: readonly PartMeasure[], levels
     for (const v of mix.L) sum += v
     if (Math.abs(sum / n) > 0.01) faults.push(`${where}it is off centre by ${(sum / n).toFixed(3)}, which costs room and clicks at start and end. A highpass at 20 Hz takes it away.`)
   })
-  const facts0 = [first.seconds < 1 ? `${Math.round(first.seconds * 1000)} ms` : `${first.seconds.toFixed(2)} s`, mixes[0]!.L === mixes[0]!.R || first.analysis.channels === 1 ? 'mono' : 'stereo', frame.loop ? 'loops' : 'plays once', frame.takes > 1 ? `${frame.takes} takes` : '', `group ${doc.group}`, `volume ${doc.volume}`, `heard within ${doc.radius} m${doc.near !== undefined ? `, at full volume within ${doc.near} m` : ''}`]
+  const facts0 = [first.seconds < 1 ? `${Math.round(first.seconds * 1000)} ms` : `${first.seconds.toFixed(2)} s`, isMono(mixes[0]!) ? 'mono' : 'stereo', frame.loop ? 'loops' : 'plays once', frame.takes > 1 ? `${frame.takes} takes` : '', `group ${doc.group}`, `volume ${doc.volume}`, `heard within ${doc.radius} m${doc.near !== undefined ? `, at full volume within ${doc.near} m` : ''}`]
   const lines = [head(made, frame.path, facts0)]
   if (frame.loop) lines.push(checkLoop(made.runs[0]!, made.intro, rate).line)
   const played = 20 * Math.log10(Math.max(1e-3, doc.volume))
@@ -414,7 +415,9 @@ export function soundReport(made: Made, measures: readonly PartMeasure[], levels
       if (compared.noticed) noticed.push(compared.noticed)
     }
   }
-  lines.push(...describeAnalysis(first.analysis, false).slice(1).map((l) => (made.runs.length > 1 ? `First: ${l}` : l)))
+  // A pitch over time only where there is one.
+  const told = describeAnalysis(first.analysis, false).slice(1).map((l) => (first.analysis.pitch ? l : l.replace(/; pitch over time: [^.]*Hz\./, '.')))
+  lines.push(...told.map((l) => (made.runs.length > 1 ? `First: ${l}` : l)))
   if (measures.length > 1) {
     const down = 10 ** (-made.down / 20)
     lines.push(`Parts${frame.takes > 1 ? ' (first take)' : ''}:`, ...mixText(mixTable(measures.map((m) => ({ ...m, name: m.name || 'Whole', gain: m.gain * down })), sectionsOf(made, first.seconds))))

@@ -149,7 +149,7 @@ export class ProgramAudio extends SongAudio {
     const bent = (x: Sound, rate: number): Sound => (Math.abs(rate - 1) < 1e-9 ? x : Array.isArray(x) ? [resample(x[0], rate), resample(x[1], rate)] : resample(x, rate))
     if (Object.hasOwn(RECORDINGS, name)) return bent(this.takeOf(name, options.take), bend)
     if (isSoundFile(name) && options.note === undefined) return bent(this.handed(this.idOf(cleanPath(name))), bend)
-    if (!isSoundFile(name) && !recordingNames().includes(name.split('/')[0]!)) throw new Error(`There is no recording "${name}". The guide topic "sound-recordings" lists them; a file of the project needs its path and ending ("sounds/clank.wav").`)
+    if (!isSoundFile(name) && !recordingNames().includes(name.split('/')[0]!)) throw new Error(`There is no recording "${name}". A file of the project needs its path and ending ("sounds/clank.wav"). There are: ${Object.keys(RECORDINGS).join(', ')}. Instruments: ${recordingNames().join(', ')}.`)
     const source = this.sample(name, options)
     const buffer = source.buffer!
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i))

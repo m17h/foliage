@@ -25,6 +25,9 @@ export function forgetSongCode(file: string | null): void {
   }
 }
 
+/** What a code file says now, in place of what was read before. */
+export const rememberCode = (file: string, text: string | null): void => void files.set(file, text)
+
 /** The text of a code file as last read (null: it is missing; undefined: not read yet). */
 export const knownCode = (file: string): string | null | undefined => files.get(file)
 

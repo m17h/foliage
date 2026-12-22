@@ -126,6 +126,13 @@ export function seeded(seed: number): () => number {
   }
 }
 
+export interface RoomOptions {
+  seconds?: number
+  darken?: number
+  delay?: number
+  shape?: number
+}
+
 /** What a note looks like to the code. */
 export interface PlayedNote extends CodeNote {
   hz: number
@@ -208,8 +215,9 @@ export class SongAudio extends AudioGraph {
   }
 
   /** A room to send sound into: a convolver with a decaying noise tail, darker as it dies. */
-  room = (seconds = 2, options: { darken?: number; delay?: number; shape?: number } = {}): AudioNode => {
+  room = (time: number | RoomOptions = 2, options: RoomOptions = typeof time === 'object' ? time : {}): AudioNode => {
     const { darken = 0.6, delay = 0.012, shape = 2.4 } = options
+    const seconds = typeof time === 'number' ? time : (time.seconds ?? 2)
     const wait = Math.round(delay * this.sampleRate)
     const n = Math.ceil(Math.min(12, Math.max(0.05, seconds)) * this.sampleRate)
     const buffer = this.createBuffer(2, n + wait, this.sampleRate)

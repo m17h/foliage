@@ -43,6 +43,20 @@ export function makeDsp(sampleRate: number, random: () => number) {
     fill(buf)
     return buf
   }
+  /** Models come centred, and what is struck or blown up with its highest sample at -1 dB: how hard it was is not a level. */
+  const centred = (buf: Float32Array, level?: number, loop = false): void => {
+    // A loop is moved as a whole; anything else would be left standing off centre when it has died away.
+    let low = 0
+    if (loop) for (const v of buf) low += v / buf.length
+    const slow = loop ? 0 : (2 * Math.PI * 12) / sampleRate
+    let most = 0
+    for (let i = 0; i < buf.length; i++) {
+      low += (buf[i]! - low) * slow
+      buf[i]! -= low
+      most = Math.max(most, Math.abs(buf[i]!))
+    }
+    if (level !== undefined && most > 0) for (let i = 0; i < buf.length; i++) buf[i]! *= level / most
+  }
   const peak = (x: SoundLike): number => read(x, 'peak').reduce((most, c) => c.reduce((m, v) => Math.max(m, Math.abs(v)), most), 0)
   const gain = (x: SoundLike, decibels: number): Sound => give(read(x, 'gain').map((c) => c.map((v) => v * db(decibels))))
 
@@ -57,10 +71,10 @@ export function makeDsp(sampleRate: number, random: () => number) {
     },
 
     // Things that sound
-    hit: (s: number, options: HitOptions = {}): Float32Array => made(s, 'hit', (buf) => hitInto(buf, options, random, sampleRate)),
-    blast: (s: number, options: BlastOptions = {}): Float32Array => made(s, 'blast', (buf) => blastInto(buf, options, random, sampleRate)),
+    hit: (s: number, options: HitOptions = {}): Float32Array => made(s, 'hit', (buf) => { hitInto(buf, options, random, sampleRate); centred(buf, 0.89) }),
+    blast: (s: number, options: BlastOptions = {}): Float32Array => made(s, 'blast', (buf) => { blastInto(buf, options, random, sampleRate); centred(buf, 0.89) }),
     /** `loop: true` fits whole turns into the length, so it can go round. */
-    engine: (s: number, { loop = false, ...options }: EngineOptions & { loop?: boolean } = {}): Float32Array => made(s, 'engine', (buf) => engineInto(buf, options, random, sampleRate, loop ? buf.length / sampleRate : null)),
+    engine: (s: number, { loop = false, ...options }: EngineOptions & { loop?: boolean } = {}): Float32Array => made(s, 'engine', (buf) => { engineInto(buf, options, random, sampleRate, loop ? buf.length / sampleRate : null); centred(buf, undefined, loop) }),
     voice: (s: number, options: VoiceOptions = {}): Float32Array => made(s, 'voice', (buf) => voiceInto(buf, options, random, sampleRate)),
 
     // What is done to sound
@@ -154,16 +168,20 @@ export function makeDsp(sampleRate: number, random: () => number) {
       for (const { x, how } of items) this.add(out, give(x), how)
       return out
     },
-    /** A stretch of steady sound that goes round without a seam: its `blend` seconds after the end are faded into the start. */
+    /** Steady sound (rain, a motor, a hum) as long as you need, going round without a seam: `blend` seconds of its end are faded into its start, as often as it takes to fill `s`. */
     loop: (x: SoundLike, s: number, blend = 0.5): Sound => {
       const n = seconds(s, 'loop')
       return give(read(x, 'loop').map((c) => {
-        const over = Math.min(c.length - n, n, Math.round(blend * sampleRate))
-        if (over <= 0) throw new RangeError(`dsp.loop: give it more sound than ${s} s, so the rest can be blended into the start (it has ${(c.length / sampleRate).toFixed(2)} s).`)
-        const out = c.slice(0, n)
-        for (let i = 0; i < over; i++) {
-          const angle = (Math.PI * (i + 0.5)) / (2 * over)
-          out[i] = out[i]! * Math.sin(angle) + c[n + i]! * Math.cos(angle)
+        const over = Math.max(1, Math.min(c.length >> 1, n, c.length > n ? c.length - n : Infinity, Math.round(blend * sampleRate)))
+        const rounds = Math.ceil(n / Math.max(1, c.length - over))
+        const out = new Float32Array(n)
+        for (let k = 0; k < rounds; k++) {
+          const from = Math.round((k * n) / rounds)
+          const span = Math.round(((k + 1) * n) / rounds) - from
+          for (let i = 0; i < span + over; i++) {
+            const angle = i < over ? (Math.PI * (i + 0.5)) / (2 * over) : i >= span ? (Math.PI * (i - span + 0.5)) / (2 * over) + Math.PI / 2 : Math.PI / 2
+            out[(from + i) % n]! += (c[i] ?? 0) * Math.sin(angle)
+          }
         }
         return out
       }))

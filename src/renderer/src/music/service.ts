@@ -13,7 +13,7 @@ import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/prog
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
-import { forgetSongCode, knownCode, loadSongCode, songNeeds } from './song-code'
+import { forgetSongCode, knownCode, loadSongCode, rememberCode, songNeeds } from './song-code'
 import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
@@ -184,6 +184,23 @@ async function openProject(path: string | null): Promise<void> {
   if (mine === session) await bridge.invoke('song:prune', Object.keys(useSongs.getState().songs))
 }
 
+/** Reads a file songs and sounds are made with again. Versions note what its text was when it is another now. */
+async function readAgain(file: string): Promise<void> {
+  const known = knownCode(file)
+  if (known === undefined) return forgetSongCode(file)
+  const text = await readProjectText(file)
+  if (text === known) return
+  if (typeof known === 'string') for (const fn of codeListeners) fn([...needsOf].filter(([, files]) => files.includes(file)).map(([song]) => song), file, known)
+  rememberCode(file, text)
+}
+
+/** The song or sound with its code and sounds as they are on disk now: word that a file changed may still be on its way. */
+export async function songWithFiles<T>(song: T): Promise<T> {
+  await loadSongCode(song)
+  for (const file of songNeeds(song)) await readAgain(file)
+  return loadSongCode(song)
+}
+
 export function startSongs(): void {
   void openProject(projectStore.getState().project?.path ?? null)
   projectStore.subscribe((state, before) => {
@@ -195,9 +212,6 @@ export function startSongs(): void {
     if (isSong(path) || isSoundPath(path)) return enqueue([path])
     const songs = [...needsOf].filter(([, files]) => files.includes(path)).map(([song]) => song)
     if (!songs.length) return
-    const text = knownCode(path)
-    if (typeof text === 'string') for (const fn of codeListeners) fn(songs, path, text)
-    forgetSongCode(path)
-    enqueue(songs)
+    void readAgain(path).then(() => enqueue(songs))
   })
 }

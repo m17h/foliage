@@ -25,7 +25,7 @@ import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
 import { askHands, behaviorsSettled, captureGameCanvas, captureSubjects, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
 import { useHudStore } from '@/sliders/hud'
-import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
+import { DEFAULT_TRANSITION, transitionLook } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
 import { pictureSizeNow, withUi } from './picture'
@@ -328,18 +328,17 @@ export async function playGameTransition({ transition }: { transition: boolean |
   if (!currentSession() || store.status === 'stopped') throw new Error(NOT_RUNNING)
   if (store.status === 'starting') await until(() => playStore.getState().status !== 'starting', 10_000)
   if (transition === false || transition === 'none') throw new Error('A cut has nothing to play: give true (the scene’s own transition) or a kind: fade, dissolve, iris, wipe, pixelate, shutter.')
-  if (typeof transition === 'string' && !isTransitionKind(transition)) throw new Error(`There is no transition "${transition}". Kinds: fade, dissolve, iris, wipe, pixelate, shutter (or true: the scene’s own).`)
   // The editor's scene settings tell the times (the game itself plays its own scene's).
-  const spec = cardTransition(sceneStore.getState().doc, playStore.getState().behaviors, transition === true ? 'auto' : transition) ?? { ...DEFAULT_TRANSITION, kind: typeof transition === 'string' && isTransitionKind(transition) ? transition : 'fade' }
+  const spec = cardTransition(sceneStore.getState().doc, playStore.getState().behaviors, transition === true ? 'auto' : transition) ?? { ...DEFAULT_TRANSITION, ...(transitionLook(transition) ?? {}) }
   if (!tryGameTransition(transition === true ? true : transition)) throw new Error(NOT_RUNNING)
   const r2 = (n: number) => Math.round(n * 100) / 100
   const clear = spec.out + 0.35 + spec.in
   return {
-    kind: spec.kind,
+    kind: typeof transition === 'string' ? transition : (spec.picture ?? spec.own ?? spec.kind),
     out: r2(spec.out),
     in: r2(spec.in),
     color: spec.color,
-    note: `Playing now: covered after ${r2(spec.out)} s, held 0.35 s, clear again after ${r2(clear)} s (real time; it plays while paused too). Take frames now to see it.`,
+    note: `Playing now: covered after ${r2(spec.out)} s, held 0.35 s, clear again after ${r2(clear)} s (real time; it plays while paused too). Take frames now to see it.${typeof transition === 'string' && !transitionLook(transition) ? ` "${transition}" is not a built-in kind or a picture: unless the game's code added it (game.transition.add), it fades, and the game's console says so.` : ''}`,
   }
 }
 

@@ -10,10 +10,15 @@
 import type { BehaviorInfo } from '@shared/behavior'
 import { resolveParams } from '@shared/behavior'
 import type { SceneDoc } from '@shared/scene'
-import { DEFAULT_TRANSITION, isTransitionKind, type TransitionSpec } from '@shared/transition/format'
+import { DEFAULT_TRANSITION, transitionLook, type TransitionSpec } from '@shared/transition/format'
 import { coverAt, type TransitionPhase } from '@shared/transition/math'
 import { drawTransition } from '@runtime/transition/draw'
 import { sceneChangeTransition } from '@runtime/transition/rules'
+import { TransitionMasks } from '@runtime/transition/masks'
+import { projectFileUrl } from '@/lib/project-files'
+
+/** The project's pictures used as transitions, for the tiles and "Try it". */
+export const editorMasks = new TransitionMasks((path) => projectFileUrl(path), (message) => console.warn(message))
 
 /** Art size of the little scenes. */
 export const MINI_W = 48
@@ -148,6 +153,7 @@ export function drawPreview(canvas: HTMLCanvasElement, spec: TransitionSpec | nu
     scale: Math.max(1, W / 120),
     point: { x: player.x * W, y: (player.y - 0.1) * H },
     picture,
+    mask: spec.kind === 'picture' && spec.picture ? editorMasks.get(spec.picture) : null,
     // A tiny picture: blocks as big, for its size, as a game's on a big screen look.
     blockHeight: H * 3,
   })
@@ -186,6 +192,7 @@ export function cardTransition(doc: Pick<SceneDoc, 'entities'> | null, behaviors
     if (base && typeof at === 'string' && at) base = { ...base, at: { object: at } }
   }
   if (value === 'auto') return base
-  if (!isTransitionKind(value)) return base
-  return { ...(base ?? DEFAULT_TRANSITION), kind: value }
+  const { picture: _picture, own: _own, ...rest } = base ?? DEFAULT_TRANSITION
+  // A name the editor doesn't know is one the game's code draws (it shows as a fade here).
+  return { ...rest, ...(transitionLook(value) ?? { kind: 'own' as const, own: value }) }
 }

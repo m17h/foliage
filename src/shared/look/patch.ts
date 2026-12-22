@@ -39,8 +39,12 @@ export interface EnvironmentPatch {
 
 function mergePart<S extends z.ZodObject>(name: string, schema: S, current: unknown, patch: Record<string, unknown>): z.infer<S> {
   // The names first ("colour"), so they replace what is there; then the whole part.
-  const fields = readMeant(schema.partial().strict(), patch, name).input as Record<string, unknown>
-  return parseMeant(schema.strict() as unknown as S, { ...((current as object | undefined) ?? {}), ...fields }, name)
+  const cleared = Object.keys(patch).filter((key) => patch[key] === null && key in schema.shape)
+  const given = Object.fromEntries(Object.entries(patch).filter(([key]) => !cleared.includes(key)))
+  const fields = readMeant(schema.partial().strict(), given, name).input as Record<string, unknown>
+  // null: the field as if it was never set.
+  const kept = Object.fromEntries(Object.entries((current as object | undefined) ?? {}).filter(([key]) => !cleared.includes(key)))
+  return parseMeant(schema.strict() as unknown as S, { ...kept, ...fields }, name)
 }
 
 /** Applies a patch. Throws a readable error (what is wrong and what is allowed) on a bad field. */

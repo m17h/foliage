@@ -64,7 +64,7 @@ const SCENE_CHANGES = [
   { value: 'shutter', label: 'Shutter' },
   { value: 'none', label: 'None (cut)' },
 ]
-const KINDS = ['fade', 'dissolve', 'iris', 'wipe', 'pixelate', 'shutter']
+const KINDS = ['fade', 'dissolve', 'iris', 'wipe', 'pixelate', 'shutter', '*']
 const DIRECTIONS = [
   { value: 'right', label: 'Right' },
   { value: 'left', label: 'Left' },
@@ -202,7 +202,7 @@ export default defineBehavior({
     transitionOut: { type: 'number', default: 0, zero: 'Half the time', min: 0, max: 3, step: 0.05, unit: 's', label: 'Going out', description: 'Seconds the old scene takes to go (Half the time: half of Time).', group: 'More: Scene change', when: { transition: KINDS } },
     transitionIn: { type: 'number', default: 0, zero: 'Half the time', min: 0, max: 3, step: 0.05, unit: 's', label: 'Coming in', description: 'Seconds the new scene takes to show.', group: 'More: Scene change', when: { transition: KINDS } },
     transitionEase: { type: 'select', default: 'smooth', options: [{ value: 'smooth', label: 'Smooth' }, { value: 'linear', label: 'Even' }, { value: 'both', label: 'Gentle' }, { value: 'steps', label: 'Steps (retro)' }], label: 'Easing', description: 'Smooth: eases into the cover and out of it. Gentle: slow at both ends. Steps: a few even steps, like old consoles.', group: 'More: Scene change', when: { transition: KINDS } },
-    transitionEdge: { type: 'select', default: 'soft', options: [{ value: 'soft', label: 'Soft' }, { value: 'hard', label: 'Hard' }], label: 'Edge', description: 'A soft edge (dithered in pixel art) or a hard one.', group: 'More: Scene change', when: { transition: ['iris', 'wipe', 'shutter'] } },
+    transitionEdge: { type: 'select', default: 'soft', options: [{ value: 'soft', label: 'Soft' }, { value: 'hard', label: 'Hard' }], label: 'Edge', description: 'A soft edge (dithered in pixel art) or a hard one.', group: 'More: Scene change', when: { transition: ['iris', 'wipe', 'shutter', '*'] } },
     transitionAt: { type: 'entity', auto: { behaviors: ['PlatformerCharacter', 'TopDownCharacter', 'ThirdPersonCharacter', 'FirstPersonCharacter'], tag: 'player' }, label: 'Iris closes on', description: 'The object the circle closes on (empty: the player). It opens on the new scene’s player.', group: 'More: Scene change', when: { transition: ['iris'] } },
     winEvent: { type: 'string', default: '', label: 'Wins on event', description: 'A game event that wins, for the game’s own code (game.events.emit("goal-reached")); empty: none.', group: 'More' },
     livesIcon: { type: 'string', default: '', label: 'Lives picture', description: 'A small portrait from the project (e.g. art/hero.png), or a built-in icon such as heart, star or gem. Leave blank for the original character.', group: 'More' },

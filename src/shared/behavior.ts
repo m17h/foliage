@@ -20,7 +20,7 @@ const common = {
   group: z.string().max(60).optional(),
   /** Id of a project slider (sliders.json) this parameter follows: while it exists, its value is the parameter's. */
   slider: z.string().max(40).optional(),
-  /** Shown on the card only while other parameters have one of these values: . */
+  /** Shown on the card only while other parameters have one of these values ('*': a value that is not one of its options, as a transition's own picture). */
   when: z.record(z.string().max(60), z.array(z.union([z.string(), z.boolean(), z.number()])).max(20)).optional(),
 }
 
@@ -45,7 +45,7 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('boolean'), default: z.boolean(), ...common }),
   z.object({ type: z.literal('string'), default: z.string(), multiline: z.boolean().optional(), ...common }),
-  /** `picker: 'transition'`: the card shows scene transitions as moving pictures (renderer/transitions). */
+  /** `picker: 'transition'`: the card shows scene transitions as moving pictures (renderer/transitions); its value may also be a picture's path or the name of one drawn by code. */
   z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(100), picker: z.enum(['transition']).optional(), ...common }),
   z.object({ type: z.literal('color'), default: hex, ...common }),
   z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
@@ -183,7 +183,7 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))
-      return typeof stored === 'string' && values.includes(stored) ? stored : spec.default
+      return typeof stored === 'string' && (values.includes(stored) || (spec.picker === 'transition' && !!stored.trim())) ? stored : spec.default
     }
     case 'color':
       return typeof stored === 'string' && hex.safeParse(stored).success ? stored : spec.default

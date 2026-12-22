@@ -191,6 +191,39 @@ export function shutterCover(phase: TransitionPhase, p: number, soft: boolean): 
   }
 }
 
+/** A picture transition: the coverage of a place whose brightness in the picture is `value` (0 dark, covered first .. 1). */
+export function pictureCover(p: number, band: number): (value: number) => number {
+  const q = clamp01(p)
+  if (q >= 1) return () => 1
+  if (q <= 0) return () => 0
+  const e = q * (1 + band)
+  return (value) => (band > 0 ? clamp01((e - value) / band) : value < q ? 1 : 0)
+}
+
+/**
+ * The brightness of RGBA pixels, spread evenly from 0 to 1 by how much of the picture is darker, so any
+ * picture (dim, washed out, mostly one shade) covers the view at an even pace.
+ */
+export function maskBrightness(rgba: Uint8ClampedArray | Uint8Array): Float32Array {
+  const n = rgba.length >> 2
+  const levels = new Uint16Array(n)
+  const count = new Uint32Array(1024)
+  for (let i = 0; i < n; i++) {
+    const l = Math.min(1023, Math.round((0.2126 * rgba[i * 4]! + 0.7152 * rgba[i * 4 + 1]! + 0.0722 * rgba[i * 4 + 2]!) * (1023 / 255)))
+    levels[i] = l
+    count[l]!++
+  }
+  const place = new Float32Array(1024)
+  let below = 0
+  for (let l = 0; l < 1024; l++) {
+    place[l] = n ? (below + count[l]! / 2) / n : 0
+    below += count[l]!
+  }
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i++) out[i] = place[levels[i]!]!
+  return out
+}
+
 /** Whether a cell is covered, given its coverage: soft edges in pixel art are dithered (whole art pixels, never see-through). */
 export function covered(value: number, x: number, y: number): boolean {
   return value >= 1 || (value > 0 && value > bayer(x, y))

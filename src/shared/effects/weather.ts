@@ -34,6 +34,20 @@ export const WeatherSchema = z.object({
   wind: z.number().min(0).max(1).default(0.25),
   /** Compass direction the wind blows toward, degrees: 0 north (-Z), 90 east (+X). */
   windDirection: z.number().min(-360).max(360).default(60),
+  /**
+   * A picture of the project's own for what falls (petals, ash, embers, pages, stars): an image, sheet or pixel
+   * document; several frames give each piece one of them. The kind still decides how it moves.
+   */
+  picture: z.string().min(1).max(500).optional(),
+  /** The picture's frames, when it is a plain image holding a grid of them. */
+  columns: z.number().int().min(1).max(64).optional(),
+  rows: z.number().int().min(1).max(64).optional(),
+  /** Color of what falls (multiplies a picture). */
+  tint: z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).optional(),
+  /** How big each piece is, times the usual. */
+  size: z.number().min(0.05).max(50).optional(),
+  /** How fast it falls, times the usual; negative rises (embers, bubbles). */
+  fall: z.number().min(-20).max(20).optional(),
   /** Surfaces look wet while it rains. */
   wet: z.boolean().default(true),
   /** Set by a mood; the next mood replaces it (weather chosen by hand stays). */

@@ -32,8 +32,9 @@ Tracks: one per object and property (\`target\` is the object's id;
   art pixels with its glowing edge: 1 gone), \`light.intensity\`,
   \`light.color\`, and \`fade\`
   (no target: the screen covered 0..1, track \`color\` default black, track
-  \`style\` "dissolve" | "iris" | "wipe" | "pixelate" | "shutter" covers as that
-  scene transition does, the value how far).
+  \`style\` "dissolve" | "iris" | "wipe" | "pixelate" | "shutter" (or a gray
+  picture's path, or a transition your code draws) covers as that scene
+  transition does, the value how far).
   \`ease\` on a key is how the value ARRIVES at it from the key before
   (default "smooth"; ${EASE_FAMILIES.slice(0, 4).join(', ')}... with In/Out/InOut,
   \`backOut\` pops, \`bounceOut\` lands). Before the first key the value comes

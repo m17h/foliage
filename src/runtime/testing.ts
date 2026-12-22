@@ -29,6 +29,7 @@ import { findPlayer, sceneEntered } from './gameplay/kit'
 import { attachGameData } from './data'
 import { dressEntity, refreshWorn } from './gear'
 import { isGameDataPath } from '@shared/game-data/format'
+import { OWN_TRANSITIONS, type OwnTransitionDraw } from '@shared/transition/format'
 import { navigationApi } from './nav'
 import { setNavBakeBudget } from './nav/navmesh'
 import { loadRecast } from './nav/recast'
@@ -328,6 +329,9 @@ function headlessTransition() {
     },
     get covered() {
       return covered
+    },
+    add(name: string, draw: OwnTransitionDraw) {
+      OWN_TRANSITIONS.set(name, draw)
     },
   }
 }

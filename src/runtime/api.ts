@@ -71,7 +71,7 @@ export type ParamSpecInput =
       type: 'select'
       default: string
       options: readonly (string | { readonly value: string; readonly label: string })[]
-      /** 'transition': the card shows the choices as moving pictures of scene transitions (values: fade, dissolve, iris, wipe, pixelate, shutter, none; others as words), with "Try it". */
+      /** 'transition': the card shows the choices as moving pictures of scene transitions (values: fade, dissolve, iris, wipe, pixelate, shutter, none; others as words), a picture of the project's own (its path is the value), and "Try it". */
       picker?: 'transition'
     })
   /** Hex color string like "#ffcc00". */
@@ -1268,18 +1268,19 @@ export interface SceneLoadOptions {
   /** Fade out and in: true (a short black fade), seconds, or `{ seconds, color }`. Default: no fade. */
   fade?: boolean | number | { seconds?: number; color?: string }
   /**
-   * A transition out and in (instead of `fade`): a kind (`'iris'`, the scene's own color and times),
+   * A transition out and in (instead of `fade`): a kind (`'iris'`, the scene's own color and times), a picture
+   * (`'art/swirl.png'`: dark parts are covered first), one of your own (`game.transition.add`),
    * `true` (the scene's own: GameRules' "Scene change"), or options. See engine_reference "gameplay".
    */
   transition?: boolean | TransitionName | TransitionOptions
 }
 
-/** The kinds of scene transition. */
-export type TransitionName = 'fade' | 'dissolve' | 'iris' | 'wipe' | 'pixelate' | 'shutter'
+/** The kinds of scene transition; also the path of a project picture (dark parts are covered first) or the name of one of your own (`game.transition.add`). */
+export type TransitionName = 'fade' | 'dissolve' | 'iris' | 'wipe' | 'pixelate' | 'shutter' | (string & {})
 
 /** A scene transition; what is left out comes from the scene's own (GameRules' "Scene change"). */
 export interface TransitionOptions {
-  /** 'fade' | 'dissolve' (dots; whole art pixels in pixel art) | 'iris' (a circle closes on `at`) | 'wipe' | 'pixelate' | 'shutter' (blinds), or 'none' (a cut). */
+  /** 'fade' | 'dissolve' (dots; whole art pixels in pixel art) | 'iris' (a circle closes on `at`) | 'wipe' | 'pixelate' | 'shutter' (blinds), a picture's path, a name given to `game.transition.add`, or 'none' (a cut). */
   kind?: TransitionName | 'none'
   /** Hex color the view is covered with. Default black. */
   color?: string
@@ -1290,7 +1291,7 @@ export interface TransitionOptions {
   in?: number
   /** 'smooth' (default) | 'linear' | 'both' (gentle at both ends) | 'steps' (a few even steps, retro). */
   ease?: 'smooth' | 'linear' | 'both' | 'steps'
-  /** Iris, wipe, shutter: a soft edge (dithered in pixel art) or a hard one. Default soft. */
+  /** Iris, wipe, shutter, a picture: a soft edge (dithered in pixel art) or a hard one. Default soft. */
   edge?: 'soft' | 'hard'
   /** Wipe, shutter: the way the color moves. Default 'right'. */
   direction?: 'right' | 'left' | 'up' | 'down' | 'up-right' | 'up-left' | 'down-right' | 'down-left'
@@ -1304,6 +1305,12 @@ export interface TransitionOptions {
  * `game.transition`: cover the view and uncover it yourself (a death that closes an iris on the
  * player, a cut to another place in the same scene). Runs on real time, so it plays while paused.
  *   await game.transition.out('iris'); player.position.copy(start); await game.transition.in()
+ * Transitions of your own: a picture's path wherever a kind goes ('art/swirl.png': its dark parts are covered
+ * first), or one drawn by code, then usable by name everywhere (GameRules' and Teleport's `transition` too):
+ *   game.transition.add('ink', (context, { p, width, height, color, x, y }) => {
+ *     context.fillStyle = color
+ *     for (const b of blots) { context.beginPath(); context.arc(b.x * width, b.y * height, p * b.r * width, 0, 7); context.fill() }
+ *   })
  */
 export interface ScreenTransition {
   /** Covers the view (the scene's transition, a kind, or options). Resolves once covered. */
@@ -1312,6 +1319,27 @@ export interface ScreenTransition {
   in(transition?: TransitionName | TransitionOptions): Promise<void>
   /** Whether the view is covered (or being covered) now. */
   readonly covered: boolean
+  /** Adds (or replaces) a transition drawn by your code: called each frame with an empty canvas over the view. At p 1 the view is always all `color`. */
+  add(name: string, draw: (context: CanvasRenderingContext2D, moment: TransitionMoment) => void): void
+}
+
+/** One frame of a transition you draw. */
+export interface TransitionMoment {
+  /** 'out': covering, p rises 0 to 1; 'in': uncovering, p falls 1 to 0. */
+  phase: 'out' | 'in'
+  p: number
+  /** The canvas over the view, device pixels. */
+  width: number
+  height: number
+  /** Device pixels per CSS pixel; per art pixel in pixel art, else 0. */
+  scale: number
+  artPixel: number
+  color: string
+  /** Where the transition's `at` is (default the player), device pixels. */
+  x: number
+  y: number
+  /** A picture of the view as covering began (null coming in). */
+  view: CanvasImageSource | null
 }
 
 export interface Events {

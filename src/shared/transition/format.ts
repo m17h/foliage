@@ -18,9 +18,15 @@
  * whole art pixels. The game draws it above everything it draws itself
  * (runtime/transition) and below the editor's own overlays.
  *
+ * Two kinds are the project's own: a picture (`picture`: a project image whose
+ * dark parts are covered first, given by its path wherever a kind goes) and one
+ * drawn by game code (`own`: `game.transition.add('ink', draw)`, then by name).
+ *
  * Pure: parsing loose input (game code, behavior settings, Claude) into a
  * full spec. Unit tested.
  */
+
+import { isImagePath } from '../sprite'
 
 export const TRANSITION_KINDS = ['fade', 'dissolve', 'iris', 'wipe', 'pixelate', 'shutter'] as const
 export type TransitionKind = (typeof TRANSITION_KINDS)[number]
@@ -33,6 +39,50 @@ export const TRANSITION_INFO: Record<TransitionKind, { label: string; hint: stri
   wipe: { label: 'Wipe', hint: 'The color sweeps across the view.' },
   pixelate: { label: 'Pixelate', hint: 'The picture gets blockier and darker, then the new one sharpens.' },
   shutter: { label: 'Shutter', hint: 'Stripes close like blinds, then open.' },
+}
+
+/** What a drawn transition gets each frame (`game.transition.add`). */
+export interface OwnTransitionMoment {
+  /** 'out': covering (p rises 0 to 1); 'in': uncovering (p falls 1 to 0). */
+  phase: 'out' | 'in'
+  p: number
+  /** The canvas over the view, device pixels. */
+  width: number
+  height: number
+  /** Device pixels per CSS pixel, and per art pixel in pixel art (else 0). */
+  scale: number
+  artPixel: number
+  color: string
+  /** Where the transition's `at` is (the player by default), device pixels. */
+  x: number
+  y: number
+  /** A picture of the view as it was when covering began (null coming in). */
+  view: CanvasImageSource | null
+}
+export type OwnTransitionDraw = (context: CanvasRenderingContext2D, moment: OwnTransitionMoment) => void
+
+/** Transitions the game's code draws, by name. They outlive the scene that added them, so one can go in on the next. */
+export const OWN_TRANSITIONS = new Map<string, OwnTransitionDraw>()
+
+/** Whether a value names a picture to use as a transition. */
+export function isTransitionPicture(v: unknown): v is string {
+  return typeof v === 'string' && isImagePath(v.trim())
+}
+
+/**
+ * What a transition's name stands for: a kind, a picture's path, or one the game's code draws. Null: nothing
+ * by that name.
+ */
+export function transitionLook(v: unknown): Pick<TransitionSpec, 'kind' | 'picture' | 'own'> | null {
+  if (isTransitionKind(v)) return { kind: v }
+  if (isTransitionPicture(v)) return { kind: 'picture', picture: v.trim() }
+  if (typeof v === 'string' && OWN_TRANSITIONS.has(v)) return { kind: 'own', own: v }
+  return null
+}
+
+const withLook = (spec: TransitionSpec, look: Pick<TransitionSpec, 'kind' | 'picture' | 'own'>): TransitionSpec => {
+  const { picture: _picture, own: _own, ...rest } = spec
+  return { ...rest, ...look }
 }
 
 export const TRANSITION_EASES = ['smooth', 'linear', 'both', 'steps'] as const
@@ -76,14 +126,18 @@ export const TRANSITION_DIRECTION_LABELS: Record<TransitionDirection, string> = 
 export type TransitionPoint = 'player' | 'center' | { object: string } | { x: number; y: number }
 
 export interface TransitionSpec {
-  kind: TransitionKind
+  kind: TransitionKind | 'picture' | 'own'
+  /** 'picture': the project image (dark parts are covered first). */
+  picture?: string
+  /** 'own': the name of a transition the game's code draws. */
+  own?: string
   /** Hex color the view is covered with. */
   color: string
   /** Seconds going out (covering) and coming in (uncovering). */
   out: number
   in: number
   ease: TransitionEase
-  /** Iris, wipe and shutter: a soft (dithered in pixel art) or hard edge. */
+  /** Iris, wipe, shutter and picture: a soft (dithered in pixel art) or hard edge. */
   edge: 'soft' | 'hard'
   /** Wipe and shutter: the way the color moves, degrees clockwise from right on screen. */
   angle: number
@@ -111,7 +165,7 @@ export function isTransitionKind(v: unknown): v is TransitionKind {
 
 /** Whether a value is a full spec (made by `transitionOf`), not loose input. */
 export function isTransitionSpec(v: unknown): v is TransitionSpec {
-  return isRecord(v) && isTransitionKind(v.kind) && typeof v.out === 'number' && typeof v.in === 'number' && typeof v.color === 'string' && typeof v.angle === 'number'
+  return isRecord(v) && (isTransitionKind(v.kind) || (v.kind === 'picture' && typeof v.picture === 'string') || (v.kind === 'own' && typeof v.own === 'string')) && typeof v.out === 'number' && typeof v.in === 'number' && typeof v.color === 'string' && typeof v.angle === 'number'
 }
 
 /** A legacy fade as a spec (exactly what the old fade did: half out, half in, smooth). */
@@ -149,7 +203,7 @@ function pointOf(v: unknown, fallback: TransitionPoint): TransitionPoint {
  * Loose input as a full spec, or null for none (a cut). What isn't said comes
  * from `base` (the scene's own transition, else the default fade):
  *   - `true` the base; `false`, `null`, `"none"` no transition;
- *   - a kind ("iris"): the base with that kind;
+ *   - a kind ("iris"), a picture's path ("art/swirl.png") or the name of a drawn one: the base with that look;
  *   - seconds: the base taking that long (half out, half in);
  *   - `{ kind, color, seconds, out, in, ease, edge, direction | angle, at }`.
  * `warn` hears what was not understood (a kind that doesn't exist becomes a fade).
@@ -159,9 +213,10 @@ export function transitionOf(input: unknown, base: TransitionSpec | null = DEFAU
   if (input === undefined || input === true) return { ...from }
   if (input === false || input === null || input === 'none') return null
   if (typeof input === 'string') {
-    if (isTransitionKind(input)) return { ...from, kind: input }
-    warn?.(`There is no transition "${input}"; it fades. Transitions: ${TRANSITION_KINDS.join(', ')}, none.`)
-    return { ...from, kind: 'fade' }
+    const look = transitionLook(input)
+    if (look) return withLook(from, look)
+    warn?.(unknownTransition(input))
+    return withLook(from, { kind: 'fade' })
   }
   if (typeof input === 'number') {
     const s = seconds(input)
@@ -171,12 +226,13 @@ export function transitionOf(input: unknown, base: TransitionSpec | null = DEFAU
     warn?.('A transition is a name ("iris"), seconds, or { kind, color, seconds, out, in, ease, edge, direction, at }.')
     return { ...from }
   }
-  const out: TransitionSpec = { ...from }
-  const kind = input.kind ?? input.type
+  let out: TransitionSpec = { ...from }
+  const kind = input.kind === 'picture' || input.kind === undefined ? (input.picture ?? input.kind ?? input.type) : (input.kind ?? input.type)
   if (kind === 'none') return null
   if (kind !== undefined) {
-    if (isTransitionKind(kind)) out.kind = kind
-    else warn?.(`There is no transition "${String(kind)}"; it fades. Transitions: ${TRANSITION_KINDS.join(', ')}, none.`)
+    const look = transitionLook(kind)
+    if (!look) warn?.(unknownTransition(kind))
+    out = withLook(out, look ?? { kind: 'fade' })
   }
   if (typeof input.color === 'string') {
     if (HEX.test(input.color.trim())) out.color = input.color.trim()
@@ -201,6 +257,10 @@ export function transitionOf(input: unknown, base: TransitionSpec | null = DEFAU
   else if (input.direction !== undefined) warn?.(`A transition's direction is one of ${Object.keys(TRANSITION_DIRECTIONS).join(', ')} (got "${String(input.direction)}").`)
   if (input.at !== undefined) out.at = pointOf(input.at, out.at)
   return out.out + out.in > 0 ? out : null
+}
+
+function unknownTransition(name: unknown): string {
+  return `There is no transition "${String(name)}"; it fades. Transitions: ${TRANSITION_KINDS.join(', ')}, none, the path of a picture (dark parts are covered first), or a name given to game.transition.add(name, draw).`
 }
 
 /** Whether a spec looks exactly like the fade every game had before (so it is drawn exactly as before). */

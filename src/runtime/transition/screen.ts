@@ -10,10 +10,11 @@
  */
 import { Box3, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
 import type { Entity, Game, ScreenTransition, TransitionOptions } from '../api'
-import { DEFAULT_TRANSITION, fadeTransition, isTransitionSpec, transitionOf, type LegacyFade, type TransitionPoint, type TransitionSpec } from '@shared/transition/format'
+import { DEFAULT_TRANSITION, fadeTransition, isTransitionSpec, OWN_TRANSITIONS, transitionLook, transitionOf, type LegacyFade, type OwnTransitionDraw, type TransitionPoint, type TransitionSpec } from '@shared/transition/format'
 import type { TransitionPhase } from '@shared/transition/math'
 import { pixelPerfectFit } from '../render/sprites/math'
 import { findPlayer } from '../gameplay/kit'
+import { TransitionMasks } from './masks'
 import { TransitionPlayer } from './player'
 
 export interface TransitionHost {
@@ -31,6 +32,8 @@ export interface TransitionHost {
   /** The running scene's transition (GameRules' "Scene change"; the default fade without them). */
   sceneTransition(): TransitionSpec | null
   warn(message: string): void
+  /** Where a project file is read from. */
+  url(path: string): string
 }
 
 const _box = new Box3()
@@ -54,12 +57,16 @@ export class GameTransitions {
   private last: TransitionSpec | null = null
   private api: ScreenTransition | null = null
 
+  private readonly masks: TransitionMasks
+
   constructor(private readonly host: TransitionHost) {
+    this.masks = new TransitionMasks((path) => host.url(path), (message) => host.warn(message))
     this.player = new TransitionPlayer(host.ui, this.view(), 1000, 'sceneFade')
   }
 
   private view() {
     return {
+      masks: this.masks,
       artPixel: () => this.artPixel(),
       point: (spec: TransitionSpec, phase: TransitionPhase) => this.pointOf(spec.at, phase),
       picture: () => {
@@ -154,8 +161,15 @@ export class GameTransitions {
       this.sequencePlayer = new TransitionPlayer(this.host.ui, this.view(), 900, 'sequenceFade')
     }
     const spec = { ...DEFAULT_TRANSITION, ...(this.sceneTransition() ?? {}), kind: 'fade' as const, color }
-    const styled = style && style !== 'fade' ? transitionOf(style, spec) : null
+    const styled = style && style !== 'fade' ? transitionOf(style, spec, (m) => this.warnOnce(m)) : null
     this.sequencePlayer.show(styled ?? spec, amount, 'out')
+  }
+
+  private readonly said = new Set<string>()
+  private warnOnce(message: string): void {
+    if (this.said.has(message)) return
+    this.said.add(message)
+    this.host.warn(message)
   }
 
   private sceneTransition(): TransitionSpec | null {
@@ -183,6 +197,11 @@ export class GameTransitions {
     const resolve = (input: unknown, fallback: TransitionSpec | null) => specOf(input, fallback ?? this.sceneTransition() ?? DEFAULT_TRANSITION, (m) => this.host.warn(`game.transition: ${m}`))
     const self = this
     this.api = {
+      add(name: string, draw: OwnTransitionDraw) {
+        if (typeof name !== 'string' || !name.trim() || typeof draw !== 'function') return self.host.warn('game.transition.add takes a name and a function: add("ink", (context, { p, width, height }) => { ... }).')
+        if (!OWN_TRANSITIONS.has(name) && transitionLook(name)) self.host.warn(`game.transition.add: "${name}" is already a transition's name, so the built-in one plays. Give yours another name.`)
+        OWN_TRANSITIONS.set(name, draw)
+      },
       out(options?: TransitionOptions | string) {
         const spec = resolve(normalizeOptions(options), null)
         self.last = spec

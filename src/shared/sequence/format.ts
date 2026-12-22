@@ -28,7 +28,6 @@
  */
 import { z } from 'zod'
 import { EASE_NAMES, easeNameOf } from '../tween/ease'
-import { TRANSITION_KINDS, type TransitionKind } from '../transition/format'
 
 export const SEQUENCE_KEY = 'sequence'
 
@@ -156,8 +155,8 @@ export interface SequenceTrack {
   keys: SequenceKey[]
   /** Screen fade: the color it fades to. Default black. */
   color?: string
-  /** Screen fade: how it covers the view, as a scene transition does ("dissolve", "iris", "wipe", "pixelate", "shutter"); the value is how far. Default the fade. */
-  style?: TransitionKind
+  /** Screen fade: how it covers the view, as a scene transition does ("dissolve", "iris", "wipe", "pixelate", "shutter", a picture's path, or one the game's code draws); the value is how far. Default the fade. */
+  style?: string
 }
 
 export interface SequenceComponent {
@@ -232,7 +231,7 @@ const TrackShape = z.object({
   property: z.string().min(1).max(40),
   keys: z.array(z.unknown()).max(SEQUENCE_MAX_KEYS).default([]),
   color: hex.optional(),
-  style: z.enum(TRANSITION_KINDS).optional(),
+  style: z.string().trim().min(1).max(300).optional(),
 })
 
 /** The track's identity: one track per object and property (and one of each lane without an object). */

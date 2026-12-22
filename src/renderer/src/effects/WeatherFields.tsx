@@ -4,12 +4,16 @@
  * weather, how strong it is; the wind (which also moves grass, trees and
  * effects) is in Look's More. One undo step per change or drag.
  */
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
+import { ChevronDown, X } from 'lucide-react'
 import { patchEnvironment } from '@shared/look/patch'
 import { WEATHER_KINDS, WEATHER_LABELS, WeatherSchema, type Weather, type WeatherKind } from '@shared/effects/weather'
 import type { SceneDoc } from '@shared/scene'
-import { Field, Select, Slider } from '@/components/ui'
+import { buttonFieldSurface, ColorField, Field, IconButton, Popover, PopoverContent, PopoverTrigger, Select, Slider } from '@/components/ui'
+import { cn } from '@/lib/cn'
+import { ImagePicker } from '@/panels/sprites/ImagePicker'
 import { commitScene, makeGesture } from '@/panels/inspector/edit'
+import { AssetThumb } from '@/panels/sprites/AssetThumb'
 import { useSceneStore } from '@/store/scene'
 import { SliderSource } from '@/sliders/MakeSlider'
 
@@ -37,8 +41,8 @@ function setWeather(doc: SceneDoc, patch: Partial<Weather> | null): SceneDoc {
   }
 }
 
-function useWeatherGesture(field: 'amount' | 'wind', label: string) {
-  return useMemo(() => makeGesture<number>({ label: () => label, apply: (doc, value) => setWeather(doc, { [field]: value }) }), [field, label])
+function useWeatherGesture<F extends 'amount' | 'wind' | 'size' | 'fall' | 'tint'>(field: F, label: string) {
+  return useMemo(() => makeGesture<NonNullable<Weather[F]>>({ label: () => label, apply: (doc, value) => setWeather(doc, { [field]: value }) }), [field, label])
 }
 
 function useWeather(): Weather | null {
@@ -86,6 +90,48 @@ export function WeatherFields() {
   )
 }
 
+/** What falls, made one's own (Look's More, while something falls): a picture, its color, size and speed. */
+function PieceFields({ weather }: { weather: Weather }) {
+  const [open, setOpen] = useState(false)
+  const size = useWeatherGesture('size', 'Change what falls: size')
+  const fall = useWeatherGesture('fall', 'Change how fast it falls')
+  const tint = useWeatherGesture('tint', 'Color what falls')
+  const picture = weather.picture ?? null
+  const pick = (path: string | null) => {
+    setOpen(false)
+    commitScene(path ? 'Picture for what falls' : 'Usual look for what falls', (doc) => setWeather(doc, { picture: path as string, ...(path ? {} : { columns: null as unknown as undefined, rows: null as unknown as undefined }) }))
+  }
+  return (
+    <>
+      <Field label="What falls" hint="A picture of your own for each piece: petals, ash, embers, pages. The weather still decides how it moves">
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button type="button" aria-label={picture ? `What falls: ${picture}` : 'What falls: the usual'} data-testid="weather-picture" className={cn(buttonFieldSurface, 'flex h-6 min-w-0 flex-1 items-center gap-1.5 pr-1 pl-0.5 text-left text-sm')}>
+              {picture ? <AssetThumb path={picture} box={20} badge={false} /> : <span className="size-1 shrink-0" />}
+              <span className={cn('min-w-0 flex-1 truncate', picture ? 'text-fg' : 'text-fg-subtle')}>{picture ? picture.slice(picture.lastIndexOf('/') + 1) : 'The usual'}</span>
+              <ChevronDown size={14} strokeWidth={1.75} aria-hidden className="shrink-0 text-fg-subtle" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent padded={false} align="start" className="w-[min(340px,calc(100vw-32px))]">
+            {open ? <ImagePicker value={picture} onPick={pick} pixelDocs allowNone aria-label="Pictures for what falls" /> : null}
+          </PopoverContent>
+        </Popover>
+        {picture ? <IconButton label="Use the usual look" icon={X} onClick={() => pick(null)} /> : null}
+      </Field>
+      <Field label="Its color" hint="The color of what falls (over a picture: tints it)">
+        <ColorField value={weather.tint ?? '#ffffff'} aria-label="Color of what falls" onChangeStart={tint.begin} onChange={tint.live} onChangeEnd={tint.end} onCommit={tint.commit} />
+        {weather.tint ? <IconButton label="Use its own color" icon={X} onClick={() => commitScene('Own color for what falls', (doc) => setWeather(doc, { tint: null as unknown as undefined }))} /> : null}
+      </Field>
+      <Field label="Its size" hint="How big each piece is, times the usual">
+        <Slider value={weather.size ?? 1} min={0.2} max={5} step={0.05} withInput precision={2} className="flex-1" aria-label="Size of what falls" onChangeStart={size.begin} onChange={size.live} onChangeEnd={size.end} onCommit={size.commit} />
+      </Field>
+      <Field label="Falls" hint="How fast it falls, times the usual; below 0 it rises, like embers">
+        <Slider value={weather.fall ?? 1} min={-3} max={3} step={0.05} withInput precision={2} className="flex-1" aria-label="How fast it falls" onChangeStart={fall.begin} onChange={fall.live} onChangeEnd={fall.end} onCommit={fall.commit} />
+      </Field>
+    </>
+  )
+}
+
 /** Wind (Look's More): moves the weather, effects, grass and trees, with or without weather. */
 export function WindFields() {
   const weather = useWeather()
@@ -93,6 +139,7 @@ export function WindFields() {
   const strength = weather?.wind ?? 0
   return (
     <>
+      {weather && weather.kind !== 'none' && weather.kind !== 'mist' ? <PieceFields weather={weather} /> : null}
       <Field label="Wind" hint="Moves the weather, effects, grass and trees: calm (0) to a gale (1)">
         <SliderSource address={{ on: ['environment'], field: 'weather.wind', label: 'Wind', min: 0, max: 1, step: 0.01 }}>
           <Slider value={strength} min={0} max={1} step={0.01} withInput precision={2} className="flex-1" aria-label="Wind" onChangeStart={wind.begin} onChange={wind.live} onChangeEnd={wind.end} onCommit={wind.commit} />

@@ -229,7 +229,11 @@ Assets, the picker) and import them (Assets › Import, or drop one in).
 **Weather** is a scene setting next to the mood: \`environment.weather\` {
 kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves
 effects, terrain grass and trees), windDirection (compass degrees it blows
-toward: 0 north -Z, 90 east +X), wet }. Weather follows the camera, stays
+toward: 0 north -Z, 90 east +X), wet }. For weather of your own (petals, ash,
+embers, pages, bubbles) take the kind that moves like it and give \`picture\`
+(your image, sheet or pixel document; several frames: each piece shows one;
+a plain image's grid: columns, rows), \`tint\`, \`size\` (x) and \`fall\` (x,
+negative rises): { kind: "leaves", picture: "art/petals.png", size: 1.4 }. Weather follows the camera, stays
 out from under roofs (3D, medium and high quality), splashes on what is on
 top, and is a screen layer in 2D. Moods bring their own: \`stormy\` heavy
 rain and wind, \`foggy-morning\` mist (marked \`fromMood\`; weather set by

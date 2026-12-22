@@ -5,10 +5,10 @@
  * of `transitionTime` out and half in.
  */
 import type { Entity } from '../api'
-import { angleOf, DEFAULT_TRANSITION, isTransitionKind, TRANSITION_EASES, type TransitionEase, type TransitionSpec } from '@shared/transition/format'
+import { angleOf, DEFAULT_TRANSITION, transitionLook, TRANSITION_EASES, type TransitionEase, type TransitionSpec } from '@shared/transition/format'
 
 export interface SceneChangeParams {
-  /** A kind, or "none" (a cut). */
+  /** A kind, a picture's path, the name of one drawn by code, or "none" (a cut). */
   transition: string
   /** Seconds out and back in, together. */
   transitionTime: number
@@ -29,7 +29,7 @@ export function sceneChangeTransition(p: SceneChangeParams): TransitionSpec | nu
   const each = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(10, v) : total / 2)
   const at = p.transitionAt && !p.transitionAt.destroyed ? { object: p.transitionAt.id } : ('player' as const)
   return {
-    kind: isTransitionKind(p.transition) ? p.transition : 'fade',
+    ...(transitionLook(p.transition) ?? { kind: 'fade' as const }),
     color: p.transitionColor || DEFAULT_TRANSITION.color,
     out: each(p.transitionOut),
     in: each(p.transitionIn),

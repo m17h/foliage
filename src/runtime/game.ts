@@ -344,6 +344,7 @@ export class GameRuntime implements Game {
       },
       renderNow: () => this.render(),
       sceneTransition: () => sceneTransition(this),
+      url: projectUrl,
       warn: (message) => this.warn(message),
     })
     if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
@@ -464,7 +465,7 @@ export class GameRuntime implements Game {
     this.world.recordContacts = options.replay === true
     if (options.editor && options.replay && options.fixedReplay) this.replayClock = new ReplayClock()
     this.view.scene.add(this.world.root)
-    effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
+    effectContext.host = this.effectsHost = new EffectsHost(this.world.root, this.effectAssets.pictures)
     // 2D particles land on what physics knows is solid (tiles and fixed objects).
     this.effectsHost.solidSpans = this.physics.solidSpans
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).

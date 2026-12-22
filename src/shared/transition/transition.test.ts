@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_TRANSITION, TRANSITION_KINDS, angleOf, directionOf, fadeTransition, isTransitionSpec, transitionOf } from './format'
-import { bayer, coverAt, covered, cssEasing, grain, maskFor, pixelateBlock, pixelateTint, SHUTTER_STRIPES, shutterCover, TRANSITION_STEPS, type MaskLayout } from './math'
+import { DEFAULT_TRANSITION, OWN_TRANSITIONS, TRANSITION_KINDS, angleOf, directionOf, fadeTransition, isTransitionSpec, transitionOf } from './format'
+import { bayer, coverAt, covered, cssEasing, grain, maskBrightness, maskFor, pictureCover, pixelateBlock, pixelateTint, SHUTTER_STRIPES, shutterCover, TRANSITION_STEPS, type MaskLayout } from './math'
 
 describe('transition format', () => {
   it('reads the old fade exactly as it was: half out, half in, smooth', () => {
@@ -179,5 +179,41 @@ describe('transition math', () => {
     expect(pixelateBlock(0, 720, 0)).toBe(1)
     expect(pixelateTint(0.3)).toBe(0)
     expect(pixelateTint(1)).toBe(1)
+  })
+
+  it('a picture covers its dark parts first, at an even pace whatever its shades, clear at 0 and whole at 1', () => {
+    // A washed-out picture: only a narrow band of grays, one row of 100 pixels.
+    const rgba = new Uint8ClampedArray(400)
+    for (let i = 0; i < 100; i++) rgba.set([100 + i / 5, 100 + i / 5, 100 + i / 5, 255], i * 4)
+    const values = maskBrightness(rgba)
+    const share = (p: number, band = 0) => values.reduce((n, v) => n + pictureCover(p, band)(v), 0) / 100
+    expect(share(0)).toBe(0)
+    expect(share(1)).toBe(1)
+    expect(share(0.5)).toBeGreaterThan(0.4)
+    expect(share(0.5)).toBeLessThan(0.6)
+    expect(pictureCover(0.3, 0)(values[0]!)).toBe(1)
+    expect(pictureCover(0.3, 0)(values[99]!)).toBe(0)
+    for (const band of [0, 0.12]) expect(share(0.999, band)).toBeGreaterThan(0.95)
+  })
+})
+
+describe('transitions of the project’s own', () => {
+  it('a picture path or the name of one drawn by code goes wherever a kind does, over the base', () => {
+    const base = { ...DEFAULT_TRANSITION, color: '#102030', out: 1 }
+    const picture = transitionOf(' art/swirl.png ', base)!
+    expect(picture).toMatchObject({ kind: 'picture', picture: 'art/swirl.png', color: '#102030', out: 1 })
+    expect(isTransitionSpec(picture)).toBe(true)
+    expect(transitionOf({ picture: 'art/a.png', edge: 'hard' }, base)).toMatchObject({ kind: 'picture', picture: 'art/a.png', edge: 'hard' })
+    expect(transitionOf({ kind: 'picture', picture: 'art/a.png' }, base)).toMatchObject({ kind: 'picture', picture: 'art/a.png' })
+    expect(transitionOf('iris', picture)).not.toHaveProperty('picture')
+    const heard: string[] = []
+    expect(transitionOf('ink', base, (m) => heard.push(m))?.kind).toBe('fade')
+    expect(heard[0]).toContain('game.transition.add')
+    OWN_TRANSITIONS.set('ink', () => {})
+    try {
+      expect(transitionOf('ink', base)).toMatchObject({ kind: 'own', own: 'ink', color: '#102030' })
+    } finally {
+      OWN_TRANSITIONS.delete('ink')
+    }
   })
 })

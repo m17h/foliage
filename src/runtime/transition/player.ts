@@ -12,6 +12,7 @@
 import { cssEasing, coverAt, type TransitionPhase } from '@shared/transition/math'
 import type { TransitionSpec } from '@shared/transition/format'
 import { drawTransition } from './draw'
+import type { TransitionMasks } from './masks'
 
 /** What the player needs to know about the view it covers. */
 export interface TransitionView {
@@ -21,7 +22,14 @@ export interface TransitionView {
   point(spec: TransitionSpec, phase: TransitionPhase): { x: number; y: number } | null
   /** Pixelate going out: a picture of the view as it is now (drawn and copied at once). */
   picture?(): CanvasImageSource | null
+  /** The pictures of picture transitions. */
+  masks?: TransitionMasks
 }
+
+/** Kinds that draw with a picture of the view as covering begins. */
+const wantsView = (spec: TransitionSpec) => spec.kind === 'pixelate' || spec.kind === 'own'
+/** How long a transition waits for its picture before it starts without it (it is read once, from disk). */
+const MASK_WAIT_MS = 1500
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
@@ -31,6 +39,8 @@ export class TransitionPlayer {
   private context: CanvasRenderingContext2D | null = null
   /** The running animation: stops it, resolving its promise. */
   private stopRunning: (() => void) | null = null
+  /** Counts what was asked, so a cover still waiting for its picture gives way to a newer one. */
+  private asked = 0
   /** Coverage of the canvas now. */
   private p = 0
   /** Pixelate: the picture its blocks are made from (a copy). */
@@ -53,17 +63,33 @@ export class TransitionPlayer {
 
   /** Covers the view (half of nothing: `instant` covers at once). Resolves once covered. */
   cover(spec: TransitionSpec, instant = false): Promise<void> {
+    return this.withMask(spec, instant, () => this.coverNow(spec, instant))
+  }
+
+  /** Runs `then` at once, or as soon as a picture transition's picture is there. */
+  private withMask(spec: TransitionSpec, instant: boolean, then: () => Promise<void>): Promise<void> {
+    const turn = ++this.asked
+    const masks = this.view.masks
+    if (instant || spec.kind !== 'picture' || !spec.picture || !masks || masks.get(spec.picture)) return then()
+    return Promise.race([masks.load(spec.picture), new Promise((resolve) => setTimeout(resolve, MASK_WAIT_MS))]).then(() => (this.asked === turn ? then() : undefined))
+  }
+
+  private coverNow(spec: TransitionSpec, instant: boolean): Promise<void> {
     if (spec.kind === 'fade' && this.p <= 0) return this.coverWithBox(spec, instant)
     // Carries on from whatever covers now, so a cover never jumps back.
     const from = Math.max(this.p, this.boxOpacity())
     this.hideBox()
     this.hasPicture = false
-    if (spec.kind === 'pixelate') this.grabPicture()
+    if (wantsView(spec)) this.grabPicture()
     return this.animate(spec, 'out', from, instant ? 0 : spec.out)
   }
 
   /** Uncovers the view. Resolves once clear. `keepPicture`: the view didn't change under the cover (a try). */
   uncover(spec: TransitionSpec, options: { keepPicture?: boolean } = {}): Promise<void> {
+    return this.withMask(spec, false, () => this.uncoverNow(spec, options))
+  }
+
+  private uncoverNow(spec: TransitionSpec, options: { keepPicture?: boolean }): Promise<void> {
     if (spec.kind === 'fade' && this.p <= 0) return this.uncoverBox(spec)
     const from = Math.max(this.p, this.boxOpacity())
     this.hideBox()
@@ -77,6 +103,7 @@ export class TransitionPlayer {
 
   /** One still moment (0 clear .. 1 covered): a sequence's cover, a preview. */
   show(spec: TransitionSpec, p: number, phase: TransitionPhase = 'out'): void {
+    this.asked++
     this.stop()
     if (spec.kind === 'fade' && this.attribute !== 'transitionPreview') {
       const box = this.ensureBox()
@@ -88,12 +115,13 @@ export class TransitionPlayer {
       return
     }
     this.hideBox()
-    if (spec.kind === 'pixelate' && p > 0 && !this.hasPicture) this.grabPicture()
+    if (wantsView(spec) && p > 0 && !this.hasPicture) this.grabPicture()
     this.draw(spec, phase, p)
   }
 
   /** Clears the view at once. */
   clear(): void {
+    this.asked++
     this.stop()
     this.hideBox()
     this.hideCanvas()
@@ -206,7 +234,7 @@ export class TransitionPlayer {
     if (canvas.width !== width) canvas.width = width
     if (canvas.height !== height) canvas.height = height
     canvas.style.display = ''
-    const at = spec.kind === 'iris' ? this.view.point(spec, phase) : null
+    const at = spec.kind === 'iris' || spec.kind === 'own' ? this.view.point(spec, phase) : null
     drawTransition(context, {
       spec,
       phase,
@@ -217,6 +245,7 @@ export class TransitionPlayer {
       scale,
       point: at ? { x: at.x * scale, y: at.y * scale } : null,
       picture: this.hasPicture ? this.snapshot : null,
+      mask: spec.kind === 'picture' && spec.picture ? this.view.masks?.get(spec.picture) : null,
     })
   }
 

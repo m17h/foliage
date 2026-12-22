@@ -73,6 +73,7 @@ export type {
   VolumeGroup,
   SceneLoadOptions,
   ScreenTransition,
+  TransitionMoment,
   TransitionName,
   TransitionOptions,
   SceneMode,

@@ -484,7 +484,7 @@ export const schemas = {
   'game.navmesh': z.strictObject({ on: z.boolean() }),
   'game.pause': z.strictObject({ pause: z.boolean() }),
   'game.pickHere': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
-  'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(40)]) }),
+  'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(500)]) }),
   'game.view': z.union([z.strictObject({ at: ViewPointSchema, from: ViewPointSchema.optional() }), z.strictObject({ off: z.literal(true) })]),
   ...boardSchemas,
   ...pixelSchemas,

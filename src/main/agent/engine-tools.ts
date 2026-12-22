@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { EnvironmentSchema, Vec3Schema } from '../../shared/scene'
 import { MOOD_IDS } from '../../shared/look/patch'
 import { MOODS_2D } from '../../shared/layers2d/moods'
-import { TRANSITION_KINDS } from '../../shared/transition/format'
 import { compareAdvice, QUALITY_METHOD } from '../../shared/performance-help'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
@@ -117,7 +116,7 @@ export const engineSchemas = {
     maxSize: z.number().int().positive().max(4096).optional().describe('Longest side, px (default 1280)'),
     size: pictureSize.optional().describe('Picture shape, as in capture_viewport'),
     pause: z.boolean().optional().describe('true pauses (after input), false continues'),
-    transition: z.union([z.literal(true), z.enum(TRANSITION_KINDS)]).optional().describe('Plays a scene transition: true (the scene’s own) or a kind'),
+    transition: z.union([z.literal(true), z.string()]).optional().describe('Plays a scene transition: true (the scene’s own), a kind, a picture’s path, your own by name'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
     view: z.object({ at: point, from: point.optional() }).strict().optional(),
   },
@@ -230,7 +229,7 @@ export function playGame(invoke: EngineInvoker, p: PlayInput) {
 
 /** A scene transition on the running game (true: the scene's own; or a kind), then the rest (frames to see it). */
 async function transitionThen(invoke: EngineInvoker, transition: unknown, rest: Omit<PlayInput, 'transition'>): Promise<Result> {
-  if (typeof transition !== 'boolean' && typeof transition !== 'string') return fail('transition is true (the scene’s own) or a kind: fade, dissolve, iris, wipe, pixelate, shutter.')
+  if (typeof transition !== 'boolean' && typeof transition !== 'string') return fail('transition is true (the scene’s own), a kind (fade, dissolve, iris, wipe, pixelate, shutter), a picture’s path, or the name of one your code draws.')
   const mode = rest.mode ?? 'running'
   if (mode !== 'running') return fail('transition plays on the running game: start it first (play_game), then give transition with mode "running" (or leave mode out).')
   if (rest.input) return fail('transition plays on the scene as it is: give input in another call.')

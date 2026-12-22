@@ -10,9 +10,12 @@ import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEMO_IDS, demoInfo, type DemoId } from '@shared/demos'
 import type { ExportProgress } from '@shared/export'
+import { songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { CREDITS_FILE } from '@shared/music/sources'
 import { PROJECT_MANIFEST_FILE, type ProjectInfo } from '@shared/project'
 import { readZip } from '../motion/zip'
 import { PackStore } from '../motion/packs'
+import { saveSongRender } from '../music/song-cache'
 import { buildDemoFiles } from '../project/templates'
 import { repoLayout } from '../game/engine-paths'
 import { collectProjectFiles } from './collect'
@@ -240,6 +243,35 @@ describe('export game', () => {
     if (result.ok) return
     expect(result.error).toMatch(/^The game's code has an error: behaviors\/Broken\.ts line \d+: .+ Fix it, then export again\.$/)
     expect(existsSync(join(d.documentsDir, 'Foliage Exports'))).toBe(false)
+  }, 60_000)
+
+  it('names who recorded the instruments, beside the program and in the web version', async () => {
+    const song = (name: string, instrument: string) => JSON.stringify({ format: 'foliage.song', version: 1, name, tempo: 120, tracks: [{ name: 'A', instrument, parts: [{ kind: 'melody', notes: 'E3:4' }] }] })
+    const exported = async (instruments: Record<string, string>) => {
+      const songs = Object.fromEntries(Object.entries(instruments).map(([name, instrument]) => [`music/${name}.song.json`, song(name, instrument)]))
+      const project = demoProject('ring-runner', songs)
+      for (const [path, text] of Object.entries(songs)) {
+        const key = songAudioKey(JSON.parse(text))
+        const file = `${songRenderId(path)}.${key}-0.ogg`
+        const render: SongRender = { version: 1, song: path, key, seconds: 2, lead: 0.25, loop: true, barSeconds: 2, sections: [], peaks: [], loudness: -16, stems: [{ layer: '', file }] }
+        await saveSongRender(project.path, render, [{ name: file, data: new Uint8Array([1]) }])
+      }
+      const result = await exportGame({ web: true }, deps(project))
+      if (!result.ok) throw new Error(result.error)
+      return result.summary
+    }
+    const s = await exported({ Fight: 'rock-drum-kit', Home: 'grand-piano' })
+    const text = readFileSync(join(s.folder, CREDITS_FILE), 'utf8')
+    expect(text).toContain('Drum samples provided by DrumGizmo.org.')
+    expect(text).toMatch(/creativecommons\.org\/licenses\/by\/4\.0[\s\S]*Heard in: Fight\n/)
+    expect(text).toMatch(/Versilian[\s\S]*Heard in: Home\n/)
+    for (const folder of [dirname(s.program!), gameFolderOf(s.appPath!, 'win32'), s.webFolder!]) expect(readFileSync(join(folder, CREDITS_FILE), 'utf8')).toBe(text)
+    expect(readZip(new Uint8Array(readFileSync(s.webZipPath!))).map((entry) => entry.name)).toContain(CREDITS_FILE)
+    expect(s.notes.join(' ')).toContain('must be credited')
+
+    const synths = await exported({ Fight: 'supersaw-lead' })
+    expect(existsSync(join(synths.folder, CREDITS_FILE))).toBe(false)
+    expect(synths.notes.join(' ')).not.toContain('credited')
   }, 60_000)
 
   it('stops before building when the editor could not save the latest changes', async () => {

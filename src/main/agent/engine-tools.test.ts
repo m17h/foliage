@@ -362,9 +362,12 @@ describe('engine MCP tools', () => {
     await call('create_entity', { entities: [create], updates: [edit] })
     const refused = await call('create_entity', { entities: [create], updates: [{ id: 'invalid' }] })
     expect(refused.content[0]?.text).toContain('nothing was changed')
+    await call('create_entity', { entities: [{ id: 'hinge' }], updates: [edit] })
+    await call('create_entity', { id: 'lamp', components: {} })
     const checked = await call('check_game_code', { behaviors: true })
     expect(calls).toEqual([['scene.describe', {}], ['scene.getEntities', { ids: ['tree'] }],
-      ['scene.describe', { since: 'old' }], ['scene.batch', { create: [create], update: [edit] }], ['game.check', {}], ['game.listBehaviors', {}]])
+      ['scene.describe', { since: 'old' }], ['scene.batch', { create: [create], update: [edit] }],
+      ['scene.batch', { create: [{ id: 'hinge', preset: 'empty' }], update: [edit] }], ['scene.createEntity', { id: 'lamp', components: {}, preset: 'empty' }], ['game.check', {}], ['game.listBehaviors', {}]])
     expect(checked.content).toHaveLength(2)
   })
 

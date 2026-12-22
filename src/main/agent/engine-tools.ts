@@ -149,7 +149,7 @@ export async function engineToolCall<M extends EngineRpcMethod>(invoke: EngineIn
   }
 }
 
-const createItem = z.object({ preset: z.enum(ENTITY_PRESETS), id: z.string().min(1).max(100).optional(), name: z.string().min(1).optional(), parent, transform: transform.optional(), components, layer: z.string().min(1).optional() }).strict()
+const createItem = z.object({ preset: z.enum(ENTITY_PRESETS).default('empty'), id: z.string().min(1).max(100).optional(), name: z.string().min(1).optional(), parent, transform: transform.optional(), components, layer: z.string().min(1).optional() }).strict()
 const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch, parent, replace, fromGame: engineSchemas.update_entity.fromGame }).strict()
   .refine((u) => u.patch || u.fromGame, { message: 'Give patch, or fromGame: true', path: ['patch'] })
   .transform((u) => ({ ...u, patch: u.patch ?? {} }))
@@ -388,8 +388,9 @@ export function createEngineServer(invoke: EngineInvoker, extra: SdkMcpToolDefin
 export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] {
   return [
     tool('describe_scene', 'Live scene, environment, layers, selection and up to 150 objects with behaviors. Use find if more. Read before targeted edits.', engineSchemas.describe_scene, (p) => (p.ids ? engineToolCall(invoke, 'scene.getEntities', { ids: p.ids }) : engineToolCall(invoke, 'scene.describe', p.find ? { find: p.find } : p.since ? { since: p.since } : {}))),
-    tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')}. Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
-      const { entities, updates, ...one } = p
+    tool('create_entity', `Create live entities (undoable): one, or many in one step with entities. Presets: ${ENTITY_PRESETS.join(', ')} (default empty). Transforms are local, meters, Y-up, -Z forward, XYZ Euler degrees. Null parent is root; components merge over the preset. layer: 2D layer id. Many sprites or props: place_objects.`, engineSchemas.create_entity, (p) => {
+      const { entities, updates, ...given } = p
+      const one = given.preset || !given.components ? given : { ...given, preset: 'empty' as const }
       if (entities || (one.preset && updates)) return batchCall(invoke, [...(one.preset ? [one] : []), ...(entities ?? [])], updates ?? [])
       if (!one.preset) return Promise.resolve({ isError: true, content: [{ type: 'text' as const, text: 'Give preset (one entity) or entities (several).' }] })
       return engineToolCall(invoke, 'scene.createEntity', one as EngineRpcParams<'scene.createEntity'>)

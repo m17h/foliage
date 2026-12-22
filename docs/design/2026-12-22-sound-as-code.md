@@ -65,6 +65,7 @@ a person sees and changes.** The same for a song, a footstep and a swamp.
   little and the game ships no code. `distance` is a live slider that follows by itself; `near` is how far a sound carries at full volume.
 - **The answer for an effect shows its shape**: levels by time and pitch, finer at the front of a hit. The first fresh agent wrote that table itself.
 - **`dsp.speaks`** finds where a recorded bow or horn is heard to start. One fresh agent had to build it.
+- **What a program prints comes back whole** (up to 8,000 characters, and a cut is said). Agents use it to take their own sound apart.
 - **Effects shared with other projects carry audio, never code** (packages have always refused code, since they come from strangers). A loop
   made by a program can't be shared this way yet and is named as left out. A copy of a sound or song gets its own copy of the code.
 - **No built-in sound of the effects prototype was ported.** Fresh agents make their own, and built-ins are only for quick tests. Left out:

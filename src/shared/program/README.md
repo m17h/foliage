@@ -17,6 +17,7 @@ and never gets the code. Why: `docs/design/2026-12-22-sound-as-code.md`. What ag
 | `lay.ts` | Tails laid over the loop's start, after an intro too |
 | `mix.ts`, `make.ts` | Parts mixed as the person set them (level, level per section, mute), layer by layer, then the program's `master` |
 | `report.ts` | The answer for someone who cannot hear: loop, levels per part and section, takes, faults, observations |
+| `printed.ts` | What the program printed with `console.log`, whole up to 8,000 characters |
 | `notes.ts` | What the Sounds page changes in a score, and which of tempo, sections and key a program goes by |
 | `rendered.ts` | The description of a sound's rendered files (songs use `../music/rendered.ts`) |
 | `recordings.ts`, `recordings.json`, `sources.ts` | The recorded effects: takes, character, where each is from |

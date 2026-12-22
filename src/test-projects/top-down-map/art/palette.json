@@ -4,13 +4,8 @@
   "preset": "storybook",
   "colors": {
     "grass": "#76a04c",
-    "leaves": "#558f45",
-    "earth": "#c69f6c",
-    "stone": "#a29a8e",
     "water": "#4f97b5",
-    "wood": "#8d6646",
-    "roofs": "#b9573d",
-    "walls": "#e6d4ae"
+    "roofs": "#b9573d"
   },
   "materials": {},
   "saturation": 0.88,

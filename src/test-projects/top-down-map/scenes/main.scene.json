@@ -1,0 +1,653 @@
+{
+  "format": "foliage.scene",
+  "version": 1,
+  "name": "Square",
+  "mode": "2d",
+  "gravity": [0, 0, 0],
+  "sort2d": "feet",
+  "environment": {
+    "background": "#498baa",
+    "ambientColor": "#ffffff",
+    "ambientIntensity": 1.2,
+    "sound": {
+      "ambience": "meadow",
+      "ambienceVolume": 0.45
+    }
+  },
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main camera",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-4, 0, 50],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "camera": {
+          "projection": "orthographic",
+          "fov": 60,
+          "orthoSize": 6.5,
+          "near": 0.1,
+          "far": 200,
+          "pixelPerfect": true,
+          "pixelsPerUnit": 32
+        },
+        "behaviors": {
+          "FollowCamera2D": {
+            "target": "player",
+            "useBounds": true,
+            "minX": -20,
+            "maxX": 20,
+            "minY": -12,
+            "maxY": 13
+          }
+        }
+      }
+    },
+    {
+      "id": "map",
+      "name": "Square map",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-24, 16, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "tilemap": {
+          "file": "tilemaps/square.tilemap.json",
+          "collider": true
+        }
+      }
+    },
+    {
+      "id": "game",
+      "name": "Game",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [0, 0, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "behaviors": {
+          "GameRules": {
+            "goal": "none",
+            "title": true,
+            "titleText": "Top-down map",
+            "helpText": "{move} Walk  ·  {interact} Take a crate",
+            "winEvent": "all-crates",
+            "winText": "All crates taken"
+          },
+          "TakeCrates": {},
+          "UiScreen": {
+            "file": "ui/hud.ui.json",
+            "shows": "always"
+          }
+        }
+      }
+    },
+    {
+      "id": "player",
+      "name": "Player",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-4.5, -0.8, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/adventurer",
+          "frame": 0,
+          "animation": "idle",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "body": {
+          "kind": "kinematic",
+          "mass": 1,
+          "gravityScale": 1,
+          "linearDamping": 0,
+          "angularDamping": 0.05,
+          "lockRotation": false
+        },
+        "collider": {
+          "shape": "sphere",
+          "size": [0.55, 0.55, 1],
+          "offset": [0, 0.26, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        },
+        "behaviors": {
+          "TopDownCharacter": {
+            "walkSpeed": 4,
+            "runSpeed": 6,
+            "attack": "none",
+            "dodge": false,
+            "prompts": false
+          }
+        },
+        "tags": ["player"]
+      }
+    },
+    {
+      "id": "crate-1",
+      "name": "Crate 1",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-1.5, 1, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/crates",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "tags": ["crate"]
+      }
+    },
+    {
+      "id": "crate-2",
+      "name": "Crate 2",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [4.5, 1, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/crates",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "tags": ["crate"]
+      }
+    },
+    {
+      "id": "crate-3",
+      "name": "Crate 3",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [11.5, 1, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/crates",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "tags": ["crate"]
+      }
+    },
+    {
+      "id": "cottage",
+      "name": "Cottage",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-10, 3, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/cottage",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [4.6, 2.4, 1],
+          "offset": [0, 1.2, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "stone-house",
+      "name": "Stone house",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-10, -8, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/house-stone",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [4.6, 2.4, 1],
+          "offset": [0, 1.2, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "well",
+      "name": "Well",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-6, 2, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/well",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [1.54, 0.8, 1],
+          "offset": [0, 0.4, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "stall",
+      "name": "Market stall",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [12, -5, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/market-stall",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [2, 0.8, 1],
+          "offset": [0, 0.4, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "oak",
+      "name": "Oak",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-14, -4, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/oak",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [0.55, 0.4, 1],
+          "offset": [0, 0.2, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "pine",
+      "name": "Pine",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [14, 6, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/pine",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [0.5, 0.4, 1],
+          "offset": [0, 0.2, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "boulder",
+      "name": "Boulder",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [0, -7, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/boulder",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [2.3, 1.2, 1],
+          "offset": [0, 0.6, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "bench",
+      "name": "Bench",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [2, -4, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/bench",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [1.3, 0.6, 1],
+          "offset": [0, 0.3, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "barrel",
+      "name": "Water barrel",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-7.5, 1.5, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/barrel-water",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [0.75, 0.56, 1],
+          "offset": [0, 0.28, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "lamp-post",
+      "name": "Lamp post",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [7, -4, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/lamp-post",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [0.24, 0.24, 1],
+          "offset": [0, 0.12, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "cart",
+      "name": "Cart",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [6, -8, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/cart",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [2.6, 0.8, 1],
+          "offset": [0, 0.4, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    },
+    {
+      "id": "fence",
+      "name": "Fence",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [-4, -5, 0],
+        "rotation": [0, 0, 0],
+        "scale": [1, 1, 1]
+      },
+      "components": {
+        "sprite": {
+          "image": "builtin:kit/rich/top/fence",
+          "frame": 0,
+          "animation": "",
+          "autoplay": true,
+          "speed": 1,
+          "color": "#ffffff",
+          "opacity": 1,
+          "flipX": false,
+          "flipY": false,
+          "order": 0,
+          "lit": false,
+          "billboard": "none"
+        },
+        "collider": {
+          "shape": "box",
+          "size": [1, 0.12, 1],
+          "offset": [0, 0.06, 0],
+          "friction": 0.5,
+          "bounciness": 0,
+          "trigger": false
+        }
+      }
+    }
+  ]
+}

@@ -7,12 +7,7 @@
   ],
   "look": "rich",
   "view": "top",
-  "seed": 81,
-  "start": "Honeybell Island",
-  "sway": {
-    "amount": 1,
-    "touch": 0.7
-  },
+  "seed": 5,
   "layers": [
     {"id":"ground","name":"Ground","slot":"below","visible":true,"opacity":1,"collide":true,"variation":0.11},
     {"id":"details","name":"Details","slot":"below","visible":true,"opacity":1,"collide":true,"variation":0},
@@ -25,12 +20,9 @@
     {"id":"water"},
     {"id":"sand"},
     {"id":"grass-dark"},
-    {"id":"grass-light"},
-    {"id":"tall-grass"},
     {"id":"path"},
-    {"id":"farmland"},
     {"id":"flowers"},
-    {"id":"pebbles"}
+    {"id":"stone-wall"}
   ],
   "tiles": [],
   "places": [

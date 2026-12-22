@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ENGINE_BEHAVIORS } from '../../shared/animator/rpc'
-import { GUIDE_FILE, parseGuide } from '@shared/art-guide'
-import { parsePalette } from '@shared/kit2d/palette'
-import { loadTilemapData } from '@shared/tilemap/chunks'
-import { parseTilemapDoc } from '@shared/tilemap/format'
+import { GUIDE_FILE, parseGuide, serializeGuide } from '@shared/art-guide'
 import { parseScene } from '@shared/scene'
 import { DEFAULT_CONTROLS, parseControls } from '@shared/controls'
 import { DEMO_IDS } from '@shared/demos'
@@ -89,38 +86,12 @@ describe('demos', () => {
     expect(files.has('assets/.gitkeep')).toBe(true)
   })
 
-  it('ships distinct, editable guides without forcing a default style on legacy art', () => {
-    const farm = parseGuide(buildDemoFiles('Farm', 'honeybell-farm').get(GUIDE_FILE) as string)
+  it('ships an editable art guide with the demo that has one, and forces no style on a guide without', () => {
     const islands = parseGuide(buildDemoFiles('Mail', 'kitepost').get(GUIDE_FILE) as string)
-    expect(farm.architecture).toContain('farmhouse')
-    expect(farm.style).toBeUndefined()
     expect(islands.style).toBe('bright-platformer')
     expect(islands.environment).toContain('jump')
+    expect(parseGuide(serializeGuide({ architecture: 'Cream plaster' }))).toEqual({ architecture: 'Cream plaster' })
     expect(buildTemplateFiles('Blank', '2d').has(GUIDE_FILE)).toBe(false)
-  })
-
-  it('honeybell-farm copies an editable palette and the whole island, including the market across the chunk boundary', async () => {
-    const files = buildDemoFiles('Demo', 'honeybell-farm')
-    const scene = parseScene(files.get('scenes/main.scene.json') as string)
-    if (!scene.ok) throw new Error(scene.error)
-    const path = scene.doc.entities.find((e) => e.components.tilemap)?.components.tilemap?.file
-    if (!path) throw new Error('Missing island map')
-    const map = parseTilemapDoc(files.get(path) as string)
-    if (!map.ok) throw new Error(map.error)
-    const { data, problems } = await loadTilemapData(path, map.doc, {
-      async read(file) {
-        const text = files.get(file)
-        return typeof text === 'string' ? text : null
-      },
-    })
-    expect(problems).toEqual([])
-    const ground = (x: number, y: number) => map.doc.terrains[data.get(0, x, y) - 1]?.id
-    for (const x of [19, 33]) expect(ground(x, 16)).toBe('path')
-    // The front step and both tiles of the wheat gate connect to the market path.
-    for (const x of [14, 15, 16]) for (let y = 14; y <= 16; y++) expect(ground(x, y)).toBe('path')
-    for (const x of [21, 22]) for (let y = 16; y <= 19; y++) expect(ground(x, y)).toBe('path')
-    expect(parsePalette(JSON.parse(files.get('art/palette.json') as string)).doc?.preset).toBe('storybook')
-    expect(files.get('behaviors/FarmDay.ts')).toContain("name: 'FarmDay'")
   })
 
   it('lantern-hollow contains a 2D scene, its behaviors and every sprite sheet and image it uses', () => {

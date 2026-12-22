@@ -4,7 +4,7 @@
  * the end-to-end check, see the report). Launching the result is not part of
  * unit tests.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -52,6 +52,14 @@ function demoProject(demo: DemoId, extra: Record<string, string> = {}): ProjectI
   return { path, name: title, manifest }
 }
 
+/** The top-down tile map project (src/test-projects): chunks, a game palette and built-in 2D art. */
+function mapProject(): ProjectInfo {
+  const path = temp('foliage-export-project-')
+  cpSync(join(repo, 'src/test-projects/top-down-map'), path, { recursive: true })
+  const manifest = JSON.parse(readFileSync(join(path, PROJECT_MANIFEST_FILE), 'utf8'))
+  return { path, name: manifest.name, manifest }
+}
+
 /** A real (small) Windows program, standing in for electron.exe so its icon and name can be set. */
 const standInExe = resolve(repo, 'node_modules/@esbuild/win32-x64/esbuild.exe')
 
@@ -86,7 +94,7 @@ function deps(project: ProjectInfo, progress: ExportProgress[] = []): ExportDeps
 
 describe('export game', () => {
   it('builds a web ZIP directly without desktop files, keeping the desktop export intact', async () => {
-    const project = demoProject('honeybell-farm')
+    const project = mapProject()
     const progress: ExportProgress[] = []
     const d = { ...deps(project, progress), runtime: null }
     const desktop = join(d.documentsDir, 'Foliage Exports', project.name)
@@ -104,7 +112,7 @@ describe('export game', () => {
     const entries = readZip(new Uint8Array(zip))
     const names = entries.map((entry) => entry.name)
     expect(s.webBytes).toBe(entries.reduce((sum, entry) => sum + entry.read().byteLength, 0))
-    expect(names).toEqual(expect.arrayContaining(['index.html', 'game.js', 'project/tilemaps/farm.tilemap/0-0.chunk']))
+    expect(names).toEqual(expect.arrayContaining(['index.html', 'game.js', 'project/tilemaps/square.tilemap/0-0.chunk', 'project/tilemaps/square.tilemap/1-0.chunk']))
     expect(names.some((name) => /^(\/|web\/)|\.exe$|README\.txt/.test(name))).toBe(false)
     expect(s.webBytes).toBeGreaterThan(s.codeBytes)
     expect(readFileSync(join(s.folder, 'README.txt'), 'utf8')).not.toMatch(/\.exe|Windows/)
@@ -202,13 +210,6 @@ describe('export game', () => {
       expect(served).toContain('engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')
     }
     if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
-    if (demo === 'honeybell-farm') {
-      expect(served).toContain('project/art/palette.json')
-      expect(served).toContain('project/tilemaps/farm.tilemap.json')
-      // Direct export works from source chunks, even before the editor has made its optional pack.
-      expect(served).toContain('project/tilemaps/farm.tilemap/0-0.chunk')
-      expect(served).toContain('project/tilemaps/farm.tilemap/1-0.chunk')
-    }
     // Code loaded on first use sits in engine/; 3D navigation (Recast, about 1 MB) only for a game with a 3D scene.
     const chunks = served.filter((f) => /^engine\/[^/]+\.js$/.test(f))
     expect(chunks.length).toBeGreaterThan(0)
@@ -234,6 +235,20 @@ describe('export game', () => {
     expect(again.ok).toBe(true)
     expect(existsSync(join(s.folder, 'web'))).toBe(false)
   }, 120_000)
+
+  it('exports a tile map with its palette and every chunk in a Windows program', async () => {
+    const result = await exportGame({ zip: false }, deps(mapProject()))
+    if (!result.ok) throw new Error(result.error)
+    const app = join(result.summary.appPath!, 'resources', 'app')
+    const served: string[] = JSON.parse(readFileSync(join(app, 'files.json'), 'utf8'))
+    // Direct export works from source chunks, even before the editor has made its optional pack.
+    expect(served).toEqual(expect.arrayContaining([
+      'project/art/palette.json', 'project/tilemaps/square.tilemap.json',
+      'project/tilemaps/square.tilemap/0-0.chunk', 'project/tilemaps/square.tilemap/1-0.chunk',
+    ]))
+    for (const file of served) expect(existsSync(join(app, 'game', ...file.split('/'))), file).toBe(true)
+    expect(served.some((f) => /\.playcheck\.json$|\.ts$/.test(f))).toBe(false)
+  }, 60_000)
 
   it('refuses while the game code has an error, and says where', async () => {
     const project = demoProject('ring-runner', { 'behaviors/Broken.ts': 'export const x = (\n' })

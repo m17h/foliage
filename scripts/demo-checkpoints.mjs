@@ -1,4 +1,4 @@
-/** Real keyboard input and read-only progress checks for exported demos. */
+/** Real keyboard input and read-only progress checks for exported games: the demos, and src/test-projects/top-down-map. */
 import { setTimeout as delay } from 'node:timers/promises'
 
 export async function startFromTitle(frame, keys, text) {
@@ -14,8 +14,11 @@ export async function startFromTitle(frame, keys, text) {
 // sleep to time jumps and turns on browsers with different frame rates.
 export async function reachCheckpoint(demo, frame, keys) {
   const wait = predicate => frame.waitForFunction(predicate)
-  if (demo === 'honeybell-farm') {
-    await wait(() => document.body.innerText.includes('Fill watering can'))
+  if (demo === 'top-down-map') {
+    await keys.down('KeyD')
+    await wait(() => window.__game.world.getEntity('player').position.x > -2)
+    await keys.up('KeyD')
+    await wait(() => document.body.innerText.includes('Take crate'))
     await keys.press('KeyE', { delay: 180 })
   } else if (demo === 'kitepost') {
     await keys.down('KeyD')
@@ -41,8 +44,8 @@ export async function reachCheckpoint(demo, frame, keys) {
 }
 
 export async function checkProgress(demo, frame) {
-  if (demo === 'honeybell-farm') {
-    await frame.waitForFunction(() => document.body.innerText.includes('Water the yellow blossoms'))
+  if (demo === 'top-down-map') {
+    await frame.waitForFunction(() => !window.__game.world.getEntity('crate-1').enabled && document.body.innerText.includes('Crates 1 / 3'))
   } else if (demo === 'kitepost') {
     await frame.waitForFunction(() => !window.__game.world.getEntity('stamp-1').enabled && document.body.innerText.includes('Windmill'))
   } else {

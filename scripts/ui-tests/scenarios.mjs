@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
+import { copyTestProject } from '../lib/test-projects.mjs'
 import { App } from './driver.mjs'
 import { tagScenarios } from './tags.mjs'
 
@@ -59,6 +60,15 @@ async function newProject(t, template, name = `UI ${template}`) {
   expect(ok === true, `Could not create the ${template} project: ${await t.app.eval(`${S}.project.getState().error`)}`)
   await waitForEditor(t)
   return join(t.projectsDir, name)
+}
+
+/** Opens a copy of a test project (src/test-projects), the way Recent does; returns its folder. */
+async function openTestProject(t, id) {
+  const folder = copyTestProject(id, t.projectsDir)
+  await t.app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
+  expect(await t.app.eval(`${S}.project.getState().open(${JSON.stringify(folder)})`, 60_000) === true, 'Could not open the test project ' + id)
+  await waitForEditor(t, 60_000)
+  return folder
 }
 
 /** The editor shows an open project with its scene loaded. */
@@ -122,9 +132,12 @@ export const scenarios = [
         version: document.body.innerText.match(/Version \\S+/)?.[0] ?? null,
       })`)
       expect(state.project === null, 'A project is open on a fresh start.')
-      for (const want of ['New project', 'Open project', 'Play the Ring Runner demo', 'Play the Lantern Hollow demo', 'Play the Honeybell Farm demo']) {
+      for (const want of ['New project', 'Open project']) {
         expect(state.buttons.some((b) => b.startsWith(want)), `The welcome screen has no "${want}" button.`)
       }
+      // The best-looking demos come first, and nothing else is offered.
+      const demos = state.buttons.map((b) => b.match(/^Play the (.+) demo/)?.[1]).filter(Boolean)
+      expect(demos.join() === 'Kitepost,Tidechime,Lantern Hollow,Ring Runner', 'Unexpected demos on Welcome: ' + demos)
       expect(state.version, 'The welcome screen does not show the version.')
       // One way to each thing (B24): the Lantern Hollow demo is offered once, with no extra "Play a demo".
       expect(state.buttons.filter((b) => /Lantern Hollow/.test(b)).length === 1, 'The Lantern Hollow demo is offered more than once.')
@@ -3103,7 +3116,7 @@ scenarios.push({
     const own = join(dir, 'node_modules', 'tiny-names')
     mkdirSync(own, { recursive: true })
     writeFileSync(join(own, 'package.json'), JSON.stringify({ name: 'tiny-names', version: '1.2.0', license: 'MIT', description: 'Makes up names for places and people', main: 'index.js' }))
-    writeFileSync(join(own, 'index.js'), "export const place = () => 'Honeybell'\n")
+    writeFileSync(join(own, 'index.js'), "export const place = () => 'Fernhill'\n")
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ dependencies: { 'tiny-names': '^1.2.0' } }))
     writeFileSync(join(dir, 'game.ts'), "import { defineGame } from 'engine'\nimport { place } from 'tiny-names'\n\nexport default defineGame(() => { console.log('Welcome to ' + place()) })\n")
     mkdirSync(join(dir, 'build'))
@@ -3133,7 +3146,7 @@ scenarios.push({
     await app.waitFor(agent + '.getState().threads.every(t => !t.running && !t.finishing)', 'the end of the reply')
     const outputs = JSON.parse(await app.eval(`JSON.stringify(${agent}.getState().threads.flatMap(t => t.items).filter(i => i.kind === 'tool').map(i => [i.name, i.output]))`))
     const played = outputs.find(([n]) => n === 'mcp__engine__play_game')?.[1] ?? ''
-    expect(played.includes('Welcome to Honeybell'), `The game did not use its package: ${played}`)
+    expect(played.includes('Welcome to Fernhill'), `The game did not use its package: ${played}`)
     const dialog = 'section[aria-label="Undo Codex’s changes"]'
     await app.click({ text: 'Undo Codex’s changes', selector: 'button' })
     await app.waitFor(`document.querySelector('${dialog}')`, 'undo confirmation')
@@ -3333,33 +3346,15 @@ scenarios.push({
 })
 
 scenarios.push({
-  name: 'Honeybell Farm sells pumpkins and pie, continues both orders after Stop and starts fresh on replay',
-  timeoutMs: 150_000,
+  name: 'A top-down map: walk over the chunk edge along a wall, take crates, continue after Stop, win and start fresh on replay',
   async run(t) {
     const { app } = t
-    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Honeybell Farm demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'top-down-map')
     const play = '[role=group][aria-label="Play controls"] button'
     const rules = "window.__game.world.getEntity('game').get('GameRules').state"
     const x = "window.__game.world.getEntity('player').position.x"
     const y = "window.__game.world.getEntity('player').position.y"
-    const cut = "window.__game.world.findByTag('wheat').filter(w => !w.enabled).length"
-    const carrying = "window.__game.world.getEntity('pie').enabled"
-    const roof = "window.__game.world.getEntity('home').sprite.opacity"
-    const resize = async (wide) => {
-      const before = await app.gameEval('innerWidth')
-      await app.eval('document.activeElement?.blur()')
-      await app.key('F11')
-      await app.waitForGame(wide ? 'innerWidth > ' + before * 1.25 : 'innerWidth < ' + before * 0.8, wide ? 'a wide Play view' : 'a narrow Play view')
-      await app.waitFor("!document.querySelector('[data-moving], [data-leaving]')", 'the panels to settle')
-    }
-    const compare = async (name) => {
-      await settledShot(app, name + '-narrow')
-      await resize(true)
-      await settledShot(app, name + '-wide')
-      await resize(false)
-    }
+    const crate = (n) => "window.__game.world.getEntity('crate-" + n + "').enabled"
     const text = (line) => app.waitForGame('document.body.innerText.includes(' + JSON.stringify(line) + ')', line)
     const start = async (resume) => {
       await app.click({ text: 'Play', selector: play })
@@ -3372,90 +3367,50 @@ scenarios.push({
       await app.waitFor(S + ".play.getState().status === 'stopped'", 'Stop')
       await start(true)
     }
-    const use = async (prompt) => {
-      await text(prompt)
-      await pressInGame(app, 'KeyE')
-    }
-    // Walk the path with actual movement input, including the stretch across the map chunk boundary.
+    const hold = (key, ms) => app.call('game.input', { steps: [{ keys: [key], ms }, { ms: 200 }] })
+    // Walk with actual movement input.
     const walkTo = async (goal, axis = x) => {
       const delta = goal - await app.gameEval(axis)
-      const key = axis === x ? (delta > 0 ? 'KeyD' : 'KeyA') : (delta > 0 ? 'KeyW' : 'KeyS')
-      await app.call('game.input', { steps: [{ keys: [key], ms: Math.round(Math.abs(delta) * 250) }, { ms: 200 }] })
-      await app.waitForGame('Math.abs(' + axis + ' - ' + goal + ') < 0.65', 'the farmer to reach ' + axis.slice(-1) + ' ' + goal)
+      await hold(axis === x ? (delta > 0 ? 'KeyD' : 'KeyA') : (delta > 0 ? 'KeyW' : 'KeyS'), Math.round(Math.abs(delta) * 250))
+      await app.waitForGame('Math.abs(' + axis + ' - ' + goal + ') < 0.65', 'the player to reach ' + axis.slice(-1) + ' ' + goal)
     }
-    const pick = async (n) => {
-      await use('Water blossom')
-      await app.waitForGame("window.__game.world.getEntity('vine-" + n + "').sprite.image.endsWith('/pumpkin-vine')", 'the blossom to ripen')
-      await use('Pick pumpkin')
-      await text(n + ' / 3')
+    const take = async (n) => {
+      await text('Take crate')
+      await pressInGame(app, 'KeyE')
+      await app.waitForGame('!' + crate(n), 'crate ' + n + ' to be taken')
     }
 
     await start(false)
-    await settledShot(app, 'opening')
-    await use('Fill watering can')
+    await text('Crates 0 / 3')
     await walkTo(-1.5)
-    await pick(1)
+    await take(1)
+    await text('Crates 1 / 3')
     await resume()
-    await text('1 / 3')
-    await app.waitForGame("!window.__game.world.getEntity('vine-1').enabled && Math.abs(" + x + " + 1.5) < 0.65", 'the picked bed and checkpoint to be restored')
-    await walkTo(1.5)
-    await pick(2)
+    await text('Crates 1 / 3')
+    await app.waitForGame('!' + crate(1) + ' && Math.abs(' + x + ' + 1.5) < 0.65', 'the taken crate and checkpoint to be restored')
     await walkTo(4.5)
-    await pick(3)
-    await walkTo(9)
-    await use('Sell harvest')
-    await text('Find the wheat sign')
-    await settledShot(app, 'market')
-    await walkTo(-2)
-    await text('Cut wheat below the gate')
-    await app.waitForGame("window.__game.world.getEntity('wheat-sign').sprite.ready", 'the painted wheat sign')
-    await compare('wheat-gate')
-    await walkTo(-4.5, y)
-    await use('Cut wheat')
-    await text('1 / 3')
+    await take(2)
+    // The wall stands on both sides of the chunk edge at x 8, and stops the player on both.
+    for (const side of [6.5, 9.5]) {
+      await walkTo(side)
+      await hold('KeyW', 1600)
+      const reached = await app.gameEval(y)
+      expect(reached > 1.5 && reached < 3, 'Expected the wall to stop the player at x ' + side + ', reached y ' + reached)
+      if (side > 8) await settledShot(app, 'wall')
+      await walkTo(-0.8, y)
+    }
     await resume()
-    await text('1 / 3')
-    await app.waitForGame(cut + ' === 1 && Math.abs(' + y + ' + 4.5) < 0.65', 'the cut wheat and field checkpoint to be restored')
-    await use('Cut wheat')
-    await text('2 / 3')
-    await use('Cut wheat')
-    await text('Leave through the gate')
-    await walkTo(-0.8, y)
-    await text('Follow the path home')
-    // Walk around the orchard. The roof should fade without offering the oven from behind.
-    await walkTo(-12.85)
-    await walkTo(5, y)
-    await walkTo(-8.5)
-    await text('Go around to the front door')
-    await app.waitForGame(roof + ' < 0.5', 'the farmhouse to reveal the farmer')
-    await compare('behind-farmhouse')
-    await pressInGame(app, 'KeyE')
-    expect(!await app.gameEval(carrying), 'The farmer baked through the back wall.')
-    await walkTo(-12.85)
-    await walkTo(-0.8, y)
-    await walkTo(-8.5)
-    await walkTo(0.15, y)
-    await text('Bake at the farmhouse door')
-    await app.waitForGame(roof + ' === 1', 'the farmhouse to come back into view')
-    await use('Bake pumpkin pie')
-    await app.waitForGame(carrying, 'the farmer to carry a pie')
-    await resume()
-    await text('Take the pie east to market')
-    await app.waitForGame(carrying + ' && Math.abs(' + x + ' + 8.5) < 0.65', 'the baked pie and farmhouse checkpoint to be restored')
-    await walkTo(-0.8, y)
-    await walkTo(9)
-    await text('Sell pumpkin pie')
-    await compare('delivery')
-    await use('Sell pumpkin pie')
-    await app.waitForGame(rules + " === 'won'", 'the sale to win the game')
+    await text('Crates 2 / 3')
+    await app.waitForGame('Math.abs(' + x + ' - 4.5) < 0.65', 'the second checkpoint')
+    await walkTo(11.5)
+    await take(3)
+    await app.waitForGame(rules + " === 'won'", 'the last crate to win the game')
     await text('Play again')
     await startFromTitle(app, rules, 'Play again')
-    await text('0 / 3')
-    await text('Fill watering can')
-    expect(await app.gameEval("window.__game.world.getEntity('vine-1').enabled"), 'The first blossom did not come back.')
-    expect(await app.gameEval(cut + ' === 0 && !' + carrying), 'Replay kept wheat or the pie from the previous day.')
+    await text('Crates 0 / 3')
+    expect(await app.gameEval([1, 2, 3].map(crate).join(' && ')), 'Replay kept a crate from the previous game.')
     const errors = await app.eval(S + ".play.getState().console.filter(l => l.level === 'error')")
-    expect(!errors.length, 'Farm errors: ' + JSON.stringify(errors))
+    expect(!errors.length, 'Game errors: ' + JSON.stringify(errors))
   },
 })
 
@@ -3464,6 +3419,12 @@ async function openWebDemo(t, name) {
   await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
   await app.click({ text: 'Play the ' + name + ' demo' })
   await waitForEditor(t, 60_000)
+  return exportAndPreview(t, name)
+}
+
+/** Exports the open project for the web only and opens the preview at its title screen's Start. */
+async function exportAndPreview(t, name) {
+  const { app } = t
   await app.click({ text: 'File', selector: 'button' })
   await app.click({ text: 'Export game', selector: '[role=menuitem]' })
   await app.click({ text: 'Web only', selector: '#export-game-form button' })
@@ -3506,19 +3467,22 @@ async function openWebDemo(t, name) {
 }
 
 scenarios.push({
-  name: 'Web only exports Honeybell Farm, previews the nested site, plays audio and continues after reload',
+  name: 'Web only exports a tile map, previews the nested site, plays audio and continues after reload',
   async run(t) {
     const { app } = t
-    const { preview, wait, text, startPreview } = await openWebDemo(t, 'Honeybell Farm')
-    await text('Fill watering can')
+    const { preview, read, wait, text, startPreview } = await openTestProject(t, 'top-down-map').then(() => exportAndPreview(t, 'top-down-map'))
+    expect(await read("Promise.all(['0-0', '1-0'].map(c => fetch('project/tilemaps/square.tilemap/' + c + '.chunk').then(r => r.ok))).then(ok => ok.every(Boolean))"), 'A map chunk is missing in the preview.')
+    await text('Crates 0 / 3')
+    await preview('key', { key: 'D', holdMs: 700 })
+    await text('Take crate')
     await preview('key', { key: 'E' })
-    await text('Water the yellow blossoms')
+    await text('Crates 1 / 3')
     await wait("window.__game.soundSystem.stats()?.state === 'running'", 'audio playback')
     await preview('shot', { code: 'playing' })
     await preview('reload')
     await text('Continue')
     await startPreview()
-    await text('Water the yellow blossoms')
+    await text('Crates 1 / 3')
     await preview('close')
     await app.click({ text: 'Done', selector: '[role=dialog] button' })
     const agent = await app.call('tool:export_game', { folder: join(t.dir, 'agent'), webOnly: true })
@@ -3530,9 +3494,7 @@ scenarios.push({
   name: 'Play checks catch a broken well, rerun after repair and preserve player saves',
   async run(t) {
     const { app } = t
-    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Honeybell Farm demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'top-down-map')
     const path = await app.eval(S + '.project.getState().project.path')
     const key = 'foliage.playSave.v1:' + path.replaceAll('\\', '/').toLowerCase()
     const keys = [key, key + '#claude']
@@ -3565,12 +3527,12 @@ scenarios.push({
       return report
     }
 
-    await app.fill('[data-agent-panel] textarea', 'Keep my farmhouse edits.')
+    await app.fill('[data-agent-panel] textarea', 'Keep my cottage edits.')
     // Break the game in a disposable project. Keep the same check for the repair.
     await app.call('scene.updateEntity', { id: 'well', patch: { enabled: false } })
     await open()
     await button('New check')
-    await app.fill('#play-checks input[aria-label="Check name"]', 'Morning chores')
+    await app.fill('#play-checks input[aria-label="Check name"]', 'Morning rounds')
     await add('Press keys')
     await add('Wait')
     await add('Object')
@@ -3583,17 +3545,17 @@ scenarios.push({
     expect(/step 4 failed/i.test(failure) && /disabled/i.test(failure), 'Missing expected and actual state: ' + failure)
     expect(await app.eval("!!document.querySelector('[data-testid=check-fix]')"), 'No AI handoff on failure.')
     await app.click('[data-testid=check-fix]')
-    await app.waitFor(`document.querySelector('[data-agent-panel] textarea')?.value.includes('tests/morning-chores.playcheck.json') && !document.querySelector('#play-checks')`, 'an editable repair request')
+    await app.waitFor(`document.querySelector('[data-agent-panel] textarea')?.value.includes('tests/morning-rounds.playcheck.json') && !document.querySelector('#play-checks')`, 'an editable repair request')
     const draft = () => app.eval("document.querySelector('[data-agent-panel] textarea').value")
     const firstDraft = await draft()
-    expect(firstDraft.startsWith('Keep my farmhouse edits.'), 'Lost the existing draft on handoff.')
+    expect(firstDraft.startsWith('Keep my cottage edits.'), 'Lost the existing draft on handoff.')
     await open()
     await run('failed')
     await app.click('[data-testid=check-fix]')
     await app.waitFor("!document.querySelector('#play-checks')", 'the second repair request')
     await app.waitFor("document.activeElement === document.querySelector('[data-agent-panel] textarea')", 'focus on the second draft')
     expect(await draft() === firstDraft, 'A repeated repair request lost or duplicated draft text.')
-    const check = 'tests/morning-chores.playcheck.json'
+    const check = 'tests/morning-rounds.playcheck.json'
     const source = readFileSync(join(path, check), 'utf8')
     const failed = await app.call('tool:play_game', { check })
     expect(failed.isError && /FAILED at step 4/.test(failed.text), 'Bad agent failure report: ' + failed.text)
@@ -3636,20 +3598,18 @@ scenarios.push({
 })
 
 scenarios.push({
-  name: 'Honeybell Farm reopens a private harvest save and keeps both check edits on conflict',
+  name: 'A Play check reopens its own private save, and both check edits stay on conflict',
   async run(t) {
     const { app } = t
-    await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Honeybell Farm demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'top-down-map')
     const path = await app.eval(S + '.project.getState().project.path')
     const key = 'foliage.playSave.v1:' + path.replaceAll('\\', '/').toLowerCase()
     const keys = JSON.stringify([key, key + '#claude'])
     await app.eval(keys + '.forEach((k,i) => localStorage.setItem(k, "keep"+i))')
-    const check = 'tests/first-harvest.playcheck.json'
+    const check = 'tests/first-crate.playcheck.json'
     const run = () => app.call('tool:play_game', { check })
     const result = await run()
-    expect(!result.isError && result.text.includes('PASSED'), 'Continue did not restore the harvested vine: ' + result.text)
+    expect(!result.isError && result.text.includes('PASSED'), 'Continue did not restore the taken crate: ' + result.text)
     expect(await app.eval(keys + '.every((k,i) => localStorage.getItem(k) === "keep"+i)'), 'Reopen wrote to another save.')
     const file = join(path, check)
     const source = JSON.parse(readFileSync(file, 'utf8'))
@@ -3657,24 +3617,24 @@ scenarios.push({
     const faster = await run()
     expect(!faster.isError && faster.text.includes('PASSED'), 'Fast Continue failed: ' + faster.text)
     // Skip Continue. A new game cannot pass using the pre-quit snapshot.
-    writeFileSync(file, JSON.stringify({ ...source, steps: source.steps.filter((_, i) => i !== 15) }))
+    writeFileSync(file, JSON.stringify({ ...source, steps: source.steps.filter((_, i) => i !== 13) }))
     const broken = await run()
-    expect(broken.isError && /step 17/i.test(broken.text) && /vine-1/.test(broken.text), 'Missed the lack of Continue: ' + broken.text)
+    expect(broken.isError && /step 15/i.test(broken.text) && /crate-1/.test(broken.text), 'Missed the lack of Continue: ' + broken.text)
     writeFileSync(file, JSON.stringify(source))
     await app.click({ text: 'Play', selector: 'button[aria-haspopup=menu]' })
     await app.click({ text: 'Play checks', selector: '[role=menuitem]' })
     const button = (text) => app.click({ text, selector: '#play-checks button' })
-    await app.waitFor("document.querySelectorAll('[data-testid=check-step]').length === 18", 'the harvest test')
-    await app.fill('#play-checks input[aria-label="Check name"]', 'My harvest')
-    const external = JSON.stringify({ ...source, name: 'Other harvest' })
+    await app.waitFor("document.querySelectorAll('[data-testid=check-step]').length === 16", 'the crate check')
+    await app.fill('#play-checks input[aria-label="Check name"]', 'My crates')
+    const external = JSON.stringify({ ...source, name: 'Other crates' })
     writeFileSync(file, external)
     await button('Save check')
     await app.waitFor("document.querySelector('#play-checks [role=alert]')?.textContent.includes('separate copy') && !document.querySelector('#play-checks [data-moving]')", 'the copy choice')
     await app.shot('conflict')
     await button('Save as copy')
-    const copy = join(path, 'tests/my-harvest.playcheck.json')
+    const copy = join(path, 'tests/my-crates.playcheck.json')
     await app.waitFor("document.querySelector('#play-checks [role=status]')?.textContent === 'Saved'", 'the copy to save')
-    expect(JSON.parse(readFileSync(copy, 'utf8')).name === 'My harvest' && readFileSync(file, 'utf8') === external, 'Lost an edit while saving a copy.')
+    expect(JSON.parse(readFileSync(copy, 'utf8')).name === 'My crates' && readFileSync(file, 'utf8') === external, 'Lost an edit while saving a copy.')
   },
 })
 

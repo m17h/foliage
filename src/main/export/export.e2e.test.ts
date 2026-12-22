@@ -3,18 +3,18 @@
  *
  *   FOLIAGE_EXPORT_E2E=<output folder> npx vitest run src/main/export/export.e2e.test.ts
  *
- * Exports all demos with the real Electron program files, starts each
+ * Exports all demos, and the tile map project no demo covers (src/test-projects), with the real Electron program files, starts each
  * exported program in check mode (FOLIAGE_GAME_CHECK) and checks that the
  * game ran: its scene loaded, time passed, nothing tried to reach the network.
  * Leaves screenshot.png, console.log and check.json per demo in the output folder.
  * On Windows, unzip the sendable archives into a clean location and start that copy.
  * Add FOLIAGE_WINDOWS_E2E=<absolute path to Playwright> to play, close and
- * relaunch the five demos from their actual extracted executables.
+ * relaunch those games from their actual extracted executables.
  * FOLIAGE_KEEP_TESTED_ZIPS=1 retains those Windows and web ZIPs after success.
  * Runs on the system it is on (Windows, macOS or Linux).
  */
 import { execFileSync, spawn } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -44,7 +44,7 @@ function runGame(program: string, checkDir: string, ms: number): Promise<number 
     const env: NodeJS.ProcessEnv = { ...process.env, FOLIAGE_GAME_CHECK: checkDir, FOLIAGE_GAME_CHECK_MS: String(ms) }
     // Set by some hosts (editors, tools built on Electron); it would make the game's program act as Node.
     delete env.ELECTRON_RUN_AS_NODE
-    const child = spawn(executable, [], { env, stdio: 'ignore' })
+    const child = spawn(executable, ['--mute-audio'], { env, stdio: 'ignore' })
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('The exported game did not finish its check in time.'))
@@ -69,16 +69,19 @@ export {}
 `
 
 describe.skipIf(!out)('exported games run on their own', () => {
-  it.each([...DEMO_IDS, 'network-probe'] as const)('%s', async (which) => {
-    const demo = which === 'network-probe' ? 'ring-runner' : which
-    const title = demoInfo(demo).title
+  it.each([...DEMO_IDS, 'top-down-map', 'network-probe'] as const)('%s', async (which) => {
     const project = join(work, 'projects', which)
-    for (const [path, data] of buildDemoFiles(title, demo)) {
-      mkdirSync(dirname(join(project, path)), { recursive: true })
-      writeFileSync(join(project, path), data)
+    if (which === 'top-down-map') cpSync(join(repo, 'src/test-projects', which), project, { recursive: true })
+    else {
+      const demo = which === 'network-probe' ? 'ring-runner' : which
+      for (const [path, data] of buildDemoFiles(demoInfo(demo).title, demo)) {
+        mkdirSync(dirname(join(project, path)), { recursive: true })
+        writeFileSync(join(project, path), data)
+      }
     }
     if (which === 'network-probe') writeFileSync(join(project, 'behaviors', 'NetworkProbe.ts'), NETWORK_PROBE)
     const manifest = JSON.parse(readFileSync(join(project, PROJECT_MANIFEST_FILE), 'utf8'))
+    const title: string = manifest.name
     const runtime = findRuntimeSource({ platform, nodeModulesDir: engine.nodeModulesDir, execPath: process.execPath })
     expect(runtime?.origin).toBe('electron-dist')
     const packs = new PackStore(join(work, 'user-packs'), join(repo, 'resources', 'motion-packs'))

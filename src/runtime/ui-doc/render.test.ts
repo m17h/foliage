@@ -274,3 +274,56 @@ describe('"make this screen my own" equals the built-in screen', () => {
     ])
   })
 })
+
+describe('a new version of a document (a hand edit in the paused game)', () => {
+  const doc = (nodes: UiNode[]): UiDoc => ({ ...uiTemplate('blank' as never), layer: 'hud', look: 'clean', nodes } as UiDoc)
+  const radar: UiNode = { id: 'radar', type: 'widget', widget: 'radar', place: { at: 'top-left', x: 0, y: 0, size: 1 } } as UiNode
+  const score = (text: string): UiNode => ({ id: 'score', type: 'text', text, place: { at: 'top', x: 0, y: 0, size: 1 } }) as UiNode
+
+  function open(nodes: UiNode[]) {
+    const container = new FakeElement('div', { left: 0, top: 0, width: 960, height: 540 })
+    const log: string[] = []
+    const widget = (e: HTMLElement) => {
+      log.push('drawn')
+      e.textContent = 'code drew this'
+      return () => void log.push('cleaned')
+    }
+    const view = new UiDocView(container as unknown as HTMLElement, 'ui/hud.ui.json', doc(nodes), { ...host('clean'), widget: (name) => (name === 'radar' ? (widget as never) : null) })
+    return { view, log, root: view.root as unknown as FakeElement }
+  }
+
+  it('leaves everything as it is when nothing changed', () => {
+    const { view, log } = open([radar, score('1')])
+    const [before, text] = [view.element('radar'), view.element('score')]
+    text!.textContent = 'set by code'
+    view.setDoc(doc([radar, score('1')]))
+    expect(view.element('radar')).toBe(before)
+    expect(view.element('score')!.textContent).toBe('set by code')
+    expect(log).toEqual(['drawn'])
+  })
+
+  it('draws again only the part that changed, in the order of the document', () => {
+    const { view, log, root } = open([radar, score('1')])
+    const before = view.element('radar')
+    view.setDoc(doc([score('2'), radar]))
+    expect(view.element('radar')).toBe(before)
+    expect(log).toEqual(['drawn'])
+    expect(root.children.map((c) => c.dataset.uiNode)).toEqual(['score', 'radar'])
+    expect(view.element('score')!.textContent).toBe('2')
+  })
+
+  it('a widget that is moved keeps what code drew in it; other props draw it anew; closing cleans it once', () => {
+    const { view, log } = open([radar, score('1')])
+    const before = view.element('radar')
+    view.setDoc(doc([{ ...radar, place: { at: 'bottom-right', x: 2, y: 0, size: 1 } } as UiNode, score('1')]))
+    expect(view.element('radar')).toBe(before)
+    expect(before!.style.left).toBe('')
+    expect(before!.textContent).toBe('code drew this')
+    view.setDoc(doc([{ ...radar, props: { range: 20 } } as UiNode, score('1')]))
+    expect(log).toEqual(['drawn', 'cleaned', 'drawn'])
+    view.setDoc(doc([score('1')]))
+    expect(log).toEqual(['drawn', 'cleaned', 'drawn', 'cleaned'])
+    view.dispose()
+    expect(log).toHaveLength(4)
+  })
+})

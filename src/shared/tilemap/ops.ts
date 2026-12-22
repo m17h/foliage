@@ -59,7 +59,7 @@ export const TilemapOpSchema = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('place'), place: PlaceSchema }),
   z.strictObject({ op: z.literal('unplace'), id: z.string().max(60) }),
   z.strictObject({ op: z.literal('settings'), ...TilemapSettingsShape }),
-  z.strictObject({ op: z.literal('populate'), kind: z.array(z.enum(PLACE_KINDS)).max(20).optional().describe('Place kinds (default all)'), tag: z.string().max(40).optional(), object: z.string().max(500).optional().describe('This object at each place; omitted: the 2D kit dresses them by rule'), seed: z.number().int().optional() }),
+  z.strictObject({ op: z.literal('populate'), kind: z.array(z.enum(PLACE_KINDS)).max(20).optional().describe('Place kinds (default all)'), tag: z.string().max(40).optional(), object: z.string().max(500).optional().describe('This object at each place; omitted: ready-made 2D kit things by rule'), seed: z.number().int().optional() }),
 ])
 export type TilemapOp = z.infer<typeof TilemapOpSchema>
 

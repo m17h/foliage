@@ -20,10 +20,27 @@ import { sceneStore } from '@/store/scene'
 import { applyPaletteInput } from '@/palette/store'
 import { activePalette, PaletteInputSchema, paletteSummary } from '@shared/kit2d/palette'
 
+/** The places a new map leaves for the game's own things, by kind, with the exit a side-view level needs. */
+function emptyPlaces(map: OpenTilemap, origin: readonly [number, number, number]): string {
+  const byKind = new Map<string, string[]>()
+  for (const p of map.doc.places) {
+    if (p.kind === 'player-start') continue
+    const spots = byKind.get(p.kind) ?? []
+    const at = p.points?.length ? '' : p.w && p.h ? `[${origin[0] + p.x}, ${origin[1] - p.y - p.h}] ${p.w}x${p.h}` : `[${origin[0] + p.x + 0.5}, ${origin[1] - p.y - 1}]`
+    spots.push(at)
+    byKind.set(p.kind, spots)
+  }
+  if (!byKind.size) return ''
+  const list = [...byKind].map(([kind, spots]) => `${spots.length} ${kind}${spots[0] ? ` (${spots.filter(Boolean).slice(0, 6).join(', ')}${spots.length > 6 ? '...' : ''})` : ''}`)
+  const exit = byKind.has('exit') ? ' The level has no way to end yet: the thing at the exit needs a Teleport with "Ends the level" (endsLevel).' : ''
+  return `
+Marked places, still empty (world meters, feet or lower left corner and size): ${list.join('; ')}. They are for things made for this game: place_objects at these spots, or tilemap_edit populate with object. The layout is only a start: move, reshape or erase what doesn't suit.${exit}`
+}
+
 /** What the map's colors are, and the one call that makes them this game's. */
 function paletteNote(): string {
   const doc = activePalette()
-  if (!doc || !Object.keys(doc.colors).length) return `${paletteSummary(doc)} These are the kit's default colors, the same in every game: give this one its own (set_environment palette: a preset like storybook, golden, autumn, earthy, dusk, winter, desert, tropical, haunted, or colors from your art direction), so tiles, trees, houses and props match the hero and the mood.`
+  if (!doc || !Object.keys(doc.colors).length) return `${paletteSummary(doc)} These are the engine's default tile colors, the same in every game: give built-in tiles this game's own (set_environment palette, colors per group from your art direction), or paint its own tile sets (engine_reference("making")).`
   return paletteSummary(doc)
 }
 
@@ -75,14 +92,14 @@ export const tilemapHandlers: Handlers = {
   async 'tilemap.create'(p) {
     // The game's colors first, so the map and its dressing are drawn in them.
     const paletteLine = p.palette !== undefined ? await applyPaletteInput(PaletteInputSchema.parse(p.palette)) : null
-    const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, dress: p.dress, rough: p.rough, edges: p.edges, select: false })
+    const made = await createTilemap({ start: p.start, name: p.name, size: p.size, look: p.look, seed: p.seed, view: p.view, dress: p.dress === true, rough: p.rough, edges: p.edges, select: false })
     const map = getTilemap(made.file)!
     const entity = tilemapOfEntity(made.id)!.entity
     const origin = entity.transform.position as [number, number, number]
     const { map: shot } = await picture(map)
     const d = made.dress
     const dressed = d ? `
-Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked places${d.placed.length ? ` (${[...new Set(d.placed.map((x) => x.name))].slice(0, 12).join(', ')})` : ''}.${d.missing.length ? ` Could not place: ${d.missing.slice(0, 6).join('; ')}.` : ''}` : ''
+Dressed: ${d.placed.length} of ${d.asked} 2D kit things placed on the marked places${d.placed.length ? ` (${[...new Set(d.placed.map((x) => x.name))].slice(0, 12).join(', ')})` : ''}.${d.missing.length ? ` Could not place: ${d.missing.slice(0, 6).join('; ')}.` : ''}` : emptyPlaces(map, origin)
     const scene = sceneStore.getState().doc
     const camera = made.moved.camera ? scene?.entities.find((e) => e.id === made.moved.camera) : undefined
     const follows = !!(camera?.components.behaviors as Record<string, unknown> | undefined)?.FollowCamera2D

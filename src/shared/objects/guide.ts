@@ -87,15 +87,15 @@ place_objects, when they should stay alike.
 ### Placing (place_objects)
 
 Everything stands on the surface below it (terrain, Shapes, models), not at
-y = 0 and not half buried. Sources: a .object.json, a starter kit piece
-"Starter kit/<piece>.object.json" (copied into assets/objects/kit/ on first
-use; pieces: crate, barrel, wall, floor, door-frame, stairs, platform, ramp,
-fence, torch-post, sign; walls, floors and fences are 2 m wide), a .glb/.gltf
-model, or a Shape (box, sphere, cylinder, cone, capsule, torus). Several
-sources mix at random.
+y = 0 and not half buried. Sources: a .object.json, a .glb/.gltf model, or a
+Shape (box, sphere, cylinder, cone, capsule, torus). Several sources mix at
+random. For blockouts there is a starter kit: "Starter kit/<piece>.object.json"
+(copied into assets/objects/kit/ on first use; pieces: crate, barrel, wall,
+floor, door-frame, stairs, platform, ramp, fence, torch-post, sign; walls,
+floors and fences are 2 m wide).
 
 - Exact spots: {"source": "assets/objects/crate.object.json", "points": [[2, 5], [4, 5]]}
-- Scatter: {"source": ["Starter kit/barrel.object.json", "Starter kit/crate.object.json"], "scatter": {"center": [0, 0], "radius": 12, "count": 20}, "size": [0.9, 1.2]}
+- Scatter: {"source": ["assets/objects/reed-a.object.json", "assets/objects/reed-b.object.json"], "scatter": {"center": [0, 0], "radius": 12, "count": 20}, "size": [0.9, 1.2]}
   (random turn by default; spacing from their size unless given)
 - Arrange existing ones: {"arrange": {"ids": [...], "do": "ground"}}; "align"
   with axis x|y|z and edge min|center|max (lines up at the first one);

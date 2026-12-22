@@ -8,9 +8,9 @@ import type { ProgramStatus } from '../../shared/connections'
 import { BLENDER_MIN_VERSION_LABEL, aboutBytes } from '../../shared/blender'
 
 const HOW = `- Call \`mcp__engine__blender_reference\` once before your first script: it documents the \`foliage\` helper every script gets (1 unit = 1 m, model faces -Y in Blender, base on z = 0, \`foliage.export_glb()\`).
-- One script per model, next to it: \`script_path: "assets/models/<name>.blender.py"\` exports \`assets/models/<name>.glb\`. To change a model, edit that file and run it again with the same script_path (no \`script\`): it replaces that model's files.
-- Ready-made first: \`foliage.character(...)\`, \`building\`, \`tree\`, props and \`foliage.kit([...])\` (many models in one run) make style-matched models from a few options; characters use the engine's skeleton, so motion clips play on them (\`search_motion\` list, \`use: true\`).
-- Check the preview images and facts (size in meters, triangles, clips) it returns and fix what looks wrong. Then place the .glb with a \`model\` component (\`{ "file": "assets/models/<name>.glb", "animation": "<clip>" }\`).`
+- A script sits next to what it makes: \`script_path: "assets/models/<name>.blender.py"\` exports \`assets/models/<name>.glb\`. To change a model, edit that file and run it again with the same script_path (no \`script\`): it replaces that model's files.
+- Model this game's own things, a whole family per script so they share materials and detail. Characters built on \`foliage.humanoid()\` play the engine's motion clips (\`search_motion\` list, \`use: true\`). The one-line builders (\`foliage.building\`, \`tree\`, \`kit\`...) make the same models in every game: for quick tests, or when the user asks.
+- Check the preview images and facts (size in meters, triangles, clips) it returns and fix what looks wrong or plain. Then place the .glb with a \`model\` component (\`{ "file": "assets/models/<name>.glb", "animation": "<clip>" }\`).`
 
 export function blenderGuide(status: ProgramStatus): string {
   if (!status.enabled) {

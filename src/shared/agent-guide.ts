@@ -14,12 +14,13 @@ import { WATER_GUIDE } from './water/guide'
 import { MAX_CYCLE_COLORS, MAX_CYCLE_TABLE, MAX_CYCLES } from './color-cycle'
 import { SHADOWS_2D_GUIDE } from './layers2d/shadows-guide'
 import { WIND_GUIDE } from './sway-guide'
-import { EFFECTS_GUIDE, EFFECTS_LIBRARY_GUIDE } from './effects/guide'
+import { EFFECTS_FIELDS_GUIDE, EFFECTS_GUIDE, EFFECTS_LIBRARY_GUIDE } from './effects/guide'
 import { OBJECTS_GUIDE } from './objects/guide'
 import { CHARACTERS_GUIDE } from './animator/guide'
 import { SOUND_GUIDE } from './sound/guide'
 import { SLIDERS_REFERENCE } from './sliders/reference'
-import { BUILD_FAST_GUIDE, CODE_CORE, LAYOUT_CORE, PLAYBOOKS_GUIDE, REFERENCE_INDEX_CORE, SCENE_CORE, WORKING_GUIDE } from './agent-core'
+import { CODE_CORE, LAYOUT_CORE, MAKING_GUIDE, REFERENCE_INDEX_CORE, SCENE_CORE, SYSTEMS_GUIDE, TOOL_NOTES_GUIDE, WORKING_GUIDE } from './agent-core'
+import { MAKING_STEPS_GUIDE } from './making-guide'
 import { BOARD_STATUSES, BOARD_SUFFIX, BOARDS_DIR } from './board'
 import { CONTROLS_FILE, CONTROLS_FORMAT, CONTROLS_VERSION, DEFAULT_CONTROLS } from './controls'
 import { PROJECT_DATA_DIR, PROJECT_MANIFEST_FILE } from './project'
@@ -243,7 +244,7 @@ export const PROJECT_LAYOUT_GUIDE = `## Project layout
   modules can live anywhere and are imported with relative paths.
 - A new project starts empty: the main scene holds only a camera
   (\`main-camera\`) and a light, \`behaviors/\` and \`assets/\` are empty. Build
-  what the user asks from this reference; there is no example code to copy.`
+  what the user asks, with art made for this game.`
 
 export const GAME_CODE_GUIDE = `## Game code
 
@@ -844,11 +845,13 @@ export const GUIDE_TOPICS: Record<string, string> = {
   'pixel-art-from-3d': BAKE_GUIDE,
   look: LOOK_GUIDE,
   'art-direction': ART_DIRECTION_GUIDE,
+  making: MAKING_STEPS_GUIDE,
   layers: LAYERS_GUIDE,
   'light2d-shadows': SHADOWS_2D_GUIDE,
   wind: WIND_GUIDE,
   water: WATER_GUIDE,
   effects: EFFECTS_GUIDE,
+  'effects-fields': EFFECTS_FIELDS_GUIDE,
   'effects-library': EFFECTS_LIBRARY_GUIDE,
   characters: CHARACTERS_GUIDE,
   objects: OBJECTS_GUIDE,
@@ -868,7 +871,7 @@ export const REFERENCE_INDEX = REFERENCE_INDEX_CORE
  * REFERENCE_INDEX), so the per-turn text stays small.
  */
 export function buildAgentSystemGuide(): string {
-  return [WORKING_GUIDE, BUILD_FAST_GUIDE, PLAYBOOKS_GUIDE, REFERENCE_INDEX, LAYOUT_CORE, SCENE_CORE, CODE_CORE].join('\n\n')
+  return [WORKING_GUIDE, MAKING_GUIDE, TOOL_NOTES_GUIDE, SYSTEMS_GUIDE, REFERENCE_INDEX, LAYOUT_CORE, SCENE_CORE, CODE_CORE].join('\n\n')
 }
 
 /** Content of `ENGINE_GUIDE_FILE`: the complete engine reference. */
@@ -882,7 +885,7 @@ layers; Shadows from 2D light; Wind and touch; 2D water; Effects and weather;
 Built-in effects; Game code (Behaviors, Parameters, Entity, Game, Input,
 Physics, Sprites and 2D, 3D models, Shared motion, examples, Common mistakes);
 Plan boards; Pixel art; Layered characters; Pixel art from 3D models;
-Art direction; Characters; Reusable objects; Sliders; Sound; then the terrain and layered
+Art direction; Making things; Characters; Reusable objects; Sliders; Sound; then the terrain and layered
 materials references.
 
 ${PROJECT_LAYOUT_GUIDE}
@@ -901,6 +904,8 @@ ${WATER_GUIDE}
 
 ${EFFECTS_GUIDE}
 
+${EFFECTS_FIELDS_GUIDE}
+
 ${EFFECTS_LIBRARY_GUIDE}
 
 ${GAME_CODE_GUIDE}
@@ -914,6 +919,8 @@ ${RIG_GUIDE}
 ${BAKE_GUIDE}
 
 ${ART_DIRECTION_GUIDE}
+
+${MAKING_STEPS_GUIDE}
 
 ${CHARACTERS_GUIDE}
 

@@ -24,7 +24,7 @@ import { RIG_MOTION_REFERENCE } from '../../shared/rig/guide'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
 import { FILTERS_REFERENCE } from '../../shared/filters/reference'
 import { kit2dReference } from '../../shared/kit2d/reference'
-import { GAMEPLAY_REFERENCE } from '../../shared/gameplay/reference'
+import { GAMEPLAY_BEHAVIORS_REFERENCE, GAMEPLAY_REFERENCE, GAME_RULES_REFERENCE } from '../../shared/gameplay/reference'
 import { PATHS_REFERENCE } from '../../shared/path/reference'
 import { JOINTS_REFERENCE } from '../../shared/joint/reference'
 import { NAVIGATION_REFERENCE } from '../../shared/nav/reference'
@@ -40,7 +40,7 @@ import { musicReference } from '../../shared/music/guide'
 import { realInstrumentsReference } from '../../shared/music/real-instruments'
 import { withoutCredited } from '../../shared/music/sources'
 import { Effect, SynthInstrument } from '../../shared/music/engine/spec/schema'
-import { PLAYBOOKS_GUIDE } from '../../shared/agent-core'
+import { MAKING_GUIDE, SYSTEMS_GUIDE } from '../../shared/agent-core'
 import { creditFreeOnly } from '../music/credit-free'
 import { answerQuestion, sectionsOf, type Section } from './reference-search'
 
@@ -63,6 +63,8 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   filters: () => FILTERS_REFERENCE,
   kit2d: () => kit2dReference(),
   gameplay: () => GAMEPLAY_REFERENCE,
+  'gameplay-behaviors': () => GAMEPLAY_BEHAVIORS_REFERENCE,
+  'game-rules': () => GAME_RULES_REFERENCE,
   paths: () => PATHS_REFERENCE,
   joints: () => JOINTS_REFERENCE,
   navigation: () => NAVIGATION_REFERENCE,
@@ -88,9 +90,9 @@ export function referenceFor(topic: string): string | null {
 }
 
 let sections: Section[] | null = null
-/** Every section of every topic, plus the playbooks (built on first use). */
+/** Every section of every topic, plus what the instructions say about making a game (built on first use). */
 export function referenceSections(): Section[] {
-  sections ??= [...sectionsOf('playbooks', PLAYBOOKS_GUIDE), ...REFERENCE_TOPICS.flatMap((t) => sectionsOf(t, referenceFor(t) ?? ''))]
+  sections ??= [...sectionsOf('instructions', `${MAKING_GUIDE}\n\n${SYSTEMS_GUIDE}`), ...REFERENCE_TOPICS.flatMap((t) => sectionsOf(t, referenceFor(t) ?? ''))]
   return sections
 }
 
@@ -106,6 +108,25 @@ export function referenceAnswer(question: string, supplied?: ReadonlySet<string>
   }).join('\n\n')
 }
 
+/** A longer answer is moved to a file by Claude Code and read again in pieces, which costs a second reading. */
+const ANSWER_MAX = 48_000
+
+/** The topics that fit one answer, in the order asked, and the names of those left for another call. */
+export function topicsInOneAnswer(topics: Iterable<string>, max = ANSWER_MAX): { parts: string[]; later: string[] } {
+  const parts: string[] = []
+  const later: string[] = []
+  let size = 0
+  for (const topic of topics) {
+    const text = referenceFor(topic) ?? ''
+    if (parts.length && size + text.length > max) later.push(topic)
+    else {
+      parts.push(text)
+      size += text.length
+    }
+  }
+  return { parts, later }
+}
+
 export function referenceTool() {
   const topics = REFERENCE_TOPICS
   return tool(
@@ -114,8 +135,10 @@ export function referenceTool() {
     { topics: z.array(z.enum(topics as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(800).optional() },
     async ({ topics: asked, question }) => {
       const unique = new Set(asked)
-      const parts = Array.from(unique, referenceFor)
+      const { parts, later } = topicsInOneAnswer(unique)
+      for (const topic of later) unique.delete(topic)
       if (question) parts.push(referenceAnswer(question, unique))
+      if (later.length) parts.push(`Not in this answer, which was getting long: ${later.join(', ')}. Ask for them when you need them.`)
       const all = parts.join('\n\n')
       const text = (all && (await creditFreeOnly()) ? withoutCredited(all) : all) || `Give topics or a question. Topics: ${topics.join(', ')}.`
       return { content: [{ type: 'text' as const, text }] }

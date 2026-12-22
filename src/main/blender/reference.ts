@@ -5,34 +5,6 @@ Run with \`mcp__engine__run_blender\`. Blender runs in the background from an EM
 scene (factory settings, no add-ons, no network). Already imported: \`foliage\` (below),
 \`bpy\`, \`bmesh\`, \`math\`, \`random\`, \`Vector\`, \`Euler\`, \`Matrix\`. Plain bpy works too.
 
-## Ready-made models first: a knight or a cottage is one line
-Builders make finished, style-matched low-poly models from a few named options (colors "#rrggbb").
-Use them instead of modeling from nothing; add details with the shapes below if needed.
-- \`foliage.kit([{"make": "tree", "name": "oak", "kind": "oak", "seed": 2}, {"make": "building", "name": "cottage"}, ...])\`
-  makes MANY in one run, each its own \`<name>.glb\` next to the script (or \`folder="assets/models/props"\`);
-  every key besides make/name is that builder's option. Returns the paths. A whole village in one call.
-- \`foliage.character(name, height=1.8, body=average|slim|broad|stout, skin, hair=short|long|ponytail|bun|bald|spiky,
-  hair_color, outfit=tunic|robe|peasant|noble|none, armour=plate|leather|chain, helmet=open|full|hood, cloak=True|"#color",
-  weapon=sword|axe|spear|staff|dagger|hammer|bow, shield=round|kite, beard=True|"#color", colors={cloth, pants, boots,
-  leather, steel, trim, cloak, shield}, animations=True)\` -> (mesh, rig): on the engine's skeleton (motion clips play on
-  it: \`search_motion\` with a list and \`use: true\`), with Idle and Walk. A knight without a helmet in a red cloak:
-  \`foliage.character("Knight", armour="plate", cloak="#b02a2a", weapon="sword", shield="kite")\`.
-- \`foliage.building(name, kind=cottage|house|shop|tower|barn|tavern|chapel, width, depth, floors,
-  walls=plaster|stone|wood|brick, roof=gable|hip|flat|cone, wall_color, roof_color, trim_color, door, windows, chimney,
-  timber, awning=True|"#color", sign, counter, goods=produce|parcels|none, steeple, seed)\` door on the front (-Y),
-  windows lit at random. A shop defaults to an awning, a front-facing sign and a produce stand beside the door.
-  Try \`foliage.building("Post", kind="shop", goods="parcels", awning="#2a8a96")\` for tied packages and an
-  envelope sign. Set counter=False for open space or goods="none" to dress the stand yourself.
-- \`foliage.tree(name, kind=oak|pine|birch|willow|dead|palm|fruit, height, seed, leaf_color, trunk_color)\`,
-  \`foliage.bush(name, size, seed, color, flowers="#color")\`, \`foliage.rocks(name, size, count, seed, color, moss)\`
-- \`foliage.fence(name, length, kind=picket|rail|stone|iron, height, color)\` along X, \`foliage.well(name, radius, roof,
-  roof_color)\`, \`foliage.barrel(name, height, color, open)\`, \`foliage.crate(name, size, color)\`
-- Furniture: \`foliage.table\`, \`foliage.chair\`, \`foliage.bench\`, \`foliage.shelf(filled)\`, \`foliage.bed(blanket)\`
-- \`foliage.sign(name, kind=post|arrow|hanging, arrows)\`, \`foliage.lamp(name, kind=post|torch|lantern|brazier, glow)\`
-  (the glowing part is emissive; add a light component in the scene to light things)
-- \`foliage.STYLE\` holds the shared colors; \`foliage.BUILDERS\` maps names to builders.
-For 2D games, bake a whole kit in ONE \`model_to_pixel_art\` call with \`models: [...]\`.
-
 ## Conventions (the engine's; follow them and models drop in as-is)
 - 1 unit = 1 m. Blender +Z is up (+Y up after export). A door is ~2 m, a sword ~1 m, a crate ~1 m.
 - The model FACES -Y in Blender (Blender's front view); its left is +X.
@@ -44,11 +16,15 @@ For 2D games, bake a whole kit in ONE \`model_to_pixel_art\` call with \`models:
   parts of one thing. The names stay in the .glb, so \`place_objects\` arrange "split" can turn each into a scene
   object a person can grab.
 - Paths: a bare name ("sword_alt.glb") goes next to the script; a path with folders is from the project root.
-- Low-poly first: few vertices, flat shading, a handful of colors. Hundreds to a few thousand triangles.
+- Detail follows the game's look and how close the player gets. Stylized props: hundreds to a few thousand
+  triangles. What fills the screen (a weapon in hand, a hero, a boss) in a detailed game: 10,000-60,000, with
+  beveled edges, several materials of different roughness and small parts. Far copies get simpler by themselves.
 
 ## Materials
 - \`foliage.material(name, color, roughness=0.8, metallic=0.0, emission=None, strength=1.0, alpha=1.0)\`
-  -> material that survives glTF export (glow: emission color + strength; glass: alpha < 1).
+  -> material that survives glTF export (glow: emission color + strength; glass: alpha < 1). Image textures on a
+  Principled BSDF (base color, roughness, metallic, normal) are exported too: paint them with numpy / bpy.data.images,
+  or bake them (Cycles works: wear, ambient occlusion) on UVs.
 - \`foliage.palette({"bark": "#6e4a2f", "leaf": "#6fa63a"}, roughness=0.85)\` -> one tiny swatch texture shared
   by many parts (stylized low-poly). \`pal.apply(obj, "leaf")\` paints all faces;
   \`pal.apply(obj, "moss", faces=lambda f: f.normal.z > 0.7)\` paints some (f.center, f.normal, f.index).
@@ -103,6 +79,35 @@ Common arguments: \`location=(x, y, z), rotation=(x, y, z) degrees, scale, mater
   transforms applied, +Y up, clips, materials and textures embedded. Checks scale/ground/centering first.
 - \`foliage.save_blend(path=None)\`: also save the .blend so a person can open it. \`foliage.check()\`, \`foliage.warn(text)\`.
 - Re-running a script replaces only files it made itself. Other existing files are never overwritten.
+
+## One-line builders (stand-ins)
+Simple low-poly models from a few named options (colors "#rrggbb"). They come out alike in every game, so they
+are for quick tests, for what stays far in the background, or when the user asks. \`foliage.character\` is also a
+fair starting body: it is rigged, and your own head, clothes, gear and proportions go on it.
+- \`foliage.kit([{"make": "tree", "name": "oak", "kind": "oak", "seed": 2}, {"make": "building", "name": "cottage"}, ...])\`
+  makes MANY in one run, each its own \`<name>.glb\` next to the script (or \`folder="assets/models/props"\`);
+  every key besides make/name is that builder's option. Returns the paths. A whole village in one call.
+- \`foliage.character(name, height=1.8, body=average|slim|broad|stout, skin, hair=short|long|ponytail|bun|bald|spiky,
+  hair_color, outfit=tunic|robe|peasant|noble|none, armour=plate|leather|chain, helmet=open|full|hood, cloak=True|"#color",
+  weapon=sword|axe|spear|staff|dagger|hammer|bow, shield=round|kite, beard=True|"#color", colors={cloth, pants, boots,
+  leather, steel, trim, cloak, shield}, animations=True)\` -> (mesh, rig): on the engine's skeleton (motion clips play on
+  it: \`search_motion\` with a list and \`use: true\`), with Idle and Walk. A knight without a helmet in a red cloak:
+  \`foliage.character("Knight", armour="plate", cloak="#b02a2a", weapon="sword", shield="kite")\`.
+- \`foliage.building(name, kind=cottage|house|shop|tower|barn|tavern|chapel, width, depth, floors,
+  walls=plaster|stone|wood|brick, roof=gable|hip|flat|cone, wall_color, roof_color, trim_color, door, windows, chimney,
+  timber, awning=True|"#color", sign, counter, goods=produce|parcels|none, steeple, seed)\` door on the front (-Y),
+  windows lit at random. A shop defaults to an awning, a front-facing sign and a produce stand beside the door.
+  Try \`foliage.building("Post", kind="shop", goods="parcels", awning="#2a8a96")\` for tied packages and an
+  envelope sign. Set counter=False for open space or goods="none" to dress the stand yourself.
+- \`foliage.tree(name, kind=oak|pine|birch|willow|dead|palm|fruit, height, seed, leaf_color, trunk_color)\`,
+  \`foliage.bush(name, size, seed, color, flowers="#color")\`, \`foliage.rocks(name, size, count, seed, color, moss)\`
+- \`foliage.fence(name, length, kind=picket|rail|stone|iron, height, color)\` along X, \`foliage.well(name, radius, roof,
+  roof_color)\`, \`foliage.barrel(name, height, color, open)\`, \`foliage.crate(name, size, color)\`
+- Furniture: \`foliage.table\`, \`foliage.chair\`, \`foliage.bench\`, \`foliage.shelf(filled)\`, \`foliage.bed(blanket)\`
+- \`foliage.sign(name, kind=post|arrow|hanging, arrows)\`, \`foliage.lamp(name, kind=post|torch|lantern|brazier, glow)\`
+  (the glowing part is emissive; add a light component in the scene to light things)
+- \`foliage.STYLE\` holds the shared colors; \`foliage.BUILDERS\` maps names to builders.
+For 2D games, bake a whole kit in ONE \`model_to_pixel_art\` call with \`models: [...]\`.
 
 ## Example: crate
 \`\`\`python

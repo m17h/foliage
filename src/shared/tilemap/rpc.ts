@@ -14,12 +14,13 @@ const cell = z.tuple([z.number(), z.number()])
 
 export const tilemapRpcSchemas = {
   'tilemap.create': z.strictObject({
-    start: z.enum(START_IDS).describe('Starting map'),
+    start: z.enum(START_IDS).describe('Layout, or blank'),
+    view: z.enum(['top', 'side']).optional().describe('blank: seen from (default top)'),
     name: z.string().min(1).max(80).optional(),
     size: z.tuple([z.number().int().min(16).max(4096), z.number().int().min(16).max(4096)]).optional().describe('[w, h] cells (1 m each)'),
     look: z.enum(LOOKS).optional().describe('classic 16 px or rich 32 px tiles (default: the camera\'s)'),
     seed: z.number().int().min(1).max(1e9).optional(),
-    dress: z.boolean().optional().describe('Place 2D kit things on marked places (default true)'),
+    dress: z.boolean().optional().describe('Fill it with ready-made 2D kit things (default false)'),
     rough: z.number().min(0).max(1).optional().describe('Side view: 0 long runs and ramps .. 1 more ledges, pits, jumps (default 0.5)'),
     edges: z.boolean().optional().describe('Side view: walls at both ends (default true)'),
     palette: z.unknown().optional().describe('As set_environment palette'),

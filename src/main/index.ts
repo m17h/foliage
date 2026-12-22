@@ -10,7 +10,7 @@ import { registerEngineRpc } from './engine-rpc'
 import { registerEditorCapture } from './editor-capture'
 import { registerGame, registerGameScheme, secureGameFrames, stopGameService } from './game'
 import { registerExport } from './export'
-import { registerMusic } from './music'
+import { registerMusic, shutdownInstrumentSandbox } from './music'
 import { registerPixelIpc, shutdownPaintSandbox } from './pixel'
 import { registerMotionIpc } from './motion'
 import { registerMyEffectsIpc } from './my-effects'
@@ -271,6 +271,7 @@ async function leave(then: () => void): Promise<boolean> {
     return false
   }
   shutdownPaintSandbox()
+  shutdownInstrumentSandbox()
   await Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()])
   then()
   return true

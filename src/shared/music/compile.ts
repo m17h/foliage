@@ -20,6 +20,8 @@ export interface CompiledSong {
   bars: number
   beatsPerBar: number
   seconds: number
+  /** With `loopFrom`: seconds the intro takes, and how long the loop's start is rendered again after the end. */
+  intro: { seconds: number; again: number } | null
 }
 
 const STOCK: NonNullable<MusicSpec['buses']> = {
@@ -99,15 +101,34 @@ export function songLength(doc: SongDoc): { bars: number; seconds: number; beats
   return { bars, seconds: (bars * perBar * 60) / doc.tempo, beatsPerBar: perBar }
 }
 
+/** Seconds of the loop's start rendered again after its end, for what rings over from there. */
+const AGAIN = 6
+
+/** What `loopFrom` means in bars: null when the whole song loops. */
+function loopIntro(doc: SongDoc, sections: readonly SectionSpan[], bars: number, barSeconds: number): { bars: number; again: number } | null {
+  const from = doc.loop && doc.loopFrom !== undefined ? (sections.find((s) => s.name === doc.loopFrom)?.startBar ?? 0) : 0
+  return from > 0 ? { bars: from, again: Math.min(AGAIN, (bars - from) * barSeconds) } : null
+}
+
+/** A track's level in every section as it plays, for the engine. */
+function levelSteps(levels: Record<string, number>, sections: readonly SectionSpan[], barSeconds: number): { time: number; db: number }[] {
+  return sections.map((s) => ({ time: s.startBar * barSeconds, db: levels[s.name] ?? 0 })).filter((s, i, all) => i === 0 || s.db !== all[i - 1]!.db)
+}
+
 /** Throws with a plain message when the song cannot be rendered (too long). */
 export function compileSong(doc: SongDoc): CompiledSong {
   const { bars, seconds, beatsPerBar: perBar } = songLength(doc)
   if (seconds > MAX_SONG_SECONDS) throw new Error(`The song is ${Math.round(seconds)} s long; ${MAX_SONG_SECONDS} s is the most that is rendered. Use fewer bars and let it loop.`)
   const sections = doc.sections ? songSections(doc) : [{ name: '', startBar: 0, bars }]
+  const barSeconds = seconds / bars
+  const intro = loopIntro(doc, sections, bars, barSeconds)
+  // The loop's first sections once more after the end, as far as they are heard there.
+  const heard = intro ? [...sections, ...sections.filter((s) => s.startBar >= intro.bars).map((s) => ({ ...s, startBar: s.startBar + bars - intro.bars }))] : sections
   const instruments: MusicSpec['instruments'] = { ...doc.instruments }
   for (const track of doc.tracks) instruments[track.instrument] ??= { type: 'preset', name: track.instrument }
   const used = new Set(doc.tracks.flatMap((t) => Object.keys(t.sends ?? {})))
   for (const bus of Object.values(doc.buses ?? {})) for (const name of Object.keys(bus.sends ?? {})) used.add(name)
+  for (const track of doc.tracks) if (track.out) used.add(track.out)
   const buses = { ...Object.fromEntries(Object.entries(STOCK).filter(([name]) => used.has(name))), ...doc.buses }
   const spec: MusicSpec = {
     type: 'music',
@@ -121,12 +142,14 @@ export function compileSong(doc: SongDoc): CompiledSong {
     loop: doc.loop,
     humanize: doc.humanize,
     instruments,
-    tracks: doc.tracks.map(({ layer: _layer, transpose, parts, ...track }) => {
+    ...(intro ? { intro: { bars: intro.bars, again: intro.again } } : {}),
+    tracks: doc.tracks.map(({ layer: _layer, transpose, parts, levels, ...track }) => {
       const kit = kitPieces(doc, track.instrument)
       const pieces = kit && new Set(kit)
       const semitones = pieces ? 0 : (doc.transpose ?? 0) + (transpose ?? 0)
       return {
         ...track,
+        ...(levels && Object.keys(levels).length ? { steps: levelSteps(levels, heard, barSeconds) } : {}),
         parts: sections.flatMap((section) =>
           (pieces ? parts.flatMap((part) => fitKit(part, pieces, partBars(part, perBar))) : parts).flatMap((part) => {
             const where = partSections(part)
@@ -140,7 +163,7 @@ export function compileSong(doc: SongDoc): CompiledSong {
     buses,
     master: { ...STOCK_MASTER, ...doc.master },
   }
-  return { spec, sections: doc.sections ? sections : [], bars, beatsPerBar: perBar, seconds }
+  return { spec, sections: doc.sections ? sections : [], bars, beatsPerBar: perBar, seconds, intro: intro && { seconds: intro.bars * barSeconds, again: intro.again } }
 }
 
 const NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']

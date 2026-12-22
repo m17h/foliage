@@ -6,10 +6,11 @@
 import { create } from 'zustand'
 import type { FileNode } from '@shared/project'
 import { GAME_ORIGIN } from '@shared/play'
-import { isSongRef as isSong, isSongRender, SONG_ROUTE, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { isSongRef as isSong, isSongRender, SONG_ROUTE, songAudioKey, songCodeFiles, songRenderId, type SongRender } from '@shared/music/rendered'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
+import { forgetSongCode, loadSongCode } from './song-code'
 import { backgroundSongs } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
@@ -39,6 +40,8 @@ function set(path: string, change: Partial<SongStatus>): void {
 }
 
 let session = 0
+/** The code files of each song, so it is rendered again when one changes. */
+const codeOf = new Map<string, string[]>()
 const queue: string[] = []
 let working: Promise<void> | null = null
 
@@ -70,6 +73,9 @@ async function refresh(path: string, mine: number): Promise<void> {
     set(path, { rendering: false, error: `Not valid JSON: ${error instanceof Error ? error.message : String(error)}` })
     return
   }
+  song = await loadSongCode(song)
+  if (mine !== session) return
+  codeOf.set(path, songCodeFiles(song))
   const known = useSongs.getState().songs[path]?.render ?? (await readRender(path))
   if (mine !== session) return
   if (known?.key === songAudioKey(song) && known.song === path) {
@@ -121,6 +127,8 @@ function songFiles(nodes: readonly FileNode[], out: string[] = []): string[] {
 async function openProject(path: string | null): Promise<void> {
   const mine = ++session
   queue.length = 0
+  codeOf.clear()
+  forgetSongCode(null)
   useSongs.setState({ songs: {} })
   if (!path) return
   const songs = songFiles(await bridge.invoke('project:listFiles'))
@@ -136,6 +144,12 @@ export function startSongs(): void {
     if (state.project?.path !== before.project?.path) void openProject(state.project?.path ?? null)
   })
   bridge.on('project:fileChanged', (event) => {
-    if (!event.isDirectory && isSong(event.path)) enqueue([event.path.replaceAll('\\', '/')])
+    if (event.isDirectory) return
+    const path = event.path.replaceAll('\\', '/')
+    if (isSong(path)) return enqueue([path])
+    const songs = [...codeOf].filter(([, files]) => files.includes(path)).map(([song]) => song)
+    if (!songs.length) return
+    forgetSongCode(path)
+    enqueue(songs)
   })
 }

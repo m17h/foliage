@@ -71,9 +71,13 @@ export function planMusic(spec: MusicSpec, ctx: RenderContext): MusicPlan {
     perTrack.push({ track, events });
   });
   const songBeats = spec.bars !== undefined && spec.bars > 0 ? spec.bars * beatsPerBar : Math.max(1, Math.ceil(endBeat / beatsPerBar - 1e-9)) * beatsPerBar;
-  const songSeconds = (songBeats * 60) / tempo;
+  // With an intro the song is played through and its loop begins again for a few seconds, so the
+  // loop's start is heard the way it sounds after the loop's end.
+  const intro = spec.loop && spec.intro ? { start: (spec.intro.bars * beatsPerBar * 60) / tempo, again: spec.intro.again } : undefined;
+  const written = (songBeats * 60) / tempo;
+  const songSeconds = written + (intro?.again ?? 0);
   const songSamples = Math.max(1, Math.round(songSeconds * sr));
-  const loop = !!spec.loop;
+  const loop = !!spec.loop && !intro;
   let dropped = 0;
   const tracks: TrackPlan[] = perTrack.map(({ track, events }) => {
     const inSong = events.filter((e) => e.beat < songBeats - 1e-9);
@@ -87,6 +91,7 @@ export function planMusic(spec: MusicSpec, ctx: RenderContext): MusicPlan {
       rng: ctx.rng.fork(`humanize:${track.name}`),
       loopSeconds: loop ? songSamples / sr : undefined,
     });
+    if (intro) for (const n of notes.filter((n) => n.time >= intro.start - 0.05 && n.time < intro.start + intro.again)) notes.push({ ...n, time: n.time + written - intro.start });
     return { name: track.name, track, notes };
   });
   if (dropped) ctx.warn(`music: ${dropped} note(s) start after bar ${spec.bars} and were dropped (raise \`bars\` or shorten parts)`);
@@ -95,6 +100,38 @@ export function planMusic(spec: MusicSpec, ctx: RenderContext): MusicPlan {
 
 function copyStereo(b: Stereo): Stereo {
   return { sampleRate: b.sampleRate, L: b.L.slice(), R: b.R.slice() };
+}
+
+/** Seconds a level takes to move at the start of a section. */
+const STEP_TIME = 0.03;
+
+/** Levels that change at moments of the song, ready just before each moment. */
+function scaleSteps(buf: Stereo, steps: { time: number; db: number }[], loop: boolean): void {
+  const n = buf.L.length;
+  const sr = buf.sampleRate;
+  const ramp = Math.max(1, Math.round(STEP_TIME * sr));
+  // A loop's last level goes back to its first at the end.
+  const moves = loop ? [...steps, { time: n / sr, db: steps[0].db }] : steps;
+  let from = dbToGain(steps[0].db);
+  let k = 0;
+  for (const { time, db } of moves) {
+    const to = dbToGain(db);
+    const at = Math.min(n, Math.max(0, Math.round(time * sr) - ramp));
+    for (; k < at; k++) {
+      buf.L[k] *= from;
+      buf.R[k] *= from;
+    }
+    for (let i = 0; i < ramp && k < n && at > 0; i++, k++) {
+      const g = from + ((to - from) * i) / ramp;
+      buf.L[k] *= g;
+      buf.R[k] *= g;
+    }
+    from = to;
+  }
+  for (; k < n; k++) {
+    buf.L[k] *= from;
+    buf.R[k] *= from;
+  }
 }
 
 function duckKeys(effects: Effect[] | undefined): string[] {
@@ -281,11 +318,13 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
       if (cacheKey) ctx.tracks!.set(cacheKey, copyStereo(buf));
     }
     scaleInPlace(buf, dbToGain(num(resolveRandom(track.gain, trng.fork('gain')), 0)));
+    if (track.steps?.length) scaleSteps(buf, track.steps, loop);
     if (keyNames.has(name)) keyBufs.set(name, buf);
     if (!inMix(track)) continue;
     ctx.onTrack?.(name, buf);
     const pan = track.pan !== undefined ? resolveRandom(track.pan, trng.fork('pan')) : undefined;
-    const dsts: { acc: Accum; gain: number }[] = [{ acc: master, gain: 1 }];
+    const through = track.out ? busAcc(track.out, `track "${name}"`) : undefined;
+    const dsts: { acc: Accum; gain: number }[] = [{ acc: through ?? master, gain: 1 }];
     for (const [bus, db] of Object.entries(track.sends ?? {})) {
       const acc = busAcc(bus, `track "${name}"`);
       if (acc) dsts.push({ acc, gain: dbToGain(db) });

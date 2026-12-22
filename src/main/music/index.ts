@@ -1,8 +1,11 @@
 /** IPC for songs and the Sounds page: keeping rendered songs, and finding where sounds are used. */
 import { handle } from '../context'
 import { getCurrentProject } from '../project/state'
+import { playInstrument, shutdownInstrumentSandbox } from './instrument-sandbox'
 import { projectSoundUses } from './sound-uses'
 import { pruneSongRenders, saveSongRender } from './song-cache'
+
+export { shutdownInstrumentSandbox }
 
 export function registerMusic(): void {
   handle('song:saveRender', async (render, files) => {
@@ -19,6 +22,7 @@ export function registerMusic(): void {
     const project = getCurrentProject()
     if (project && Array.isArray(songs)) await pruneSongRenders(project.path, songs.filter((s): s is string => typeof s === 'string')).catch(() => undefined)
   })
+  handle('song:playInstrument', (job) => playInstrument(job))
   handle('project:soundUses', async () => {
     const project = getCurrentProject()
     return project ? projectSoundUses(project.path) : { uses: [], behaviors: [], unclear: [] }

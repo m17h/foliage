@@ -63,7 +63,7 @@ export function changeSong<T extends Record<string, unknown>>(song: T, changes: 
   return renameEverywhere(song, out as Record<string, unknown>) as T
 }
 
-/** A renamed section, layer or track keeps its uses: `in`, `order`, `layer` and the ducking key follow. */
+/** A renamed section, layer or track keeps its uses: `in`, `order`, `loopFrom`, `levels`, `layer` and the ducking key follow. */
 function renameEverywhere(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
   const renamed = (key: string): Map<string, string> => {
     const a = Array.isArray(before[key]) ? (before[key] as unknown[]).map(nameOf) : []
@@ -78,9 +78,9 @@ function renameEverywhere(before: Record<string, unknown>, after: Record<string,
   if (!sections.size && !layers.size && !tracks.size) return after
   const walk = (value: unknown, key: string): unknown => {
     if (Array.isArray(value)) return value.map((item) => walk(item, key))
-    if (isJson(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k)]))
+    if (isJson(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [key === 'levels' ? (sections.get(k) ?? k) : k, walk(v, k)]))
     if (typeof value !== 'string') return value
-    if (key === 'in' || key === 'order') return sections.get(value) ?? value
+    if (key === 'in' || key === 'order' || key === 'loopFrom') return sections.get(value) ?? value
     if (key === 'layer') return layers.get(value) ?? value
     if (key === 'key') return tracks.get(value) ?? value
     return value
@@ -89,7 +89,9 @@ function renameEverywhere(before: Record<string, unknown>, after: Record<string,
   const hand = handPlaces(after).map((at) => {
     const [list, name, ...rest] = at.split('/')
     const now = name === undefined ? undefined : lists[list ?? '']?.get(name)
-    return now ? [list, now, ...rest].join('/') : at
+    const place = now ? [list, now, ...rest] : [list, ...(name === undefined ? [] : [name]), ...rest]
+    if (list === 'tracks' && rest[0] === 'levels' && rest[1] !== undefined) place[3] = sections.get(rest[1]) ?? rest[1]
+    return place.join('/')
   })
   // The song's own "key" is musical, not a track.
   return { ...(walk(after, '') as Record<string, unknown>), ...(after.key !== undefined ? { key: after.key } : {}), ...(hand.length ? { hand } : {}) }

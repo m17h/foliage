@@ -9,16 +9,25 @@ the game only plays that audio.
 | `format.ts` | The file format, validation with errors that name the place and what is allowed |
 | `compile.ts` | Lays the sections out and turns a song into the engine's own spec |
 | `render.ts` | Song to audio: one stem per layer, all under the full mix's mastering gain |
-| `check.ts` | What a composer who cannot hear needs: levels, clashes, repetition, the melody's shape |
+| `check.ts`, `mix.ts` | What a composer who cannot hear needs: levels, clashes, repetition, the melody's shape, and every instrument in every section |
 | `edit.ts` | Changes by place ("tracks/Piano/gain"), for the agent's tool and the hand controls |
 | `tone.ts` | A last touch to the whole mix: air for a dull one, less 250 Hz for a thick one |
 | `recorded.ts`, `recorded.json` | The recorded instruments: which note is where in which file |
 | `rendered.ts` | The description of a rendered song, its cache names and what makes it out of date |
 | `ogg.ts` | Writes and reads Ogg Opus files |
-| `guide.ts` | `engine_reference("music")` |
+| `guide.ts`, `code/guide.ts` | `engine_reference("music")` and `("music-code")` |
+| `code/` | Instruments written as code: a Web Audio graph in plain JavaScript (`graph.ts`), a track played by one (`play.ts`), what a song needs played (`jobs.ts`), the sandbox's worker (`sandbox-worker.ts`) |
 | `engine/` | The synthesizer, effects, music theory, mastering and analysis |
 
 Everything here runs without a browser: in the editor's worker, in tests and in Node scripts.
+
+**A project's code never runs in the renderer of songs.** `codeJobs(doc)` lists what its code instruments have to play;
+`src/main/music/instrument-sandbox.ts` plays it in an isolated process; `renderSong` and `checkSong` get the audio as `played`.
+`playHere` runs code directly and is only for this repository's own code (tests, scripts). A song names its code file, and
+`withSongCode` puts the text in before a song is validated, rendered or compared, so changed code is a changed song.
+
+**A loop with an intro** (`loopFrom`) is rendered to its end and then its loop's first seconds once more, with the end ringing
+over them; the loop goes round between there and the end (`loopSpan` in `rendered.ts`).
 
 ## Credit
 

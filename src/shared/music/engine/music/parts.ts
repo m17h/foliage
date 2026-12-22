@@ -20,6 +20,8 @@ export interface SeqEvent {
   vel: number;
   /** Kit piece name, when the event targets a named piece. */
   piece?: string;
+  /** How it is played, for an instrument that knows the word. */
+  how?: string;
   /** Extra offset in seconds applied after swing (strum/stagger). */
   delaySec?: number;
   /** Apply the metric accent (stronger downbeats, softer off-beats). */
@@ -84,7 +86,7 @@ function expandNotes(part: Extract<Part, { kind: 'notes' }>, ctx: PartContext): 
   for (const n of part.notes) {
     const r = resolveNote(n.n, ctx);
     const dur = n.d ?? 1;
-    events.push({ beat: n.t, dur, midi: r.midi, piece: r.piece, vel: n.v ?? 0.8, swingPair: 0.5, accent: n.v === undefined });
+    events.push({ beat: n.t, dur, midi: r.midi, piece: r.piece, vel: n.v ?? 0.8, swingPair: 0.5, accent: n.v === undefined, how: n.how });
     end = Math.max(end, n.t + dur);
   }
   return { events, length: end };
@@ -97,8 +99,8 @@ export function parseMelody(src: string, ctx: PartContext): { events: SeqEvent[]
   const tokens = src.split(/\s+/).filter((x) => x && x !== '|');
   tokens.forEach((tok, i) => {
     const fields = tok.split(':');
-    if (fields.length < 1 || fields.length > 3 || !fields[0]) throw partError(ctx, `melody token ${i + 1} "${tok}": expected "pitch:beats[:velocity]" (e.g. "D5:1", "r:0.5", "C4+E4+G4:2:0.7")`);
-    const [pitch, durStr, velStr] = fields;
+    if (fields.length < 1 || fields.length > 4 || !fields[0]) throw partError(ctx, `melody token ${i + 1} "${tok}": expected "pitch:beats[:velocity[:how]]" (e.g. "D5:1", "r:0.5", "C4+E4+G4:2:0.7")`);
+    const [pitch, durStr, velStr, how] = fields;
     const dur = durStr === undefined || durStr === '' ? 1 : parseBeats(durStr, ctx, tok);
     let vel = 0.8;
     let explicit = false;
@@ -122,7 +124,7 @@ export function parseMelody(src: string, ctx: PartContext): { events: SeqEvent[]
           throw partError(ctx, `melody token ${i + 1} "${tok}": invalid pitch "${p}" (expected e.g. C4, F#3, Bb5, a MIDI number, "r" for a rest${hint})`);
         }
       }
-      events.push({ beat: t, dur, midi: r.midi, piece: r.piece, vel, swingPair: 0.5, accent: !explicit });
+      events.push({ beat: t, dur, midi: r.midi, piece: r.piece, vel, swingPair: 0.5, accent: !explicit, how: how || undefined });
     }
     t += dur;
   });
@@ -500,6 +502,7 @@ export function expandPart(part: Part, ctx: PartContext): ExpandedPart {
       events.push({
         ...e,
         beat: off + e.beat,
+        ...(part.how && !e.how ? { how: part.how } : {}),
         dur: Math.min(e.dur, length - e.beat + (part.kind === 'chords' && part.style === 'pad' ? 0.25 : 0)),
         midi: e.piece ? e.midi : e.midi + transpose,
         vel: Math.max(0, Math.min(1, e.vel * (velFrom + (velTo - velFrom) * Math.min(1, (r * length + e.beat) / swellBeats)))),

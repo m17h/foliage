@@ -60,6 +60,8 @@ export const SongTrackSchema = z.object({
   instrument: z.string().min(1).max(80),
   /** Loudness in dB (0 as the instrument is, -6 half as loud, -60 silent). */
   gain: Num.optional(),
+  /** dB on top of `gain` in a section: { "verse": -4 }. */
+  levels: z.record(label, z.number().min(-60).max(24)).optional(),
   /** -1 left .. 1 right. */
   pan: Param.optional(),
   mute: z.boolean().optional(),
@@ -70,6 +72,8 @@ export const SongTrackSchema = z.object({
   effects: z.array(Effect).max(16).optional(),
   /** Bus name -> level in dB. "room", "hall" and "echo" exist without being written down. */
   sends: z.record(z.string(), z.number()).optional(),
+  /** The bus the track plays through instead of going straight into the mix: one amp or compressor for several tracks. */
+  out: z.string().optional(),
   humanize: z.object({ timing: z.number().min(0).max(60).optional(), velocity: z.number().min(0).max(1).optional() }).optional(),
   parts: z.array(SongPartSchema).max(200),
 })
@@ -93,6 +97,8 @@ export const SongDocSchema = z.object({
   swing: z.number().min(0).max(1).optional(),
   /** false: plays once and rings out (a win or lose stinger). */
   loop: z.boolean().default(true),
+  /** The section the loop goes back to: what comes before it plays once, as an intro. */
+  loopFrom: label.optional(),
   /** How loud the song plays in the game (0..1). */
   volume: z.number().min(0).max(1).default(0.8),
   /** Length in bars of a song without sections. */
@@ -179,6 +185,12 @@ function integrity(doc: SongDoc): { error: string | null; warnings: string[] } {
   if (doc.sections && doc.bars !== undefined) warnings.push('"bars" is ignored because the song has sections: their bars add up to its length.')
   if (doc.order && !doc.sections) errors.push('"order" needs "sections": it lists section names.')
   for (const name of new Set(doc.order ?? [])) if (doc.sections && !sections.includes(name)) errors.push(`order: there is no section "${name}" (sections: ${listed(sections)}).`)
+  if (doc.loopFrom !== undefined) {
+    const on = (doc.order ?? sections).filter((name) => doc.sections?.find((s) => s.name === name)?.on !== false)
+    if (!sections.includes(doc.loopFrom)) errors.push(`loopFrom: there is no section "${doc.loopFrom}" (sections: ${listed(sections)}).`)
+    else if (!doc.loop) warnings.push('"loopFrom" does nothing: the song plays once ("loop": false).')
+    else if (!on.includes(doc.loopFrom)) warnings.push(`"loopFrom" does nothing now: section "${doc.loopFrom}" is off or not in the order.`)
+  }
   if (doc.key && !parseKey(doc.key)) errors.push(`key: "${doc.key}" is not a key. Write it like "D minor", "F# dorian" or "Bb major".`)
   const buses = new Set<string>([...STOCK_BUSES, ...Object.keys(doc.buses ?? {})])
   doc.tracks.forEach((track, i) => {
@@ -187,14 +199,16 @@ function integrity(doc: SongDoc): { error: string | null; warnings: string[] } {
       if (!preset || preset.kind !== 'instrument') errors.push(`tracks.${i} (${track.name}): there is no instrument "${track.instrument}". Close ones: ${similarInstruments(track.instrument).join(', ')}.`)
     }
     if (track.layer && !layers.includes(track.layer)) errors.push(`tracks.${i} (${track.name}): layer "${track.layer}" is not in the song's "layers" (${listed(layers)}).`)
-    for (const bus of Object.keys(track.sends ?? {})) if (!buses.has(bus)) errors.push(`tracks.${i} (${track.name}): there is no bus "${bus}" (${listed(buses)}).`)
+    for (const name of Object.keys(track.levels ?? {})) if (!sections.includes(name)) errors.push(`tracks.${i} (${track.name}): "levels" names section "${name}" (sections: ${listed(sections)}).`)
+    for (const bus of [...Object.keys(track.sends ?? {}), ...(track.out ? [track.out] : [])]) if (!buses.has(bus)) errors.push(`tracks.${i} (${track.name}): there is no bus "${bus}" (${listed(buses)}).`)
     track.parts.forEach((part, p) => {
       for (const name of partSections(part) ?? []) {
         if (!doc.sections) errors.push(`tracks.${i}.parts.${p} (${track.name}): "in" names section "${name}", but the song has no sections.`)
         else if (!sections.includes(name)) errors.push(`tracks.${i}.parts.${p} (${track.name}): there is no section "${name}" (sections: ${listed(sections)}).`)
       }
     })
-    if (track.parts.length === 0) warnings.push(`Track "${track.name}" has no parts, so it is silent.`)
+    // Code can play by itself (`audio.each`).
+    if (track.parts.length === 0 && doc.instruments?.[track.instrument]?.type !== 'code') warnings.push(`Track "${track.name}" has no parts, so it is silent.`)
   })
   if (doc.sections && !doc.sections.some((s) => s.on !== false)) errors.push('Every section is turned off: leave at least one on.')
   return { error: errors.length ? [...new Set(errors)].slice(0, 8).join('\n') : null, warnings }
@@ -276,5 +290,9 @@ export function kitPieces(doc: Pick<SongDoc, 'instruments'>, instrument: string)
   let found: unknown = doc.instruments?.[instrument] ?? getPreset(instrument)?.spec
   for (let i = 0; i < 4 && (found as { type?: string } | undefined)?.type === 'preset'; i++) found = getPreset((found as { name: string }).name)?.spec
   const kit = found as { type?: string; pieces?: Record<string, unknown> } | undefined
+  if (kit?.type === 'code') return Array.isArray(kit.pieces) ? (kit.pieces as string[]) : null
   return kit?.type === 'kit' ? Object.keys(kit.pieces ?? {}) : null
 }
+
+export { songCodeFiles, withSongCode } from './rendered'
+

@@ -1,4 +1,5 @@
 /** Messages between the editor and its song worker (song.worker.ts). */
+import type { TrackJob } from '@shared/music/code/jobs'
 import type { SongReport } from '@shared/music/check'
 import type { SongRender } from '@shared/music/rendered'
 
@@ -25,5 +26,21 @@ export type SongResult =
   | { kind: 'files'; render: SongRender; files: { name: string; data: Uint8Array<ArrayBuffer> }[]; ms: { render: number; encode: number } }
   | { kind: 'listen'; render: SongRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
   | { kind: 'check'; summary: string; report: SongReport; lanes: SongLanes }
+
+/** What an instrument written as code played, in 16 bits (times `scale`) to keep a long song's instruments in little memory. */
+export interface PlayedAudio {
+  scale: number
+  L: Int16Array<ArrayBuffer>
+  R: Int16Array<ArrayBuffer>
+}
+export type PlayedTrack = PlayedAudio & { track: string; sampleRate: number }
+
+/** The worker cannot run a project's code: it asks the editor for what those instruments play, then goes on. */
+export interface SongNeeds {
+  id: number
+  needs: TrackJob[]
+}
+/** What the worker is told: a job, or the instruments it asked for. */
+export type SongOrder = { id: number; job: SongJob } | { id: number; played: PlayedTrack[]; warnings: string[] } | { id: number; failed: string }
 
 export type SongAnswer = { id: number; ok: true; result: SongResult } | { id: number; ok: false; error: string }

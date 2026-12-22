@@ -6,9 +6,9 @@
  */
 import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { PROJECT_DATA_DIR } from '@shared/project'
-import { isSongRender, SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { isSongRender, SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songCodeFiles, songRenderId, withSongCode, type SongRender } from '@shared/music/rendered'
 
 export interface SongAudioFile {
   name: string
@@ -54,6 +54,19 @@ export async function pruneSongRenders(projectRoot: string, songs: readonly stri
   }
 }
 
+/** A song with the code of its instruments, which its audio depends on too. Files outside the project count as missing. */
+async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
+  const code = new Map<string, string>()
+  for (const file of songCodeFiles(song)) {
+    const absolute = resolve(projectRoot, file)
+    const inside = relative(projectRoot, absolute)
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) continue
+    const text = await readFile(absolute, 'utf8').catch(() => null)
+    if (text !== null) code.set(file, text)
+  }
+  return withSongCode(song, (file) => code.get(file) ?? null)
+}
+
 export interface ReadySong {
   render: SongRender
   /** The files to carry, by name and place on disk. */
@@ -75,7 +88,7 @@ export async function readSongRender(projectRoot: string, song: string): Promise
     return {
       render,
       files: [`${id}.json`, ...render.stems.map((s) => s.file)].map((name) => ({ name, absolute: join(folder, name) })),
-      fresh: render.key === songAudioKey(written),
+      fresh: render.key === songAudioKey(await withCode(projectRoot, written)),
     }
   } catch {
     return null

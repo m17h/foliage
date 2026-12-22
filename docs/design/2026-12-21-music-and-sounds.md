@@ -25,6 +25,9 @@ for the listening test are in `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-musi
 - **Hand edits win.** A song remembers what the person set (`hand`); a new version from the agent
   keeps it.
 
+- **Instruments as code** (M7 a): an agent builds any sound as Web Audio nodes in `music/<song>.js`. It plays in a sandbox,
+  offline, and the song keeps its tracks, sliders and sections. Why, and what it changed: `docs/research/2026-12-21-music-gap.md`.
+
 ## What came from Sound Engine: kept, improved, rewritten
 
 | Part | Decision | Why, and what it gained |

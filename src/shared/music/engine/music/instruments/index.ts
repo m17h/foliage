@@ -5,7 +5,7 @@ import { getPreset } from '../../presets/index';
 import { applyEffects, applyLoopEffects, effectsTail } from '../../effects/index';
 import { num, resolveRandom } from '../../render/params';
 import { dbToGain, makeStereo, type RenderContext, type Stereo } from '../../types';
-import { scaleInPlace, wrapLoop, type Accum } from '../buffer';
+import { Accum, scaleInPlace, wrapLoop } from '../buffer';
 import type { TimedNote } from '../groove';
 import { renderKit, resolveKitPieces } from './kit';
 import { recordedSources, renderRecorded } from './recorded';
@@ -34,6 +34,7 @@ export function resolveInstrument(inst: Instrument, ctx: Pick<RenderContext, 'wa
 /** Kit piece names (for parsing steps rows), or undefined for pitched instruments. */
 export function instrumentPieceNames(inst: Instrument, ctx: RenderContext): Set<string> | undefined {
   const r = resolveInstrument(inst, { warn: () => {} });
+  if (r?.inst.type === 'code') return r.inst.pieces ? new Set(r.inst.pieces) : undefined;
   if (!r || r.inst.type !== 'kit') return undefined;
   return new Set(resolveKitPieces(r.inst, { ...ctx, warn: () => {} }).keys());
 }
@@ -57,6 +58,13 @@ export function renderInstrument(instrument: Instrument, notes: TimedNote[], ctx
   const capacity = songSamples + Math.round(2 * sr);
   let acc: Accum;
   switch (inst.type) {
+    case 'code': {
+      const played = ctx.played?.(label);
+      if (!played) ctx.warn(`"${label}" plays an instrument written as code, which was not rendered here, so it is silent.`);
+      acc = new Accum(sr, capacity);
+      if (played) acc.add(played, 0);
+      break;
+    }
     case 'recorded': {
       const sources = recordedSources(inst);
       if (!sources || sr !== 48000) {

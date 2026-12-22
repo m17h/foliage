@@ -31,6 +31,10 @@ export interface SongRender {
   key: string
   /** Seconds of one round (a loop's exact length; a song that plays once, with its last notes ringing). */
   seconds: number
+  /** Seconds that play once before the loop's start; left out: all of it goes round. */
+  intro?: number
+  /** With an intro: seconds of the loop's start that follow the end once more, with the end still ringing over them. */
+  again?: number
   /** Seconds of the loop's own end before it starts (and of its start after it ends), so the seam is clean. */
   lead: number
   loop: boolean
@@ -63,11 +67,40 @@ export function songRenderId(path: string): string {
   return `${base}-${hashText(clean.toLowerCase()).slice(0, 8)}`
 }
 
+/** The code files a song's instruments are in. Works on a song as written, valid or not. */
+export function songCodeFiles(song: unknown): string[] {
+  const list = (song as { instruments?: unknown } | null)?.instruments
+  if (!list || typeof list !== 'object') return []
+  return [...new Set(Object.values(list).flatMap((i) => {
+    const { type, file } = (i ?? {}) as { type?: unknown; file?: unknown }
+    return type === 'code' && typeof file === 'string' ? [file.replaceAll('\\', '/')] : []
+  }))]
+}
+
+/** The song with the text of its code files in it (`read` gives null for a missing file), so it is complete without the project. */
+export function withSongCode<T>(song: T, read: (file: string) => string | null): T {
+  if (!songCodeFiles(song).length) return song
+  const { instruments } = song as { instruments: Record<string, unknown> }
+  return {
+    ...song,
+    instruments: Object.fromEntries(Object.entries(instruments).map(([name, i]) => {
+      const { type, file } = (i ?? {}) as { type?: unknown; file?: unknown }
+      if (type !== 'code' || typeof file !== 'string') return [name, i]
+      return [name, { ...(i as object), code: read(file.replaceAll('\\', '/')) ?? '' }]
+    })),
+  }
+}
+
 /** What a song's audio depends on: everything in the file except its name, notes about it, how loud the game plays it and what was set by hand. */
 export function songAudioKey(song: unknown): string {
   const { name: _name, description: _description, volume: _volume, hand: _hand, layers, ...audio } = (song ?? {}) as Record<string, unknown>
   const names = Array.isArray(layers) ? layers.map((l) => (l as { name?: unknown } | null)?.name) : []
   return hashText(`${SONG_RENDER_VERSION}${JSON.stringify([audio, names])}`)
+}
+
+/** Where in its audio (seconds) a rendered loop goes round. */
+export function loopSpan({ lead, seconds, intro = 0, again = 0 }: Pick<SongRender, 'lead' | 'seconds' | 'intro' | 'again'>): { start: number; end: number } {
+  return { start: lead + intro + again, end: lead + seconds + again }
 }
 
 export function isSongRender(value: unknown): value is SongRender {

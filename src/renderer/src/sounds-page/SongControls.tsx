@@ -74,10 +74,21 @@ function Controls({ path, song }: Props) {
         <Field label="Volume" hint="How loud the song is in the game">
           <SongSlider path={path} at="volume" label="Volume" value={song.volume} min={0} max={1} step={0.01} precision={2} reset={0.8} withInput />
         </Field>
-        <More id="sounds.song" changed={!song.loop || !!song.swing || !!song.humanize}>
+        <More id="sounds.song" changed={!song.loop || !!song.loopFrom || !!song.swing || !!song.humanize}>
           <Field label="Loops" hint="Off: it plays once and rings out">
             <Switch checked={song.loop} aria-label="Loops" onCheckedChange={(on) => changeSong(path, on ? 'Loop the song' : 'Play the song once', [{ at: 'loop', to: on }])} />
           </Field>
+          {song.loop && song.sections && song.sections.length > 1 ? (
+            <Field label="Goes round to" hint="Where it goes on after the end. What comes before plays once">
+              <Select
+                value={song.loopFrom ?? song.sections[0]!.name}
+                options={song.sections.map((s, i) => ({ value: s.name, label: i ? s.name : `${s.name} (the start)` }))}
+                aria-label="Goes round to"
+                className="flex-1"
+                onValueChange={(name) => changeSong(path, 'Where the song goes round', [{ at: 'loopFrom', to: name === song.sections![0]!.name ? null : name }])}
+              />
+            </Field>
+          ) : null}
           <Field label="Swing" hint="0 is straight; more gives a lilt">
             <SongSlider path={path} at="swing" label="Swing" value={song.swing ?? 0} min={0} max={1} step={0.01} precision={2} reset={0} withInput />
           </Field>
@@ -140,7 +151,7 @@ function Sections({ path, song }: Props) {
 
 /** The quietest a track's slider goes, dB. */
 const FLOOR = -36
-const BUSES = { room: 'Small room', hall: 'Large hall', echo: 'Echo' }
+const BUSES: Record<string, string> = { room: 'Small room', hall: 'Large hall', echo: 'Echo' }
 
 function Track({ path, song, track, index }: Props & { track: SongTrack; index: number }) {
   const [open, setOpen] = useState(false)
@@ -149,11 +160,13 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
   const muted = !!track.mute
   const set = (label: string, field: string, to: unknown): void => changeSong(path, `${track.name}: ${label}`, [{ at: `${at}/${field}`, to }])
   const slider = { path, precision: 2, withInput: true }
+  // The rooms every song has, and those made for this one.
+  const buses = Object.entries({ ...BUSES, ...Object.fromEntries(Object.keys(song.buses ?? {}).filter((b) => !BUSES[b] && !b.includes('/')).map((b) => [b, ownLabel(b)])) })
   return (
     <div className="flex flex-col" data-track={track.name}>
       <div className="flex h-9 items-center gap-1.5">
         <IconButton label={muted ? `Hear ${track.name}` : `Mute ${track.name}`} icon={muted ? VolumeX : Volume2} pressed={muted} onClick={() => set(muted ? 'on' : 'muted', 'mute', !muted)} />
-        <InstrumentPicker song={song} track={track} muted={muted} onPick={(id) => set(instrumentLabel(id), 'instrument', id)} />
+        <InstrumentPicker song={song} track={track} muted={muted} onPick={(id) => set(song.instruments?.[id] ? ownLabel(id) : instrumentLabel(id), 'instrument', id)} />
         <div className="w-24 shrink-0">
           <SongSlider path={path} at={`${at}/gain`} label={`${track.name}: volume`} value={Math.max(FLOOR, Math.min(12, gain))} min={FLOOR} max={12} step={0.5} dimmed={muted} />
         </div>
@@ -172,14 +185,46 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
               <Select value={String(track.transpose ?? 0)} options={octaves(track.transpose ?? 0)} aria-label={`${track.name}: octave`} className="flex-1" onValueChange={(v) => set('octave', 'transpose', Number(v))} />
             </Field>
           )}
-          {(Object.keys(BUSES) as (keyof typeof BUSES)[]).map((bus) => (
-            <Field key={bus} label={BUSES[bus]} hint="How much of it is heard around the instrument">
-              <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${BUSES[bus].toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit="dB" />
+          <InstrumentKnobs path={path} song={song} track={track} />
+          {buses.map(([bus, label]) => (
+            <Field key={bus} label={label} hint="How much of it is heard around the instrument">
+              <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${label.toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit="dB" />
             </Field>
           ))}
+          {song.sections && song.sections.length > 1 ? (
+            <More id="sounds.track" changed={!!track.levels && Object.values(track.levels).some(Boolean)}>
+              {song.sections.filter((s) => !s.name.includes('/')).map((section) => (
+                <Field key={section.name} label={section.name} hint="Louder or softer in this section only">
+                  <SongSlider {...slider} at={`${at}/levels/${section.name}`} label={`${track.name} in ${section.name}`} value={track.levels?.[section.name] ?? 0} min={-24} max={12} step={0.5} precision={1} reset={0} unit="dB" />
+                </Field>
+              ))}
+            </More>
+          ) : null}
         </div>
       </Collapse>
     </div>
+  )
+}
+
+/** The values an instrument made for this song offers: drive, brightness, how wide it is. */
+function InstrumentKnobs({ path, song, track }: Props & { track: SongTrack }) {
+  const instrument = song.instruments?.[track.instrument]
+  if (instrument?.type !== 'code' || !instrument.params || track.instrument.includes('/')) return null
+  const others = song.tracks.filter((t) => t.instrument === track.instrument && t.name !== track.name).map((t) => t.name)
+  return (
+    <>
+      {Object.entries(instrument.params).map(([name, param]) => {
+        const knob = typeof param === 'number' ? { value: param, min: Math.min(0, param * 2), max: Math.max(1, param * 2) } : param
+        const label = (typeof param === 'object' && param.label) || name
+        const at = `instruments/${track.instrument}/params/${name}${typeof param === 'number' ? '' : '/value'}`
+        const step = ('step' in knob && knob.step) || (knob.max - knob.min) / 100
+        return (
+          <Field key={name} label={label} hint={others.length ? `Also for ${others.join(', ')}` : undefined}>
+            <SongSlider path={path} at={at} label={`${track.name}: ${label.toLowerCase()}`} value={knob.value} min={Math.min(knob.min, knob.value)} max={Math.max(knob.max, knob.value)} step={step} precision={step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3} withInput {...('unit' in knob && knob.unit ? { unit: knob.unit } : {})} />
+          </Field>
+        )
+      })}
+    </>
   )
 }
 
@@ -188,18 +233,27 @@ function octaves(now: number): { value: string; label: string }[] {
   return list.some((o) => o.value === String(now)) ? list : [...list, { value: String(now), label: `${now > 0 ? '+' : ''}${now} semitones` }]
 }
 
+/** "rhythm-guitars" as people read it: "Rhythm guitars". */
+const ownLabel = (id: string): string => (id.charAt(0).toUpperCase() + id.slice(1)).replace(/[-_]+/g, ' ')
+
 function InstrumentPicker({ song, track, muted, onPick }: { song: SongDoc; track: SongTrack; muted: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const kit = !!kitPieces(song, track.instrument)
+  const own = useMemo(
+    () => Object.keys(song.instruments ?? {}).filter((id) => !!kitPieces(song, id) === kit).map((id) => ({ value: id, label: ownLabel(id), description: 'Made for this song', group: 'Made for this song', keywords: 'own' })),
+    [song, kit],
+  )
   const items = useMemo(
-    () =>
-      instrumentList()
+    () => [
+      ...own,
+      ...instrumentList()
         .filter((i) => i.kit === kit)
         .sort((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
         .map((i) => ({ value: i.id, label: i.label, description: i.description, group: i.category, keywords: i.tags.join(' ') })),
-    [kit],
+    ],
+    [own, kit],
   )
-  const now = song.instruments?.[track.instrument] ? 'Made for this song' : instrumentLabel(track.instrument)
+  const now = song.instruments?.[track.instrument] ? `${ownLabel(track.instrument)}, made for this song` : instrumentLabel(track.instrument)
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

@@ -171,6 +171,22 @@ function sendToGame(n: LiveNumber, value: LiveValue, report: boolean): GameState
   return 'running'
 }
 
+/** Whether a value in the code was changed by hand since that moment (history-stamp.ts). */
+export const liveChangedSince = (state: Pick<LiveNumbersState, 'past'>, since: number): boolean => state.past.some((s) => s.stamp > since)
+
+/** Shows the game the values changed since that moment as they were then, or as they are now (Compare); nothing is written. */
+export function showLiveOf(when: 'before' | 'now', since: number): void {
+  const first = new Map<string, LiveValue>()
+  for (const step of useLiveNumbers.getState().past) {
+    const id = `${step.file}#${step.anchor}`
+    if (step.stamp > since && !first.has(id)) first.set(id, step.before)
+  }
+  for (const [id, before] of first) {
+    const n = liveNumberById(id)
+    if (n) sendToGame(n, when === 'before' ? before : n.value, false)
+  }
+}
+
 /** Words set on an object changed: what the running game shows of them now says the new ones. False: no game runs. */
 export function swapWordsOnScreen(from: string, to: string): boolean {
   return link?.post({ type: 'swap-words', from, to }) ?? false

@@ -28,6 +28,8 @@ import { controlsStore } from '@/store/controls'
 import { noteFight, noteGameValue, slidersStore } from '@/sliders/store'
 import { noteHudBoxes } from '@/sliders/hud'
 import { adoptLiveBuild, connectLiveGame, liveFileChanged, flushLiveWrites, liveValuesOnly, noteBehaviorsRestarted, noteLiveReads, resetLiveNumbers, setLiveSession, startLiveNumbers } from '@/live-numbers/store'
+import { forgetShownSettings } from '@/live-numbers/setting-words'
+import { connectCompare } from './edit/compare'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
 import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
@@ -442,6 +444,17 @@ function openingAtlas(scenePath: string, key?: string): TileAtlas | null {
   return null
 }
 
+/** What a scene change means for the running game besides objects and transforms: behavior settings, paths, joints, sequences. */
+function sendSettings(target: PlaySession, before: SceneDoc, after: SceneDoc): void {
+  for (const change of [...paramChanges(before, after), ...pathChanges(before, after), ...jointChanges(before, after), ...sequenceChanges(before, after)]) post(target, change)
+}
+
+/** Shows the game one version of the scene instead of another (Compare). */
+function sendScene(target: PlaySession, before: SceneDoc, after: SceneDoc): void {
+  liveBridge.sceneChanged(before, after, false, false)
+  sendSettings(target, before, after)
+}
+
 function post(target: PlaySession, message: HostMessage): void {
   try {
     const transfer = message.type === 'kit-preview'
@@ -512,6 +525,13 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
         settle(current, { ok: true })
         // The values written in its code can be changed while it runs.
         setLiveSession(current.live)
+        connectCompare({
+          scene: (from, to, poses) => {
+            liveBridge.undoing(poses)
+            sendScene(current, from, to)
+          },
+          ui: (path, doc) => post(current, { type: 'set-ui-doc', path, doc }),
+        })
       }
       if (gpuProfiling) post(current, { type: 'profile', gpu: true })
       // Tile map changes made while it started (or restarted after a code change) go now.
@@ -695,6 +715,8 @@ function teardown(target: PlaySession): void {
   stopSession()
   session = null
   setLiveSession(null)
+  connectCompare(null)
+  forgetShownSettings()
   settle(target, { ok: false, error: 'Play was stopped.' })
   // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
@@ -1412,11 +1434,7 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     if (state.path !== gameScene || !current.started || !state.doc || !previous.doc) return
     // Objects, transforms and components (play/edit/bridge.ts); also the end of a drag, which changes no document.
     liveBridge.sceneChanged(previous.doc, state.doc, state.gestureBase !== null, previous.gestureBase !== null)
-    if (state.doc === previous.doc) return
-    for (const change of paramChanges(previous.doc, state.doc)) post(current, change)
-    for (const change of pathChanges(previous.doc, state.doc)) post(current, change)
-    for (const change of jointChanges(previous.doc, state.doc)) post(current, change)
-    for (const change of sequenceChanges(previous.doc, state.doc)) post(current, change)
+    if (state.doc !== previous.doc) sendSettings(current, previous.doc, state.doc)
   }))
   // Art changed on disk (a pixel document re-exported, an image replaced): the running game reloads those sprites.
   // Terrain tiles too (a stroke or an agent edit while playing): the game reloads those tiles and their colliders.

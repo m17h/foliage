@@ -9,6 +9,7 @@ import type { BehaviorInfo, ParamSpec } from '@shared/behavior'
 import { humanizeName } from '@shared/live-numbers/format'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { commitEntities, entityById } from '@/panels/inspector/edit'
+import { usePlayStore } from '@/store/play'
 import { sceneStore } from '@/store/scene'
 import { projectObjects } from '@/world/library'
 import { isOriginalId, originalDoc, useOriginals } from '@/world/originals'
@@ -126,6 +127,19 @@ function follow(id: string, before: string, infos: readonly BehaviorInfo[]): voi
     }
   }
   sync()
+}
+
+/** The words changed in settings, as this version of the scene has them (Compare): the screen says those. */
+export function showSettingWordsOf(doc: SceneDoc | null): void {
+  const infos = usePlayStore.getState().behaviors
+  for (const [id, said] of shown) {
+    const [entity] = JSON.parse(id.slice('setting:'.length)) as [string]
+    const e = doc?.entities.find((x) => x.id === entity)
+    const then = e && wordsOfEntities([e], infos).find((w) => w.id === id)?.value
+    if (then === undefined || then === said) continue
+    shown.set(id, then)
+    swapWordsOnScreen(said, then)
+  }
 }
 
 /** The game stopped: nothing is on the screen. */

@@ -433,6 +433,13 @@ export function rememberStep(before: ReadonlyMap<string, LocalPose>, stepIdBefor
   undoMemory.record(step.id, before)
 }
 
+/** Where the objects moved by these steps (oldest first) were in the game before the first of them. */
+export function rememberedPosesSince(steps: readonly number[]): Map<string, LocalPose> {
+  const out = new Map<string, LocalPose>()
+  for (const id of steps) for (const [entity, pose] of undoMemory.before(id) ?? []) out.set(entity, { ...pose, ...out.get(entity) })
+  return out
+}
+
 let historyHooked = false
 
 /** Undo of a step made on the paused game puts objects back where they were in the game (once, at startup). */

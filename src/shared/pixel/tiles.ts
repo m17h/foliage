@@ -811,6 +811,8 @@ export function tilesetJson(set: AutotileSet, image: string): Record<string, unk
     tiles: set.tiles.map((t) => (t.variantOf !== undefined ? { id: t.id, variantOf: t.variantOf } : t.background ? { id: t.id, background: true } : set.rule === 'corner16' ? { id: t.id, corners: t.corners } : { id: t.id, mask: t.mask })),
     variants: set.variants,
     ...(set.pattern ? { pattern: set.pattern } : {}),
+    // Paths and ponds painted aslant get straight sides instead of steps (tilemap/diagonals.ts).
+    ...(set.rule === 'blob47' ? { diagonals: true } : {}),
   }
 }
 

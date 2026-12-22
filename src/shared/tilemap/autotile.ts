@@ -23,6 +23,7 @@ import { TILE_BASE, type TilemapData } from './data'
 import { builtinTerrain, meaningOf, type TerrainMeaning, type TerrainSpec } from './terrains'
 import { NATURAL_SIDE_GROUND, SIDE_LIQUIDS, type AtlasPic, type TerrainPics, type TileAtlas } from './art/atlas'
 import { E, N, NE, NW, S, SE, SW, W } from './art/shapes'
+import { diagonalOf } from './diagonals'
 
 /** One picture to draw: cell rectangle (x right, y down, may extend past its cell), slot, atlas and the part of the picture. */
 export interface Quad {
@@ -63,6 +64,8 @@ export interface ResolvedTerrain {
   meaning: TerrainMeaning
   /** Blend order: priority, then position in the map's list. */
   order: number
+  /** Pictures for steps drawn as straight diagonals, when wanted. */
+  diagonals: number[] | null
 }
 
 export interface ResolvedTile {
@@ -115,6 +118,7 @@ export class MapResolver {
         atlas,
         meaning: meaningOf(spec, t),
         order: s.priority * 1000 + index,
+        diagonals: pics?.diagonals && (t.diagonals ?? pics.diagonals.on) ? pics.diagonals.pics : null,
       }
       this.byId.set(t.id, r)
       return r
@@ -393,7 +397,8 @@ export function chunkQuads(doc: TilemapDoc, data: TilemapData, r: MapResolver, l
             const cover = up.edgeDensity?.[(y % up.period) * up.period + x % up.period]
             // Keep two possible contours even in the sparsest and lushest stretches.
             const variant = Math.floor((cover === undefined ? roll : (cover + roll) / 2) * blobs.length)
-            pic = blobs[variant]![m]!
+            const cut = u.diagonals ? diagonalOf(m) : -1
+            pic = cut >= 0 ? u.diagonals![cut]! : blobs[variant]![m]!
             // Only the lowest bank meets water. Leave gaps, imported art and
             // water-to-water edges alone. Foam shares the land's exact outline.
             const below = stack[i + 1]

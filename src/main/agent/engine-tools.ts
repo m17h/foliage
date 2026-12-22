@@ -311,10 +311,15 @@ async function viewCapture(invoke: EngineInvoker, view: { at: ViewPoint; from?: 
 
 /** The game's status, or 'stopped' when the editor does not answer. */
 async function playStatus(invoke: EngineInvoker): Promise<PlayStatus> {
+  return (await playStatusBy(invoke)).status
+}
+
+async function playStatusBy(invoke: EngineInvoker): Promise<{ status: PlayStatus; mine: boolean }> {
   try {
-    return ((await invoke('game.state', { consoleLimit: 0, entities: false })) as { status?: PlayStatus }).status ?? 'stopped'
+    const state = (await invoke('game.state', { consoleLimit: 0, entities: false })) as { status?: PlayStatus; pausedByAgent?: boolean }
+    return { status: state.status ?? 'stopped', mine: state.pausedByAgent === true }
   } catch {
-    return 'stopped'
+    return { status: 'stopped', mine: false }
   }
 }
 
@@ -325,13 +330,13 @@ async function playStatus(invoke: EngineInvoker): Promise<PlayStatus> {
  */
 async function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>): Promise<Result> {
   if (p.mode === 'stop' || p.mode === 'running') return playGameIn(invoke, p, p.mode)
-  const status = await playStatus(invoke)
+  const { status, mine } = await playStatusBy(invoke)
   const startAsked = p.mode === 'start' || p.scene !== undefined || p.restart !== undefined || p.waitMs !== undefined
   if (!startAsked && status !== 'stopped') {
     const note = `The game was already ${status === 'paused' ? 'paused' : 'running'}, so this acted on it as it is (not restarted). After changing code or the scene, mode "start" restarts it.`
     return noted(playGameIn(invoke, p, 'running'), note)
   }
-  if (status === 'paused' && p.restart !== false) return noted(playGameIn(invoke, p, 'start'), 'The user had paused the game: it was restarted from the beginning, so what they paused is gone.')
+  if (status === 'paused' && !mine && p.restart !== false) return noted(playGameIn(invoke, p, 'start'), 'The user had paused the game: it was restarted from the beginning, so what they paused is gone.')
   return playGameIn(invoke, p, 'start')
 }
 

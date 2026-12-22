@@ -32,6 +32,11 @@ export function setTilemapBlocksLight(file: string, on: boolean): void {
   })
 }
 
+/** Steps of one cell in this terrain's edge as straight diagonals, or as its square pieces. */
+export function setTerrainDiagonals(file: string, terrainId: string, on: boolean): void {
+  setDoc(file, on ? 'Straight diagonals' : 'Square steps', (doc) => ({ ...doc, terrains: doc.terrains.map((t) => (t.id === terrainId ? { ...t, diagonals: on } : t)) }))
+}
+
 /** One terrain's solid tiles block light (true: the default, written as nothing). */
 export function setTerrainBlocksLight(file: string, terrainId: string, on: boolean): void {
   setDoc(file, on ? 'Terrain blocks light' : 'Light passes terrain', (doc) => {

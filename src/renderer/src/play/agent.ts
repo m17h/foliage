@@ -117,6 +117,7 @@ async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: nu
   })
   return {
     status: state.status,
+    ...(pausedByAgent && state.status === 'paused' ? { pausedByAgent: true as const } : {}),
     scene: state.scene,
     build: buildSummary(),
     errorCount: state.errorCount,

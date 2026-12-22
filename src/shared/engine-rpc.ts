@@ -73,6 +73,8 @@ export interface GameBuildSummary {
 
 export interface GameStateReport {
   status: PlayStatus
+  /** Paused by an agent's own call, not by the person. */
+  pausedByAgent?: true
   /** Scene being played; null when stopped. */
   scene: string | null
   build: GameBuildSummary

@@ -110,6 +110,15 @@ describe('button actions', () => {
     expect(warnings).toEqual([])
   })
 
+  it('take the names people write for keys and buttons, and say so when there is none', () => {
+    const { input, warnings } = defaults()
+    input.setReal('Mouse0', true)
+    input.setReal('KeyE', true)
+    frame(input, () => expect([input.pressed('MouseLeft'), input.down('e'), input.down('MouseWrong')]).toEqual([true, true, false]))
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('no key or button is called that')
+  })
+
   it('count analog triggers as pressed past a threshold, with hysteresis, and give partial amounts', () => {
     const { input } = stateWith([
       { kind: 'button', id: 'fire', bindings: ['GamepadRT'] },

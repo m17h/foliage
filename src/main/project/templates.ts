@@ -12,6 +12,7 @@ import { parseBoard, serializeBoard } from '@shared/board'
 import { CONTROLS_FILE, DEFAULT_CONTROLS, serializeControls } from '@shared/controls'
 import { PALETTE_FILE, presetDoc } from '@shared/kit2d/palette'
 import { DEMO_IDS, type DemoId } from '@shared/demos'
+import { readDemoFiles } from './demo-files'
 import {
   PROJECT_FORMAT,
   PROJECT_MANIFEST_FILE,
@@ -21,22 +22,9 @@ import {
 } from '@shared/project'
 import { parseScene, serializeScene, stringifyPretty } from '@shared/scene'
 import { isUiDocPath, parseUiDoc, serializeUiDoc } from '@shared/ui-doc/format'
-// Template scenes and demo games live in src/templates and src/demos as real, type-checked files.
+// Template scenes live in src/templates as real files (demo games: demo-files.ts).
 import scene3dSource from '../../templates/3d/scenes/main.scene.json?raw'
 import scene2dSource from '../../templates/2d/scenes/main.scene.json?raw'
-
-/** Every demo's project files: text documents and data URLs for images and models (written out as bytes). */
-const DEMOS_ROOT = '../../demos/'
-const demoText = import.meta.glob<string>(
-  [
-    '../../demos/*/behaviors/**/*.ts', '../../demos/*/scenes/**/*.json', '../../demos/*/boards/**/*.json',
-    '../../demos/*/ui/**/*.json', '../../demos/*/assets/**/*.json', '../../demos/*/art/palette.json', '../../demos/*/art/game.artdirection.json',
-    '../../demos/*/tests/*.playcheck.json',
-    '../../demos/*/tilemaps/**/*.json', '../../demos/*/tilemaps/**/*.chunk',
-  ],
-  { query: '?raw', import: 'default', eager: true },
-)
-const demoAssets = import.meta.glob<string>('../../demos/*/assets/**/*.{png,glb}', { query: '?url&inline', import: 'default', eager: true })
 
 export type ProjectFiles = Map<string, string | Uint8Array>
 
@@ -73,11 +61,6 @@ function canonicalUiDoc(source: string, origin: string): string {
   return serializeUiDoc(parsed.doc)
 }
 
-/** Bytes of a base64 data URL. */
-function dataUrlBytes(url: string): Uint8Array {
-  return Uint8Array.from(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
-}
-
 /** What every project has: the manifest, the default controls and the agent instructions, plus `content`. */
 function assembleProject(name: string, content: Iterable<[string, string | Uint8Array]>): ProjectFiles {
   const manifest: ProjectManifest = {
@@ -90,9 +73,9 @@ function assembleProject(name: string, content: Iterable<[string, string | Uint8
   }
   return new Map<string, string | Uint8Array>([
     [PROJECT_MANIFEST_FILE, stringifyPretty(manifest)],
-    ...content,
-    // The default controls, written out so users and agents can see and change them.
+    // The default controls, written out so users and agents can see and change them. A demo may bring its own.
     [CONTROLS_FILE, serializeControls(DEFAULT_CONTROLS)],
+    ...content,
     ['AGENTS.md', buildProjectAgentsFile(name)],
     // The full engine reference, for agents working outside the editor (kept current on open).
     [ENGINE_GUIDE_FILE, engineGuideFileText()],
@@ -125,23 +108,12 @@ export function buildTemplateFiles(name: string, template: ProjectTemplate): Pro
 /** A copy of a demo game, named `name`: everything in src/demos/<demo>/ except its card preview. */
 export function buildDemoFiles(name: string, demo: DemoId): ProjectFiles {
   if (!(DEMO_IDS as readonly string[]).includes(demo)) throw new Error(`Unknown demo "${demo}".`)
-  const prefix = `${DEMOS_ROOT}${demo}/`
-  const content: [string, string | Uint8Array][] = []
-  for (const [key, text] of Object.entries(demoText)) {
-    if (!key.startsWith(prefix)) continue
-    const path = key.slice(prefix.length)
-    content.push([
-      path,
-      path.endsWith('.scene.json')
-        ? canonicalScene(text, `the ${demo} demo`)
-        : path.endsWith('.board.json')
-          ? canonicalBoard(text, `the ${demo} demo`)
-          : isUiDocPath(path)
-            ? canonicalUiDoc(text, `the ${demo} demo`)
-            : text,
-    ])
-  }
-  for (const [key, url] of Object.entries(demoAssets)) if (key.startsWith(prefix)) content.push([key.slice(prefix.length), dataUrlBytes(url)])
+  const content = readDemoFiles(demo).map(([path, file]): [string, string | Uint8Array] => {
+    if (typeof file !== 'string') return [path, file]
+    if (path.endsWith('.scene.json')) return [path, canonicalScene(file, `the ${demo} demo`)]
+    if (path.endsWith('.board.json')) return [path, canonicalBoard(file, `the ${demo} demo`)]
+    return [path, isUiDocPath(path) ? canonicalUiDoc(file, `the ${demo} demo`) : file]
+  })
   if (!content.some(([path]) => path === MAIN_SCENE)) throw new Error(`The ${demo} demo has no ${MAIN_SCENE}.`)
   if (!content.some(([path]) => path.startsWith('assets/'))) content.push(['assets/.gitkeep', ''])
   return assembleProject(name, content.sort(([a], [b]) => a.localeCompare(b)))

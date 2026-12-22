@@ -1,0 +1,29 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "screw.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 110,
+ "pivot": [
+  0.5,
+  0.5
+ ],
+ "frames": {
+  "type": "grid",
+  "frameWidth": 48,
+  "frameHeight": 116
+ },
+ "animations": {
+  "turn": {
+   "frames": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "fps": 16
+  }
+ }
+}

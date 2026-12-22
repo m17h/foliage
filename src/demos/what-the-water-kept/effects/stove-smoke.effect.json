@@ -1,0 +1,62 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Stove smoke",
+  "description": "Thin smoke from the houseboat's stovepipe.",
+  "category": "smoke",
+  "color": "#8f93a0",
+  "extent": 3,
+  "loop": true,
+  "prewarm": true,
+  "emitters": [
+    {
+      "name": "smoke",
+      "shape": {
+        "type": "disc",
+        "radius": 0.05
+      },
+      "rate": 5,
+      "lifetime": [
+        2.4,
+        4
+      ],
+      "speed": [
+        0.4,
+        0.7
+      ],
+      "direction": [
+        0.35,
+        1,
+        0
+      ],
+      "spread": 10,
+      "size": [
+        0.35,
+        0.55
+      ],
+      "sizeOverLife": [
+        0.4,
+        1.4,
+        2.6
+      ],
+      "color": [
+        "#d8c6b8",
+        "#8f93a8"
+      ],
+      "opacity": [
+        0,
+        0.34,
+        0
+      ],
+      "forces": {
+        "gravity": -0.12,
+        "wind": 0.6,
+        "turbulence": 0.3
+      },
+      "render": {
+        "shape": "smoke",
+        "blend": "normal"
+      }
+    }
+  ]
+}

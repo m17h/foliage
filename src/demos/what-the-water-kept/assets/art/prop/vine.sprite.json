@@ -1,0 +1,11 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "vine.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 72,
+ "pivot": [
+  0.5,
+  1
+ ]
+}

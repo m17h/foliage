@@ -1,0 +1,41 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Sonar ping",
+  "category": "world",
+  "length": 3,
+  "volume": 0.5,
+  "cooldown": 0.5,
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 880,
+        "to": 860,
+        "glide": 1
+      },
+      "envelope": {
+        "attack": 0.004,
+        "decay": 1.3
+      },
+      "gain": 0.6
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 1320
+      },
+      "envelope": {
+        "attack": 0.004,
+        "decay": 0.5
+      },
+      "gain": 0.12
+    }
+  ],
+  "reverb": {
+    "size": 0.95,
+    "mix": 0.6
+  }
+}

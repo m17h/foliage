@@ -1,0 +1,120 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "HUD",
+  "look": "game",
+  "layer": "hud",
+  "style": {
+    "fontFile": "assets/fonts/IMFeENrm28P.ttf",
+    "textColor": "#fbeec4",
+    "accentColor": "#f0a83e",
+    "panelColor": "#12343f",
+    "panelOpacity": 0.9,
+    "rounding": "medium",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "sample": {
+    "data.depth": "14 m down",
+    "data.tip": "Hold on and pull away."
+  },
+  "nodes": [
+    {
+      "id": "gauges",
+      "name": "Air, depth and tow lines",
+      "type": "row",
+      "gap": 0.5,
+      "align": "center",
+      "place": {
+        "at": "top-left",
+        "x": 0.9,
+        "y": -1.4,
+        "size": 1
+      },
+      "visible": "rules.state == \"playing\"",
+      "children": [
+        {
+          "id": "air",
+          "name": "Air gauge",
+          "type": "widget",
+          "widget": "air-dial",
+          "width": "5.6em"
+        },
+        {
+          "id": "beside",
+          "type": "column",
+          "gap": 0.25,
+          "align": "start",
+          "children": [
+            {
+              "id": "depth",
+              "name": "Depth",
+              "type": "widget",
+              "widget": "painted-words",
+              "props": {
+                "shows": "data.depth",
+                "side": "left"
+              },
+              "width": "9em"
+            },
+            {
+              "id": "lines",
+              "name": "Tow lines",
+              "type": "widget",
+              "widget": "tow-lines",
+              "width": "5.6em"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wanted",
+      "name": "Keepsakes",
+      "type": "widget",
+      "widget": "keepsake-list",
+      "place": {
+        "at": "top-right",
+        "x": -0.9,
+        "y": -1.4,
+        "size": 1
+      },
+      "width": "21em",
+      "visible": "rules.state == \"playing\""
+    },
+    {
+      "id": "letter",
+      "name": "Letter",
+      "type": "widget",
+      "widget": "letter",
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 3,
+        "size": 1
+      },
+      "width": "30em",
+      "visible": "rules.state == \"playing\""
+    },
+    {
+      "id": "tip",
+      "name": "Tip",
+      "type": "widget",
+      "widget": "painted-words",
+      "props": {
+        "shows": "data.tip"
+      },
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 4,
+        "size": 1
+      },
+      "width": "34em",
+      "style": {
+        "textSize": 1.12
+      },
+      "visible": "rules.state == \"playing\""
+    }
+  ]
+}

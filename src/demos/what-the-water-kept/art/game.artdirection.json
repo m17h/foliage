@@ -1,0 +1,13 @@
+{
+  "format": "foliage.artdirection",
+  "version": 1,
+  "style": "painted-storybook",
+  "proportions": "The Dunnock is about 2.4 units long. Doors and windows are cut so she fits with a little room; the claw is as long as she is.",
+  "lighting": "Light falls from the upper left and fades with depth. Amber belongs to the submarine, lamps and keepsakes only; pale aqua to the town's living lights.",
+  "outlines": "No ink line. Edges are a darker stroke of the same color, broken here and there like a dry brush.",
+  "texture": "Visible brush strokes and grain on stone; keep the open water calm so swimming things read against it.",
+  "architecture": "A harbour town with an opera, a glasshouse and vaults: verdigris stone, tall windows, wrought iron. Front walls are cut away where she can go in.",
+  "environment": "Ink-teal water, hazier and paler with distance. Weed, stones and lamps stand behind the submarine, never in front.",
+  "interface": "IM Fell lettering in cream on a dark brush stroke. Small, at the edges, and one line of help at a time.",
+  "animation": "Everything drifts. Slow bob for the ship and the weed, quick snaps only for the claw and the eels."
+}

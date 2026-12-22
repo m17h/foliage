@@ -1,0 +1,104 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Safe aboard",
+  "category": "pickups",
+  "length": 3.4,
+  "volume": 0.7,
+  "layers": [
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 392,
+        "ring": 1.8,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.003,
+        "decay": 2.2
+      },
+      "gain": 0.5,
+      "start": 0,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 5200
+      }
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 587,
+        "ring": 1.8,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.003,
+        "decay": 2.2
+      },
+      "gain": 0.44,
+      "start": 0.16,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 5200
+      }
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 784,
+        "ring": 1.8,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.003,
+        "decay": 2.2
+      },
+      "gain": 0.38,
+      "start": 0.34,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 5200
+      }
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 988,
+        "ring": 1.8,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.003,
+        "decay": 2.2
+      },
+      "gain": 0.32,
+      "start": 0.62,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 5200
+      }
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "hollow-wood",
+        "pitch": 170,
+        "ring": 0.25,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.3
+      },
+      "gain": 0.3
+    }
+  ],
+  "reverb": {
+    "size": 0.7,
+    "mix": 0.4
+  }
+}

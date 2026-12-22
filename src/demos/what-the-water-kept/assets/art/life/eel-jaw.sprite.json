@@ -1,0 +1,11 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "eel-jaw.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 110,
+ "pivot": [
+  0.05,
+  0.6
+ ]
+}

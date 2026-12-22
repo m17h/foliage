@@ -1,0 +1,58 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The harbour bell",
+  "category": "world",
+  "length": 7,
+  "volume": 1,
+  "group": "effects",
+  "layers": [
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 147,
+        "ring": 6.5,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 6.5
+      },
+      "gain": 0.9
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 294,
+        "ring": 3.6,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 4
+      },
+      "gain": 0.3
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 900
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.08
+      },
+      "gain": 0.25
+    }
+  ],
+  "reverb": {
+    "size": 0.95,
+    "mix": 0.45
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Claw opens",
+  "category": "impacts",
+  "length": 0.5,
+  "volume": 0.45,
+  "variation": {
+    "pitch": 1.2,
+    "variants": 3
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          330,
+          370
+        ],
+        "ring": 0.14,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.2
+      },
+      "gain": 0.6,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 2600
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 1200,
+        "to": 500
+      },
+      "envelope": {
+        "attack": 0.01,
+        "decay": 0.16
+      },
+      "gain": 0.4
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 20,
+        "pitch": [
+          400,
+          900
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.03,
+        "decay": 0.3
+      },
+      "gain": 0.2
+    }
+  ],
+  "reverb": {
+    "size": 0.5,
+    "mix": 0.2
+  }
+}

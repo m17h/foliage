@@ -1,0 +1,110 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Pause menu",
+  "look": "game",
+  "layer": "screen",
+  "pauses": false,
+  "backdrop": "#061a24",
+  "style": {
+    "fontFile": "assets/fonts/IMFeENrm28P.ttf",
+    "textColor": "#fbeec4",
+    "accentColor": "#f0a83e",
+    "panelColor": "#12343f",
+    "panelOpacity": 0.9,
+    "rounding": "medium",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "resume",
+  "back": {
+    "do": "resume"
+  },
+  "nodes": [
+    {
+      "id": "card",
+      "type": "column",
+      "gap": 0.6,
+      "align": "center",
+      "place": {
+        "at": "center",
+        "x": 0,
+        "y": 0,
+        "size": 1
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "role": "title",
+          "text": "Resting on the bottom",
+          "style": {
+            "accentColor": "#fbeec4"
+          }
+        },
+        {
+          "id": "controls",
+          "type": "controls"
+        },
+        {
+          "id": "gap",
+          "type": "spacer",
+          "height": 0.4
+        },
+        {
+          "id": "resume",
+          "type": "button",
+          "text": "Dive on",
+          "action": {
+            "do": "resume"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        },
+        {
+          "id": "settings",
+          "type": "button",
+          "text": "Settings",
+          "action": {
+            "do": "open",
+            "screen": "builtin:settings"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        },
+        {
+          "id": "restart",
+          "type": "button",
+          "text": "Start the night over",
+          "action": {
+            "do": "restart"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        },
+        {
+          "id": "quit",
+          "type": "button",
+          "text": "Back to the harbour",
+          "action": {
+            "do": "quit"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        }
+      ]
+    }
+  ]
+}

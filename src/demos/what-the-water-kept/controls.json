@@ -1,0 +1,100 @@
+{
+  "format": "foliage.controls",
+  "version": 1,
+  "settings": {
+    "stickDeadzone": 0.15,
+    "mouseSensitivity": 1,
+    "stickLookSpeed": 900,
+    "invertLookY": false,
+    "vibration": true
+  },
+  "actions": [
+    {
+      "kind": "direction",
+      "id": "move",
+      "label": "Move",
+      "description": "Steer the submarine.",
+      "bindings": [
+        {
+          "type": "keys",
+          "up": "KeyW",
+          "down": "KeyS",
+          "left": "KeyA",
+          "right": "KeyD"
+        },
+        {
+          "type": "keys",
+          "up": "ArrowUp",
+          "down": "ArrowDown",
+          "left": "ArrowLeft",
+          "right": "ArrowRight"
+        },
+        {
+          "type": "stick",
+          "stick": "left"
+        },
+        {
+          "type": "dpad"
+        }
+      ]
+    },
+    {
+      "kind": "direction",
+      "id": "look",
+      "label": "Aim the arm",
+      "description": "Where the claw reaches.",
+      "bindings": [
+        {
+          "type": "mouse"
+        },
+        {
+          "type": "stick",
+          "stick": "right"
+        }
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "sprint",
+      "label": "Full ahead",
+      "description": "Hold to go faster. Uses more air.",
+      "bindings": [
+        "ShiftLeft",
+        "GamepadLT"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "grip",
+      "label": "Claw",
+      "description": "Close the claw on something, or let it go.",
+      "bindings": [
+        "Mouse0",
+        "Space",
+        "GamepadRT",
+        "GamepadA"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "sonar",
+      "label": "Sonar",
+      "description": "Ask the water where the nearest keepsake lies.",
+      "bindings": [
+        "KeyQ",
+        "KeyE",
+        "GamepadY"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "pause",
+      "label": "Pause",
+      "description": "Open the pause menu.",
+      "bindings": [
+        "Escape",
+        "GamepadStart"
+      ]
+    }
+  ]
+}

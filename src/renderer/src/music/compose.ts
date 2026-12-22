@@ -16,7 +16,7 @@ import { sceneStore } from '@/store/scene'
 import { soundBook } from '@/sounds-page/store'
 import { drawSong } from './picture'
 import { loadSongCode } from './song-code'
-import { liveSongs } from './worker-client'
+import { songWorker } from './worker-client'
 
 type Song = Record<string, unknown>
 
@@ -34,7 +34,7 @@ async function readSong(path: string): Promise<Song | null> {
 }
 
 async function measure(path: string, song: Song): Promise<{ summary: string; picture: EngineCapture }> {
-  const { summary, report, lanes } = await liveSongs.run({ kind: 'check', path, song: await loadSongCode(song) })
+  const { summary, report, lanes } = await songWorker.run({ kind: 'check', path, song: await loadSongCode(song) })
   return { summary, picture: drawSong({ report, lanes }) }
 }
 

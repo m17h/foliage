@@ -4,9 +4,8 @@
  * breathes). Faults and observations are kept apart: clipping, a click or a part nobody can hear is
  * to be fixed; a clash, a leap or a repeat may be the best thing in the song, so it is only named.
  */
-import { analyzeAudio, critique, measureLoopSeam, type Analysis, type Finding } from './engine/analysis/index'
-import { framePower } from './engine/analysis/fft'
-import { measureLoudness, momentaryCurve } from './engine/analysis/loudness'
+import { critique, type Analysis, type Finding } from './engine/analysis/index'
+import { loudnessAt } from './engine/analysis/loudness'
 import { createRng } from './engine/rng'
 import { inKey } from './engine/music/theory'
 import { planMusic, type MusicPlan } from './engine/music/index'
@@ -15,9 +14,11 @@ import type { Stereo } from './engine/types'
 import { compileSong } from './compile'
 import { readBack } from './heard'
 import { kitPieces, type SongDoc } from './format'
-import { mixFindings, mixTable, mixText, type MixTable } from './mix'
-import { renderSong, SONG_SAMPLE_RATE, type PlayedTracks, type RenderedSong } from './render'
-import type { TrackCache } from './engine/types'
+import type { MeasureWork } from './measure'
+import { mixFindings, mixTable, mixText, type MixSection, type MixTable } from './mix'
+import { renderSteps, SONG_SAMPLE_RATE, type PlayedTracks, type RenderedSong } from './render'
+import { longHash } from './rendered'
+import { ask, doHere, type Steps, type TrackCache } from './work'
 
 export interface TrackReport {
   name: string
@@ -61,10 +62,7 @@ export function planSong(doc: SongDoc): MusicPlan {
   return planMusic(spec, { sampleRate: SONG_SAMPLE_RATE, tempo: spec.tempo, rng: createRng(spec.seed ?? 1), warn: () => {} })
 }
 
-function loudnessOf(audio: Stereo): number {
-  const value = measureLoudness(audio).integrated
-  return Number.isFinite(value) ? Math.round(value * 10) / 10 : -70
-}
+const inTenths = (loudness: number): number => (Number.isFinite(loudness) ? Math.round(loudness * 10) / 10 : -70)
 
 const barList = (bars: Iterable<number>): string => {
   const sorted = [...new Set(bars)].sort((a, b) => a - b)
@@ -76,50 +74,6 @@ interface Voice {
   notes: { start: number; end: number; midi: number; velocity: number }[]
   /** Average number of notes sounding together while anything sounds. */
   thickness: number
-}
-
-/**
- * Tracks that sound no note, whatever is written for them: breath, rain, a riser, a hum tuned by
- * its own code. Measured: how much of the sound is at the written notes and their overtones.
- */
-function unpitchedTracks(doc: SongDoc, plan: MusicPlan, heard: ReadonlyMap<string, Stereo>): Set<string> {
-  const SIZE = 8192
-  const out = new Set<string>()
-  const power = new Float64Array(SIZE / 2 + 1)
-  const re = new Float64Array(SIZE)
-  const im = new Float64Array(SIZE)
-  for (const { name, track, notes } of plan.tracks) {
-    const audio = heard.get(name)
-    if (!audio || track.mute || kitPieces(doc, track.instrument) || !doc.instruments?.[track.instrument]) continue
-    const long = notes.filter((n) => Number.isFinite(n.midi) && n.dur > 0.1)
-    const step = Math.max(1, Math.floor(long.length / 8))
-    let own = 0
-    let all = 0
-    let chance = 0
-    for (let i = 0; i < long.length; i += step) {
-      const from = long[i]!.time + Math.min(0.05, long[i]!.dur / 4)
-      const to = from + SIZE / audio.sampleRate
-      framePower(audio.L, Math.round(from * audio.sampleRate), SIZE, power, re, im)
-      const bins = new Set<number>()
-      for (const n of notes) {
-        if (n.time > to || n.time + n.dur < from) continue
-        const hz = 440 * 2 ** ((n.midi - 69) / 12)
-        for (let h = 1; h <= 20 && h * hz < 12000; h++) for (let k = -2; k <= 2; k++) bins.add(Math.round((h * hz * SIZE) / audio.sampleRate) + k)
-      }
-      const last = Math.floor((12000 * SIZE) / audio.sampleRate)
-      let sum = 0
-      let mine = 0
-      for (let k = 2; k < last; k++) {
-        sum += power[k]!
-        if (bins.has(k)) mine += power[k]!
-      }
-      own += mine
-      all += sum
-      chance += bins.size / last / Math.ceil(long.length / step)
-    }
-    if (all > 0 && (own / all - chance) / (1 - chance) < 0.3) out.add(name)
-  }
-  return out
 }
 
 function pitchedVoices(doc: SongDoc, plan: MusicPlan, unpitched: ReadonlySet<string>): Voice[] {
@@ -255,23 +209,44 @@ function together(audio: readonly Stereo[], like: Stereo): Stereo {
   return out
 }
 
-export function checkSong(doc: SongDoc, options: { tracks?: TrackCache; played?: PlayedTracks } = {}): { report: SongReport; rendered: RenderedSong } {
-  const heard = new Map<string, Stereo>()
-  const rendered = renderSong(doc, {
-    ...options,
-    onTrack: (name, audio) => heard.set(name, { sampleRate: audio.sampleRate, L: audio.L.slice(), R: audio.R.slice() }),
-  })
-  const plan = planSong(doc)
-  const { compiled } = rendered
+/** Below this share at its written notes, a track sounds no note, whatever is written for it: breath, rain, a riser, a hum tuned by its own code. */
+const PITCHED = 0.3
+
+/** Renders and measures a song; whoever runs it does the work it asks for (./work.ts). */
+export function* checkSteps(doc: SongDoc, options: { played?: PlayedTracks } = {}): Steps<{ report: SongReport; rendered: RenderedSong }> {
   // Measured as the player first hears it: a combat layer that waits must not hide the calm mix.
   const waiting = waitingTracks(doc)
+  const { rendered, tracks: heard, sum } = yield* renderSteps(doc, { ...options, sum: (name) => !waiting.has(name) })
+  const plan = planSong(doc)
+  const { compiled } = rendered
   const off = new Set([...waiting].map((name) => doc.tracks.find((t) => t.name === name)!.layer!))
   const mix = waiting.size ? together(rendered.stems.filter((s) => !off.has(s.layer)).map((s) => s.audio), rendered.mix) : rendered.mix
-  const analysis = analyzeAudio(mix)
-  const raw = [...heard].filter(([name]) => !waiting.has(name)).map(([, audio]) => audio)
-  const whole = loudnessOf(together(raw, mix))
+  const barSeconds = compiled.seconds / compiled.bars
+  // A section that comes back is measured where it plays first.
+  const spans = (compiled.sections.length ? compiled.sections : [{ name: '', startBar: 0, bars: compiled.bars }]).filter((s, i, all) => all.findIndex((o) => o.name === s.name) === i).map((s): MixSection => ({ name: s.name, start: s.startBar * barSeconds, end: (s.startBar + s.bars) * barSeconds }))
+  const loop = !!compiled.spec.loop && !compiled.intro
+  const { intro } = compiled
+  const measuring = heard.map(({ name, key, audio, steps }): MeasureWork => {
+    const { track, notes } = plan.tracks.find((t) => t.name === name)!
+    const own = kitPieces(doc, track.instrument) || !doc.instruments?.[track.instrument] ? undefined : notes.map(({ time, dur, midi }) => ({ time, dur, midi }))
+    return { kind: 'measure', key: longHash(JSON.stringify([key, steps, loop, spans, !!own])), audio, steps, loop, sections: spans, notes: own }
+  })
+  const from = intro ? Math.round((intro.seconds + intro.again) * mix.sampleRate) : 0
+  const round: Stereo = from ? { sampleRate: mix.sampleRate, L: mix.L.slice(from), R: mix.R.slice(from) } : mix
+  const [studied, spectrum, wholeLoudness, seam, ...measures] = yield* ask([
+    { kind: 'study', want: 'analysis', audio: mix },
+    { kind: 'study', want: 'spectrum', audio: mix },
+    { kind: 'study', want: 'loudness', audio: together(sum ? [sum] : [], mix) },
+    { kind: 'study', want: 'seam', audio: round },
+    ...measuring,
+  ])
+  const [allOn] = waiting.size ? yield* ask([{ kind: 'study', want: 'loudness', audio: rendered.mix }]) : [wholeLoudness]
+  const analysis: Analysis = { ...studied.analysis, spectrum }
+  const { curve } = studied
+  const whole = inTenths(wholeLoudness)
+  const levels = new Map(heard.map(({ name, gain }, i) => [name, { gain, measure: measures[i]! }]))
   const tracks: TrackReport[] = plan.tracks.map(({ name, track, notes }, i) => {
-    const audio = heard.get(name)
+    const known = levels.get(name)
     const pitches = notes.map((n) => n.midi).filter(Number.isFinite)
     const pieces = kitPieces(doc, track.instrument)
     return {
@@ -281,12 +256,10 @@ export function checkSong(doc: SongDoc, options: { tracks?: TrackCache; played?:
       muted: !!track.mute,
       notes: notes.length,
       range: pieces ? [...new Set(notes.map((n) => n.piece).filter(Boolean))].join(', ') : pitches.length ? `${midiToName(Math.min(...pitches))} to ${midiToName(Math.max(...pitches))}` : '',
-      level: audio ? Math.round((loudnessOf(audio) - whole) * 10) / 10 : -70,
+      level: known ? Math.round((inTenths(loudnessAt(known.measure.blocks, known.gain)) - whole) * 10) / 10 : -70,
     }
   })
-  // How loud each bar is, from one pass over the mix (400 ms windows, ten a second).
-  const curve = momentaryCurve(mix, 0.1)
-  const barSeconds = compiled.seconds / compiled.bars
+  // How loud each bar is, from one pass over the mix.
   const between = (from: number, to: number): number => {
     const part = curve.slice(Math.max(0, Math.round(from * 10 - 1)), Math.max(1, Math.round(to * 10 - 2)))
     const power = mean(part.map((l) => (Number.isFinite(l) ? 10 ** (l / 10) : 0)))
@@ -295,25 +268,19 @@ export function checkSong(doc: SongDoc, options: { tracks?: TrackCache; played?:
   const barLoudness = Array.from({ length: compiled.bars }, (_, i) => between(i * barSeconds, (i + 1) * barSeconds))
   const sections = compiled.sections.map((s) => ({ ...s, loudness: between(s.startBar * barSeconds, (s.startBar + s.bars) * barSeconds) }))
   const scale = 10 ** ((analysis.loudness.integrated - whole) / 20)
-  for (const audio of heard.values()) {
-    for (const x of [audio.L, audio.R]) for (let i = 0; i < x.length; i++) x[i]! *= scale
-  }
-  // As loud as in the finished song. A section that comes back is measured where it plays first.
-  const spans = (compiled.sections.length ? compiled.sections : [{ name: '', startBar: 0, bars: compiled.bars }]).filter((s, i, all) => all.findIndex((o) => o.name === s.name) === i)
-  const table = mixTable([...heard].map(([name, audio]) => ({ name, audio })), spans.map((s) => ({ name: s.name, start: s.startBar * barSeconds, end: (s.startBar + s.bars) * barSeconds })), waiting)
-  const unpitched = unpitchedTracks(doc, plan, heard)
-  const { intro } = compiled
-  const round: Stereo = intro ? { sampleRate: mix.sampleRate, L: mix.L.subarray(Math.round((intro.seconds + intro.again) * mix.sampleRate)), R: mix.R.subarray(Math.round((intro.seconds + intro.again) * mix.sampleRate)) } : mix
+  // As loud as in the finished song.
+  const table = mixTable(heard.map(({ name, gain }) => ({ name, measure: levels.get(name)!.measure, gain: gain * scale })), spans, waiting)
+  const unpitched = new Set([...levels].flatMap(([name, { measure }]) => (measure.atNotes !== null && measure.atNotes < PITCHED ? [name] : [])))
   const findings: Finding[] = [
-    ...critique(analysis, { spec: compiled.spec, loop: doc.loop, loopSeamJump: doc.loop ? measureLoopSeam(round) : undefined }).filter((f) => f.code !== 'not-loop' && (doc.loop || !['flat-arrangement', 'no-low-end'].includes(f.code))),
+    ...critique(analysis, { spec: compiled.spec, loop: doc.loop, loopSeamJump: doc.loop ? seam : undefined }).filter((f) => f.code !== 'not-loop' && (doc.loop || !['flat-arrangement', 'no-low-end'].includes(f.code))),
     ...checkNotes(doc, plan, unpitched),
     ...balance(tracks.filter((t) => !waiting.has(t.name))),
     ...mixFindings(table),
   ]
   const silent = barLoudness.flatMap((l, i) => (l < -45 ? [i + 1] : []))
   if (silent.length && doc.loop) findings.push({ level: 'info', code: 'silent-bars', message: `Nothing is heard in ${barList(silent)}.`, fix: 'A pause you meant?' })
-  const levels = sections.map((s) => s.loudness)
-  if (sections.length > 1 && Math.max(...levels) - Math.min(...levels) < 1) findings.push({ level: 'info', code: 'same-energy', message: 'All sections are equally loud.', fix: 'Steady on purpose, or does it need somewhere to go?' })
+  const energy = sections.map((s) => s.loudness)
+  if (sections.length > 1 && Math.max(...energy) - Math.min(...energy) < 1) findings.push({ level: 'info', code: 'same-energy', message: 'All sections are equally loud.', fix: 'Steady on purpose, or does it need somewhere to go?' })
   const story = readBack(plan, sections.length ? sections : [{ name: '', startBar: 0, bars: compiled.bars, loudness: analysis.loudness.integrated }], table, {
     kits: new Set(plan.tracks.filter((t) => kitPieces(doc, t.track.instrument)).map((t) => t.name)),
     skip: waiting,
@@ -321,8 +288,11 @@ export function checkSong(doc: SongDoc, options: { tracks?: TrackCache; played?:
     loopTo: doc.loop ? Math.max(0, compiled.sections.findIndex((s) => intro && s.startBar * barSeconds >= intro.seconds - 1e-6)) : null,
   })
   findings.sort((a, b) => Number(isFault(b)) - Number(isFault(a)))
-  return { report: { analysis, findings, tracks, sections, barLoudness, seconds: compiled.seconds, bars: compiled.bars, table, waiting: [...off], allOn: waiting.size ? Math.round((loudnessOf(rendered.mix) - analysis.loudness.integrated) * 10) / 10 : 0, heard: story }, rendered }
+  return { report: { analysis, findings, tracks, sections, barLoudness, seconds: compiled.seconds, bars: compiled.bars, table, waiting: [...off], allOn: waiting.size ? Math.round((inTenths(allOn) - analysis.loudness.integrated) * 10) / 10 : 0, heard: story }, rendered }
 }
+
+/** Renders and measures a song right here. */
+export const checkSong = (doc: SongDoc, options: { tracks?: TrackCache; played?: PlayedTracks } = {}): { report: SongReport; rendered: RenderedSong } => doHere(checkSteps(doc, options), options.tracks)
 
 function balance(tracks: readonly TrackReport[]): Finding[] {
   const out: Finding[] = []

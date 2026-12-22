@@ -40,7 +40,8 @@ export const recordingNames = (): string[] => Object.keys(SETS)
 export const recordedZones = (name: string): readonly RecordedNote[] | undefined => (Object.hasOwn(SETS, name) ? SETS[name]!.zones : undefined)
 export const recording = (name: string): Recording | undefined => loaded.get(name)
 
-const small = (audio: Float32Array): Int16Array => {
+/** Decoded audio in the 16 bits a set is kept in. */
+export const recordedSamples = (audio: Float32Array): Int16Array<ArrayBuffer> => {
   const out = new Int16Array(audio.length)
   for (let i = 0; i < audio.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(audio[i]! * 32767)))
   return out
@@ -50,6 +51,6 @@ const small = (audio: Float32Array): Int16Array => {
 export function provideRecording(name: string, left: Float32Array, right: Float32Array | null): void {
   const set = SETS[name]
   if (!set) throw new Error(`There is no recording "${name}".`)
-  const l = small(left)
-  loaded.set(name, { ...set, left: l, right: right ? small(right) : l })
+  const l = recordedSamples(left)
+  loaded.set(name, { ...set, left: l, right: right ? recordedSamples(right) : l })
 }

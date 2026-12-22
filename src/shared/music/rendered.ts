@@ -48,9 +48,9 @@ export interface SongRender {
 }
 
 /** 64 bits of FNV-like hash as 16 hex characters: names files, protects nothing. */
-export function hashText(text: string): string {
-  let a = 0x811c9dc5
-  let b = 0x1b873593
+export function hashText(text: string, seed = 0): string {
+  let a = 0x811c9dc5 ^ seed
+  let b = 0x1b873593 ^ seed
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i)
     a = Math.imul(a ^ c, 0x01000193)
@@ -59,6 +59,9 @@ export function hashText(text: string): string {
   }
   return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0')
 }
+
+/** 128 bits of it, for a cache that holds thousands of tracks for a long time. */
+export const longHash = (text: string): string => hashText(text) + hashText(text, 0x5f3759df)
 
 /** The cache name of a song file: "music/Lantern street.song.json" -> "lantern-street-1a2b3c4d". */
 export function songRenderId(path: string): string {

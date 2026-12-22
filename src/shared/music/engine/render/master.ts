@@ -81,9 +81,9 @@ function getOsKernel(): Float64Array[] {
 }
 
 /** Per-sample peak (max |x| over the sample and its 3 inter-sample points to the next sample), max of L/R. */
-function peakEnvelope(buf: Stereo, gain: number, detectAbove: number, loop: boolean): Float32Array {
+function peakEnvelope(buf: Stereo, gain: number, detectAbove: number, loop: boolean, out: Float32Array): void {
   const n = buf.L.length;
-  const out = new Float32Array(n);
+  out.fill(0);
   const K = getOsKernel();
   const taps = K[0].length;
   const off = taps / 2 - 1;
@@ -124,54 +124,68 @@ function peakEnvelope(buf: Stereo, gain: number, detectAbove: number, loop: bool
       if (m > out[i]) out[i] = m;
     }
   }
-  return out;
 }
 
-/** Sliding minimum over the forward window [i, i+w) (van Herk / Gil-Werman, O(n)). */
-function forwardMin(x: Float32Array, w: number, loop: boolean): Float32Array {
+/** Sliding minimum over the forward window [i, i+w), in place (van Herk / Gil-Werman, O(n)). Past the end is 1, or the start of a loop. */
+function forwardMin(x: Float32Array, w: number, loop: boolean): void {
   const n = x.length;
-  const m = n + w;
-  const ext = new Float32Array(m);
-  for (let i = 0; i < m; i++) ext[i] = i < n ? x[i] : loop ? x[(i - n) % n] : 1;
-  const pre = new Float32Array(m);
-  const suf = new Float32Array(m);
-  for (let i = 0; i < m; i++) pre[i] = i % w === 0 ? ext[i] : Math.min(pre[i - 1], ext[i]);
-  for (let i = m - 1; i >= 0; i--) suf[i] = i === m - 1 || (i + 1) % w === 0 ? ext[i] : Math.min(suf[i + 1], ext[i]);
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const j = i + w - 1;
-    out[i] = j < m ? Math.min(suf[i], pre[j]) : suf[i];
+  // What the last windows see past the end, before it is written over.
+  const past = new Float32Array(2 * w).fill(1);
+  if (loop) for (let i = 0; i < past.length; i++) past[i] = x[i % n];
+  const read = (i: number): number => (i < n ? x[i] : past[i - n]);
+  /** Of the block of `w` samples at `at`: the minimum from each sample to its end. */
+  const suffix = new Float32Array(w);
+  for (let at = 0; at < n; at += w) {
+    let low = Infinity;
+    for (let k = w - 1; k >= 0; k--) {
+      const v = read(at + k);
+      if (v < low) low = v;
+      suffix[k] = low;
+    }
+    // The window of sample k ends k samples into the next block.
+    low = Infinity;
+    for (let k = 0; k < w && at + k < n; k++) {
+      x[at + k] = suffix[k] < low ? suffix[k] : low;
+      const v = read(at + w + k);
+      if (v < low) low = v;
+    }
   }
-  return out;
+}
+
+/** What a limiter does: `gain` all through, turned down along `smooth` where peaks need it (null: nowhere). */
+interface Limiting {
+  gain: number;
+  smooth: Float32Array | null;
+  /** How far it is down before the first sample. */
+  g: number;
+  rc: number;
+  /** The most it turns down, in dB. */
+  reduction: number;
 }
 
 /**
- * Apply `gain` and a true-peak limiter at `ceiling` (linear). Returns the max gain reduction in dB.
+ * Works out `gain` and a true-peak limiter at `ceiling` (linear), without touching the audio. Fills
+ * `curve` with the gain of every sample.
  * Gain computer: required gain per sample → forward min over the lookahead window → box filter
  * (so reduction ramps in smoothly and reaches full depth exactly at the peak) → one-pole release.
+ * `held` and `smooth` are room to work in, as long as the audio.
  */
-function limit(buf: Stereo, gain: number, ceiling: number, sr: number, loop: boolean, release = 0.08, curve?: Float32Array): number {
+function planLimit(buf: Stereo, gain: number, ceiling: number, sr: number, loop: boolean, curve: Float32Array, held: Float32Array, smooth: Float32Array, release = 0.08): Limiting {
   const n = buf.L.length;
   const la = Math.max(2, Math.round(0.0015 * sr));
   const target = ceiling * 0.989; // ~0.1 dB margin for the final verification
-  const peaks = peakEnvelope(buf, gain, target * 0.5, loop);
-  const req = new Float32Array(n);
+  peakEnvelope(buf, gain, target * 0.5, loop, held);
   let any = false;
   for (let i = 0; i < n; i++) {
-    req[i] = peaks[i] > target ? target / peaks[i] : 1;
-    if (req[i] < 1) any = true;
+    held[i] = held[i] > target ? target / held[i] : 1;
+    if (held[i] < 1) any = true;
   }
   if (!any) {
-    curve?.fill(gain);
-    for (let i = 0; i < n; i++) {
-      buf.L[i] *= gain;
-      buf.R[i] *= gain;
-    }
-    return 0;
+    curve.fill(gain);
+    return { gain, smooth: null, g: 1, rc: 0, reduction: 0 };
   }
-  const held = forwardMin(req, la + 1, loop);
+  forwardMin(held, la + 1, loop);
   // Backward box average over la+1 samples (loop: wrap from the end).
-  const smooth = new Float32Array(n);
   let acc = 0;
   const W = la + 1;
   // Before the buffer start (non-loop) the gain is extended backwards from the first sample, so a
@@ -195,16 +209,25 @@ function limit(buf: Stereo, gain: number, ceiling: number, sr: number, loop: boo
   } else g = 1;
   let minG = 1;
   for (let i = 0; i < n; i++) if (smooth[i] < minG) minG = smooth[i];
-  const L = buf.L;
-  const R = buf.R;
+  const before = g;
   for (let i = 0; i < n; i++) {
     const s = smooth[i];
     g = s < g ? s : g + (s - g) * rc;
-    if (curve) curve[i] = g * gain;
-    L[i] *= g * gain;
-    R[i] *= g * gain;
+    curve[i] = g * gain;
   }
-  return -20 * Math.log10(Math.max(1e-9, minG));
+  return { gain, smooth, g: before, rc, reduction: -20 * Math.log10(Math.max(1e-9, minG)) };
+}
+
+function applyLimit({ L, R }: Stereo, { gain, smooth, g, rc }: Limiting): void {
+  for (let i = 0; i < L.length; i++) {
+    if (smooth) {
+      const s = smooth[i];
+      g = s < g ? s : g + (s - g) * rc;
+    }
+    const by = g * gain;
+    L[i] *= by;
+    R[i] *= by;
+  }
 }
 
 // ───────────── helpers ─────────────
@@ -348,29 +371,28 @@ export function applyMaster(buf: Stereo, master: Master | undefined, ctx: Render
       enforceCeiling(out, ceilingDb);
     } else {
       const target = m.loudness ?? (kind === 'music' ? -16 : -24);
-      const pre = out;
-      let integ = measureLoudness(pre).integrated;
-      if (!Number.isFinite(integ)) integ = measureLoudness(pre).momentaryMax;
+      const power = kPower(out);
+      const loud = measureLoudness(out, power);
+      const integ = Number.isFinite(loud.integrated) ? loud.integrated : loud.momentaryMax;
       let gDb = Number.isFinite(integ) ? target - integ : 0;
-      let result = pre;
-      let reduction = 0;
+      let limiting: Limiting | undefined;
       // Limiting lowers loudness a little; iterate the make-up gain (converges in 1-2 steps). The
       // limiter's gain moves slowly, so the loudness follows from the power measured once.
-      const curve = opts?.curve ?? new Float32Array(pre.L.length);
-      const power = kPower(pre);
+      const curve = opts?.curve ?? new Float32Array(out.L.length);
+      const held = new Float32Array(out.L.length);
+      const smooth = new Float32Array(out.L.length);
       for (let it = 0; it < 4; it++) {
-        result = copy(pre);
-        reduction = limit(result, dbToGain(gDb), ceiling, sr, loop, undefined, curve);
-        if (!reduction) break;
+        limiting = planLimit(out, dbToGain(gDb), ceiling, sr, loop, curve, held, smooth);
+        if (!limiting.reduction) break;
         const got = integratedWithGain(power, curve, sr);
         if (!Number.isFinite(got) || Math.abs(got - target) < 0.1) break;
         gDb += target - got;
       }
-      if (reduction > LIMIT_WARN_DB)
+      if (limiting.reduction > LIMIT_WARN_DB)
         ctx.warn(
-          `master: ${reduction.toFixed(1)} dB of peak limiting was needed to reach ${target} LUFS — the mix is too peaky/dynamic. Compress drums/transients or lower the loudness target.`,
+          `master: ${limiting.reduction.toFixed(1)} dB of peak limiting was needed to reach ${target} LUFS — the mix is too peaky/dynamic. Compress drums/transients or lower the loudness target.`,
         );
-      out = result;
+      applyLimit(out, limiting);
       enforceCeiling(out, ceilingDb, curve);
     }
   } else if (tp0 > 0) {

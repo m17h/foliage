@@ -7,7 +7,7 @@ vi.mock('@/lib/project-files', () => ({ readProjectText: async (path: string) =>
 vi.mock('@/store/scene', () => ({ sceneStore: { getState: () => ({ doc: null }) } }))
 vi.mock('./picture', () => ({ drawSong: () => ({ base64: '', mimeType: 'image/png' }) }))
 vi.mock('./song-code', () => ({ loadSongCode: async (song: unknown) => song }))
-vi.mock('./worker-client', () => ({ liveSongs: { run: async () => ({ summary: 'measured', report: {}, lanes: [] }) } }))
+vi.mock('./worker-client', () => ({ songWorker: { run: async () => ({ summary: 'measured', report: {}, lanes: [] }) } }))
 
 const { composeSong } = await import('./compose')
 const slip = { name: 'Copper kettle', tempo: 90, bars: 1, tracks: [{ name: 'Tune', instrument: 'soft-pluck', parts: [{ kind: 'melody', notes: 'A4:4' }] }], master: [] }

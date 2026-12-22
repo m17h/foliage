@@ -1,9 +1,10 @@
 /**
  * Loads recorded instruments (`recorded/*.ogg`, made by scripts/music-samples) in the song worker:
- * only the ones the song plays, once per worker. If one cannot be loaded its synthesized stand-in
+ * only the ones its work plays, once per worker. If one cannot be loaded its synthesized stand-in
  * plays, and the song says so.
  */
-import { provideRecording, recording } from '@shared/music/recorded'
+import type { HandedSound } from '@shared/music/code/rpc'
+import { provideRecording, recordedSamples, recording } from '@shared/music/recorded'
 import { readOggOpus } from '@shared/music/ogg'
 
 const FILES = import.meta.glob<string>('./recorded/*.ogg', { query: '?url', import: 'default', eager: true })
@@ -43,13 +44,23 @@ export async function decodeOpus(file: Uint8Array): Promise<{ left: Float32Array
 
 const loading = new Map<string, Promise<void>>()
 
-async function load(name: string): Promise<void> {
+async function fetchRecording(name: string): Promise<{ left: Float32Array; right: Float32Array | null }> {
   const url = FILES[`./recorded/${name}.ogg`]
   if (!url) throw new Error(`The recording "${name}" is missing.`)
   const response = await fetch(new URL(url, self.location.href))
   if (!response.ok) throw new Error(`The recording "${name}" could not be read.`)
-  const { left, right } = await decodeOpus(new Uint8Array(await response.arrayBuffer()))
+  return decodeOpus(new Uint8Array(await response.arrayBuffer()))
+}
+
+async function load(name: string): Promise<void> {
+  const { left, right } = await fetchRecording(name)
   provideRecording(name, left, right)
+}
+
+/** A recording for the instrument sandbox, the same samples an instrument here would play; nothing of it stays. */
+export async function decodeRecording(name: string): Promise<HandedSound> {
+  const { left, right } = await fetchRecording(name)
+  return { left: recordedSamples(left), right: right && recordedSamples(right), scale: 1 / 32768 }
 }
 
 /** Resolves when the recordings are loaded, or cannot be. */

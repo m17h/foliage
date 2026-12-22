@@ -9,8 +9,11 @@ the game only plays that audio.
 | `format.ts` | The file format, validation with errors that name the place and what is allowed |
 | `compile.ts` | Lays the sections out and turns a song into the engine's own spec |
 | `render.ts` | Song to audio: one stem per layer, all under the full mix's mastering gain |
+| `work.ts` | The pieces a render and a check are made of (a track, a bus, a measurement), each complete in itself, so several can be made side by side |
 | `check.ts`, `mix.ts` | What a composer who cannot hear needs: every instrument in every section, faults to fix, and observations (clashes, repetition) that can be meant |
 | `heard.ts` | The song read back from its notes: what each section has, what happens at each change, where the tune returns |
+| `measure.ts` | What `mix.ts` needs to know of a track, measured in short pieces |
+| `kept.ts` | A made track as it is kept on disk |
 | `edit.ts` | Changes by place ("tracks/Piano/gain"), for the agent's tool and the hand controls |
 | `tone.ts` | A last touch to the whole mix: air for a dull one, less 250 Hz for a thick one |
 | `recorded.ts`, `recorded.json` | The recorded instruments: which note is where in which file |
@@ -22,6 +25,18 @@ the game only plays that audio.
 | `engine/` | The synthesizer, effects, music theory, mastering and analysis |
 
 Everything here runs without a browser: in the editor's worker, in tests and in Node scripts.
+
+**Making a song.** `renderSteps` and `checkSteps` hand out rounds of work and take the answers; whoever runs them decides where
+the work is done, and the sound does not depend on it. Tests and scripts do it on the spot (`doHere`). In the editor
+(`src/renderer/src/music`) `workshop.ts` gives it to up to six helper workers (`helpers.ts`), and code instruments to the sandbox.
+A made track is kept in memory (at most 384 MB) and, when it took 250 ms or more, on disk outside the project
+(`src/main/music/track-store.ts`: `song-tracks` in Foliage's own data folder, at most 1 GB, 30 days unused). Its name is a hash of
+everything its sound depends on, so a volume, a pan, a mute or a master effect needs only the mix. `node scripts/song-speed.mjs
+<song>` measures the waits in the real app.
+
+**The same song must give the same samples.** `same-sound.test.ts` compares samples of songs that cover presets, code, guitars,
+buses, ducking and master effects with `same-sound.json`, on the spot, through helpers and from kept tracks. If a change is meant
+to alter the sound, raise `SONG_RENDER_VERSION` and write the file again (the test says how).
 
 **A project's code never runs in the renderer of songs.** `codeJobs(doc)` lists what its code instruments have to play;
 `src/main/music/instrument-sandbox.ts` plays it in an isolated process; `renderSong` and `checkSong` get the audio as `played`.
@@ -70,7 +85,7 @@ Not brought over: the 135 MB SoundFont and its player, ffmpeg, granular synthesi
 the paid generators (Foliage makes its effects with `src/shared/sound`).
 
 Changed for Foliage: parts can stop at the end of a section (`until`), a track that did not change
-is not rendered again (`TrackCache`), mastering reports its gain so stems stay in balance
+is not rendered again, mastering reports its gain so stems stay in balance
 (`applyMaster` `curve`), effects on a loop run on into its next round so the seam has no click
 (`applyLoopEffects`), recorded instruments play beside the synths (the twelve presets they replace
 still work but are not listed), and the critique keeps only the rules that concern music. Improvements to

@@ -4,9 +4,8 @@
  * for listening, so they are per instrument and per section, not one for the whole song.
  */
 import { framePower } from './engine/analysis/fft'
-import { kPower } from './engine/analysis/loudness'
 import type { Finding } from './engine/analysis/index'
-import type { Stereo } from './engine/types'
+import type { TrackMeasure } from './measure'
 
 /** Parts of the spectrum instruments share or fight over, in Hz. */
 export const MIX_BANDS = [
@@ -45,7 +44,7 @@ export interface MixTable {
   waiting: string[]
 }
 
-const SIZE = 4096
+export const MOMENT = 4096
 const FRAMES = 64
 const SILENT = -70
 const db = (power: number): number => (power > 1e-9 ? 10 * Math.log10(power) : -90)
@@ -59,59 +58,46 @@ function weight(hz: number): number {
   return a * 1.26
 }
 
-/** `waiting`: tracks not heard when the song starts. They are held against everything, and nothing is held against them. */
-export function mixTable(tracks: readonly { name: string; audio: Stereo }[], sections: readonly MixSection[], waiting: ReadonlySet<string> = new Set()): MixTable {
-  const rate = tracks[0]?.audio.sampleRate ?? 48000
-  const binHz = rate / SIZE
-  const weights = Float64Array.from({ length: SIZE / 2 + 1 }, (_, k) => weight(k * binHz))
-  const power = new Float64Array(SIZE / 2 + 1)
-  const re = new Float64Array(SIZE)
-  const im = new Float64Array(SIZE)
+const weights = new Map<number, Float64Array<ArrayBufferLike>>()
+let room: { power: Float64Array; re: Float64Array; im: Float64Array } | null = null
+
+/** Where a section is looked at: up to 64 moments of it. Never at even distances: a steady beat would be caught always or never. */
+export function momentStarts(from: number, to: number): number[] {
+  const frames = Math.min(FRAMES, Math.max(1, Math.floor((to - from) / MOMENT)))
+  return Array.from({ length: frames }, (_, f) => Math.round(from + ((to - from - MOMENT) * (f + ((f * 0.618) % 1))) / frames))
+}
+
+/** Power in every band of MIX_BANDS in one moment (MOMENT samples per channel), weighted as ears do: the average of the channels. */
+export function bandPowers(channels: readonly Float32Array[], rate: number): number[] {
+  const binHz = rate / MOMENT
+  const weigh = weights.get(rate) ?? Float64Array.from({ length: MOMENT / 2 + 1 }, (_, k) => weight(k * binHz))
+  weights.set(rate, weigh)
+  const { power, re, im } = (room ??= { power: new Float64Array(MOMENT / 2 + 1), re: new Float64Array(MOMENT), im: new Float64Array(MOMENT) })
+  const out = MIX_BANDS.map(() => 0)
+  for (const x of channels) {
+    framePower(x, 0, MOMENT, power, re, im)
+    MIX_BANDS.forEach((band, b) => {
+      let sum = 0
+      for (let i = Math.ceil(band.from / binHz); i < band.to / binHz && i < power.length; i++) sum += power[i]! * weigh[i]!
+      out[b]! += sum / channels.length
+    })
+  }
+  return out
+}
+
+/**
+ * `gain`: how loud each track is played, on top of what was measured. `waiting`: tracks not heard when
+ * the song starts. They are held against everything, and nothing is held against them.
+ */
+export function mixTable(tracks: readonly { name: string; measure: TrackMeasure; gain: number }[], sections: readonly MixSection[], waiting: ReadonlySet<string> = new Set()): MixTable {
   /** [track][section][moment][band] */
   const energy: number[][][][] = []
-  const rows = tracks.map(({ name, audio }): MixRow => {
-    const k = kPower(audio)
-    const n = audio.L.length
-    const middle = new Float32Array(n)
-    let mid = 0
-    let side = 0
-    let peak = 0
-    let sum = 0
-    for (let i = 0; i < n; i++) {
-      const l = audio.L[i]!
-      const r = audio.R[i]!
-      middle[i] = (l + r) / 2
-      mid += ((l + r) / 2) ** 2
-      side += ((l - r) / 2) ** 2
-      peak = Math.max(peak, Math.abs(l), Math.abs(r))
-      sum += (l * l + r * r) / 2
-    }
-    const own = sections.map((s) => {
-      const from = Math.max(0, Math.round(s.start * rate))
-      const to = Math.min(n, Math.round(s.end * rate))
-      let total = 0
-      for (let i = from; i < to; i++) total += k[i]!
-      const loud = to > from ? -0.691 + db(total / (to - from)) : SILENT
-      const bands = MIX_BANDS.map(() => 0)
-      const moments: number[][] = []
-      const frames = Math.min(FRAMES, Math.max(1, Math.floor((to - from) / SIZE)))
-      if (loud > SILENT) {
-        for (let f = 0; f < frames; f++) {
-          const moment = MIX_BANDS.map(() => 0)
-          moments.push(moment)
-          // Never at even distances: a steady beat would be caught always or never.
-          const at = Math.round(from + ((to - from - SIZE) * (f + ((f * 0.618) % 1))) / frames)
-          // The sides count too: a hard-panned instrument is not half as loud.
-          for (const x of side > mid * 0.02 ? [audio.L, audio.R] : [middle]) {
-            framePower(x, at, SIZE, power, re, im)
-            MIX_BANDS.forEach((band, b) => {
-              for (let i = Math.ceil(band.from / binHz); i < band.to / binHz && i < power.length; i++) moment[b]! += (power[i]! * weights[i]!) / (x === middle ? 1 : 2)
-            })
-          }
-          moment.forEach((v, b) => (bands[b]! += v / frames))
-        }
-      }
-      return { loud: Math.max(SILENT, tenth(loud)), bands, moments }
+  const rows = tracks.map(({ name, measure, gain }): MixRow => {
+    const g = gain * gain
+    const own = measure.sections.map(({ power, moments }) => {
+      const loud = power > 0 ? -0.691 + db(power * g) : SILENT
+      const heard = loud > SILENT && moments ? moments.map((m) => m.map((v) => v * g)) : []
+      return { loud: Math.max(SILENT, tenth(loud)), moments: heard, bands: MIX_BANDS.map((_, b) => heard.reduce((sum, m) => sum + m[b]! / heard.length, 0)) }
     })
     energy.push(own.map((o) => o.moments))
     const bands = MIX_BANDS.map((_, b) => own.reduce((s, o, i) => s + o.bands[b]! * (sections[i]!.end - sections[i]!.start), 0))
@@ -120,8 +106,8 @@ export function mixTable(tracks: readonly { name: string; audio: Stereo }[], sec
       name,
       sections: own.map((o) => o.loud),
       bands: bands.map((b) => Math.round((b / all) * 100) / 100),
-      width: tenth(Math.max(-60, db(side + 1e-9) - db(mid + 1e-9))),
-      crest: sum > 0 ? tenth(20 * Math.log10(peak + 1e-9) - 10 * Math.log10(sum / n + 1e-12)) : 0,
+      width: tenth(Math.max(-60, db(measure.side * g + 1e-9) - db(measure.mid * g + 1e-9))),
+      crest: measure.energy > 0 ? tenth(20 * Math.log10(measure.peak * gain + 1e-9) - 10 * Math.log10((measure.energy * g) / measure.samples + 1e-12)) : 0,
       clear: [],
     }
   })

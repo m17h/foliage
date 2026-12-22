@@ -67,6 +67,6 @@ export interface Spectrogram {
   maxDb: number;
 }
 
-export { analyzeAudio, measureLoopSeam } from './analyze';
+export { analyzeAudio, measureLoopSeam, spectrumOf } from './analyze';
 export { critique, type CritiqueContext } from './critique';
 export { computeSpectrogram, type SpectrogramOptions } from './spectrogram';

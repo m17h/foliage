@@ -841,9 +841,76 @@ export class WaveShaperNode extends AudioNode {
   }
 }
 
-/** A long impulse response in two sizes of steps: short ones for its start, so nothing is late, and long ones for the rest. */
+/** One step's spectrum of what came in; `null`: nothing did. */
+interface Stage {
+  size: number
+  from: number
+  parts: RealSpectrum[]
+  past: (RealSpectrum | null)[]
+  /** Spectra to write into again. */
+  spare: RealSpectrum[]
+  fft: RealFFT
+  input: Float32Array
+  sum: RealSpectrum
+  at: number
+  next: number
+  tail: Float32Array
+}
+
+const spectrum = (size: number): RealSpectrum => ({ real: new Float64Array(size + 1), imag: new Float64Array(size + 1) })
+
+function sounds(x: Float32Array): boolean {
+  for (let i = 0; i < x.length; i++) if (x[i] !== 0) return true
+  return false
+}
+
+/** Adds `p[k] * h[k]` to `sum`, one after the other: four in one pass, because loading and storing the sum costs more than the arithmetic. */
+function addProducts({ real: sr, imag: si }: RealSpectrum, p: readonly RealSpectrum[], h: readonly RealSpectrum[]): void {
+  const n = sr.length
+  let k = 0
+  for (; k + 4 <= p.length; k += 4) {
+    const { real: ar, imag: ai } = p[k]!
+    const { real: br, imag: bi } = p[k + 1]!
+    const { real: cr, imag: ci } = p[k + 2]!
+    const { real: dr, imag: di } = p[k + 3]!
+    const { real: er, imag: ei } = h[k]!
+    const { real: fr, imag: fi } = h[k + 1]!
+    const { real: gr, imag: gi } = h[k + 2]!
+    const { real: hr, imag: hi } = h[k + 3]!
+    for (let i = 0; i < n; i++) {
+      const a = ar[i]!
+      const b = ai[i]!
+      const c = br[i]!
+      const d = bi[i]!
+      const e = cr[i]!
+      const f = ci[i]!
+      const g = dr[i]!
+      const o = di[i]!
+      const s = er[i]!
+      const t = ei[i]!
+      const u = fr[i]!
+      const v = fi[i]!
+      const w = gr[i]!
+      const x = gi[i]!
+      const y = hr[i]!
+      const z = hi[i]!
+      sr[i] = sr[i]! + (a * s - b * t) + (c * u - d * v) + (e * w - f * x) + (g * y - o * z)
+      si[i] = si[i]! + (a * t + b * s) + (c * v + d * u) + (e * x + f * w) + (g * z + o * y)
+    }
+  }
+  for (; k < p.length; k++) {
+    const { real: ar, imag: ai } = p[k]!
+    const { real: hr, imag: hi } = h[k]!
+    for (let i = 0; i < n; i++) {
+      sr[i]! += ar[i]! * hr[i]! - ai[i]! * hi[i]!
+      si[i]! += ar[i]! * hi[i]! + ai[i]! * hr[i]!
+    }
+  }
+}
+
+/** A long impulse response in two sizes of steps: short ones for its start, so nothing is late, and long ones for the rest. Steps in which nothing came in cost nothing. */
 class Convolution {
-  private readonly stages: { size: number; from: number; parts: RealSpectrum[]; past: RealSpectrum[]; fft: RealFFT; input: Float32Array; at: number; next: number; tail: Float32Array }[] = []
+  private readonly stages: Stage[] = []
   private readonly pending: Float32Array
   private readonly mask: number
   private frame = 0
@@ -858,7 +925,7 @@ class Convolution {
       const fft = new RealFFT(size * 2)
       const parts: RealSpectrum[] = []
       for (let k = from; k < to; k += size) parts.push(fft.forward(response.subarray(k, Math.min(to, k + size))))
-      this.stages.push({ size, from, parts, past: [], fft, input: new Float32Array(size), at: 0, next: 0, tail: new Float32Array(size * 2) })
+      this.stages.push({ size, from, parts, past: parts.map(() => null), spare: [], fft, input: new Float32Array(size), sum: spectrum(size), at: 0, next: 0, tail: new Float32Array(size * 2) })
     }
     add(BLOCK, 0, Math.min(response.length, big))
     add(big, big, response.length)
@@ -871,21 +938,23 @@ class Convolution {
       s.at += BLOCK
       if (s.at < s.size) continue
       s.at = 0
-      const now = s.past.length < s.parts.length ? { real: new Float64Array(s.size + 1), imag: new Float64Array(s.size + 1) } : s.past[s.next]!
-      s.fft.forward(s.input, now)
-      s.past[s.next] = now
-      const sum = { real: new Float64Array(s.size + 1), imag: new Float64Array(s.size + 1) }
-      for (let k = 0; k < s.past.length; k++) {
-        const p = s.past[(s.next - k + s.parts.length) % s.parts.length]
+      const { past, parts, spare, sum } = s
+      const gone = past[s.next]
+      if (gone) spare.push(gone)
+      past[s.next] = sounds(s.input) ? s.fft.forward(s.input, spare.pop() ?? spectrum(s.size)) : null
+      const heard: RealSpectrum[] = []
+      const through: RealSpectrum[] = []
+      for (let k = 0; k < parts.length; k++) {
+        const p = past[(s.next - k + parts.length) % parts.length]
         if (!p) continue
-        const h = s.parts[k]!
-        const [pr, pi, hr, hi] = [p.real, p.imag, h.real, h.imag]
-        for (let i = 0; i <= s.size; i++) {
-          sum.real[i]! += pr[i]! * hr[i]! - pi[i]! * hi[i]!
-          sum.imag[i]! += pr[i]! * hi[i]! + pi[i]! * hr[i]!
-        }
+        heard.push(p)
+        through.push(parts[k]!)
       }
-      s.next = (s.next + 1) % s.parts.length
+      s.next = (s.next + 1) % parts.length
+      if (!heard.length) continue
+      sum.real.fill(0)
+      sum.imag.fill(0)
+      addProducts(sum, heard, through)
       s.fft.inverse(sum, s.tail)
       // This step's input began `size - BLOCK` samples ago; its response starts `from` later.
       const at = this.frame + BLOCK - s.size + s.from

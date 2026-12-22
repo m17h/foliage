@@ -8,7 +8,7 @@ import { songAudioKey, isSongRef } from '@shared/music/rendered'
 import { swapFor } from '@shared/sound/book'
 import { songSound } from '@runtime/sound/assets'
 import type { Voice } from '@runtime/sound/engine'
-import { liveSongs } from '@/music/worker-client'
+import { songWorker } from '@/music/worker-client'
 import { useSongs } from '@/music/service'
 import { loadSongCode, songWithCode } from '@/music/song-code'
 import { playVoice, previewPlayer, stopPreview, usePreview } from '@/sound/preview'
@@ -61,7 +61,7 @@ async function songNow(path: string): Promise<{ sound: ReturnType<typeof songSou
   if (!written || !player) throw new Error('There is no song to play.')
   const doc = await loadSongCode(written)
   const key = songAudioKey(doc)
-  const { render, stems, sampleRate } = await liveSongs.run({ kind: 'listen', path, song: doc })
+  const { render, stems, sampleRate } = await songWorker.run({ kind: 'listen', path, song: doc })
   const buffers = stems.map((stem) => {
     const buffer = player.engine.context.createBuffer(2, stem.left.length, sampleRate)
     buffer.copyToChannel(stem.left, 0)

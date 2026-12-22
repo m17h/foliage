@@ -69,6 +69,28 @@ Memory fell because the sandbox answers in 16 bits, the samples are widened only
 kept once instead of twice. **Speed did not improve.** Code takes about 10 of the 21 seconds and already runs side by side; the
 rest is the render and the check, one after the other on one thread. That is the next place to look.
 
+### Later the same day: side by side, and tracks kept
+
+Measured with `scripts/song-speed.mjs`, one run each, on an i9-14900KF that other agents kept about half busy (30 GB free). The
+plain song has 9 tracks of built-in instruments and lasts 92 seconds.
+
+| Seconds waited | Code song, before | now | Plain song, before | now |
+| --- | --- | --- | --- | --- |
+| First check | 16.2 | 9.8 | 15.8 | 5.9 |
+| Until the game has it too | 23.6 | 10.2 | 27.2 | 6.6 |
+| One volume (in the code song it ducks another track) | 8.9 | 3.9 | 8.7 | 3.3 |
+| A master effect | 7.6 | 3.1 | 8.9 | 3.4 |
+| A mute | 7.5 | 3.0 | 7.7 | 2.9 |
+| A note of one track | 6.1 | 2.6 | 8.0 | 3.1 |
+| A mute by hand, heard after | 3.2 | 2.2 | 4.1 | 2.3 |
+| One volume after opening the project again | 16.8 | 4.5 | 14.7 | 3.4 |
+| Peak private memory, editor window | 2.4 GB | 1.9 GB | 1.7 GB | 2.3 GB |
+| Peak, all processes | 2.9 GB | 2.6 GB | 2.2 GB | 2.9 GB |
+
+The samples are the same, bit for bit (`same-sound.test.ts`, and all 17 songs of the benchmarks compared with the engine before).
+Memory did not fall for a plain song: several tracks are made at once and finished ones are kept (up to 384 MB). What is left is
+mostly the first run of code instruments, and mixing, mastering and the widest reverb, which wait for each other.
+
 ## Not solved
 
 - Slides and bends move the pitch of one recorded note. A real slide also scrapes over the frets; that noise is missing.

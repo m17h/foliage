@@ -11,7 +11,7 @@ import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
 import { forgetSongCode, loadSongCode, songNeeds } from './song-code'
-import { backgroundSongs, liveSongs } from './worker-client'
+import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
 export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROUTE}/${encodeURIComponent(file)}`
@@ -83,9 +83,9 @@ async function refresh(path: string, mine: number): Promise<void> {
   } else {
     set(path, { render: known, rendering: true, error: null })
     try {
-      await liveSongs.checked()
+      await songWorker.checked()
       if (mine !== session) return
-      const { render, files, ms } = await backgroundSongs.run({ kind: 'files', path, song })
+      const { render, files, ms } = await songWorker.run({ kind: 'files', path, song })
       if (mine !== session) return
       const saved = await bridge.invoke('song:saveRender', render, files)
       if (mine !== session) return

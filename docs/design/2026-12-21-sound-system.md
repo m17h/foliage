@@ -56,5 +56,5 @@ built-in route: they can't be edited note by note.
 
 ## Known limits today
 
-Checking a 66 s song with 12 code tracks takes 22 s the first time, and the editor's memory reached 1.7 GB. No tempo changes
-inside a song. macOS is not tried.
+Checking a 66 s song with 12 code tracks takes about 10 s the first time and 3 to 4 s after a small change; the editor's memory
+reaches about 2 GB. No tempo changes inside a song. macOS is not tried.

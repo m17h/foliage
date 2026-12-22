@@ -10,7 +10,7 @@ import type { Stereo } from '../engine/types'
 import { compileSong } from '../compile'
 import type { SongDoc } from '../format'
 import { recording } from '../recorded'
-import { hashText } from '../rendered'
+import { longHash } from '../rendered'
 import { codeSounds, insideProject, type HandedSound, type SoundShelf } from './sounds'
 import { playCode, loadHere, HERE_OFFSET, type CodeJob, type CodeSection } from './play'
 
@@ -83,7 +83,7 @@ export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
       loops: plan.loop,
       ring: plan.loop ? 0 : intro ? 0 : RING,
     }
-    return [{ ...job, key: hashText(JSON.stringify(job)) }]
+    return [{ ...job, key: longHash(JSON.stringify(job)) }]
   })
 }
 
@@ -104,16 +104,18 @@ export function loadedSound(name: string): HandedSound | null {
   return set ? { left: set.left, right: set.right === set.left ? null : set.right, scale: 1 / 32768 } : null
 }
 
+type Played = Stereo & { key: string }
+
 /** Plays the jobs right here. For the code of this repository (tests, scripts), never a project's. */
-export function playHere(doc: SongDoc, sampleRate: number, kept?: Map<string, Stereo>, get: (id: string) => HandedSound | null | undefined = loadedSound): { played: Map<string, Stereo>; warnings: string[] } {
-  const played = new Map<string, Stereo>()
+export function playHere(doc: SongDoc, sampleRate: number, kept?: Map<string, Played>, get: (id: string) => HandedSound | null | undefined = loadedSound): { played: Map<string, Played>; warnings: string[] } {
+  const played = new Map<string, Played>()
   const warnings: string[] = []
   for (const job of codeJobs(doc, sampleRate)) {
     let audio = kept?.get(job.key)
     if (!audio) {
       const { L, R, warnings: more } = playCode(job, loadHere, { lineOffset: HERE_OFFSET, shelf: shelfOf(get) })
       warnings.push(...more)
-      audio = { sampleRate, L, R }
+      audio = { sampleRate, L, R, key: job.key }
       kept?.set(job.key, audio)
     }
     played.set(job.track, audio)

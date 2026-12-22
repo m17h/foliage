@@ -1492,6 +1492,10 @@ Codex, with far more control.
     bit-identical sound (first check of a 66 s song with 12 code tracks 16 to 10 s, one volume 9 to 4 s; tracks kept between
     sessions, at most 1 GB), and the Sounds page compares before and now, or up to five versions an agent offers, by ear.
     Next: effects, after the owner has listened.
+  - [ ] d. **Sound written freely, with control around it** (owner, 2026-12-22; `docs/design/2026-12-22-sound-as-code.md`). One code file
+    makes a song or an effect however the agent likes; Foliage keeps name, loop, takes, sliders, parts, score, swap and compare. Takes
+    the recordings, helpers and sliders from the effects prototype, not its recipe format. Before a public release: check the
+    licence of the Internet Archive recordings again.
   - [ ] M7 follow-ups: compare recipe effects too; one changed volume under 3 s; memory of plain songs rose to 2.3 GB while they are
     made; a live agent has not offered versions yet.
   - [ ] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same

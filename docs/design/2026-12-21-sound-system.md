@@ -1,5 +1,7 @@
 # Sound that stands out: one system for music and effects
 
+> Since 2026-12-22 the way forward is [sound written freely, with control around it](2026-12-22-sound-as-code.md). Steps 4 and 6 below are replaced by it.
+
 Build plan 4m, M7 c. It combines four pieces of work: [the gap to the Space Game 2 theme](../research/2026-12-21-music-gap.md),
 [sound sources](../research/2026-12-21-sound-sources.md), [music craft](../research/2026-12-21-music-craft.md), and the sound
 effects prototype (branch `t3/sound-effects-research-prototype`, not merged: the owner listens first).

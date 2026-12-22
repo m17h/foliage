@@ -11,8 +11,11 @@ import { compileSong } from '../compile'
 import type { SongDoc } from '../format'
 import { recording } from '../recorded'
 import { longHash } from '../rendered'
-import { codeSounds, insideProject, type HandedSound, type SoundShelf } from './sounds'
+import { shelfOf } from './shelf'
+import { codeSounds, insideProject, type HandedSound } from './sounds'
 import { playCode, loadHere, HERE_OFFSET, type CodeJob, type CodeSection } from './play'
+
+export { shelfOf }
 
 /** Seconds a song that plays once may ring on. */
 const RING = 10
@@ -85,17 +88,6 @@ export function codeJobs(doc: SongDoc, sampleRate: number): TrackJob[] {
     }
     return [{ ...job, key: longHash(JSON.stringify(job)) }]
   })
-}
-
-/** A shelf over whole sounds: `get` gives one by its id. */
-export function shelfOf(get: (id: string) => HandedSound | null | undefined): SoundShelf {
-  return {
-    length: (id) => get(id)?.left.length ?? null,
-    take: ({ id, from, to }) => {
-      const sound = get(id)
-      return sound ? { scale: sound.scale, left: sound.left.slice(from, to), right: sound.right?.slice(from, to) ?? null } : null
-    },
-  }
 }
 
 /** The recordings loaded here (../recorded.ts), for a shelf. */

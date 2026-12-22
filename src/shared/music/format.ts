@@ -127,7 +127,7 @@ export const MAX_SONG_SECONDS = 360
 
 export type SongParseResult = { ok: true; doc: SongDoc; warnings: string[] } | { ok: false; error: string }
 
-function issueLines(error: z.ZodError): string {
+export function issueLines(error: z.ZodError): string {
   const lines: string[] = []
   const walk = (issues: readonly z.core.$ZodIssue[], base: PropertyKey[]): void => {
     for (const issue of issues) {
@@ -150,7 +150,7 @@ function issueLines(error: z.ZodError): string {
 }
 
 /** Fields that are not part of the format: the reader drops them silently, which hides typing mistakes. */
-function unknownFields(input: unknown, parsed: unknown, path = ''): string[] {
+export function unknownFields(input: unknown, parsed: unknown, path = ''): string[] {
   if (Array.isArray(input) && Array.isArray(parsed)) return input.flatMap((item, i) => unknownFields(item, parsed[i], `${path}.${i}`))
   if (!input || !parsed || typeof input !== 'object' || typeof parsed !== 'object') return []
   return Object.entries(input).flatMap(([key, value]) => {

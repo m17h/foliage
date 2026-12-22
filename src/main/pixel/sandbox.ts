@@ -38,6 +38,8 @@ export interface Sandbox {
   contents(): Promise<WebContents>
   /** Ends its process at once. */
   destroy(): void
+  /** What its workers load, as text: another text may work differently. */
+  runtime(): Promise<string>
 }
 
 /** An isolated page with its own process and session; `runtime` is the file under src/shared its workers load. */
@@ -169,7 +171,7 @@ export function createSandbox(options: {
     return ready
   }
 
-  return { contents, destroy }
+  return { contents, destroy, runtime }
 }
 
 const paint = createSandbox({ partition: SANDBOX_PARTITION, pageScript: SANDBOX_PAGE_SCRIPT, runtime: ['pixel', 'script-worker.ts'] })

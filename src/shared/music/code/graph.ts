@@ -1216,12 +1216,17 @@ export class AudioGraph implements Clock {
 
   /** The next block of everything that reaches the destination. */
   next(): Signal {
+    return this.nextOf([this.destination])[0]!
+  }
+
+  /** The next block at several places of the graph at once. */
+  nextOf(nodes: readonly AudioNode[]): Signal[] {
     this.block++
     if (this.looked !== this.version && this.delays.size) this.findLoops()
-    const s = this.destination.pull(0)
+    const all = nodes.map((node) => node.pull(0))
     while (this.after.length) this.after.shift()!()
     this.frame += BLOCK
-    return s
+    return all
   }
 
   /** Which delays hear themselves again. */

@@ -129,17 +129,21 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'project:readDataFile': { args: [name: string]; result: string | null }
   /** With an expected version, replace only an existing file that still matches. */
   'project:writeFile': { args: [relativePath: string, text: string, origin?: EditOrigin | null, expected?: FileVersion]; result: FileWriteResult }
-  /** Keeps a song the editor rendered, for Play and exports (main/music/song-cache.ts). */
-  'song:saveRender': { args: [render: import('./music/rendered').SongRender, files: { name: string; data: Uint8Array }[]]; result: Result<null> }
+  /** Keeps a song, or a sound made by a program, that the editor rendered, for Play and exports (main/music/song-cache.ts). */
+  'song:saveRender': { args: [render: import('./program/rendered').AnyRender, files: { name: string; data: Uint8Array }[]]; result: Result<null> }
   /** A finished track of a song kept on this computer, by its key (main/music/track-store.ts). */
   'song:readTrack': { args: [key: string]; result: import('./music/kept').KeptTrack | null }
   'song:keepTrack': { args: [key: string, track: import('./music/kept').KeptTrack]; result: null }
-  /** Forgets the renders of songs that are not in this list. */
+  /** Forgets the renders of songs and sounds that are not in this list. */
   'song:prune': { args: [songs: string[]]; result: void }
   /** Plays one track whose instrument is code, in the instrument sandbox (see src/main/music/instrument-sandbox.ts). */
   'song:playInstrument': { args: [job: import('./music/code/rpc').CodeJob]; result: import('./music/code/rpc').PlayedInstrument }
   /** Hands the instrument sandbox a decoded sound it asked for (`wants`), under its id. */
   'song:handSound': { args: [id: string, sound: import('./music/code/rpc').HandedSound]; result: { ok: boolean; error?: string } }
+  /** Runs a program that makes a sound or song, or finds the run it made before (main/music/program-runs.ts). `fresh`: not one from before. */
+  'song:runProgram': { args: [job: import('./program/job').ProgramJob, fresh?: boolean]; result: import('./program/job').ProgramAnswer }
+  /** One part of a run by its key; null when it is gone (run it again). */
+  'song:programPart': { args: [key: string, index: number]; result: import('./music/code/rpc').PlayedAudio | null }
   /** Where the project's sounds are used (the Sounds page). */
   'project:soundUses': { args: []; result: import('./sound/usage').SoundUses }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
@@ -376,6 +380,8 @@ export const IPC_INVOKE_CHANNELS = [
   'song:prune',
   'song:playInstrument',
   'song:handSound',
+  'song:runProgram',
+  'song:programPart',
   'project:soundUses',
   'project:reveal',
   'project:openInEditor',

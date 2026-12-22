@@ -853,9 +853,9 @@ export function synthCore() {
     return variantSeeds(doc, salt).map((seed) => renderSound(doc, { sampleRate, seed }))
   }
 
-  return { rng, hashText, pick, Biquad, MATERIAL_MODES, renderSound, ONE_SHOT_LEVEL, LOOP_LEVEL, PEAK_LEVEL, normalize, variantSeeds, renderVariants }
+  return { rng, hashText, pick, pickLog, noiseInto, applyFilter, Biquad, MATERIAL_MODES, renderSound, ONE_SHOT_LEVEL, LOOP_LEVEL, PEAK_LEVEL, normalize, variantSeeds, renderVariants }
 }
 
 const core = synthCore()
-export const { rng, hashText, pick, Biquad, MATERIAL_MODES, renderSound, ONE_SHOT_LEVEL, LOOP_LEVEL, PEAK_LEVEL, normalize, variantSeeds, renderVariants } = core
+export const { rng, hashText, pick, pickLog, noiseInto, applyFilter, Biquad, MATERIAL_MODES, renderSound, ONE_SHOT_LEVEL, LOOP_LEVEL, PEAK_LEVEL, normalize, variantSeeds, renderVariants } = core
 export type Biquad = InstanceType<typeof core.Biquad>

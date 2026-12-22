@@ -67,6 +67,23 @@ describe('game.screens', () => {
     expect(t.game.screens.shown).toEqual(['ui/shop.ui.json'])
   })
 
+  it('keeps a document the editor just handed over while its file is on the way (undo, then redo at once)', async () => {
+    const map = files({ 'ui/shop.ui.json': uiTemplate('shop') }) as Map<string, Uint8Array>
+    t = await createTestGame(scene({}), [], { files: map })
+    await t.game.screens.open('shop')
+    const screens = screensOf(t.game)!
+    screens.press('ui/shop.ui.json', 'close')
+    const before = t.warnings.length
+    // The undo took the file away; the redo's document comes before the news of that.
+    map.delete('ui/shop.ui.json')
+    screens.replaceDoc('ui/shop.ui.json', uiTemplate('shop'))
+    screens.reload('ui/shop.ui.json')
+    await settle()
+    await t.game.screens.open('ui/shop.ui.json')
+    expect(t.game.screens.shown).toEqual(['ui/shop.ui.json'])
+    expect(t.warnings.slice(before)).toEqual([])
+  })
+
   it('a missing or broken file is refused with what is wrong', async () => {
     t = await createTestGame(scene({}), [], { files: new Map([['ui/bad.ui.json', new TextEncoder().encode('{"format":"foliage.ui","version":1,"nodes":[{"id":"x","type":"text","text":"{alert(1)}"}]}')]]) })
     await expect(t.game.screens.open('ui/none.ui.json')).rejects.toThrow(/not in the project/)

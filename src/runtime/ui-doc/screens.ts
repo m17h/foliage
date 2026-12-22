@@ -65,6 +65,9 @@ const impls = new WeakMap<object, ScreensImpl>()
 
 export { screenPath }
 
+/** How long the file of a document from the editor may take to be written. */
+const GIVEN_MS = 2000
+
 export class ScreensImpl implements Screens {
   private readonly cache = new Map<string, UiDoc>()
   private readonly loading = new Map<string, Promise<UiDoc>>()
@@ -102,25 +105,16 @@ export class ScreensImpl implements Screens {
     return response.ok ? response.text() : null
   }
 
-  /** A document (loaded once; `fresh`: read again). Rejects with what is wrong. */
-  load(path: string, fresh = false): Promise<UiDoc> {
+  /** A document (loaded once). Rejects with what is wrong. */
+  load(path: string): Promise<UiDoc> {
     const p = screenPath(path)
     const cached = this.cache.get(p)
-    if (cached && !fresh) return Promise.resolve(cached)
-    const pending = !fresh ? this.loading.get(p) : undefined
+    if (cached) return Promise.resolve(cached)
+    const pending = this.loading.get(p)
     if (pending) return pending
     const run = this.readText(p).then((text) => {
       if (text === null) throw new Error(`the screen "${p}" is not in the project (a UI document: ui/<name>.ui.json)`)
-      let raw: unknown
-      try {
-        raw = JSON.parse(text)
-      } catch (error) {
-        throw new Error(`the screen "${p}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
-      }
-      const read = readUiDoc(raw)
-      if (!read.ok) throw new Error(`the screen "${p}" can't be shown: ${read.error}`)
-      this.cache.set(p, read.doc)
-      return read.doc
+      return this.take(p, text)
     })
     this.loading.set(p, run)
     void run.then(
@@ -129,6 +123,23 @@ export class ScreensImpl implements Screens {
     )
     return run
   }
+
+  /** A document's text, checked and kept. Throws with what is wrong. */
+  private take(p: string, text: string): UiDoc {
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (error) {
+      throw new Error(`the screen "${p}" is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const read = readUiDoc(raw)
+    if (!read.ok) throw new Error(`the screen "${p}" can't be shown: ${read.error}`)
+    this.cache.set(p, read.doc)
+    return read.doc
+  }
+
+  /** When the editor last handed over a document (ms): its file is written a moment later. */
+  private readonly given = new Map<string, number>()
 
   /** A new version of a document (the editor's hand edit): what shows is drawn again at once. */
   replaceDoc(path: string, doc: unknown): boolean {
@@ -139,6 +150,7 @@ export class ScreensImpl implements Screens {
       return false
     }
     this.cache.set(p, read.doc)
+    this.given.set(p, Date.now())
     for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, read.doc)
     return true
   }
@@ -153,15 +165,20 @@ export class ScreensImpl implements Screens {
         // keeps showing until whatever opened it closes it (GameRules goes back to its built-in card);
         // opening it again says it is missing.
         if (text === null) {
-          this.cache.delete(p)
+          // Unless the editor has just handed it over (an undo and a redo right after it): its file is
+          // on the way, and this is news of the one before. Looked at again once it must be there.
+          const since = Date.now() - (this.given.get(p) ?? 0)
+          if (since < GIVEN_MS) setTimeout(() => this.reload(p), GIVEN_MS - since)
+          else this.cache.delete(p)
           return
         }
-        this.load(p, true).then(
-          (doc) => {
-            for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, doc)
-          },
-          (error: unknown) => this.warn(error instanceof Error ? error.message : String(error)),
-        )
+        try {
+          // From this text: a second read could already meet the next change.
+          const doc = this.take(p, text)
+          for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, doc)
+        } catch (error) {
+          this.warn(error instanceof Error ? error.message : String(error))
+        }
       },
       () => undefined,
     )

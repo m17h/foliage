@@ -5,10 +5,11 @@
  * automatically through the pixel store (pending saves are written before
  * the screen hands over).
  */
-import { lazy, Suspense, useEffect } from 'react'
+import { useEffect } from 'react'
 import { Brush, Plus } from 'lucide-react'
 import { Button, EmptyState, Spinner } from '@/components/ui'
 import { newPixelArt } from './NewPixelArtDialog'
+import { lazyView } from '@/lib/lazy-view'
 import { flushPixelSaves } from '@/store/pixel'
 import './dev-hook'
 import { useStudio } from './studio-store'
@@ -17,7 +18,12 @@ import './pixel.css'
 
 // The store, automation hook and save lifecycle stay available without
 // loading the canvas, timeline and tools until a picture actually opens.
-const PixelStudio = lazy(() => import('./PixelStudio').then((m) => ({ default: m.PixelStudio })))
+const PixelStudio = lazyView(
+  () => import('./PixelStudio').then((m) => ({ default: m.PixelStudio })),
+  <div className="flex h-full items-center justify-center bg-panel">
+    <Spinner size={16} label="Opening Pixel Studio" />
+  </div>,
+)
 
 export function PixelStudioHost() {
   const target = useStudio((s) => s.target)
@@ -26,13 +32,7 @@ export function PixelStudioHost() {
   return (
     <div role="region" aria-label={target ? `Pixel Studio: ${target.path.split('/').pop()}` : 'Pixel Studio'} className="h-full border-r border-line">
       {target ? (
-        <Suspense fallback={
-          <div className="flex h-full items-center justify-center bg-panel">
-            <Spinner size={16} label="Opening Pixel Studio" />
-          </div>
-        }>
-          <PixelStudio key={target.path} path={target.path} returnTo={target.returnTo} />
-        </Suspense>
+        <PixelStudio key={target.path} path={target.path} returnTo={target.returnTo} />
       ) : (
         <div className="flex h-full items-center justify-center bg-panel">
           <EmptyState

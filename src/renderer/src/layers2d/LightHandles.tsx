@@ -86,12 +86,28 @@ export function LightHandles2D() {
   const playing = usePlayStore((s) => s.status !== 'stopped')
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const box = useRef<HTMLDivElement>(null)
-  useEffect(() => onViewRendered(redraw), [])
 
   const id = selection.length === 1 ? selection[0]! : null
   const entity = id ? doc?.entities.find((e) => e.id === id) : undefined
   const light = entity?.components.light
   const active = !playing && !!doc && doc.mode === '2d' && !!doc.layers && !!light && (light.kind === 'point' || light.kind === 'spot')
+
+  // The view is drawn every frame while something in it moves: this follows only when the light's place on screen changed.
+  useEffect(() => {
+    if (!active || !id) return
+    let last = ''
+    const follow = () => {
+      const el = box.current
+      const now = sceneStore.getState().doc
+      const p = el && now ? place(id, now, el.clientWidth, el.clientHeight) : null
+      const key = p ? [p.x, p.y, p.scale, p.worldAngle].map((v) => v.toFixed(3)).join() : ''
+      if (key === last) return
+      last = key
+      redraw()
+    }
+    follow()
+    return onViewRendered(follow)
+  }, [active, id])
 
   const gestures = useMemo(() => {
     if (!id) return null

@@ -1533,7 +1533,8 @@ export const scenarios = [
       await app.waitFor(`${gameRules}.titleScreen === 'ui/title.ui.json' && ${ui}?.node === 'start'`, 'redo to bring the file back')
       await app.waitForGame(`(() => { const e = document.querySelector('[data-ui-doc="ui/title.ui.json"] [data-ui-node=start]'); return !!e && e.getBoundingClientRect().width < ${builtInWidth - 8} })()`, 'redo to bring the smaller button back')
       expect((await app.eval(`${S}.play.getState().console.filter((e) => /is not in the project/.test(e.text)).length`)) === warningsBefore, 'Undo of "Make this screen my own" warned in the Console.')
-      const width = await app.gameEval(`document.querySelector('[data-ui-node=start]').getBoundingClientRect().width`)
+      // Its size eases to the new one: measured once it rests.
+      const width = await app.waitForGame(`(() => { const w = document.querySelector('[data-ui-node=start]').getBoundingClientRect().width; const was = window.__startWas; window.__startWas = w; return was === w ? w : null })()`, 'the Start button to rest')
       await app.click('[data-testid=pause-continue]')
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Continue')
       // Stop and Play: the title screen is the file, its button still small, the card where it was dragged.

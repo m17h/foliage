@@ -4,15 +4,6 @@
  * sections should not pull in when they load (or when their pure parts are
  * tested). Same props as `Help.tsx`'s HelpButton.
  */
-import { lazy, Suspense } from 'react'
-import type { HelpButtonProps } from './Help'
+import { lazyView } from '@/lib/lazy-view'
 
-const Lazy = lazy(() => import('./Help').then((m) => ({ default: m.HelpButton })))
-
-export function HelpButton(props: HelpButtonProps) {
-  return (
-    <Suspense fallback={null}>
-      <Lazy {...props} />
-    </Suspense>
-  )
-}
+export const HelpButton = lazyView(() => import('./Help').then((m) => ({ default: m.HelpButton })))

@@ -8,7 +8,8 @@
  * Claude's changes back the same way. Not while Claude is working: files
  * would change under it.
  */
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
+import { lazyView } from '@/lib/lazy-view'
 import { ChevronRight, FileDiff, Redo2, RotateCw, TriangleAlert, Undo2 } from 'lucide-react'
 import type { AgentRestorePlan } from '@shared/agent'
 import { Button, Checkbox, Icon, Tooltip } from '@/components/ui'
@@ -17,7 +18,7 @@ import { useAgentStore } from '@/store/agent'
 import type { ReplyEnd } from '@/store/agent'
 import { conflictReason, isEmptyPlan, restoreRows, restoreSummary, WHOLE_FILES_NOTE, withChosen } from './lib/restore'
 
-const ReplyReviewDialog = lazy(() => import('./ReplyReviewDialog'))
+const ReplyReviewDialog = lazyView(() => import('./ReplyReviewDialog'))
 
 type Phase =
   | { step: 'idle' }
@@ -271,9 +272,7 @@ export function ReplyUndo({ threadId, item }: { threadId: string; item: ReplyEnd
           </Button>
         </Tooltip>
         {reviewing && !item.redo && item.after ? (
-          <Suspense fallback={null}>
-            <ReplyReviewDialog threadId={threadId} itemId={item.id} author={author} busy={busy} close={() => setReviewing(false)} />
-          </Suspense>
+          <ReplyReviewDialog threadId={threadId} itemId={item.id} author={author} busy={busy} close={() => setReviewing(false)} />
         ) : null}
       </div>
       {failed.length ? (

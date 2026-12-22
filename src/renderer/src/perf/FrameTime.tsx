@@ -4,7 +4,8 @@
  * calls, objects and stutters, from the game's frame profiler
  * (runtime/perf). GPU passes are timed only while this is open.
  */
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { lazyView } from '@/lib/lazy-view'
 import { Images, Sparkles } from 'lucide-react'
 import { create } from 'zustand'
 import { Button, Popover, PopoverContent, PopoverTrigger } from '@/components/ui'
@@ -15,7 +16,7 @@ import { frameAdvice, lowerQuality, performanceDraft } from '@shared/performance
 import { draftAgentRequest } from '@/shell/agent-handoff'
 import type { FrameBreakdown, GameStats } from '@shared/play'
 
-const QualityDialog = lazy(() => import('./QualityDialog'))
+const QualityDialog = lazyView(() => import('./QualityDialog'))
 
 /** Open state, so Find can open it too. */
 export const useFrameTime = create<{ open: boolean }>(() => ({ open: false }))
@@ -80,9 +81,7 @@ export function FrameTime({ fps }: { fps: number }) {
           <Breakdown onCompare={setCompare} />
         </PopoverContent>
       </Popover>
-      {compare && playing && <Suspense fallback={null}>
-        <QualityDialog stats={compare} close={() => setCompare(null)} />
-      </Suspense>}
+      {compare && playing && <QualityDialog stats={compare} close={() => setCompare(null)} />}
     </>
   )
 }

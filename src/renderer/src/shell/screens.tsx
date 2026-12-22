@@ -2,24 +2,29 @@
  * The editor's full-size screens, in switcher order. See `CoverScreen.tsx`
  * for how a screen is hosted and how to add one.
  */
-import { lazy, type ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { Brush, Database, Flame, Gamepad2, GalleryThumbnails, GitMerge, Globe, Sparkles, Waypoints, PersonStanding, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { SpriteEditorHost } from '@/panels/sprites/SpriteEditorHost'
 import { PixelStudioHost } from '@/panels/pixel/PixelStudioHost'
+import { Spinner } from '@/components/ui'
+import { lazyView } from '@/lib/lazy-view'
 import type { CommandId } from './commands'
 import type { ScreenId } from './shell-store'
 
+const screen = (label: string, load: () => Promise<{ default: ComponentType }>) =>
+  lazyView(load, <div className="flex h-full items-center justify-center"><Spinner label={'Opening ' + label} /></div>)
+
 // Only the active editor needs its panels. Project stores and save guards
 // remain resident, so switching screens never suspends pending work.
-const DataScreen = lazy(() => import('@/game-data/DataScreen').then(m => ({ default: m.DataScreen })))
-const BringInScreen = lazy(() => import('@/experiments/BringInScreen').then(m => ({ default: m.BringInScreen })))
-const MakeScreen = lazy(() => import('@/learn/MakeScreen').then(m => ({ default: m.MakeScreen })))
-const BoardScreen = lazy(() => import('@/panels/board/BoardScreen').then(m => ({ default: m.BoardScreen })))
-const ControlsScreen = lazy(() => import('@/panels/controls/ControlsScreen').then(m => ({ default: m.ControlsScreen })))
-const BakeScreen = lazy(() => import('@/panels/bake/BakeScreen').then(m => ({ default: m.BakeScreen })))
-const CharacterScreen = lazy(() => import('@/panels/character/CharacterScreen').then(m => ({ default: m.CharacterScreen })))
-const WorkbenchScreen = lazy(() => import('@/effects/workbench/WorkbenchScreen').then(m => ({ default: m.WorkbenchScreen })))
+const DataScreen = screen('Data', () => import('@/game-data/DataScreen').then(m => ({ default: m.DataScreen })))
+const BringInScreen = screen('Bring into my game', () => import('@/experiments/BringInScreen').then(m => ({ default: m.BringInScreen })))
+const MakeScreen = screen('Make', () => import('@/learn/MakeScreen').then(m => ({ default: m.MakeScreen })))
+const BoardScreen = screen('Plan', () => import('@/panels/board/BoardScreen').then(m => ({ default: m.BoardScreen })))
+const ControlsScreen = screen('Controls', () => import('@/panels/controls/ControlsScreen').then(m => ({ default: m.ControlsScreen })))
+const BakeScreen = screen('Pixel art', () => import('@/panels/bake/BakeScreen').then(m => ({ default: m.BakeScreen })))
+const CharacterScreen = screen('the character', () => import('@/panels/character/CharacterScreen').then(m => ({ default: m.CharacterScreen })))
+const WorkbenchScreen = screen('Effect workbench', () => import('@/effects/workbench/WorkbenchScreen').then(m => ({ default: m.WorkbenchScreen })))
 
 export interface ScreenSpec {
   id: ScreenId

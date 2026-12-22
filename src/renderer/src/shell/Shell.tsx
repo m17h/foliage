@@ -2,7 +2,8 @@
  * Application shell: title bar, welcome screen or docked editor, status bar,
  * shell dialogs, tooltip provider and toaster. Mounted once by `App`.
  */
-import { lazy, Suspense, useEffect } from 'react'
+import { useEffect } from 'react'
+import { lazyView } from '@/lib/lazy-view'
 import { Appear, Toaster, TooltipProvider, toast } from '@/components/ui'
 import { PointLayer } from '@/tags/point/PointLayer'
 import { projectStore, useProjectStore } from '@/store/project'
@@ -37,11 +38,11 @@ import './shell.css'
 // Restore panel visibility before the first render so the dock never jumps.
 startLayoutPersistence()
 
-const ArtDirectionDialog = lazy(() => import('@/palette/ArtDirectionDialog'))
-const PackagesDialog = lazy(() => import('./PackagesDialog'))
-const HistoryDialog = lazy(() => import('@/history/HistoryDialog'))
-const ReplayDialog = lazy(() => import('@/play/replay/ReplayDialog'))
-const PlayChecksDialog = lazy(() => import('@/play/checks-ui/PlayChecksDialog'))
+const ArtDirectionDialog = lazyView(() => import('@/palette/ArtDirectionDialog'))
+const PackagesDialog = lazyView(() => import('./PackagesDialog'))
+const HistoryDialog = lazyView(() => import('@/history/HistoryDialog'))
+const ReplayDialog = lazyView(() => import('@/play/replay/ReplayDialog'))
+const PlayChecksDialog = lazyView(() => import('@/play/checks-ui/PlayChecksDialog'))
 
 /**
  * Project open/create failures: the welcome screen and the New Project dialog
@@ -122,11 +123,11 @@ export function Shell() {
       <StopConfirm />
       {editor ? <MotionBrowser /> : null}
       {editor ? <ExportDialog /> : null}
-      {editor && directionOpen && <Suspense fallback={null}><ArtDirectionDialog key={projectPath} /></Suspense>}
-      {editor && packagesOpen && <Suspense fallback={null}><PackagesDialog key={projectPath} /></Suspense>}
-      {editor && historyOpen && <Suspense fallback={null}><HistoryDialog key={projectPath} home={projectPath} /></Suspense>}
-      {editor && replayOpen && <Suspense fallback={null}><ReplayDialog key={projectPath} projectPath={projectPath} /></Suspense>}
-      {editor && playChecksOpen && <Suspense fallback={null}><PlayChecksDialog key={projectPath} projectPath={projectPath} /></Suspense>}
+      {editor && directionOpen && <ArtDirectionDialog key={projectPath} />}
+      {editor && packagesOpen && <PackagesDialog key={projectPath} />}
+      {editor && historyOpen && <HistoryDialog key={projectPath} home={projectPath} />}
+      {editor && replayOpen && <ReplayDialog key={projectPath} projectPath={projectPath} />}
+      {editor && playChecksOpen && <PlayChecksDialog key={projectPath} projectPath={projectPath} />}
       {editor ? <MyEffectsDialogs /> : null}
       {editor ? <PixelFlow /> : null}
       <TourLayer />

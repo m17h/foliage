@@ -1464,10 +1464,11 @@ Codex, with far more control.
   right-click › Tag for AI, drag, "@" or any "Ask AI about this" puts a chip in the sentence: objects, things the
   game made, UI parts, assets, spots and code, several at once. Both providers get ids, values and a marked picture.
   Left: things already gone before a pause can't be tagged; code, gear and pixel-art tags have no picture.
-- [ ] UI scenarios 21 (effect workbench) and 24 (2D camera shake with shaking off) fail on the base commit too
-  (21 in 4 of 4 runs, 24 in 2 of 4). Find out why.
-- [ ] UI scenario 57 (Honeybell Farm) failed in 2 of 3 runs after M5 with other work on the PC (the farmer arrives too
-  late). Run it on a quiet PC, and on the commit before M5 if it still fails.
+- [x] UI scenarios 21, 24, 26 and 57 (2026-12-21). 21 was a real bug: screens and dialogs loaded on first use could say "Opening"
+  forever while anything in the editor updated every frame (the 2D light handles always did). They now load through
+  `lib/lazy-view.tsx`, and the handles update only when they move. 26: a quick undo and redo of "Make this screen my own" could
+  warn about a missing file in the running game, and the test measured a button still changing size. 24 and 57 passed in the
+  full run after M8.
 - [x] **M5 Music and the Sounds page** (2026-12-21, b9a531aa; `docs/design/2026-12-21-music-and-sounds.md`).
   `compose_song` writes songs as project files (notes, sections, layers) with 33 recorded instruments and 3 drum
   kits (CC0). Data › Music and sounds lists every song and sound: play, length, uses, rename, replace everywhere, put

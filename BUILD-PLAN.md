@@ -1452,8 +1452,13 @@ Codex, with far more control.
 - [ ] **M1 Find what limits quality.** The same 2D, 2.5D and 3D prompts in three arms on the same
   model: plain Claude Code, Foliage today, Foliage without stock art and recipes. Nine builds. The
   owner picks winners blind.
-- [ ] **M2 Fix the instructions** from M1: stop steering to stock art, keep what helps, general rules
-  over genre recipes.
+- [x] **M2 Fix the instructions** (2026-12-22, c82ed529; `docs/research/2026-12-22-new-instructions.md`). What the player sees is made for
+  the game; six general steps instead of genre recipes; judge the wide picture and fix the weakest thing until it holds up. Six games
+  from one message each, no stock art in any. Built before the owner's blind picks, at their word; the picks still check it.
+- [ ] M2 follow-ups: agents still read as much (220,000 to 380,000 characters a game); try the HUD size advice on another shooter;
+  `play_game` can't move a mouse pointer; an object can be reported as moved by the user when nobody did; "the paused camera did not
+  reach the requested view"; copied motions not picked up in time; `engine_reference` could answer from the engine's types; square
+  steps in tile paths; watch for autumn, pumpkins and lanterns as a new house style.
 - [x] **M3 Editability check** (2026-12-21, 17b88a29; `docs/design/2026-12-21-editability.md`). After a
   play-test the agent is told what a person can't reach by hand (a one-piece level, enemies or items built
   in code, a HUD drawn in code, places kept as numbers). The person sees "Not changeable by hand yet" under

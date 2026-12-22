@@ -51,7 +51,7 @@ export class PlayHands {
   private down: { button: number; element: Element } | null = null
   private captured: Element | null = null
   private follow: { at: GamePointAt; to?: GamePointAt; from: { x: number; y: number } | null; started: number; ms: number; aspect: number } | null = null
-  private aim: { at: GamePointAt; perX: number; perY: number; last: { yaw: number; pitch: number; dx: number; dy: number } | null } | null = null
+  private aim: { at: GamePointAt; perX: number; perY: number; last: { yaw: number; pitch: number; dx: number; dy: number } | null; sent: number; turned: number; off: number } | null = null
   private polls: { test: () => unknown; until: number; busy: boolean; answer(value: unknown, timedOut: boolean): void }[] = []
   private patched = false
 
@@ -62,8 +62,9 @@ export class PlayHands {
     const fail = (error: unknown) => answer(error instanceof Error ? `${error.name}: ${error.message}` : String(error), false)
     try {
       if (ask.do === 'let-go') {
+        const turned = this.aim ? this.turned(this.aim) : ''
         this.letGo()
-        answer('')
+        answer(turned)
       } else if (ask.do === 'mouse') answer(this.mouse(ask))
       else if (ask.do === 'aim') answer(this.lookAt(ask.at))
       else if (ask.do === 'run') void this.run(ask.code).then((fn) => fn()).then((value) => answer(describeValue(value)), fail)
@@ -331,8 +332,17 @@ export class PlayHands {
   private lookAt(at: GamePointAt): string {
     if (typeof at !== 'string' && at.length === 2) throw new Error('look at: give an object or a place in the world [x, y, z].')
     if (!this.worldOf(at)) throw new Error(`look at: no object has the id or name "${String(at)}".`)
-    this.aim = { at, perX: 0.0025, perY: 0.0025, last: null }
-    return `turning to ${typeof at === 'string' ? `"${at}"` : `[${at.join(', ')}]`}`
+    this.aim = { at, perX: 0.0025, perY: 0.0025, last: null, sent: 0, turned: 0, off: Math.PI }
+    return ''
+  }
+
+  /** How the turning went, said when the step ends. */
+  private turned({ at, sent, turned, off }: NonNullable<PlayHands['aim']>): string {
+    const what = typeof at === 'string' ? `"${at}"` : `[${at.join(', ')}]`
+    const degrees = Math.round((off * 180) / Math.PI)
+    if (degrees <= 2) return `the view is on ${what}`
+    if (sent > 100 && turned < 0.01) return `the view did not turn to ${what} (${degrees}° off): look input turns nothing here. view: {at, from} takes a picture from anywhere.`
+    return `the view is still ${degrees}° off ${what} (a longer ms turns further; a camera with limits may not reach it)`
   }
 
   /** Mouse movement that brings the target to the middle. How far one pixel turns the view differs per game: it is measured on the way. */
@@ -347,12 +357,14 @@ export class PlayHands {
     const to = world.sub(new Vector3().setFromMatrixPosition(camera.matrixWorld))
     if (to.lengthSq() < 1e-6) return
     const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    aim.off = forward.angleTo(to)
     if (aim.last) {
       const learn = (per: number, turned: number, sent: number) => {
         if (Math.abs(sent) < 2 || Math.abs(turned) < 1e-5) return per
         const seen = -turned / sent
         return Math.abs(seen) > 1e-5 && Math.abs(seen) < 0.1 ? per + (seen - per) * 0.5 : per
       }
+      aim.turned += Math.abs(wrap(yaw - aim.last.yaw)) + Math.abs(pitch - aim.last.pitch)
       aim.perX = learn(aim.perX, wrap(yaw - aim.last.yaw), aim.last.dx)
       aim.perY = learn(aim.perY, pitch - aim.last.pitch, aim.last.dy)
     }
@@ -363,6 +375,7 @@ export class PlayHands {
     const dx = step(wrap(Math.atan2(-to.x, -to.z) - yaw), aim.perX)
     const dy = step(Math.atan2(to.y, Math.hypot(to.x, to.z)) - pitch, aim.perY)
     aim.last = { yaw, pitch, dx, dy }
+    aim.sent += Math.abs(dx) + Math.abs(dy)
     if (dx || dy) this.ctx.input.applySynthetic([{ kind: 'look', dx, dy }])
   }
 }

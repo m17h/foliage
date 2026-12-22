@@ -9,6 +9,8 @@
  * forward.
  */
 export { defineBehavior, defineGame } from './behaviors'
+// The same three.js as `import * as THREE from 'three'`, for code that asks the engine for it.
+export * as THREE from 'three'
 // The engine's 2D characters' movement and animation helpers (builtin/PlatformerCharacter, TopDownCharacter...).
 export * from './character2d'
 // The gameplay kit: health, damage, teams, fighting, the enemy brain, path finding, inventory, links, HUD (builtin/Health, Enemy, Pickup...).

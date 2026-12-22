@@ -108,7 +108,7 @@ export async function playTypeNote(): Promise<string | null> {
     const first = result.errors[0]!
     const where = first.file ? `${first.file}${first.line ? `:${first.line}` : ''} ` : ''
     const n = result.errors.length
-    return `Type check: ${n} error${n === 1 ? '' : 's'} in game code (the game ran anyway), first: ${where}${first.text} check_game_code lists them.`
+    return `Type check: ${n} error${n === 1 ? '' : 's'} in game code (they don't stop Play), first: ${where}${first.text} check_game_code lists them.`
   } catch {
     return null
   }

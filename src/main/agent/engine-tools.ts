@@ -15,7 +15,8 @@ import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
 import { referenceTool } from './reference-tool'
 import { playStarted, playTest } from './play-test'
-import { compactTool, explainIssues, slimToolListing } from './compact-tools'
+import { compactTool, explainIssues, slimToolListing, withNote } from './compact-tools'
+import { parseLenient, repairNote } from '../../shared/repair-input'
 import { pixelTools } from './pixel-tools'
 import { rigTools } from './rig-tools'
 import { modelTools } from './model-tools'
@@ -144,19 +145,21 @@ const updateItem = z.object({ id, patch: engineSchemas.update_entity.patch, pare
 /** Many creations or edits in one undo step: each item checked first, so a mistake changes nothing. */
 async function batchCall(invoke: EngineInvoker, create: Record<string, unknown>[], update: Record<string, unknown>[]) {
   const bad: string[] = []
+  const notes: string[] = []
   const parse = <T extends z.ZodType>(list: Record<string, unknown>[], key: string, schema: T) => list.flatMap((item, i) => {
-    const result = schema.safeParse(item)
+    const result = parseLenient(schema, item)
+    notes.push(...result.notes.map((n) => `${key}[${i}]: ${n}`))
     if (result.success) return [result.data as z.output<T>]
-    if (bad.length < 5) bad.push(explainIssues(result.error, schema, item, undefined).replace('Invalid input, nothing was changed:', key + '[' + i + ']:'))
+    if (bad.length < 5) bad.push(explainIssues(result.error, schema, result.data, undefined).replace('Invalid input, nothing was changed:', key + '[' + i + ']:'))
     return []
   })
   const creates = parse(create, 'entities', createItem)
   const updates = parse(update, 'updates', updateItem)
   if (bad.length) return { isError: true, content: [{ type: 'text' as const, text: 'Invalid input, nothing was changed:\n' + bad.join('\n') }] }
-  return engineToolCall(invoke, 'scene.batch', {
+  return withNote(await engineToolCall(invoke, 'scene.batch', {
     ...(creates.length && { create: creates as EngineRpcParams<'scene.createEntity'>[] }),
     ...(updates.length && { update: updates as EngineRpcParams<'scene.updateEntity'>[] }),
-  })
+  }), repairNote(notes))
 }
 
 const badSize = (size: string) => `size is WIDTHxHEIGHT like "1280x720" or "390x844", or "panel" (got ${JSON.stringify(size)}).`

@@ -152,7 +152,7 @@ describe('engine MCP tools', () => {
   })
 
   it('play_game start: one line about type errors in the game code, after the report; none in other modes', async () => {
-    const line = "Type check: 2 errors in game code (the game ran anyway), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
+    const line = "Type check: 2 errors in game code (they don't stop Play), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
     vi.mocked(playTypeNote).mockResolvedValue(line)
     try {
       const invoke = whenStopped({ ok: true, status: 'playing', console: [] })

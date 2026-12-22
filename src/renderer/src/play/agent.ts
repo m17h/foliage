@@ -247,7 +247,7 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>, joine
           ...actions.map(([id]): SyntheticInput => ({ kind: 'action', id, value: false })),
           ...keys.filter((code) => !next?.includes(code)).map((code): SyntheticInput => ({ kind: 'key', code, down: false })),
         ])
-        if (mouse || target !== null) await askHands({ do: 'let-go' })
+        if (mouse || target !== null) await ask(i, { do: 'let-go' })
       }
     }
     done = true

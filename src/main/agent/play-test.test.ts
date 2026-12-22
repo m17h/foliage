@@ -206,7 +206,7 @@ describe('testing a game in one call', () => {
     const call = server.instance.server._requestHandlers.get('tools/call')!
     await call({ method: 'tools/call', params: { name: 'create_entity', arguments: { entities: [{ preset: 'empty', id: 'house' }, { preset: 'sprite', parent: 'house', transform: { position: [1, 2, 0] } }] } } }, {})
     expect(calls[0]).toEqual(['scene.batch', { create: [{ preset: 'empty', id: 'house' }, { preset: 'sprite', parent: 'house', transform: { position: [1, 2, 0] } }] }])
-    const bad = await call({ method: 'tools/call', params: { name: 'update_entity', arguments: { updates: [{ id: 'a', patch: {} }, { id: 'b', patch: { colour: 1 } }] } } }, {})
+    const bad = await call({ method: 'tools/call', params: { name: 'update_entity', arguments: { updates: [{ id: 'a', patch: {} }, { id: 'b', patch: { velocity: 1 } }] } } }, {})
     expect(bad.isError).toBe(true)
     expect(bad.content[0]!.text).toContain('updates[1]')
     expect(calls).toHaveLength(1)

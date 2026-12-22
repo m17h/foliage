@@ -5,6 +5,7 @@
  * caller commits the result as one undo step.
  */
 import { z } from 'zod'
+import { closest, parseMeant, readMeant } from '../repair-input'
 import { EnvironmentSchema, type SceneDoc } from '../scene'
 import { applyMood, clearMood, MOODS, setTimeOfDay } from './moods'
 import { FogSchema, IndoorSchema, LookSchema, NEW_PIXEL_CRISP, NEW_PIXEL_ROUND, PixelLookSchema, QUALITY_LEVELS, SkySchema } from './schema'
@@ -36,28 +37,20 @@ export interface EnvironmentPatch {
   sound?: Record<string, unknown> | null
 }
 
-function describeFields(schema: z.ZodObject): string {
-  return Object.keys(schema.shape).join(', ')
-}
-
 function mergePart<S extends z.ZodObject>(name: string, schema: S, current: unknown, patch: Record<string, unknown>): z.infer<S> {
-  const unknown = Object.keys(patch).filter((key) => !(key in schema.shape))
-  if (unknown.length) throw new Error(`${name}: unknown field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')}. Allowed: ${describeFields(schema)}.`)
-  const parsed = schema.safeParse({ ...((current as object | undefined) ?? {}), ...patch })
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]!
-    throw new Error(`${name}.${issue.path.join('.')}: ${issue.message}`)
-  }
-  return parsed.data
+  // The names first ("colour"), so they replace what is there; then the whole part.
+  const fields = readMeant(schema.partial().strict(), patch, name).input as Record<string, unknown>
+  return parseMeant(schema.strict() as unknown as S, { ...((current as object | undefined) ?? {}), ...fields }, name)
 }
 
 /** Applies a patch. Throws a readable error (what is wrong and what is allowed) on a bad field. */
 export function patchEnvironment(doc: SceneDoc, patch: EnvironmentPatch): SceneDoc {
   let next = doc
   if (patch.mood !== undefined) {
-    if (patch.mood === 'none') next = clearMood(next)
-    else if (!MOOD_IDS.includes(patch.mood)) throw new Error(`Unknown mood "${patch.mood}". Moods: ${MOOD_IDS.join(', ')}, or "none".`)
-    else next = applyMood(next, patch.mood)
+    const mood = patch.mood === 'none' || MOOD_IDS.includes(patch.mood) ? patch.mood : closest(patch.mood, MOOD_IDS)
+    if (mood === 'none') next = clearMood(next)
+    else if (!mood) throw new Error(`Unknown mood "${patch.mood}". Moods: ${MOOD_IDS.join(', ')}, or "none".`)
+    else next = applyMood(next, mood)
   }
   const env = { ...next.environment }
   if (patch.background !== undefined) env.background = patch.background

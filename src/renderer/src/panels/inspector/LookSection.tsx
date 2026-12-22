@@ -306,7 +306,7 @@ function PixelRows({ environment, detail }: { environment: Environment; detail: 
         />
       </Field>
       {pixels ? (
-        <LookSlider label="Pixels tall" hint="How many art pixels fit from the top to the bottom of the screen: fewer means bigger, chunkier pixels" value={pixels.height} min={90} max={720} step={10} precision={0} undo="Change pixel size" patch={(v) => ({ pixels: { height: Math.round(v) } })} />
+        <LookSlider label="Pixels tall" hint="How many art pixels fit from the top to the bottom of the screen: fewer means bigger, chunkier pixels" value={pixels.height} min={16} max={720} step={10} precision={0} undo="Change pixel size" patch={(v) => ({ pixels: { height: Math.round(v) } })} />
       ) : null}
     </>
   )

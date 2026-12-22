@@ -17,14 +17,10 @@
  */
 import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod'
+import { parseLenient, repairNote } from '../../shared/repair-input'
+import { branches, jsonOf, schemaAt, type Json } from '../../shared/schema-at'
 
 type Shape = Record<string, z.ZodType>
-type Json = Record<string, unknown>
-
-/** JSON Schema of a zod schema, as the MCP server would list it. */
-function jsonOf(schema: z.ZodType): Json {
-  return z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' }) as Json
-}
 
 // --- rendering schemas as text ---------------------------------------------------------------
 
@@ -62,17 +58,6 @@ function fieldLines(s: Json, indent = ''): string[] {
   return Object.entries(props).map(([k, v]) => `${indent}- ${k}${required.has(k) ? '' : '?'}: ${typeText(v, 1)}${v.description ? `: ${v.description}` : ''}`)
 }
 
-/** The alternatives of a discriminated union by their discriminator value (`op: "rect"`). */
-function branches(s: Json, key: string): Map<string, Json> {
-  const out = new Map<string, Json>()
-  for (const b of ((s.anyOf ?? s.oneOf) as Json[] | undefined) ?? []) {
-    const d = (b.properties as Record<string, Json> | undefined)?.[key]
-    const value = d && ('const' in d ? d.const : Array.isArray(d.enum) && d.enum.length === 1 ? d.enum[0] : undefined)
-    if (typeof value === 'string') out.set(value, b)
-  }
-  return out
-}
-
 /**
  * Compact text reference of a schema: an object's fields, or for a union of
  * ops each op with its fields (`rect: x, y, w, h, color, fill?...`).
@@ -96,35 +81,6 @@ export function referenceText(title: string, schema: z.ZodType, options: { discr
 }
 
 // --- helpful validation errors ------------------------------------------------------------------
-
-/** The JSON schema at a path of the data (following arrays, records and the matching union branch). */
-function schemaAt(root: Json, path: readonly PropertyKey[], data: unknown): Json | null {
-  let s: Json | null = root
-  let d: unknown = data
-  for (const key of path) {
-    if (!s) return null
-    s = pickBranch(s, d)
-    if (s.type === 'array') s = Array.isArray(s.prefixItems) ? ((s.prefixItems as Json[])[Number(key)] ?? null) : (s.items as Json)
-    else s = ((s.properties as Record<string, Json> | undefined)?.[String(key)] ?? (typeof s.additionalProperties === 'object' ? (s.additionalProperties as Json) : null))
-    d = d && typeof d === 'object' ? (d as Record<PropertyKey, unknown>)[key] : undefined
-  }
-  return s ? pickBranch(s, d) : null
-}
-
-/** For a union, the alternative the data meant (same `op` / `kind` / `type` value), else the first object one. */
-function pickBranch(s: Json, d: unknown): Json {
-  const alts = (s.anyOf ?? s.oneOf) as Json[] | undefined
-  if (!alts) return s
-  if (d && typeof d === 'object') {
-    for (const key of ['op', 'kind', 'type', 'mode']) {
-      const value = (d as Record<string, unknown>)[key]
-      if (typeof value !== 'string') continue
-      const hit = branches(s, key).get(value)
-      if (hit) return hit
-    }
-  }
-  return alts.find((a) => a.type === 'object' || a.properties) ?? s
-}
 
 const describeValue = (v: unknown) => (v === undefined ? 'nothing' : v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : JSON.stringify(v).slice(0, 40))
 
@@ -257,11 +213,29 @@ export function compactTool<S extends Shape>(
     wire[key] = note !== undefined ? loose(field, note) : options.shallow?.includes(key as keyof S) ? shallow(field) : field
   }
   return tool(name, description, wire, async (args) => {
-    const parsed = full.safeParse(args)
+    const parsed = parseLenient(full, args)
     const topic = (path: readonly PropertyKey[]) => options.topics?.[path[0] as keyof S] ?? options.topic
-    if (!parsed.success) return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, full, args, topic) }] }
-    return handler(parsed.data as z.infer<z.ZodObject<S>>)
+    if (!parsed.success) return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, full, parsed.data, topic) }] }
+    return withNote(await handler(parsed.data as z.infer<z.ZodObject<S>>), repairNote(parsed.notes))
   })
+}
+
+/** An answer with the note of what was read differently from how it was written. */
+export function withNote<T extends { content?: { type: string; text?: string }[] }>(result: T, note: string): T {
+  return note ? { ...result, content: [...(result.content ?? []), { type: 'text', text: note }] } : result
+}
+
+/**
+ * The arguments of a call read as they were meant (shared/repair-input.ts), before the tool sees them: the SDK
+ * would refuse a wrong type and silently lose a field it does not know. `error` when they cannot be read.
+ */
+export function readArguments(schema: z.ZodType, args: unknown): { args: unknown; note: string; error?: string } {
+  const shape = (schema as unknown as { shape?: Shape }).shape
+  const strict = shape ? z.strictObject(shape) : schema
+  if (strict.safeParse(args ?? {}).success) return { args, note: '' }
+  const read = parseLenient(strict, args ?? {})
+  if (!read.success) return { args, note: '', error: explainIssues(read.error, strict, read.data) }
+  return { args: read.input, note: repairNote(read.notes) }
 }
 
 /** "rect {x, y, w, h, color}" per op: the op names with their required fields (the rest are in the reference). */
@@ -326,20 +300,18 @@ export function slimToolListing<T extends { instance?: unknown }>(server: T): T 
     const result = await list(request, extra)
     return { ...result, tools: result.tools.map((t) => ({ ...t, inputSchema: slimSchema(t.inputSchema) })) }
   })
-  // A call the SDK refuses before the tool runs (a required field missing: ui_screen({})) is answered
-  // in the same plain words as the tools' own checks, not as the raw list of zod issues.
+  // A call is read as it was meant before the SDK checks it; what cannot be read is answered in the same
+  // plain words as the tools' own checks, not as the raw list of zod issues.
   const call = (handlers as unknown as Map<string, CallHandler>).get('tools/call')
   const registered = (server.instance as { _registeredTools?: Record<string, { inputSchema?: z.ZodType }> } | undefined)?._registeredTools
   if (call && registered) {
     ;(handlers as unknown as Map<string, CallHandler>).set('tools/call', async (request, extra) => {
-      const result = await call(request, extra)
-      const text = result?.content?.[0]?.text
-      if (!result?.isError || typeof text !== 'string' || !text.includes('Input validation error')) return result
       const { name, arguments: args } = (request as { params: { name: string; arguments?: unknown } }).params
       const schema = registered[name]?.inputSchema
-      const parsed = schema?.safeParse(args ?? {})
-      if (!schema || !parsed || parsed.success) return result
-      return { isError: true, content: [{ type: 'text', text: explainIssues(parsed.error, schema, args ?? {}).replace('Invalid input, nothing was changed:', `Invalid input for ${name}, nothing was changed:`) }] }
+      if (!schema) return call(request, extra)
+      const read = readArguments(schema, args)
+      if (read.error) return { isError: true, content: [{ type: 'text', text: read.error.replace('Invalid input, nothing was changed:', `Invalid input for ${name}, nothing was changed:`) }] }
+      return withNote(await call({ ...(request as object), params: { ...(request as { params: object }).params, arguments: read.args } }, extra), read.note)
     })
   }
   return server

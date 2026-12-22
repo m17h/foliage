@@ -16,6 +16,7 @@ import {
 import { GameInputSteps } from '@shared/play-input'
 import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc, type Transform } from '@shared/scene'
 import { patchEnvironment } from '@shared/look/patch'
+import { parseMeant } from '@shared/repair-input'
 import { findMood, sceneTimeOfDay } from '@shared/look/moods'
 import { QUALITY_LEVELS } from '@shared/look/schema'
 import { z } from 'zod'
@@ -115,14 +116,10 @@ function matchesFind(entity: Entity, words: string[]): boolean {
 
 /** Validates an entity after an agent edit so bad data never enters the scene. */
 function validated(entity: Entity): Entity {
-  const parsed = EntitySchema.safeParse(entity)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    throw new Error(`Invalid entity data at ${issue?.path.join('.') ?? '(root)'}: ${issue?.message ?? 'unknown'}`)
-  }
-  const camera = parsed.data.components.camera
+  const read = parseMeant(EntitySchema, entity, entity.name || entity.id)
+  const camera = read.components.camera
   if (camera && camera.near >= camera.far) throw new Error('Camera near must be less than far.')
-  return parsed.data
+  return read
 }
 
 /** List parameters the AI sends must fit their declared item shape (a wrong row would silently read as the default). */

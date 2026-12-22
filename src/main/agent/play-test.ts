@@ -189,6 +189,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
   const targets = options.watch?.length ? { watch: options.watch } : {}
   let latest: GameStateReport['snapshot'] = null
   let held = false
+  let at = 0
   const shape = options.size === 'panel' ? null : (options.size ?? PLAYER_VIEW)
   const aspect = shape ? shape.width / shape.height : undefined
   // The step of a `picture` stays held while it is taken; the next step lets go by itself.
@@ -232,6 +233,7 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     }
     let last: GameStateReport | null = null
     for (const [i, asked] of (options.steps ?? []).entries()) {
+      at = i + 1
       const { picture, ...step } = await withSnippets(asked)
       const played: GameStateReport & { said?: string[] } = last = await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30, ...targets, ...(aspect && (step.mouse || step.look) ? { aspect } : {}), ...(picture ? { hold: true } : {}) })
       held = picture === true
@@ -264,7 +266,8 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     if (reach) out.push(reach)
   } catch (error) {
     started = false
-    failures.push(error instanceof Error ? error.message : String(error))
+    // Steps are played one call each: the step meant is this one.
+    failures.push((error instanceof Error ? error.message : String(error)).replace(/^Step \d+: /, `Step ${at}: `))
     if (held) await letGo().catch(() => undefined)
   } finally {
     if (options.stop) {

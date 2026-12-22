@@ -154,7 +154,7 @@ look); without a tile map, 2D camera \`pixelsPerUnit\` = the art's (2D kit rich
 screen; in 3D start the player facing the place. 2. Light and air: a mood
 (\`set_environment\`; 3D rooms/caves \`indoor: {}\`), a vignette, and where they help a wash or mist layer,
 a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
-3. Sound on: \`set_environment\` \`sound: {}\`, and a song that fits (topic \`music\`). 4. Look once (\`capture_viewport\` with
+3. Sound on: \`set_environment\` \`sound: {}\`, and its own song (topic \`sound-as-code\`). 4. Look once (\`capture_viewport\` with
 \`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
 at in every screenful (a building, props by doors, plants, worn ground)?
 the hero reads against the ground? nothing floats, overlaps or is cut off?
@@ -293,8 +293,8 @@ for the sections that answer it. Topics:
   \`entity.model\`, clips, bones, shared motion.
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
   decals), \`effects\` (particles, weather; \`effects-library\`: every built-in), \`layers\` (2D layers, light,
-  moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
-  \`music\`, \`music-craft\`, \`music-code\` (songs: \`compose_song\`),
+  moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound-as-code\`
+  (make music, effects), \`sound\` (play it), \`music\`, \`music-craft\`, \`music-code\`,
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`data\` (tables, inventories), \`examples\`,
   \`pause\` (the paused game: pick, pictures from elsewhere, fromGame).
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that

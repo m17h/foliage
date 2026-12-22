@@ -883,7 +883,7 @@ Built-in effects; Game code (Behaviors, Parameters, Entity, Game, Input,
 Physics, Sprites and 2D, 3D models, Shared motion, examples, Common mistakes);
 Plan boards; Pixel art; Layered characters; Pixel art from 3D models;
 Art direction; Characters; Reusable objects; Sliders; Sound; then the terrain and layered
-materials references.
+materials references, sound as code (read it first for music and effects), and music.
 
 ${PROJECT_LAYOUT_GUIDE}
 

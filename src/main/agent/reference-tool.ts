@@ -21,6 +21,7 @@ import { bakeSettingsInput } from './bake-tools'
 import { PIXEL_ANIMATE_NOTES, PIXEL_GENERATE_NOTES, PIXEL_SCRIPT_API } from './pixel-tools'
 import { MOTION_INFO } from '../../shared/rig/motions'
 import { RIG_MOTION_REFERENCE } from '../../shared/rig/guide'
+import { soundAsCodeReference, soundHelpersReference, soundRecordingsReference } from '../../shared/program/guide'
 import { SLIDERS_REFERENCE } from '../../shared/sliders/reference'
 import { FILTERS_REFERENCE } from '../../shared/filters/reference'
 import { kit2dReference } from '../../shared/kit2d/reference'
@@ -72,6 +73,9 @@ Starter motions (fitted to the character): ${Object.entries(MOTION_INFO).map(([n
   data: () => DATA_REFERENCE,
   gear: () => GEAR_REFERENCE,
   pause: () => PAUSE_REFERENCE,
+  'sound-as-code': () => soundAsCodeReference(),
+  'sound-helpers': () => soundHelpersReference(),
+  'sound-recordings': () => soundRecordingsReference(),
   music: () => `${musicReference()}\n${realInstrumentsReference()}`,
   'music-craft': () => musicCraftReference(),
   'music-code': () => musicCodeReference(),

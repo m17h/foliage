@@ -153,10 +153,14 @@ export function mixFindings(table: MixTable): Finding[] {
     return where.length ? [`"${row.name}"${where.length < table.sections.length ? ` in ${where.join(', ')}` : ''}`] : []
   })
   if (covered.length) out.push({ level: 'info', code: 'covered', message: `Hardly heard, because other instruments are more than 14 dB louder everywhere they play: ${covered.join('; ')}.`, fix: 'Raise it there (the track\'s "levels"), cut its range out of what covers it (eq), move it an octave, or leave it out of that section.' })
+  const crowds = new Map<string, string[]>()
   table.sections.forEach((name, s) => {
     const low = table.rows.filter((r) => r.sections[s]! > -60 && r.bands[0]! > 0.5).map((r) => ({ r, l: r.sections[s]! })).sort((a, b) => b.l - a.l)
-    if (low.length >= 3 && low[2]!.l > low[0]!.l - 6) out.push({ level: 'info', code: 'crowded-lows', message: `${low.slice(0, 3).map((x) => `"${x.r.name}"`).join(', ')} all fill the lows in ${name || 'the song'}: it turns to mud.`, fix: 'Let one or two own what is under 150 Hz and high-pass the rest.' })
+    if (low.length < 3 || low[2]!.l <= low[0]!.l - 6) return
+    const who = low.slice(0, 3).map((x) => `"${x.r.name}"`).sort().join(', ')
+    crowds.set(who, [...(crowds.get(who) ?? []), name])
   })
+  for (const [who, where] of crowds) out.push({ level: 'info', code: 'crowded-lows', message: `${who} all fill the lows${where.length < table.sections.length ? ` in ${where.join(', ')}` : ''}: it turns to mud.`, fix: 'Let one or two own what is under 150 Hz and high-pass the rest.' })
   return out
 }
 

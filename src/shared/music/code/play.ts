@@ -133,6 +133,8 @@ export interface PlayedNote extends CodeNote {
   beat: number
   previous: PlayedNote | null
   next: PlayedNote | null
+  /** The notes sung or bowed in one go from this one on (each starts where the last one ends); null for a note inside such a phrase. */
+  phrase: PlayedNote[] | null
 }
 
 interface Step {
@@ -226,12 +228,23 @@ function placeOf(song: CodeSong, time: number): { section: string; bar: number; 
   return { section: song.sections.find((s) => at + 0.03 >= s.start && at + 0.03 < s.end)?.name ?? '', bar: bar + 1, beat: Math.round((beats - 0.03 / song.beat - bar * song.beatsPerBar) * 1000) / 1000 + 1 }
 }
 
-function played(job: CodeJob): PlayedNote[] {
-  const notes = [...job.notes].sort((a, b) => a.time - b.time).map((n, index): PlayedNote => ({ ...n, hz: Number.isFinite(n.midi) ? 440 * 2 ** ((n.midi - 69) / 12) : 0, index, ...placeOf(job.song, n.time), previous: null, next: null }))
+/** Notes this close together (seconds) are one phrase. */
+const TOUCH = 0.04
+
+/** The notes as the code gets them; a loop's also a round earlier and later, all linked in a row. */
+function played(job: CodeJob, rounds: readonly number[]): PlayedNote[] {
+  const sorted = [...job.notes].sort((a, b) => a.time - b.time)
+  const notes = rounds.flatMap((by) => sorted.map((n, index): PlayedNote => ({ ...n, time: n.time + by, hz: Number.isFinite(n.midi) ? 440 * 2 ** ((n.midi - 69) / 12) : 0, index, ...placeOf(job.song, n.time), previous: null, next: null, phrase: null })))
   notes.forEach((n, i) => {
-    n.previous = notes[i - 1] ?? (job.loops ? (notes.at(-1) ?? null) : null)
-    n.next = notes[i + 1] ?? (job.loops ? (notes[0] ?? null) : null)
+    n.previous = notes[i - 1] ?? null
+    n.next = notes[i + 1] ?? null
   })
+  const joined = (n: PlayedNote): boolean => !!n.previous && n.time - n.previous.time > TOUCH && Math.abs(n.previous.time + n.previous.duration - n.time) < TOUCH
+  for (const first of notes) {
+    if (joined(first)) continue
+    first.phrase = [first]
+    for (let n = first.next; n && joined(n); n = n.next) first.phrase.push(n)
+  }
   return notes
 }
 
@@ -251,13 +264,13 @@ export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: n
   const rate = job.sampleRate
   const { text, names } = scriptOf(job.code, job.file)
   if (!NAME.test(job.play)) throw new Error(`"${job.play}" is not a function name.`)
-  const notes = played(job)
   const round = job.samples / rate
-  const longest = notes.reduce((most, n) => Math.max(most, n.duration), 0)
+  const longest = job.notes.reduce((most, n) => Math.max(most, n.duration), 0)
   const runIn = job.loops ? Math.min(round, Math.max(8, longest + 6)) : 0
   const from = -Math.ceil((runIn * rate) / BLOCK) * BLOCK
   const seam = job.loops ? Math.min(job.samples >> 1, Math.round(SEAM * rate)) : 0
-  const audio = new SongAudio(job, from, notes)
+  const notes = played(job, job.loops ? [-round, 0, round] : [0])
+  const audio = new SongAudio(job, from, notes.filter((n) => !job.loops || (n.time >= -0.05 && n.time < round - 0.05)))
   const where = (error: unknown, doing: string): Error => new Error(`${lineOf(error, job, options.lineOffset ?? 0)}: ${error instanceof Error ? error.message : String(error)} (${doing} "${job.track}")`)
 
   // Everything random in the code comes out the same every time.
@@ -282,14 +295,9 @@ export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: n
     const steps: Step[] = []
     if (typeof onNote === 'function') {
       const handle = onNote as (note: PlayedNote) => unknown
-      const add = (note: PlayedNote, by: number): void => {
-        steps.push({ time: note.time + by, run: () => { handle(by ? { ...note, time: note.time + by } : note) } })
-      }
       for (const note of notes) {
-        add(note, 0)
-        if (!job.loops) continue
-        if (note.time - round >= -runIn) add(note, -round)
-        if (note.time < seam / rate + EARLY) add(note, round)
+        if (job.loops && (note.time < -runIn || note.time > round + seam / rate + EARLY)) continue
+        steps.push({ time: note.time, run: () => { handle(note) } })
       }
     }
     for (const { beats, fn } of audio.steps) {

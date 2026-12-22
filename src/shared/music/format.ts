@@ -207,7 +207,8 @@ function integrity(doc: SongDoc): { error: string | null; warnings: string[] } {
         else if (!sections.includes(name)) errors.push(`tracks.${i}.parts.${p} (${track.name}): there is no section "${name}" (sections: ${listed(sections)}).`)
       }
     })
-    if (track.parts.length === 0) warnings.push(`Track "${track.name}" has no parts, so it is silent.`)
+    // Code can play by itself (`audio.each`).
+    if (track.parts.length === 0 && doc.instruments?.[track.instrument]?.type !== 'code') warnings.push(`Track "${track.name}" has no parts, so it is silent.`)
   })
   if (doc.sections && !doc.sections.some((s) => s.on !== false)) errors.push('Every section is turned off: leave at least one on.')
   return { error: errors.length ? [...new Set(errors)].slice(0, 8).join('\n') : null, warnings }

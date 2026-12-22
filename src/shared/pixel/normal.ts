@@ -1,6 +1,6 @@
 /**
  * Normal maps derived from pixel art (OpenGL convention: green = up), for
- * sprites lit by the runtime's lights. Ported from the Lantern Hollow art
+ * sprites lit by the runtime's lights. Ported from the Lantern platformer art
  * script and improved:
  *
  * - Height rises over `bevel` pixels from each shape's edge (a rounded

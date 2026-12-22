@@ -1,0 +1,68 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The old whale",
+  "category": "nature",
+  "length": 7,
+  "volume": 0.5,
+  "variation": {
+    "pitch": 2.5,
+    "variants": 3
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 116,
+        "to": 172,
+        "glide": 2.4,
+        "vibrato": {
+          "rate": 4.2,
+          "depth": 0.35
+        },
+        "harmonics": [
+          1,
+          0.4,
+          0.22,
+          0.1
+        ]
+      },
+      "envelope": {
+        "attack": 0.9,
+        "hold": 1,
+        "decay": 2.6
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 172,
+        "to": 88,
+        "glide": 2.4,
+        "vibrato": {
+          "rate": 3.6,
+          "depth": 0.4
+        },
+        "harmonics": [
+          1,
+          0.35,
+          0.15
+        ]
+      },
+      "envelope": {
+        "attack": 0.6,
+        "hold": 0.6,
+        "decay": 2
+      },
+      "gain": 0.5,
+      "start": 3
+    }
+  ],
+  "reverb": {
+    "size": 1,
+    "mix": 0.7
+  }
+}

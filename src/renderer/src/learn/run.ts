@@ -241,7 +241,7 @@ registerOpener('enemy', () => {
   toast('It is an enemy now', { description: 'How it guards, chases and attacks is on its Enemy card. Give it a model to look the part.' })
 })
 
-registerOpener('demo', (arg) => void openDemo((arg ?? 'lantern-hollow') as DemoId))
+registerOpener('demo', (arg) => void openDemo((arg ?? 'kitepost') as DemoId))
 
 function runAction(action: HowToAction): boolean {
   if ('command' in action) {

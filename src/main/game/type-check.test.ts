@@ -198,7 +198,7 @@ export const x = [Enemy, defineBehaviour, parseScene, thing, lodash]
   })
 
   it('is fast enough to run after every write (warm check well under a few seconds)', async () => {
-    const root = await project(buildDemoFiles('Demo', 'lantern-hollow'))
+    const root = await project(buildDemoFiles('Demo', 'kitepost'))
     const first = await check(root)
     const times: number[] = []
     for (let i = 0; i < 3; i++) {

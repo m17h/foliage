@@ -1,0 +1,116 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Lost to the water",
+  "look": "game",
+  "layer": "screen",
+  "pauses": false,
+  "backdrop": "#061a24",
+  "style": {
+    "fontFile": "assets/fonts/IMFeENrm28P.ttf",
+    "textColor": "#fbeec4",
+    "accentColor": "#f0a83e",
+    "panelColor": "#12343f",
+    "panelOpacity": 0.9,
+    "rounding": "medium",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "again",
+  "sample": {
+    "data.lostLine": "Three of the seven came home tonight."
+  },
+  "nodes": [
+    {
+      "id": "words",
+      "type": "image",
+      "image": "assets/art/ui/lost.webp",
+      "fit": "contain",
+      "width": "48%",
+      "place": {
+        "at": "center",
+        "x": 0,
+        "y": 18,
+        "size": 1
+      }
+    },
+    {
+      "id": "menu",
+      "type": "column",
+      "gap": 0.55,
+      "align": "center",
+      "place": {
+        "at": "center",
+        "x": 0,
+        "y": -14,
+        "size": 1
+      },
+      "children": [
+        {
+          "id": "line",
+          "type": "text",
+          "role": "line",
+          "text": "The last tow line parted.",
+          "style": {
+            "textColor": "#e4eed2",
+            "textSize": 1
+          }
+        },
+        {
+          "id": "count",
+          "type": "text",
+          "role": "line",
+          "text": "{data.lostLine}",
+          "style": {
+            "textColor": "#e4eed2",
+            "textSize": 1
+          }
+        },
+        {
+          "id": "gap",
+          "type": "spacer",
+          "height": 0.4
+        },
+        {
+          "id": "again",
+          "type": "button",
+          "text": "New lines, same night",
+          "action": {
+            "do": "continue"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        },
+        {
+          "id": "restart",
+          "type": "button",
+          "text": "Start the night over",
+          "action": {
+            "do": "restart"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        },
+        {
+          "id": "quit",
+          "type": "button",
+          "text": "Back to the harbour",
+          "action": {
+            "do": "quit"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Wish granted",
+  "category": "interface",
+  "length": 1.9,
+  "volume": 0.7,
+  "layers": [
+    {
+      "start": 0,
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 523.25,
+        "ring": 0.9,
+        "hardness": 0.45
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 1.1
+      },
+      "gain": 0.8
+    },
+    {
+      "start": 0.1,
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 659.25,
+        "ring": 0.9,
+        "hardness": 0.45
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 1.1
+      },
+      "gain": 0.8
+    },
+    {
+      "start": 0.2,
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 783.99,
+        "ring": 0.9,
+        "hardness": 0.45
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 1.1
+      },
+      "gain": 0.8
+    },
+    {
+      "start": 0.34,
+      "source": {
+        "type": "modal",
+        "material": "bell",
+        "pitch": 1174.66,
+        "ring": 0.9,
+        "hardness": 0.45
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 1.1
+      },
+      "gain": 0.95
+    },
+    {
+      "start": 0.34,
+      "source": {
+        "type": "tone",
+        "wave": "triangle",
+        "pitch": 587.33
+      },
+      "envelope": {
+        "attack": 0.01,
+        "decay": 0.8
+      },
+      "gain": 0.25
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 30,
+        "pitch": [
+          900,
+          2200
+        ],
+        "rise": 0.5,
+        "decay": 0.05
+      },
+      "envelope": [
+        [
+          0,
+          0
+        ],
+        [
+          0.3,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "gain": 0.12
+    }
+  ],
+  "reverb": {
+    "size": 0.6,
+    "mix": 0.25
+  }
+}

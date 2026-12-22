@@ -1,4 +1,4 @@
-// Ring Runner, in its own Play. Place a grid relative to the camera so every
+// Capsule rings, in its own Play. Place a grid relative to the camera so every
 // fire is on screen. The renderer should share a small pool of point lights.
 export async function measureEffects(app, sample) {
   const fires = await app.gameEval(`(() => {

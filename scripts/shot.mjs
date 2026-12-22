@@ -20,11 +20,11 @@
  *   --name <id>        run id; output goes to .shots/<id>.png (default "shot")
  *   --project <dir>    project folder to open before capturing
  *   --sample           create (once) and open a sample project in .shots/sample-project
- *                      (a copy of the ring-runner demo)
+ *                      (a copy of src/test-projects/capsule-rings, a small 3D game)
  *   --template <id>    with --project: create the project from this bare template (3d, 2d)
  *                      when the folder does not exist yet
  *   --demo <id>        with --project: create the project as a copy of this demo
- *                      (kitepost, tidechime, lantern-hollow, ring-runner) when the folder does not exist yet
+ *                      (what-the-water-kept, a-slight-chance-of-me, kitepost, tidechime) when the folder does not exist yet
  *   --projects <dir>   folder the app uses instead of Documents/Foliage Projects for new
  *                      projects and demo copies (default .shots/user-data/<id>/projects)
  *   --delay <ms>       wait after load before capturing (default 2500)
@@ -42,6 +42,7 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
+import { copyTestProject } from './lib/test-projects.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -87,7 +88,10 @@ function run(command, commandArgs, env = {}) {
 mkdirSync(shotsDir, { recursive: true })
 
 let project = option('project', '')
-if (flag('sample')) project = join(shotsDir, 'sample-project')
+if (flag('sample')) {
+  project = join(shotsDir, 'sample-project')
+  if (!existsSync(project)) copyTestProject('capsule-rings', shotsDir, 'sample-project')
+}
 
 // This run's user data goes when the run ends (however it ends), unless --keep.
 if (!flag('keep')) {
@@ -112,7 +116,7 @@ const env = {
   FOLIAGE_USER_DATA: userData,
   FOLIAGE_EVAL: option('eval', ''),
   FOLIAGE_OPEN_PROJECT: project ? resolve(project) : '',
-  FOLIAGE_CREATE_SAMPLE: (flag('sample') || option('template', '') || option('demo', '')) && !['foliage.project.json', 'agentic.project.json'].some((name) => existsSync(join(project, name))) ? '1' : '',
+  FOLIAGE_CREATE_SAMPLE: (option('template', '') || option('demo', '')) && !['foliage.project.json', 'agentic.project.json'].some((name) => existsSync(join(project, name))) ? '1' : '',
   FOLIAGE_TEMPLATE: option('template', ''),
   FOLIAGE_DEMO: option('demo', ''),
   // Never let automated runs write into the real Documents folder.

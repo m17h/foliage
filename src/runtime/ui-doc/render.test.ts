@@ -26,7 +26,7 @@ afterAll(() => remove())
 type Ran = { actions: UiAction[]; node: string; value?: unknown }
 
 function host(look: HudLook, values: Record<string, unknown> = {}, ran: Ran[] = []): RenderHost {
-  const sample = sampleReader({}, 'Lantern Hollow')
+  const sample = sampleReader({}, 'Lantern platformer')
   return {
     look,
     style: DEFAULT_UI_STYLE,
@@ -45,7 +45,7 @@ function draw(doc: UiDoc, look: HudLook, w = 960, h = 540, values: Record<string
   return { view, container, root: view.root as unknown as FakeElement }
 }
 
-const RULES: OwnInputs = { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern Hollow' }
+const RULES: OwnInputs = { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern platformer' }
 
 /** Every element under `el` (with itself). */
 function all(el: FakeElement, out: FakeElement[] = []): FakeElement[] {
@@ -108,6 +108,15 @@ describe('UI documents look like the kit', () => {
     expect(p.style.left).toBe('calc(2.5% + 96px)')
     expect(p.style.bottom).toBe('calc(2.5% + 27px)')
     expect(p.style.fontSize).toBe('1.5em')
+  })
+
+  it('a button keeps its own background until it is the picked one, which looks picked', () => {
+    const doc: UiDoc = {
+      ...uiTemplate('hud-panel'),
+      nodes: ['a', 'b'].map((id) => ({ id, type: 'button', text: id, style: { background: '#123456' }, place: { at: 'center' } })) as UiDoc['nodes'],
+    }
+    const grounds = draw(doc, 'clean').root.children.map((e) => e.style.background)
+    expect(grounds.filter((g) => g === '#123456')).toHaveLength(1)
   })
 
   it('a panel with frame "pill" is boxed like the kit HUD counters: a light pill, bare with a text shadow in the pixel look', () => {
@@ -188,7 +197,7 @@ describe('"make this screen my own" equals the built-in screen', () => {
   const actionOf = (doc: UiDoc, id: string) => actionList(findNode(doc, id)?.action)
 
   it('the title card: the same title, line, buttons, words and actions', () => {
-    const inputs: OwnInputs = { rules: { title: true, subtitle: 'A cozy night', startText: 'Begin' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    const inputs: OwnInputs = { rules: { title: true, subtitle: 'A cozy night', startText: 'Begin' }, hud: null, style: null, projectName: 'Lantern platformer' }
     const doc = ownScreen('title', inputs)
     const spec = previewScreenSpec('title', { ...inputs, sceneMode: '2d' }, (p) => p)
     const fresh = buttonsOf(doc, { 'rules.saved': false })
@@ -206,7 +215,7 @@ describe('"make this screen my own" equals the built-in screen', () => {
   })
 
   it('the pause menu, the win card and the game-over card', () => {
-    const inputs: OwnInputs = { rules: { title: true, next: 'scenes/level2.scene.json' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    const inputs: OwnInputs = { rules: { title: true, next: 'scenes/level2.scene.json' }, hud: null, style: null, projectName: 'Lantern platformer' }
     for (const kind of ['pause', 'win', 'lose'] as const) {
       const doc = ownScreen(kind, inputs)
       const spec = previewScreenSpec(kind, { ...inputs, sceneMode: '2d' }, (p) => p)

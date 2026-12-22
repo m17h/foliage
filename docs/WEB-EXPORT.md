@@ -49,7 +49,7 @@ test environment variables.
 
 ## What the test proves
 
-The [browser test](../src/main/export/web.e2e.test.ts) runs two demos and the
+The [browser test](../src/main/export/web.e2e.test.ts) runs every demo and the
 tile map project in `src/test-projects/top-down-map`, directly and in a sandboxed iframe.
 The [test host](../scripts/check-web-zip.mjs)
 serves the game under `/sites/My%20Games/v1/` with case-sensitive paths.
@@ -70,6 +70,8 @@ and **Continue**. This measures the game’s audio signal before system volume.
 
 | Game | Action | Expected after Continue |
 | --- | --- | --- |
+| What the Water Kept | Steer down to the gramophone, grip it and bring it aboard | One keepsake stands on deck |
+| A Slight Chance of Me | Drift to the turnip bed and rain on it | The turnips' wish stays granted |
 | Kitepost | Collect a stamp and jump to the Orchard delivery | First stamp collected, Windmill next |
 | Tidechime | Walk west across the bridge and ring the Sun bell | The Sun star stays lit |
 | Top-down map | Walk to the first crate and take it | The crate stays taken, 1 of 3 counted |

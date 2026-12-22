@@ -71,7 +71,7 @@ describe('replacing an image keeps the object as big as it was', () => {
   const smooth = (w: number, h: number): SpriteMeasure => ({ width: w / 100, height: h / 100, pixelsPerUnit: 100, filter: 'smooth', animated: false })
 
   it('pixel art at the scene scale keeps the pixel scale (the new art shows at its own size, crisp)', () => {
-    // Lantern Hollow's Platform (48 x 16 px at 16) gets an 80 x 16 image: 5 m wide, never squeezed to 3 m.
+    // Lantern platformer's Platform (48 x 16 px at 16) gets an 80 x 16 image: 5 m wide, never squeezed to 3 m.
     expect(keepsPixelScale(pixel(48, 16), pixel(80, 16), 16)).toBe(true)
     expect(keptSpriteScale(pixel(48, 16), pixel(80, 16), [1, 1, 1], 16)).toBeNull()
   })
@@ -127,7 +127,7 @@ describe('collision for placed art', () => {
   it('knows a scene with a physics character', () => {
     expect(hasPhysicsCharacter(fresh2d)).toBe(false)
     expect(hasPhysicsCharacter(doc({ entities: [entity('p', { behaviors: { PlatformerCharacter: {} } })] }))).toBe(true)
-    // Ring Runner's own PlayerController: a kinematic body with a solid collider moved by a behavior.
+    // Capsule rings's own PlayerController: a kinematic body with a solid collider moved by a behavior.
     expect(hasPhysicsCharacter(doc({ entities: [entity('p', { body: { kind: 'kinematic' }, collider: { shape: 'capsule' }, behaviors: { PlayerController: {} } })] }))).toBe(true)
   })
 

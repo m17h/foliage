@@ -6,7 +6,7 @@
  */
 import type { SceneMode } from './scene'
 
-export const DEMO_IDS = ['kitepost', 'tidechime', 'lantern-hollow', 'ring-runner'] as const
+export const DEMO_IDS = ['what-the-water-kept', 'a-slight-chance-of-me', 'kitepost', 'tidechime'] as const
 export type DemoId = (typeof DEMO_IDS)[number]
 
 export interface DemoInfo {
@@ -21,6 +21,18 @@ export interface DemoInfo {
 /** In the order the Welcome screen and the File menu show them: the best looking first. */
 export const DEMOS: readonly DemoInfo[] = [
   {
+    id: 'what-the-water-kept',
+    title: 'What the Water Kept',
+    description: 'Steer a small submarine through a drowned town and bring seven keepsakes home.',
+    mode: '2d',
+  },
+  {
+    id: 'a-slight-chance-of-me',
+    title: 'A Slight Chance of Me',
+    description: 'You are a tiny thunderstorm. Rain and zap your way through a small town’s wishes.',
+    mode: '3d',
+  },
+  {
     id: 'kitepost',
     title: 'Kitepost',
     description: 'Double-jump across sky islands to deliver the morning mail.',
@@ -30,18 +42,6 @@ export const DEMOS: readonly DemoInfo[] = [
     id: 'tidechime',
     title: 'Tidechime',
     description: 'Ring three island bells and echo their song to call a ferry.',
-    mode: '3d',
-  },
-  {
-    id: 'lantern-hollow',
-    title: 'Lantern Hollow',
-    description: 'A lantern-lit pixel-art platformer: gather gems, then reach the portal.',
-    mode: '2d',
-  },
-  {
-    id: 'ring-runner',
-    title: 'Ring Runner',
-    description: 'Run, jump and collect five glowing rings in a small 3D world.',
     mode: '3d',
   },
 ]

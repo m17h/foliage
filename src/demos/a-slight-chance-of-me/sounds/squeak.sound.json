@@ -1,0 +1,61 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Tiny thunder",
+  "category": "character",
+  "length": 0.6,
+  "volume": 0.6,
+  "variation": {
+    "pitch": 1.5,
+    "volume": 1.5,
+    "variants": 4
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "triangle",
+        "pitch": [
+          330,
+          390
+        ],
+        "to": 210,
+        "glide": 0.4,
+        "vibrato": {
+          "rate": 24,
+          "depth": 1.6
+        }
+      },
+      "filter": {
+        "type": "formant",
+        "vowel": "o",
+        "toVowel": "u",
+        "cutoff": 1900
+      },
+      "envelope": {
+        "attack": 0.03,
+        "decay": 0.45
+      },
+      "gain": 1
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 420
+      },
+      "tremolo": {
+        "rate": 22,
+        "depth": 0.8
+      },
+      "envelope": {
+        "attack": 0.04,
+        "decay": 0.4
+      },
+      "gain": 0.4
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Proper grumble",
+  "category": "weather",
+  "length": 1.5,
+  "volume": 0.8,
+  "variation": {
+    "pitch": 1.2,
+    "volume": 1.5,
+    "variants": 4
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 300,
+        "to": 110
+      },
+      "tremolo": {
+        "rate": 15,
+        "depth": 0.75
+      },
+      "envelope": {
+        "attack": 0.05,
+        "hold": 0.3,
+        "decay": 1
+      },
+      "gain": 1
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": [
+          72,
+          80
+        ],
+        "to": 48,
+        "glide": 1.1,
+        "vibrato": {
+          "rate": 13,
+          "depth": 1.4
+        }
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 520,
+        "to": 190
+      },
+      "envelope": {
+        "attack": 0.05,
+        "hold": 0.2,
+        "decay": 1
+      },
+      "gain": 0.55
+    }
+  ],
+  "reverb": {
+    "size": 0.5,
+    "mix": 0.18
+  }
+}

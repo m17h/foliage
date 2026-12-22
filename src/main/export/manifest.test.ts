@@ -38,13 +38,13 @@ describe('the game page and the shell settings', () => {
   })
 
   it('names the package, the saved-data folder and the bundle id safely', () => {
-    expect(dataFolderName('Ring Runner')).toBe('Ring Runner')
+    expect(dataFolderName('Capsule rings')).toBe('Capsule rings')
     expect(dataFolderName('Café / Ünïcode!')).toBe('Cafe Unicode')
     expect(dataFolderName('???')).toBe('Foliage Game')
-    expect(packageSlug('Ring Runner 2')).toBe('ring-runner-2')
-    expect(bundleId('Lantern Hollow')).toBe('com.foliage.game.lantern-hollow')
-    expect(JSON.parse(shellPackageJson('Ring Runner'))).toEqual({ name: 'ring-runner', productName: 'Ring Runner', version: '1.0.0', private: true, main: 'main.js' })
-    expect(shellConfig('Ring Runner', null)).toEqual({ title: 'Ring Runner', width: 1280, height: 720, icon: null, gameDir: 'game', dataFolder: 'Ring Runner' })
+    expect(packageSlug('Capsule rings 2')).toBe('capsule-rings-2')
+    expect(bundleId('Lantern platformer')).toBe('com.foliage.game.lantern-platformer')
+    expect(JSON.parse(shellPackageJson('Capsule rings'))).toEqual({ name: 'capsule-rings', productName: 'Capsule rings', version: '1.0.0', private: true, main: 'main.js' })
+    expect(shellConfig('Capsule rings', null)).toEqual({ title: 'Capsule rings', width: 1280, height: 720, icon: null, gameDir: 'game', dataFolder: 'Capsule rings' })
     expect(JSON.parse(servedFileList(['project/b.png', 'game.js', 'index.html', 'game.js']))).toEqual(['game.js', 'index.html', 'project/b.png'])
   })
 
@@ -58,19 +58,19 @@ describe('the game page and the shell settings', () => {
   })
 
   it('tells the person who gets the game how to start it, in plain words', () => {
-    expect(exportReadme('Ring Runner', 'win32')).toContain('double-click "Ring Runner.exe"')
-    expect(exportReadme('Ring Runner', 'darwin')).toContain('Open Anyway')
-    expect(exportReadme('Ring Runner', 'win32', { web: true })).toContain('web host')
+    expect(exportReadme('Capsule rings', 'win32')).toContain('double-click "Capsule rings.exe"')
+    expect(exportReadme('Capsule rings', 'darwin')).toContain('Open Anyway')
+    expect(exportReadme('Capsule rings', 'win32', { web: true })).toContain('web host')
     // A game that doesn't save must not promise saved progress (B20).
-    for (const platform of ['win32', 'darwin', 'linux'] as const) expect(exportReadme('Ring Runner', platform)).not.toMatch(/saved progress|user folder/i)
+    for (const platform of ['win32', 'darwin', 'linux'] as const) expect(exportReadme('Capsule rings', platform)).not.toMatch(/saved progress|user folder/i)
   })
 
   it('says where saved progress is kept only when the game saves it', () => {
-    expect(exportReadme('Ring Runner', 'win32', { saves: true })).toContain('%APPDATA%\\Ring Runner')
-    expect(exportReadme('Ring Runner', 'darwin', { saves: true })).toContain('~/Library/Application Support/Ring Runner')
-    expect(exportReadme('Ring Runner', 'win32', { saves: true, web: true })).toMatch(/browser keeps the saved progress/)
-    expect(exportReadme('Ring Runner', 'win32', { saves: true, webOnly: true })).toContain('separate save')
-    expect(exportReadme('Ring Runner', 'win32', { web: true })).not.toMatch(/saved progress/i)
+    expect(exportReadme('Capsule rings', 'win32', { saves: true })).toContain('%APPDATA%\\Capsule rings')
+    expect(exportReadme('Capsule rings', 'darwin', { saves: true })).toContain('~/Library/Application Support/Capsule rings')
+    expect(exportReadme('Capsule rings', 'win32', { saves: true, web: true })).toMatch(/browser keeps the saved progress/)
+    expect(exportReadme('Capsule rings', 'win32', { saves: true, webOnly: true })).toContain('separate save')
+    expect(exportReadme('Capsule rings', 'win32', { web: true })).not.toMatch(/saved progress/i)
     // Read from the project: GameRules saving (on, or Automatic with a title screen), or code that saves.
     expect(gameSavesProgress('{"behaviors":{"GameRules":{"title":true}}}')).toBe(true)
     expect(gameSavesProgress('{"behaviors":{"GameRules":{"save":"on"}}}')).toBe(true)
@@ -83,14 +83,14 @@ describe('the game page and the shell settings', () => {
 
 describe('names and messages', () => {
   it('checks game names like program names', () => {
-    expect(gameNameProblem('Ring Runner')).toBeNull()
+    expect(gameNameProblem('Capsule rings')).toBeNull()
     expect(gameNameProblem('  ')).toMatch(/Enter a name/)
     expect(gameNameProblem('a/b')).toMatch(/cannot contain/)
     expect(gameNameProblem('game.')).toMatch(/period/)
     expect(gameNameProblem('CON')).toMatch(/reserved/)
     expect(defaultGameName('My: Game?')).toBe('My Game')
     expect(defaultGameName('...')).toBe('My Game')
-    expect(defaultExportFolder('/home/me/Documents', 'Ring Runner')).toBe(join('/home/me/Documents', 'Foliage Exports', 'Ring Runner'))
+    expect(defaultExportFolder('/home/me/Documents', 'Capsule rings')).toBe(join('/home/me/Documents', 'Foliage Exports', 'Capsule rings'))
   })
 
   it('describes code errors and disk problems in plain words', () => {
@@ -164,34 +164,34 @@ describe('the program files an export copies', () => {
     writeFileSync(join(packaged, 'electron.exe'), '')
     expect(findRuntimeSource({ platform: 'win32', resourcesPath: join(app, 'resources'), nodeModulesDir: null, execPath: join(app, 'Foliage.exe'), env: {} })?.origin).toBe('packaged')
     expect(electronExecutableName('darwin')).toBe('Electron.app')
-    expect(gameExecutableName('Ring Runner', 'win32')).toBe('Ring Runner.exe')
-    expect(gameExecutableName('Ring Runner', 'darwin')).toBe('Ring Runner.app')
+    expect(gameExecutableName('Capsule rings', 'win32')).toBe('Capsule rings.exe')
+    expect(gameExecutableName('Capsule rings', 'darwin')).toBe('Capsule rings.app')
   })
 })
 
 describe('zip writer', () => {
   it('writes an archive the zip reader takes back byte for byte', async () => {
     const root = temp()
-    const game = join(root, 'Ring Runner')
+    const game = join(root, 'Capsule rings')
     mkdirSync(join(game, 'resources', 'app'), { recursive: true })
     const big = Buffer.alloc(300_000)
     for (let i = 0; i < big.length; i++) big[i] = (i * 7) % 251
-    writeFileSync(join(game, 'Ring Runner.exe'), big)
+    writeFileSync(join(game, 'Capsule rings.exe'), big)
     writeFileSync(join(game, 'resources', 'app', 'main.js'), 'console.log("hi")\n')
     writeFileSync(join(game, 'empty.txt'), '')
     writeFileSync(join(game, 'Ünïcode name.txt'), 'ü')
     const target = join(root, 'out.zip')
     let seen = 0
-    const size = await writeZip(target, await listForZip(game, 'Ring Runner'), (bytes) => (seen = bytes))
+    const size = await writeZip(target, await listForZip(game, 'Capsule rings'), (bytes) => (seen = bytes))
     const data = readFileSync(target)
     expect(size).toBe(data.length)
     expect(seen).toBe(big.length + 18 + 0 + 2)
     const entries = readZip(new Uint8Array(data))
     const byName = new Map(entries.map((e) => [e.name, e]))
-    expect([...byName.keys()].sort()).toEqual(['Ring Runner/Ring Runner.exe', 'Ring Runner/empty.txt', 'Ring Runner/resources/app/main.js', 'Ring Runner/Ünïcode name.txt'].sort())
-    expect(Buffer.from(byName.get('Ring Runner/Ring Runner.exe')!.read()).equals(big)).toBe(true)
-    expect(Buffer.from(byName.get('Ring Runner/resources/app/main.js')!.read()).toString()).toBe('console.log("hi")\n')
-    expect(byName.get('Ring Runner/empty.txt')!.read().length).toBe(0)
+    expect([...byName.keys()].sort()).toEqual(['Capsule rings/Capsule rings.exe', 'Capsule rings/empty.txt', 'Capsule rings/resources/app/main.js', 'Capsule rings/Ünïcode name.txt'].sort())
+    expect(Buffer.from(byName.get('Capsule rings/Capsule rings.exe')!.read()).equals(big)).toBe(true)
+    expect(Buffer.from(byName.get('Capsule rings/resources/app/main.js')!.read()).toString()).toBe('console.log("hi")\n')
+    expect(byName.get('Capsule rings/empty.txt')!.read().length).toBe(0)
   })
 
   it('stores DOS dates', () => {

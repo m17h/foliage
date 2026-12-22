@@ -1,0 +1,90 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Torn loose",
+  "category": "impacts",
+  "length": 1.4,
+  "volume": 0.8,
+  "variation": {
+    "pitch": 1,
+    "variants": 3
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "modal",
+        "material": "hollow-wood",
+        "pitch": [
+          120,
+          150
+        ],
+        "ring": 0.4,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.5
+      },
+      "gain": 0.9,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 1800
+      }
+    },
+    {
+      "source": {
+        "type": "crackle",
+        "rate": 70,
+        "pitch": [
+          500,
+          1700
+        ]
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 2200
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 0.45
+      },
+      "gain": 0.5
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 500
+      },
+      "envelope": {
+        "attack": 0.004,
+        "decay": 0.5
+      },
+      "gain": 0.7
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 30,
+        "pitch": [
+          260,
+          800
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.1,
+        "decay": 0.9
+      },
+      "gain": 0.3
+    }
+  ],
+  "reverb": {
+    "size": 0.75,
+    "mix": 0.35,
+    "damp": 0.7
+  }
+}

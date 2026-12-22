@@ -1,0 +1,61 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Everything goes quiet",
+  "category": "character",
+  "length": 3.2,
+  "volume": 0.8,
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 180,
+        "to": 38,
+        "glide": 2
+      },
+      "envelope": {
+        "attack": 0.02,
+        "decay": 2.6
+      },
+      "gain": 0.6
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 700,
+        "to": 90
+      },
+      "envelope": {
+        "attack": 0.05,
+        "decay": 2.8
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 40,
+        "pitch": [
+          200,
+          700
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.02,
+        "decay": 2
+      },
+      "gain": 0.4
+    }
+  ],
+  "reverb": {
+    "size": 0.75,
+    "mix": 0.35,
+    "damp": 0.7
+  }
+}

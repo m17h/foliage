@@ -1244,7 +1244,7 @@ exports[`UI documents look like the kit > draws every template and built-in scre
             "data": {
               "uiNode": "title",
             },
-            "html": "Lantern Hollow",
+            "html": "Lantern platformer",
             "style": {
               "color": "#8fd0ff",
               "fontSize": "2.4em",
@@ -3701,7 +3701,7 @@ exports[`UI documents look like the kit > draws every template and built-in scre
             "data": {
               "uiNode": "title",
             },
-            "html": "Lantern Hollow",
+            "html": "Lantern platformer",
             "style": {
               "color": "#8fd0ff",
               "fontSize": "2.6em",
@@ -6132,7 +6132,7 @@ exports[`UI documents look like the kit > draws every template and built-in scre
             "data": {
               "uiNode": "title",
             },
-            "html": "Lantern Hollow",
+            "html": "Lantern platformer",
             "style": {
               "color": "#8fd0ff",
               "fontSize": "2.3em",

@@ -1,0 +1,124 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Win",
+  "layer": "screen",
+  "pauses": false,
+  "backdrop": "#0b081400",
+  "look": "clean",
+  "style": {
+    "fontFile": "assets/fonts/gaegu-700-normal.ttf",
+    "textColor": "#2b2342",
+    "accentColor": "#d8573f",
+    "panelColor": "#fbf3e1",
+    "rounding": "large",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "again",
+  "sample": {
+    "data.took": "6:12",
+    "data.letters": 3,
+    "data.biggest": "6.9",
+    "data.mood": "they are mostly fine about it"
+  },
+  "nodes": [
+    {
+      "id": "card-paper",
+      "type": "image",
+      "image": "assets/ui/paper.png",
+      "fit": "contain",
+      "width": "62%",
+      "height": "82%",
+      "place": {
+        "at": "center",
+        "x": 0,
+        "y": 0,
+        "size": 1
+      }
+    },
+    {
+      "id": "card",
+      "type": "column",
+      "gap": 0.42,
+      "align": "center",
+      "width": "48%",
+      "place": {
+        "at": "center",
+        "x": 1,
+        "y": 0,
+        "size": 0.94
+      },
+      "style": {
+        "align": "center"
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "role": "title",
+          "text": "you turned the sun back on",
+          "style": {
+            "textSize": 2
+          }
+        },
+        {
+          "id": "l1",
+          "type": "text",
+          "role": "line",
+          "text": "signed, everybody (and Clive)"
+        },
+        {
+          "id": "sp",
+          "type": "spacer",
+          "height": 0.25
+        },
+        {
+          "id": "l2",
+          "type": "text",
+          "text": "biggest you got: {data.biggest} cm"
+        },
+        {
+          "id": "l3",
+          "type": "text",
+          "text": "time in the sky: {data.took}"
+        },
+        {
+          "id": "l4",
+          "type": "text",
+          "text": "complaints: {data.letters}"
+        },
+        {
+          "id": "l5",
+          "type": "text",
+          "role": "small",
+          "text": "{data.mood}"
+        },
+        {
+          "id": "sp2",
+          "type": "spacer",
+          "height": 0.2
+        },
+        {
+          "id": "again",
+          "type": "button",
+          "text": "be weather again",
+          "action": {
+            "do": "restart"
+          },
+          "style": {
+            "textColor": "#fff6da"
+          }
+        },
+        {
+          "id": "quit",
+          "type": "button",
+          "text": "back to the title",
+          "action": {
+            "do": "quit"
+          }
+        }
+      ]
+    }
+  ]
+}

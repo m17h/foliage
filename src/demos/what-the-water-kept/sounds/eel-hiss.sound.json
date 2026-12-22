@@ -1,0 +1,55 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Eel bares its teeth",
+  "category": "character",
+  "length": 1,
+  "volume": 0.65,
+  "variation": {
+    "pitch": 2,
+    "variants": 3
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 700,
+        "to": 1900,
+        "glide": 0.8,
+        "q": 1.4
+      },
+      "envelope": {
+        "attack": 0.25,
+        "decay": 0.7
+      },
+      "gain": 0.8,
+      "tremolo": {
+        "rate": 27,
+        "depth": 0.6
+      }
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": 74,
+        "to": 96,
+        "glide": 0.8
+      },
+      "envelope": {
+        "attack": 0.2,
+        "decay": 0.7
+      },
+      "gain": 0.5,
+      "drive": 0.4
+    }
+  ],
+  "reverb": {
+    "size": 0.6,
+    "mix": 0.3
+  }
+}

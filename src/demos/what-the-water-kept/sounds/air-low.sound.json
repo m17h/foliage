@@ -1,0 +1,53 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Low air knock",
+  "category": "interface",
+  "length": 0.7,
+  "volume": 0.5,
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 68,
+        "to": 48,
+        "glide": 0.12
+      },
+      "envelope": {
+        "attack": 0.006,
+        "decay": 0.2
+      },
+      "gain": 0.9
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 62,
+        "to": 44,
+        "glide": 0.12
+      },
+      "envelope": {
+        "attack": 0.006,
+        "decay": 0.24
+      },
+      "gain": 0.6,
+      "start": 0.2
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "glass",
+        "pitch": 1240,
+        "ring": 0.25,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 0.3
+      },
+      "gain": 0.14
+    }
+  ]
+}

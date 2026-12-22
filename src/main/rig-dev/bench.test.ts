@@ -70,7 +70,7 @@ describe.skipIf(!process.env.RIG_BENCH)('hero bench', () => {
     const { loadRig } = await import('../../shared/rig/load')
     const { diskRigIO, readPng } = await import('./disk')
     const { cropImage } = await import('../../shared/rig/image')
-    const root = resolve('src/demos/lantern-hollow/assets')
+    const root = resolve('src/test-projects/lantern-platformer/assets')
     const io = diskRigIO(root)
     const loaded = await loadRig('characters/hero.rig.json', io)
     if (loaded.warnings.length) console.log('warnings', loaded.warnings)
@@ -103,7 +103,7 @@ describe.skipIf(!process.env.RIG_BENCH)('motions bench', () => {
     const { diskRigIO } = await import('./disk')
     const { cropImage } = await import('../../shared/rig/image')
     const { starterMotions } = await import('../../shared/rig/motions')
-    const root = resolve('src/demos/lantern-hollow/assets')
+    const root = resolve('src/test-projects/lantern-platformer/assets')
     for (const name of ['hero', 'warden']) {
       const loaded = await loadRig(`characters/${name}.rig.json`, diskRigIO(root))
       const animations = starterMotions(loaded.rig, loaded.lookup)
@@ -161,7 +161,7 @@ describe.skipIf(!process.env.RIG_BENCH)('split bench', () => {
     const { splitSprite, rigFromSplit } = await import('../../shared/rig/split')
     const { starterMotions } = await import('../../shared/rig/motions')
     const { partsSheet, explodedView, jointChecks } = await import('../../shared/rig/inspect')
-    const original = await readPng(resolve('src/demos/lantern-hollow/assets/sprites/hero.png'))
+    const original = await readPng(resolve('src/test-projects/lantern-platformer/assets/sprites/hero.png'))
     const sprites: [string, PixelImage, 'humanoid' | 'quadruped' | 'blob'][] = [
       ['hero-frame', cropImage(original, 0, 0, 24, 24), 'humanoid'],
       ['fox', FOX, 'quadruped'],
@@ -204,7 +204,7 @@ describe.skipIf(!process.env.RIG_BENCH)('looks bench', () => {
     const { loadRig } = await import('../../shared/rig/load')
     const { diskRigIO } = await import('./disk')
     const { cropImage } = await import('../../shared/rig/image')
-    const root = resolve('src/demos/lantern-hollow/assets')
+    const root = resolve('src/test-projects/lantern-platformer/assets')
     const frames: ContactFrame[] = []
     const looks: [string, string, Record<string, string>][] = [
       ['hero', 'plain', {}],
@@ -313,7 +313,7 @@ describe.skipIf(!process.env.RIG_BENCH)('checks bench', () => {
     const { splitSprite, rigFromSplit } = await import('../../shared/rig/split')
     const { motionsForRig } = await import('../../shared/rig/motions')
     const report = (label: string, warnings: string[]) => console.log(`${label}:\n${warnings.map((w) => '  - ' + w).join('\n') || '  (no warnings)'}`)
-    const root = resolve('src/demos/lantern-hollow/assets')
+    const root = resolve('src/test-projects/lantern-platformer/assets')
     for (const name of ['hero', 'warden']) {
       const loaded = await loadRig(`characters/${name}.rig.json`, diskRigIO(root))
       report(name, motionWarnings(loaded.rig, loaded.animations, loaded.lookup))

@@ -1,0 +1,110 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Paused",
+  "layer": "screen",
+  "pauses": true,
+  "backdrop": "#14102e",
+  "look": "clean",
+  "style": {
+    "fontFile": "assets/fonts/gaegu-700-normal.ttf",
+    "textColor": "#2b2342",
+    "accentColor": "#d8573f",
+    "panelColor": "#fbf3e1",
+    "rounding": "large",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "resume",
+  "back": {
+    "do": "resume"
+  },
+  "nodes": [
+    {
+      "id": "card-paper",
+      "type": "image",
+      "image": "assets/ui/paper.png",
+      "fit": "contain",
+      "width": "62%",
+      "height": "82%",
+      "place": {
+        "at": "center",
+        "x": 0,
+        "y": 0,
+        "size": 1
+      }
+    },
+    {
+      "id": "card",
+      "type": "column",
+      "gap": 0.42,
+      "align": "center",
+      "width": "48%",
+      "place": {
+        "at": "center",
+        "x": 1,
+        "y": 0,
+        "size": 0.94
+      },
+      "style": {
+        "align": "center"
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "role": "title",
+          "text": "hanging in the air",
+          "style": {
+            "textSize": 2
+          }
+        },
+        {
+          "id": "resume",
+          "type": "button",
+          "text": "carry on",
+          "action": {
+            "do": "resume"
+          },
+          "style": {
+            "textColor": "#fff6da"
+          }
+        },
+        {
+          "id": "help",
+          "type": "button",
+          "text": "how to be weather",
+          "action": {
+            "do": "open",
+            "screen": "builtin:help"
+          }
+        },
+        {
+          "id": "settings",
+          "type": "button",
+          "text": "settings",
+          "action": {
+            "do": "open",
+            "screen": "builtin:settings"
+          }
+        },
+        {
+          "id": "restart",
+          "type": "button",
+          "text": "start the day again",
+          "action": {
+            "do": "restart"
+          }
+        },
+        {
+          "id": "quit",
+          "type": "button",
+          "text": "back to the title",
+          "action": {
+            "do": "quit"
+          }
+        }
+      ]
+    }
+  ]
+}

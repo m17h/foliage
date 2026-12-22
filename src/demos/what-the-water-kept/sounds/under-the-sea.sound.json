@@ -1,0 +1,72 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Down in the streets",
+  "category": "water",
+  "length": 9,
+  "loop": true,
+  "stereo": true,
+  "volume": 0.4,
+  "group": "ambience",
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 260
+      },
+      "envelope": {
+        "attack": 0.01,
+        "sustain": 1
+      },
+      "gain": 0.9,
+      "wander": {
+        "rate": 0.2,
+        "depth": 0.4
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 520,
+        "q": 1.2,
+        "wander": {
+          "rate": 0.25,
+          "depth": 0.9
+        }
+      },
+      "envelope": {
+        "attack": 0.01,
+        "sustain": 1
+      },
+      "gain": 0.22
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 1.6,
+        "pitch": [
+          220,
+          700
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.01,
+        "sustain": 1
+      },
+      "gain": 0.25
+    }
+  ],
+  "reverb": {
+    "size": 0.9,
+    "mix": 0.3
+  }
+}

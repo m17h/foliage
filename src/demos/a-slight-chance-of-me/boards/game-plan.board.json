@@ -1,0 +1,96 @@
+{
+  "format": "foliage.board",
+  "version": 1,
+  "title": "A Slight Chance of Me",
+  "description": "A small storm, an island in a soup dish, and a note with wishes on it. Every card names the object to click and what is worth changing.",
+  "cards": [
+    {
+      "id": "storm",
+      "title": "Being weather",
+      "text": "Size is everything: it is your strength and your life. Drink over the sea, spend it on rain and zaps.",
+      "kind": "system",
+      "status": "built",
+      "note": "Click Me (the storm). Drinking, what rain and a zap cost, speed and grip are all on its card.",
+      "links": [
+        "entity:storm",
+        "behavior:Storm"
+      ]
+    },
+    {
+      "id": "wishes",
+      "title": "A wish on the note",
+      "text": "Whatever has a Wish card shows a yellow tag and asks for rain, lightning or coffee.",
+      "kind": "system",
+      "status": "built",
+      "note": "Click Turnip bed and rewrite what the note says, who asks and how much rain it wants. Add a Wish to any object to make a new one: it appears on the note by itself.",
+      "links": [
+        "entity:turnips",
+        "entity:battery",
+        "behavior:Wish"
+      ]
+    },
+    {
+      "id": "pages",
+      "title": "The four pages",
+      "text": "Two easy wishes, three with a fire, four big jobs, then the lamp goes out.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Move a wish to another page with Page on its card. How much you may grow per wish is on Forecast (the rules of the day).",
+      "links": [
+        "entity:forecast",
+        "entity:kernel",
+        "entity:lamp-button",
+        "behavior:Forecast"
+      ]
+    },
+    {
+      "id": "people",
+      "title": "Tiny people with opinions",
+      "text": "Everyone hops, chats, hides or dances. Zap one, soak the washing or set a house on fire and a letter goes in the post.",
+      "kind": "system",
+      "status": "built",
+      "note": "Click anybody and change what they say, how far they roam and how brave they are.",
+      "links": [
+        "entity:mayor",
+        "entity:tuft",
+        "entity:laundry",
+        "behavior:TinyPerson"
+      ]
+    },
+    {
+      "id": "fan",
+      "title": "Five letters and the fan",
+      "text": "Too many complaints and they plug in the fan. It blows you off the island and dries you out; the mug is shelter.",
+      "kind": "system",
+      "status": "built",
+      "note": "Letters until the fan and how long it runs: Forecast. How hard it blows: The fan.",
+      "links": [
+        "entity:fan",
+        "entity:mug",
+        "entity:forecast",
+        "behavior:DeskFan"
+      ]
+    },
+    {
+      "id": "desk",
+      "title": "The world is a desk",
+      "text": "The lamp is the sun, the cat is a mountain range, the mug is a lake of coffee.",
+      "kind": "system",
+      "status": "built",
+      "note": "Move the mug and coffee moves with it. Main Camera decides how close you are and how steeply it looks down.",
+      "links": [
+        "entity:mug",
+        "entity:cat",
+        "entity:main-camera",
+        "behavior:StormCamera"
+      ]
+    },
+    {
+      "id": "snow",
+      "title": "First snow",
+      "text": "What if somebody put ice cubes in the dish, and you learned to snow?",
+      "kind": "quest",
+      "status": "idea"
+    }
+  ]
+}

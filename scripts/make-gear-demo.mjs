@@ -3,7 +3,7 @@
  * Gear for trying gear on characters (docs/design/2026-12-10-gear.md): writes into a project
  *
  *   assets/gear/...            worn looks: an iron helmet, chain mail and boots drawn over the parts of
- *                              Lantern Hollow's hero (side view) and of the top-down Ranger (a drawing per
+ *                              Lantern platformer's hero (side view) and of the top-down Ranger (a drawing per
  *                              facing, as sprite sheets named by facing), a sword and a shield held by
  *                              their grip, and small 3D models (helmet, sword) for 3D characters
  *   data/weapons.data.json     Weapons with Worn look, Worn colors (a gold sword recolored from the iron
@@ -104,7 +104,7 @@ function look(name, drawings, palette, pivot = [0.5, 0.5]) {
 
 const STEEL = { w: '#c8d0e0', W: '#8a90a8', d: '#5a6078', g: '#d8a94e', b: '#6b4532', r: '#a83a32' }
 
-// --- Lantern Hollow's hero (side view, 24 px): drawn over its head (7x8), torso (7x7) and feet (3x2) ----------
+// --- Lantern platformer's hero (side view, 24 px): drawn over its head (7x8), torso (7x7) and feet (3x2) ----------
 
 const heroHelmet = look('hero-helmet', { '': ['.wwwww.', 'wwwwwwW', 'wwwwwWW', 'WWWWWWd', 'dd.....', 'dd.....', 'd......', '.......'] }, STEEL)
 const heroMail = look('hero-mail', { '': ['.WwWwW.', '.wWwWw.', '.WwWwW.', '.wWwWd.', '.......', '.......', '.......'] }, STEEL)

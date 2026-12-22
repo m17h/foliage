@@ -1,0 +1,59 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Marine snow",
+  "description": "Fine drifting specks that fill the water around the view.",
+  "category": "nature",
+  "color": "#d6f5dc",
+  "extent": 30,
+  "loop": true,
+  "prewarm": true,
+  "emitters": [
+    {
+      "name": "motes",
+      "space": "world",
+      "shape": {
+        "type": "box",
+        "size": [
+          32,
+          19,
+          1
+        ]
+      },
+      "lifetime": [
+        5,
+        10
+      ],
+      "speed": [
+        0.02,
+        0.12
+      ],
+      "opacity": [
+        0,
+        0.6,
+        0.6,
+        0
+      ],
+      "flicker": 0.15,
+      "render": {
+        "shape": "soft",
+        "blend": "normal"
+      },
+      "rate": 13,
+      "max": 130,
+      "size": [
+        0.03,
+        0.09
+      ],
+      "color": "#d6f5dc",
+      "forces": {
+        "gravity": 0.05,
+        "turbulence": {
+          "strength": 0.25,
+          "scale": 3,
+          "speed": 0.3
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,372 @@
+{
+ "format": "foliage.song",
+ "version": 1,
+ "name": "Nineteen Years Under the Bell",
+ "description": "A slow waltz half remembered by a drowned harbour. The tune always comes in on the second beat: the first belongs to a bell that is not there until it has been brought home.",
+ "tempo": 76,
+ "key": "D minor",
+ "timeSignature": [
+  3,
+  4
+ ],
+ "volume": 0.62,
+ "humanize": {
+  "timing": 9,
+  "velocity": 0.06
+ },
+ "sections": [
+  {
+   "name": "going down",
+   "bars": 4
+  },
+  {
+   "name": "street",
+   "bars": 8
+  },
+  {
+   "name": "attic",
+   "bars": 8
+  },
+  {
+   "name": "deep",
+   "bars": 8
+  },
+  {
+   "name": "opera",
+   "bars": 8
+  }
+ ],
+ "loopFrom": "street",
+ "layers": [
+  {
+   "name": "deep",
+   "on": false
+  },
+  {
+   "name": "air",
+   "on": false
+  },
+  {
+   "name": "bell",
+   "on": false
+  }
+ ],
+ "instruments": {
+  "drowned vibes": {
+   "type": "preset",
+   "name": "vibraphone",
+   "effects": [
+    {
+     "type": "filter",
+     "mode": "lowpass",
+     "freq": {
+      "base": 1700,
+      "lfo": {
+       "rate": 0.09,
+       "depth": 500
+      }
+     },
+     "q": 0.8
+    },
+    {
+     "type": "chorus",
+     "rate": 0.35,
+     "depth": 0.35,
+     "mix": 0.35
+    }
+   ]
+  }
+ },
+ "tracks": [
+  {
+   "name": "Clockwork figure",
+   "instrument": "drowned vibes",
+   "gain": -7,
+   "pan": -0.25,
+   "levels": {
+    "deep": 3
+   },
+   "sends": {
+    "hall": -9,
+    "echo": -20
+   },
+   "parts": [
+    {
+     "in": "going down",
+     "kind": "melody",
+     "notes": "D4:0.5:0.62 A4:0.5:0.42 F4:0.5:0.5 E4:0.5:0.66 A4:0.5:0.4 F4:0.5:0.44 | Bb3:0.5:0.62 F4:0.5:0.42 D4:0.5:0.5 A4:0.5:0.66 F4:0.5:0.4 D4:0.5:0.44 | D4:0.5:0.62 A4:0.5:0.42 F4:0.5:0.5 E4:0.5:0.66 A4:0.5:0.4 F4:0.5:0.44 | A3:0.5:0.62 E4:0.5:0.42 C#4:0.5:0.5 G4:0.5:0.66 E4:0.5:0.4 r:0.5"
+    },
+    {
+     "in": [
+      "street",
+      "opera"
+     ],
+     "kind": "melody",
+     "notes": "D4:0.5:0.62 A4:0.5:0.42 F4:0.5:0.5 E4:0.5:0.66 A4:0.5:0.4 F4:0.5:0.44 | Bb3:0.5:0.62 F4:0.5:0.42 D4:0.5:0.5 A4:0.5:0.66 F4:0.5:0.4 D4:0.5:0.44 | G3:0.5:0.62 D4:0.5:0.42 Bb3:0.5:0.5 E4:0.5:0.66 D4:0.5:0.4 Bb3:0.5:0.44 | F3:0.5:0.62 D4:0.5:0.42 A3:0.5:0.5 E4:0.5:0.66 D4:0.5:0.4 A3:0.5:0.44 | G3:0.5:0.62 Eb4:0.5:0.42 Bb3:0.5:0.5 F4:0.5:0.66 Eb4:0.5:0.4 Bb3:0.5:0.44 | G3:0.5:0.62 Eb4:0.5:0.42 Bb3:0.5:0.5 D4:0.5:0.66 G4:0.5:0.4 D4:0.5:0.44 | A3:0.5:0.62 E4:0.5:0.42 D4:0.5:0.5 G4:0.5:0.66 E4:0.5:0.4 D4:0.5:0.44 | A3:0.5:0.62 E4:0.5:0.42 C#4:0.5:0.5 G4:0.5:0.66 E4:0.5:0.4 r:0.5"
+    },
+    {
+     "in": "attic",
+     "kind": "melody",
+     "notes": "A3:0.5:0.62 F4:0.5:0.42 C4:0.5:0.5 G4:0.5:0.66 F4:0.5:0.4 C4:0.5:0.44 | G3:0.5:0.62 E4:0.5:0.42 C4:0.5:0.5 G4:0.5:0.66 D4:0.5:0.4 C4:0.5:0.44 | A3:0.5:0.62 F4:0.5:0.42 D4:0.5:0.5 C5:0.5:0.66 A4:0.5:0.4 F4:0.5:0.44 | Bb3:0.5:0.62 F4:0.5:0.42 D4:0.5:0.5 A4:0.5:0.66 F4:0.5:0.4 D4:0.5:0.44 | A3:0.5:0.62 C4:0.5:0.42 F4:0.5:0.5 A4:0.5:0.66 G4:0.5:0.4 F4:0.5:0.44 | Bb3:0.5:0.62 F4:0.5:0.42 D4:0.5:0.5 G4:0.5:0.66 F4:0.5:0.4 D4:0.5:0.44 | G3:0.5:0.62 Eb4:0.5:0.42 Bb3:0.5:0.5 F4:0.5:0.66 Eb4:0.5:0.4 Bb3:0.5:0.44 | A3:0.5:0.62 E4:0.5:0.42 C#4:0.5:0.5 G4:0.5:0.66 E4:0.5:0.4 r:0.5"
+    },
+    {
+     "in": "deep",
+     "kind": "melody",
+     "notes": "r:1 A4:2:0.45 | r:3 | r:1 E4:1:0.4 F4:1:0.45 | r:3 | r:1 Bb4:2:0.45 | r:1 G4:1:0.4 F4:1:0.35 | r:3 | r:1 C#4:1:0.35 E4:1:0.4"
+    }
+   ]
+  },
+  {
+   "name": "Tune at the piano",
+   "instrument": "felt-piano",
+   "gain": -3,
+   "levels": {
+    "opera": 0
+   },
+   "sends": {
+    "hall": -11
+   },
+   "parts": [
+    {
+     "in": "street",
+     "kind": "melody",
+     "notes": "r:1 A4:1:0.6 E5:1:0.78 | D5:2.5:0.68 C5:0.5:0.45 | r:1 G4:1:0.55 E5:1:0.72 | D5:1.5:0.62 A4:1.5:0.5 | r:1 Bb4:1:0.62 F5:1:0.82 | G5:2:0.9 F5:0.5:0.66 D5:0.5:0.58 | E5:2:0.7 D5:1:0.55 | C#5:3:0.55"
+    },
+    {
+     "in": "attic",
+     "kind": "melody",
+     "notes": "F3+C4:3:0.38 | E3+C4:3:0.36 | D3+A3:3:0.38 | Bb3+D4:3:0.36 | A3+C4:3:0.4 | G3+Bb3:3:0.4 | G3+Bb3+Eb4:3:0.42 | A3+C#4:3:0.36"
+    },
+    {
+     "in": "opera",
+     "kind": "melody",
+     "notes": "r:1 A4+A5:1:0.55 E5+E6:1:0.72 | D5+D6:2.5:0.66 C5:0.5:0.45 | r:1 G4+G5:1:0.52 E5+E6:1:0.7 | D5:1.5:0.6 F5:0.75:0.55 E5:0.75:0.5 | r:1 Bb4+Bb5:1:0.6 F5+F6:1:0.8 | G5+Bb5:2:0.85 F5:0.5:0.66 D5:0.5:0.58 | E5:1.5:0.68 F5:0.5:0.5 D5:1:0.52 | C#5:1.5:0.5 A4:1.5:0.42"
+    }
+   ]
+  },
+  {
+   "name": "Violin from the pit",
+   "instrument": "solo-violin",
+   "gain": -9,
+   "pan": 0.22,
+   "sends": {
+    "hall": -7
+   },
+   "parts": [
+    {
+     "in": "attic",
+     "kind": "melody",
+     "notes": "r:1 C5:1:0.55 A5:1:0.75 | G5:2.5:0.7 E5:0.5:0.5 | r:1 F5:1:0.55 C5:1:0.5 | D5:3:0.55 | r:1 C5:1:0.6 A5:1:0.8 | Bb5:1.5:0.85 A5:0.5:0.65 G5:0.5:0.6 F5:0.5:0.55 | G5:1.5:0.7 r:0.5 Bb4:1:0.5 | C#5:2:0.55 r:1"
+    },
+    {
+     "in": "opera",
+     "kind": "melody",
+     "notes": "F4:3:0.45 | A4:2:0.5 F4:1:0.45 | D5:3:0.5 | A4:2:0.45 C5:1:0.5 | Bb4:3:0.6 | Bb4:1:0.6 D5:1:0.6 Eb5:1:0.65 | D5:3:0.55 | A4:2:0.45 r:1"
+    }
+   ]
+  },
+  {
+   "name": "Low strings",
+   "instrument": "string-section",
+   "gain": -12,
+   "levels": {
+    "deep": 6
+   },
+   "sends": {
+    "hall": -9
+   },
+   "effects": [
+    {
+     "type": "filter",
+     "mode": "lowpass",
+     "freq": 2200
+    }
+   ],
+   "parts": [
+    {
+     "in": "street",
+     "bar": 5,
+     "kind": "melody",
+     "notes": "Eb3+G3:3:0.4 | Eb3+Bb3:3:0.5 | D3+A3:3:0.5 | C#3+G3:3:0.4"
+    },
+    {
+     "in": "deep",
+     "kind": "melody",
+     "notes": "D3:3:0.6 | C3:2:0.55 D3:1:0.5 | Bb2:3:0.6 | A2:3:0.5 | G2:2:0.6 Bb2:1:0.6 | Eb3:3:0.72 | D3:2:0.6 C3:1:0.5 | C#3:3:0.45"
+    },
+    {
+     "in": "opera",
+     "kind": "melody",
+     "notes": "D3+A3:3:0.5 | Bb2+F3:3:0.52 | G2+E3:3:0.52 | A2+D3:3:0.5 | Eb3+Bb3:3:0.6 | Eb3+G3:3:0.68 | A2+D3:3:0.6 | A2+C#3:3:0.45"
+    }
+   ]
+  },
+  {
+   "name": "Plucked bass",
+   "instrument": "double-bass",
+   "gain": -6,
+   "sends": {
+    "room": -16
+   },
+   "parts": [
+    {
+     "in": [
+      "street",
+      "opera"
+     ],
+     "kind": "melody",
+     "notes": "D2:2:0.7 A2:1:0.45 | Bb1:3:0.65 | G2:2:0.68 D2:1:0.45 | F2:2:0.62 E2:1:0.45 | Eb2:3:0.72 | Eb2:2:0.7 G2:1:0.5 | A1:3:0.68 | A1:1.5:0.6 r:1.5"
+    },
+    {
+     "in": "attic",
+     "kind": "melody",
+     "notes": "F2:2:0.62 C2:1:0.42 | E2:3:0.58 | D2:2:0.6 A2:1:0.42 | Bb1:3:0.6 | A1:2:0.6 C2:1:0.45 | G2:3:0.62 | Eb2:3:0.66 | A1:3:0.55"
+    }
+   ]
+  },
+  {
+   "name": "Harp ripples",
+   "instrument": "concert-harp",
+   "gain": -7,
+   "pan": 0.35,
+   "sends": {
+    "hall": -8
+   },
+   "parts": [
+    {
+     "in": "attic",
+     "bar": 8,
+     "kind": "melody",
+     "notes": "r:1.5 A3:0.25:0.4 C#4:0.25:0.42 E4:0.25:0.45 G4:0.25:0.48 A4:0.25:0.5 C#5:0.25:0.5"
+    },
+    {
+     "in": "deep",
+     "bar": 8,
+     "kind": "melody",
+     "notes": "r:1.5 A3:0.25:0.4 D4:0.25:0.42 E4:0.25:0.46 A4:0.25:0.5 E5:0.25:0.52 A5:0.25:0.55"
+    },
+    {
+     "in": "opera",
+     "kind": "melody",
+     "repeat": "fill",
+     "notes": "r:3 | D3:0.25:0.4 F3:0.25:0.4 A3:0.25:0.42 D4:0.25:0.45 F4:0.25:0.45 A4:0.25:0.4 r:1.5"
+    }
+   ]
+  },
+  {
+   "name": "Dark water",
+   "instrument": "umbra-cinematic-drone",
+   "layer": "deep",
+   "gain": -9,
+   "sends": {
+    "hall": -12
+   },
+   "parts": [
+    {
+     "kind": "notes",
+     "in": [
+      "street",
+      "attic",
+      "deep",
+      "opera"
+     ],
+     "notes": [
+      {
+       "t": 0,
+       "n": "D2",
+       "d": 12,
+       "v": 0.6
+      },
+      {
+       "t": 12,
+       "n": "D2",
+       "d": 12,
+       "v": 0.6
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Cold shiver",
+   "instrument": "string-section-tremolo",
+   "layer": "deep",
+   "gain": -15,
+   "sends": {
+    "hall": -8
+   },
+   "parts": [
+    {
+     "kind": "melody",
+     "in": [
+      "street",
+      "deep",
+      "opera"
+     ],
+     "notes": "A4:3:0.4 | A4:3:0.4 | Bb4:3:0.4 | A4:3:0.4 | Bb4:3:0.45 | Bb4:3:0.5 | A4:3:0.42 | A4:3:0.35"
+    },
+    {
+     "kind": "melody",
+     "in": "attic",
+     "notes": "A4:3:0.35 | G4:3:0.35 | A4:3:0.35 | A4:3:0.35 | A4:3:0.35 | G4:3:0.35 | G4:3:0.35 | A4:3:0.35"
+    }
+   ]
+  },
+  {
+   "name": "Heartbeat",
+   "instrument": "timpani",
+   "layer": "air",
+   "gain": -7,
+   "sends": {
+    "room": -14
+   },
+   "parts": [
+    {
+     "kind": "melody",
+     "repeat": "fill",
+     "notes": "A2:0.5:0.4 A2:1:0.6 A2:0.5:0.4 A2:1:0.6"
+    }
+   ]
+  },
+  {
+   "name": "The harbour bell",
+   "instrument": "tubular-bells",
+   "layer": "bell",
+   "gain": -5,
+   "sends": {
+    "hall": -6
+   },
+   "parts": [
+    {
+     "kind": "melody",
+     "in": [
+      "street",
+      "opera"
+     ],
+     "notes": "D4:3:0.85 | r:3 | D4:3:0.8 | r:3 | D4:3:0.85 | r:3 | A4:3:0.8 | r:3"
+    },
+    {
+     "kind": "melody",
+     "in": "attic",
+     "notes": "F4:3:0.8 | r:3 | D4:3:0.8 | r:3 | A4:3:0.8 | r:3 | G4:3:0.75 | r:3"
+    },
+    {
+     "kind": "melody",
+     "in": "deep",
+     "notes": "D4:3:0.8 | r:3 | D4:3:0.7 | r:3 | D4:3:0.75 | r:3 | D4:3:0.7 | r:3"
+    }
+   ]
+  }
+ ],
+ "master": {
+  "effects": [
+   {
+    "type": "compressor",
+    "threshold": -16,
+    "ratio": 1.8,
+    "attack": 0.03
+   }
+  ],
+  "loudness": -19
+ }
+}

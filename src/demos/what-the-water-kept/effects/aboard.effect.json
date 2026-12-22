@@ -1,0 +1,92 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Safe aboard",
+  "description": "Warm sparks when a keepsake lands on the deck.",
+  "category": "rewards",
+  "color": "#ffce70",
+  "extent": 3,
+  "duration": 0.6,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "bloom",
+      "shape": {
+        "type": "point"
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 0.9,
+      "speed": 0,
+      "size": 2.6,
+      "sizeOverLife": [
+        0.2,
+        1,
+        1.2
+      ],
+      "color": [
+        "#fff3c8",
+        "#ffb84a"
+      ],
+      "opacity": [
+        0.3,
+        0.12,
+        0
+      ],
+      "render": {
+        "shape": "glow",
+        "blend": "add"
+      }
+    },
+    {
+      "name": "sparks",
+      "shape": {
+        "type": "sphere",
+        "radius": 0.3
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 26
+        }
+      ],
+      "lifetime": [
+        0.8,
+        1.8
+      ],
+      "speed": [
+        0.8,
+        2.6
+      ],
+      "size": [
+        0.06,
+        0.15
+      ],
+      "color": [
+        "#fff3c8",
+        "#ffc45e",
+        "#e07a3a"
+      ],
+      "opacity": [
+        1,
+        0.9,
+        0
+      ],
+      "flicker": 0.4,
+      "brightness": 1.6,
+      "forces": {
+        "gravity": -0.4,
+        "drag": 1.4,
+        "turbulence": 0.7
+      },
+      "render": {
+        "shape": "glow",
+        "blend": "add"
+      }
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js'
-import { startFromTitle, reachCheckpoint, checkProgress } from './demo-checkpoints.mjs'
+import { startFromTitle, reachCheckpoint, checkProgress, waitUntil } from './demo-checkpoints.mjs'
 
 const [demo, archive, deployed] = process.argv.slice(2)
 const playwright = createRequire(import.meta.url)(process.env.FOLIAGE_WEB_E2E)
@@ -27,7 +27,7 @@ console.log(demo, {
 const prefix = '/sites/My Games/v1/'
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json',
-  '.wasm': 'application/wasm', '.png': 'image/png', '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ttf': 'font/ttf', '.glb': 'model/gltf-binary',
 }
 
 async function serve(handler) {
@@ -101,7 +101,7 @@ async function checkGame(context, embedded) {
   const errors = []
   const loaded = new Set()
   const checked = new Map()
-  const asset = { kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb', 'top-down-map': 'tilemaps/square.tilemap/1-0.chunk' }[demo]
+  const asset = { 'what-the-water-kept': 'assets/art/sub/hull.webp', 'a-slight-chance-of-me': 'assets/models/island.glb', kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb', 'top-down-map': 'tilemaps/square.tilemap/1-0.chunk' }[demo]
   const expected = ['game.js', 'project/' + asset]
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => {
@@ -137,16 +137,16 @@ async function checkGame(context, embedded) {
   const target = embedded ? page.frameLocator('iframe') : page
   await target.locator('#foliage-loading progress').waitFor({ timeout: 5000 })
 
-  async function start(text) {
+  async function start(continuing) {
     await target.locator('#foliage-loading').waitFor({ state: 'detached' })
     const frame = embedded ? page.frame({ url: url + '**' }) : page.mainFrame()
-    await startFromTitle(frame, page.keyboard, text)
+    await startFromTitle(frame, page.keyboard, demo, continuing)
     return frame
   }
 
   try {
-    const frame = await start('Start')
-    const audio = frame.waitForFunction(() => {
+    const frame = await start(false)
+    const audio = waitUntil(frame, () => {
       const output = window.__game.soundSystem.stats()
       return output?.state === 'running' && output.peak > -80
     })
@@ -155,10 +155,10 @@ async function checkGame(context, embedded) {
       assert(loaded.has(url + path), 'Missing file: ' + path)
       assert(await checked.get(path), 'File differs from the tested ZIP: ' + path)
     }
-    await frame.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('foliage.save:id:')))
+    await waitUntil(frame, () => Object.keys(localStorage).some(key => key.startsWith('foliage.save:id:')))
     if (embedded) assert.equal(await page.evaluate(() => window.editorMessages), 0, 'Editor messages reached the surrounding page')
     await page.reload()
-    await checkProgress(demo, await start('Continue'))
+    await checkProgress(demo, await start(true))
     if (embedded) assert.equal(await page.evaluate(() => window.editorMessages), 0, 'Editor messages reached the surrounding page')
     assert.deepEqual(errors, [])
   } catch (error) {

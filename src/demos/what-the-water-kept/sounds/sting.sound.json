@@ -1,0 +1,55 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Jellyfish sting",
+  "category": "impacts",
+  "length": 0.8,
+  "volume": 0.6,
+  "variation": {
+    "pitch": 1.5,
+    "variants": 3
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "crackle",
+        "rate": 260,
+        "pitch": [
+          1500,
+          4200
+        ]
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.4
+      },
+      "gain": 0.5
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": [
+          520,
+          640
+        ],
+        "to": 190,
+        "glide": 0.3,
+        "fm": {
+          "ratio": 2.7,
+          "index": 5,
+          "to": 0
+        }
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 0.45
+      },
+      "gain": 0.4
+    }
+  ],
+  "reverb": {
+    "size": 0.5,
+    "mix": 0.3
+  }
+}

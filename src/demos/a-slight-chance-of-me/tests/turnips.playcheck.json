@@ -1,0 +1,69 @@
+{
+  "name": "Rain on the turnips and keep the day",
+  "steps": [
+    {
+      "kind": "wait",
+      "ms": 1200
+    },
+    {
+      "kind": "keys",
+      "keys": [
+        "Enter"
+      ],
+      "ms": 150
+    },
+    {
+      "kind": "wait",
+      "ms": 3200
+    },
+    {
+      "kind": "keys",
+      "keys": [
+        "KeyA",
+        "KeyW"
+      ],
+      "ms": 420
+    },
+    {
+      "kind": "wait",
+      "ms": 700
+    },
+    {
+      "kind": "keys",
+      "keys": [
+        "Space"
+      ],
+      "ms": 4200
+    },
+    {
+      "kind": "wait",
+      "ms": 300
+    },
+    {
+      "kind": "event",
+      "name": "wish-done"
+    },
+    {
+      "kind": "saved",
+      "present": true
+    },
+    {
+      "kind": "reopen"
+    },
+    {
+      "kind": "wait",
+      "ms": 1200
+    },
+    {
+      "kind": "keys",
+      "keys": [
+        "Enter"
+      ],
+      "ms": 150
+    },
+    {
+      "kind": "wait",
+      "ms": 2500
+    }
+  ]
+}

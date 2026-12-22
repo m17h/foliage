@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -42,6 +42,18 @@ export default defineConfig(({ command }) => ({
         name: 'foliage-particle-atlas',
         generateBundle() {
           this.emitFile({ type: 'asset', fileName: PARTICLE_ATLAS_FILE, source: particleAtlas() })
+        },
+      },
+      {
+        // The demos' files beside the code, read when one is opened (src/main/project/demo-files.ts).
+        name: 'foliage-demo-files',
+        generateBundle() {
+          for (const entry of readdirSync(resolve('src/demos'), { recursive: true, withFileTypes: true })) {
+            const path = join(entry.parentPath, entry.name)
+            const name = relative(resolve('src'), path).replaceAll('\\', '/')
+            // Their Welcome card pictures belong to the window (src/renderer/src/shell/Demos.tsx).
+            if (entry.isFile() && entry.name !== 'preview.jpg') this.emitFile({ type: 'asset', fileName: name, source: readFileSync(path) })
+          }
         },
       },
     ],

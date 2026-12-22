@@ -1,0 +1,69 @@
+{
+  "format": "foliage.board",
+  "version": 1,
+  "title": "What the Water Kept",
+  "description": "One night, one small submarine, seven keepsakes from a drowned town. Every card names the object to click and the numbers worth changing.",
+  "cards": [
+    {
+      "id": "dunnock",
+      "title": "How the Dunnock swims",
+      "text": "She glides, turns slowly and never stops dead. The claw follows the mouse.",
+      "kind": "system",
+      "status": "built",
+      "note": "Click The Dunnock and change how fast she swims, or how much air she carries. Click Mechanical arm for its reach and how hard it holds on.",
+      "links": ["entity:dunnock", "entity:arm", "behavior:Submarine", "behavior:MechanicalArm"]
+    },
+    {
+      "id": "first-keepsake",
+      "title": "The first keepsake",
+      "text": "The gramophone lies on the street below the ship: down, take it, back up. That teaches the whole game.",
+      "kind": "quest",
+      "status": "built",
+      "note": "The lessons are the lines of Night on the Halcyon. Move The gramophone to make the first trip longer.",
+      "links": ["entity:gramophone", "entity:night", "behavior:Salvage", "behavior:Keepsake"]
+    },
+    {
+      "id": "street",
+      "title": "The high street",
+      "text": "The clockwork bird, the portrait and the rocking horse each ask for one new thing: a tight window, a nailed shutter, a longer swim.",
+      "kind": "quest",
+      "status": "built",
+      "note": "A keepsake's letter is on the keepsake itself. Click The portrait and rewrite what the family asked for.",
+      "links": ["entity:birdcage", "entity:portrait", "entity:horse", "entity:shutter-1"]
+    },
+    {
+      "id": "deep",
+      "title": "The deep half",
+      "text": "The opera, the glasshouse and the vaults are far from the ship. Trapped air and bottles make the way back.",
+      "kind": "quest",
+      "status": "built",
+      "note": "Too hard? Duplicate an air bottle and drag it onto the route. Click an eel to change how far it reaches.",
+      "links": ["entity:cello", "entity:orange-tree", "entity:bell", "entity:air-crypt", "entity:eel-opera", "behavior:Eel"]
+    },
+    {
+      "id": "air",
+      "title": "Air and tow lines",
+      "text": "Out of air means the crew hauls you up on a tow line. Three lines a night; bringing a keepsake home mends one.",
+      "kind": "system",
+      "status": "built",
+      "note": "How much air: The Dunnock. How many lines and whether they mend: Night on the Halcyon.",
+      "links": ["entity:night", "entity:dunnock", "behavior:AirSupply", "behavior:Salvage"]
+    },
+    {
+      "id": "light",
+      "title": "Light under water",
+      "text": "The water darkens and turns green as you go down. Lamps and keepsakes are the only warm things in it.",
+      "kind": "system",
+      "status": "built",
+      "note": "Main Camera holds the colors and the brightness at the top and at the bottom.",
+      "links": ["entity:main-camera", "behavior:SeaCamera"]
+    },
+    {
+      "id": "eighth",
+      "title": "An eighth letter",
+      "text": "What if one more letter came down the line, asking to leave something in the water instead?",
+      "kind": "quest",
+      "status": "idea"
+    }
+  ]
+}

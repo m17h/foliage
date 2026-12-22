@@ -1,0 +1,84 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Jellyfish sting",
+  "description": "A pale crackle of light where a jellyfish stings.",
+  "category": "impacts",
+  "color": "#c8ffe8",
+  "extent": 2.4,
+  "duration": 0.4,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "flash",
+      "shape": {
+        "type": "point"
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 0.35,
+      "speed": 0,
+      "size": 2,
+      "sizeOverLife": [
+        0.4,
+        1
+      ],
+      "color": "#c8ffe8",
+      "opacity": [
+        0.4,
+        0
+      ],
+      "render": {
+        "shape": "glow",
+        "blend": "add"
+      }
+    },
+    {
+      "name": "threads",
+      "shape": {
+        "type": "sphere",
+        "radius": 0.3
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 22
+        }
+      ],
+      "lifetime": [
+        0.25,
+        0.7
+      ],
+      "speed": [
+        2,
+        5
+      ],
+      "size": [
+        0.05,
+        0.1
+      ],
+      "color": [
+        "#ffffff",
+        "#8fe3c8"
+      ],
+      "opacity": [
+        1,
+        0
+      ],
+      "brightness": 1.8,
+      "forces": {
+        "drag": 4
+      },
+      "render": {
+        "shape": "spark",
+        "blend": "add",
+        "align": "velocity",
+        "stretch": 0.09
+      }
+    }
+  ]
+}

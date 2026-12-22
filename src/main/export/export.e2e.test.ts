@@ -3,7 +3,7 @@
  *
  *   FOLIAGE_EXPORT_E2E=<output folder> npx vitest run src/main/export/export.e2e.test.ts
  *
- * Exports all demos, and the tile map project no demo covers (src/test-projects), with the real Electron program files, starts each
+ * Exports all demos, and the small test projects (src/test-projects), with the real Electron program files, starts each
  * exported program in check mode (FOLIAGE_GAME_CHECK) and checks that the
  * game ran: its scene loaded, time passed, nothing tried to reach the network.
  * Leaves screenshot.png, console.log and check.json per demo in the output folder.
@@ -18,7 +18,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { DEMO_IDS, demoInfo } from '@shared/demos'
+import { DEMO_IDS, demoInfo, type DemoId } from '@shared/demos'
 import { parseScene } from '@shared/scene'
 import type { ExportPlatform } from '@shared/export'
 import { PROJECT_MANIFEST_FILE } from '@shared/project'
@@ -68,17 +68,18 @@ try { const ws = new WebSocket('wss://example.com/'); ws.onopen = () => console.
 export {}
 `
 
+const TEST_PROJECTS = ['capsule-rings', 'lantern-platformer', 'top-down-map'] as const
+const isDemo = (id: string): id is DemoId => (DEMO_IDS as readonly string[]).includes(id)
+
 describe.skipIf(!out)('exported games run on their own', () => {
-  it.each([...DEMO_IDS, 'top-down-map', 'network-probe'] as const)('%s', async (which) => {
+  it.each([...DEMO_IDS, ...TEST_PROJECTS, 'network-probe'] as const)('%s', async (which) => {
     const project = join(work, 'projects', which)
-    if (which === 'top-down-map') cpSync(join(repo, 'src/test-projects', which), project, { recursive: true })
-    else {
-      const demo = which === 'network-probe' ? 'ring-runner' : which
-      for (const [path, data] of buildDemoFiles(demoInfo(demo).title, demo)) {
+    if (isDemo(which)) {
+      for (const [path, data] of buildDemoFiles(demoInfo(which).title, which)) {
         mkdirSync(dirname(join(project, path)), { recursive: true })
         writeFileSync(join(project, path), data)
       }
-    }
+    } else cpSync(join(repo, 'src/test-projects', which === 'network-probe' ? 'capsule-rings' : which), project, { recursive: true })
     if (which === 'network-probe') writeFileSync(join(project, 'behaviors', 'NetworkProbe.ts'), NETWORK_PROBE)
     const manifest = JSON.parse(readFileSync(join(project, PROJECT_MANIFEST_FILE), 'utf8'))
     const title: string = manifest.name

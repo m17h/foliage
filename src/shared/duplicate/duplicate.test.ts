@@ -404,7 +404,7 @@ describe('objects', () => {
 })
 
 describe('the files of a real project', () => {
-  const root = join(__dirname, '../../demos/lantern-hollow')
+  const root = join(__dirname, '../../test-projects/lantern-platformer')
   const files: Files = {}
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {

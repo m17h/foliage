@@ -1,0 +1,87 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Little lightning",
+  "category": "magic",
+  "length": 0.55,
+  "volume": 0.75,
+  "variation": {
+    "pitch": 1.2,
+    "volume": 1.5,
+    "variants": 4
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": [
+          1700,
+          2300
+        ],
+        "to": 140,
+        "glide": 0.16
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 7000,
+        "to": 900
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.2
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "crackle",
+        "rate": 420,
+        "pitch": [
+          2500,
+          7500
+        ]
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.26
+      },
+      "gain": 1
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 3200,
+        "to": 900,
+        "q": 0.8
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.09
+      },
+      "gain": 0.7
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 150,
+        "to": 48,
+        "glide": 0.18
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 0.3
+      },
+      "gain": 0.32
+    }
+  ],
+  "reverb": {
+    "size": 0.35,
+    "mix": 0.16
+  }
+}

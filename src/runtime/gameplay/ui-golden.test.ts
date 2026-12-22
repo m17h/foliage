@@ -23,7 +23,7 @@ type Internals = {
 }
 
 const SCREENS: ScreenSpec[] = [
-  { kind: 'title', title: 'Lantern Hollow', text: 'Collect every coin', choices: ['Continue', 'New game', 'Settings'], selected: 0, accent: '#8fd0ff', backdrop: '#0b0814', keys: ['Space', 'Enter'], controls: [{ keys: 'Space', label: 'Jump' }, { keys: 'E', label: 'Use' }] },
+  { kind: 'title', title: 'Lantern platformer', text: 'Collect every coin', choices: ['Continue', 'New game', 'Settings'], selected: 0, accent: '#8fd0ff', backdrop: '#0b0814', keys: ['Space', 'Enter'], controls: [{ keys: 'Space', label: 'Jump' }, { keys: 'E', label: 'Use' }] },
   { kind: 'pause', title: 'Paused', choices: ['Resume', 'Restart level', 'How to play', 'Settings'], selected: 1, accent: '#8fd0ff', backdrop: '#0b0814', keys: ['Enter'], back: { key: 'Esc', label: 'Resume' } },
   {
     kind: 'settings',

@@ -217,14 +217,14 @@ describe('templates and "make it my own"', () => {
 
   it('every built-in screen converts to a valid document', () => {
     for (const kind of OWN_SCREENS) {
-      const doc = ownScreen(kind, { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern Hollow' })
+      const doc = ownScreen(kind, { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern platformer' })
       const r = readUiDoc(JSON.parse(serializeUiDoc(doc)))
       expect(r.ok && r.warnings, kind).toEqual([])
     }
   })
 
   it('spaces a card’s parts as the built-in card does (the in-app check compares the drawn boxes: pauseEdit.compareOwn)', () => {
-    const doc = ownScreen('title', { rules: { subtitle: 'A tiny adventure' }, hud: null, style: null, projectName: 'Lantern Hollow' })
+    const doc = ownScreen('title', { rules: { subtitle: 'A tiny adventure' }, hud: null, style: null, projectName: 'Lantern platformer' })
     const card = doc.nodes[0]!
     expect(card.gap).toBe(0)
     const ids = card.children!.map((n) => n.id)

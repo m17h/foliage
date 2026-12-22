@@ -1,0 +1,93 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Pulling water",
+  "description": "Streaks and bubbles showing where the water moves.",
+  "category": "water",
+  "color": "#c8f2e0",
+  "extent": 10,
+  "loop": true,
+  "prewarm": true,
+  "emitters": [
+    {
+      "name": "streaks",
+      "shape": {
+        "type": "box",
+        "size": [
+          5,
+          9,
+          0.5
+        ]
+      },
+      "rate": 12,
+      "lifetime": [
+        0.9,
+        1.7
+      ],
+      "speed": 0,
+      "velocity": [
+        0,
+        -3.4,
+        0
+      ],
+      "size": [
+        0.05,
+        0.1
+      ],
+      "color": "#c8f2e0",
+      "opacity": [
+        0,
+        0.4,
+        0
+      ],
+      "render": {
+        "shape": "streak",
+        "blend": "add",
+        "align": "velocity",
+        "stretch": 0.3
+      }
+    },
+    {
+      "name": "bubbles",
+      "shape": {
+        "type": "box",
+        "size": [
+          5,
+          9,
+          0.5
+        ]
+      },
+      "rate": 5,
+      "lifetime": [
+        1.2,
+        2.4
+      ],
+      "speed": 0,
+      "velocity": [
+        0,
+        -2.38,
+        0
+      ],
+      "size": [
+        0.06,
+        0.18
+      ],
+      "opacity": [
+        0,
+        0.8,
+        0
+      ],
+      "forces": {
+        "turbulence": 0.8
+      },
+      "render": {
+        "shape": "bubble",
+        "blend": "normal",
+        "align": "camera",
+        "picture": {
+          "file": "assets/art/fx/bubble.webp"
+        }
+      }
+    }
+  ]
+}

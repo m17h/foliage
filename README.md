@@ -184,10 +184,10 @@ independent timers or custom random sources will behave identically.
 
 ### Repeat a gameplay test
 
-Open a fresh copy of **Ring Runner** and choose **Play → Play checks… → Run check**.
-The example moves right, checks for the `collected` event and expects the score to
-rise from zero to one. Change the last step to expect two and run it again to see
-the failure report. Set it back to one when you're done. **Run check** saves your edits.
+Open a fresh copy of **What the Water Kept** and choose **Play → Play checks… → Run check**.
+The example steers the submarine to the gramophone, grips it, brings it aboard, and checks
+that Continue still has it. Change the step that waits for `keepsake-aboard` to another event
+name and run it again to see the failure report. Set it back when you're done. **Run check** saves your edits.
 
 To make your own check, open the scene, choose **Play → Play checks…**, then
 **New check** if one is already open. Give it a name and choose **Record keys**.
@@ -262,11 +262,12 @@ src/runtime    The game runtime (three.js + Rapier physics): what a game is
                made of when it runs. Project code imports it as "engine"
 src/templates  The bare project templates (3D game, 2D game): a main scene
                with a camera and a light, nothing else
-src/demos      Finished demo games, opened as copies: Kitepost (a
-               sky-island platformer), Tidechime (a 3D musical island walk),
-               Lantern Hollow (a lit pixel-art platformer), Ring Runner (a
-               third-person ring hunt). Each folder is a project plus its card
-               picture
+src/demos      Finished demo games, opened as copies: What the Water Kept (a
+               submarine in a drowned town), A Slight Chance of Me (a tiny
+               3D thunderstorm), Kitepost (a sky-island platformer),
+               Tidechime (a 3D musical island walk). Each folder is a
+               project plus its card picture. They ship as files beside the
+               app's code and are read only when opened
 src/test-projects  Small projects only the tests open; never shipped
 ```
 
@@ -1397,12 +1398,12 @@ src/test-projects  Small projects only the tests open; never shipped
 ### Measuring performance
 
 Run `npm run bench:perf -- --stress` with other builds and tests stopped. The benchmark
-opens one Windows or macOS editor window at a time with temporary settings and fresh demo
-copies. It uses no AI credits. Keep the same display and power settings between runs.
-Use `--demo "Top-down map"` to measure just the top-down game. The other benchmark
-games are Lantern Hollow and Ring Runner. The map is a small test project (`src/test-projects/top-down-map`)
-that measures normal play with the 2D kit, a custom palette and a painted island.
-Synthetic stress workloads run in Lantern Hollow and Ring Runner.
+opens one Windows or macOS editor window at a time with temporary settings and fresh copies
+of the small games in `src/test-projects`. It uses no AI credits. Keep the same display and power settings between runs.
+Use `--demo "Top-down map"` to measure just the top-down game. The others
+are Lantern platformer and Capsule rings. The map (`src/test-projects/top-down-map`)
+measures normal play with the 2D kit, a custom palette and a painted island.
+Synthetic stress workloads run in Lantern platformer and Capsule rings.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
@@ -1416,7 +1417,7 @@ just before the driver sends input. Use ordinary runs for latency comparisons.
 
 Use `npm run bench:perf -- --memory-smoke` for a quick disposal check. For an
 hour of measurements, use `npm run bench:perf -- --memory` with other builds and
-tests stopped. Both default to Ring Runner. Each cycle edits and plays the main
+tests stopped. Both default to Capsule rings. Each cycle edits and plays the main
 game, switches to a separate experiment, edits and plays it, and returns to verify
 the earlier edit. The probe checks that Stop disposes the game, removes the frame
 and empties the World. It samples the editor after garbage collection and writes
@@ -1496,15 +1497,15 @@ including the lighting setup and draw calls, and records the WebGL program count
 after each updated frame. These are elapsed CPU times and can include waiting on the GPU.
 Both edit and Tuning measurements end in the game frame, independent of how often the driver polls it.
 
-With `--stress`, each game workload starts in a new Play. Lantern Hollow draws 256 animated runners
-and scrolls a 2,048 × 256 tilemap at 64 cells per second. Ring Runner adds 100, 1,000 and
+With `--stress`, each game workload starts in a new Play. Lantern platformer draws 256 animated runners
+and scrolls a 2,048 × 256 tilemap at 64 cells per second. Capsule rings adds 100, 1,000 and
 10,000 static boxes without physics in stages, flies over a 2,048 × 2,048-cell 3D terrain and
 tests 48 seeded campfires sharing the effect light pool. The flyover checks main-camera ground
 draws and changes in terrain detail. It excludes collision, horizon and terrain shadow casting.
 Spawning and warm-up are outside the measured windows. Tilemap chunk and
 quad counts describe the retained map at the end of the run. Particle counts are a final sample.
 
-After Ring Runner stops, the editor renders a synthetic 300-turn chat. The benchmark times
+After Capsule rings stops, the editor renders a synthetic 300-turn chat. The benchmark times
 60 updates from changing the store to observing the new text in the DOM, after six warm-ups.
 It checks both scroll modes and an edit to the first row. This excludes network, model time
 and painting. Finally it times two simultaneous scripted experiments from Send through both
@@ -1606,9 +1607,9 @@ its license is `src/runtime/gameplay/fonts/Tiny5-OFL.txt`.
   license text, clip index and manifest: 5.8 MB (6,052,144 bytes) for 172
   clips (86 animations, each in place and with root motion). The output is
   checked in; re-run it only to change how packs are made.
-- `node scripts/make-lantern-hollow-art.mjs` regenerates the Lantern Hollow
+- `node scripts/make-lantern-platformer-art.mjs` regenerates the Lantern platformer
   pixel art and sprite sheets (deterministic);
-  `node scripts/make-lantern-hollow-rig.mjs` its layered hero and Warden;
+  `node scripts/make-lantern-platformer-rig.mjs` its layered hero and Warden;
   `node scripts/make-topdown-ranger.mjs <folder>` a top-down layered
   character in 8, 4 and isometric directions.
 - `RIG_BENCH=1 npx vitest run src/main/rig-dev/bench.test.ts` renders the

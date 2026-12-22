@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Runs last in the disposable Ring Runner copy. Exercise the real composer,
+// Runs last in the disposable Capsule rings copy. Exercise the real composer,
 // background editors, engine writes, save and undo checkpoints together.
 export async function measureExperiments(app) {
   if (app.options.env?.FOLIAGE_SCRIPTED_ONLY !== '1') throw Error('Experiments require scripted-only automation')

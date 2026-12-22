@@ -1,0 +1,67 @@
+<!doctype html>
+<!-- Everything printed or handwritten in the game: notebook, mug label, book spines, sticky notes,
+     HUD pieces and the title lettering. print.steps.js photographs each .p element into art/ui or assets/textures. -->
+<meta charset="utf-8">
+<style>
+@font-face{font-family:G;src:url(../../assets/fonts/gaegu-700-normal.ttf);font-weight:700}
+@font-face{font-family:G;src:url(../fonts/gaegu-400-normal.ttf);font-weight:400}
+@font-face{font-family:C;src:url(../fonts/chewy.ttf)}
+html,body{margin:0;background:transparent}
+.p{position:relative;overflow:hidden;margin-bottom:20px;font-family:G;font-weight:700;color:#2b2342}
+#notebook{width:1024px;height:1340px;background:linear-gradient(90deg,#f7eeda,#fbf5e6 30%,#f3e8cf);}
+#notebook .l{position:absolute;left:0;right:0;height:3px;background:#a9c6d6}
+#notebook .m{position:absolute;top:0;bottom:0;left:130px;width:3px;background:#e59a92}
+#notebook .t{position:absolute;left:165px;font-size:71px;line-height:1;white-space:nowrap}
+#mug{width:1536px;height:512px;background:#f6ecd8;text-align:center}
+#mug div{font-family:C;font-weight:400;color:#33497f}
+.spine{width:1500px;height:210px;font-family:C;font-weight:400;display:flex;align-items:center;justify-content:center;letter-spacing:3px}
+#sticky{width:560px;height:560px;overflow:visible}
+#ruler{width:1400px;height:150px}
+#env{width:200px;height:150px}
+#paper{width:1100px;height:900px}
+#logo{width:1500px;height:900px}
+#thumb{width:512px;height:512px;background:#f6c945}
+</style>
+<body>
+<div class="p" id="notebook">
+  <script>for(let i=0;i<15;i++)document.write(`<div class="l" style="top:${150+i*84}px"></div>`)</script><div class="m"></div>
+  <div class="t" style="top:70px;font-size:92px">the island</div>
+  <div class="t" style="top:250px">- made it out of moss</div>
+  <div class="t" style="top:334px">- put it in the good dish</div>
+  <div class="t" style="top:418px">- people have moved in??</div>
+  <div class="t" style="top:586px">- it never rains in here.</div>
+  <div class="t" style="top:670px">&nbsp; must fix</div>
+  <svg style="position:absolute;left:220px;top:800px" width="640" height="460" fill="none" stroke="#2b2342" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M120 230c-70-10-70-110 10-112c10-80 130-95 165-30c60-40 140 0 130 65c80 5 75 85 5 85z" fill="#dcd6ea"/>
+    <circle cx="235" cy="165" r="9" fill="#2b2342"/><circle cx="315" cy="165" r="9" fill="#2b2342"/><path d="M255 188q20 18 40 0"/>
+    <path d="M160 270l-14 44M230 270l-14 44M300 270l-14 44M370 270l-14 44M195 330l-14 44M335 330l-14 44"/><path d="M270 262l-28 60h34l-22 62" stroke="#c98a1e"/>
+    <path d="M560 60q-40 60 -90 70m22-26l-24 28l36 10"/></svg>
+  <div class="t" style="top:800px;left:760px;font-size:70px;transform:rotate(-6deg)">oh good</div>
+</div>
+<div class="p" id="mug"><div style="font-size:92px;padding-top:70px">WORLD'S</div><div style="font-size:176px;line-height:1;color:#dd5b4a">OKAYEST</div><div style="font-size:112px;line-height:1.1">LANDLORD</div></div>
+<div class="p spine" id="spine1" style="background:#2f8f8b;color:#f8efdc;font-size:84px">SMALL ISLANDS &nbsp;&#9679;&nbsp; a Care Manual</div>
+<div class="p spine" id="spine2" style="background:#84507f;color:#f0c9b0;font-size:78px">So You Have Tiny Tenants</div>
+<div class="p spine" id="spine3" style="background:#c2573f;color:#fbe6bd;font-size:88px">CLOUDS WHO MEAN WELL</div>
+<div class="p" id="sticky"><svg width="560" height="560"><defs><linearGradient id="y" x1="0" y1="0" x2=".25" y2="1"><stop offset="0" stop-color="#f1bf3e"/><stop offset=".13" stop-color="#fbd65f"/><stop offset=".8" stop-color="#fcdc6d"/><stop offset="1" stop-color="#f0c247"/></linearGradient><filter id="s"><feGaussianBlur stdDeviation="9"/></filter></defs>
+  <path d="M34 40L528 28L520 505Q300 545 60 520z" fill="#120c26" opacity=".45" filter="url(#s)"/><path d="M24 18L528 14Q532 280 516 494Q280 512 34 520Q22 260 24 18z" fill="url(#y)"/><path d="M516 494Q498 478 470 500z" fill="#dba92f"/></svg></div>
+<div class="p" id="ruler"></div>
+<div class="p" id="env"><svg width="200" height="150"><rect x="14" y="20" width="172" height="112" rx="10" fill="#fbf1dc" stroke="#2b2342" stroke-width="7"/><path d="M18 28L100 92L182 28" fill="none" stroke="#2b2342" stroke-width="7" stroke-linejoin="round"/><circle cx="100" cy="92" r="20" fill="#d9473d" stroke="#2b2342" stroke-width="6"/></svg></div>
+<div class="p" id="paper"><svg width="1100" height="900"><defs><filter id="r"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="16"/></filter><filter id="s2"><feGaussianBlur stdDeviation="16"/></filter></defs>
+  <rect x="52" y="60" width="1000" height="800" fill="#0f0a22" opacity=".5" filter="url(#s2)"/><g filter="url(#r)"><rect x="40" y="36" width="1010" height="800" rx="6" fill="#fbf3e1"/></g><g id="plines"></g><path d="M150 44V826" stroke="#e59a92" stroke-width="3"/>
+  <g transform="rotate(-4 550 40)"><rect x="440" y="8" width="220" height="64" fill="#f0a3ad" opacity=".88"/></g></svg></div>
+<div class="p" id="logo"><svg width="1500" height="900"><defs>
+  <filter id="fluff" x="-10%" y="-20%" width="120%" height="140%"><feMorphology in="SourceGraphic" operator="dilate" radius="5" result="d"/><feGaussianBlur in="d" stdDeviation="5" result="b"/><feTurbulence type="fractalNoise" baseFrequency=".028" numOctaves="4" seed="8" result="n"/><feDisplacementMap in="b" in2="n" scale="46" xChannelSelector="R" yChannelSelector="G" result="w"/><feComponentTransfer in="w"><feFuncA type="linear" slope="9" intercept="-3"/></feComponentTransfer></filter>
+  <linearGradient id="ce" gradientUnits="userSpaceOnUse" x1="0" y1="290" x2="0" y2="710"><stop offset=".05" stop-color="#ffffff"/><stop offset=".5" stop-color="#d9d2ec"/><stop offset="1" stop-color="#8b80b4"/></linearGradient><linearGradient id="cl" x1="0" y1="0" x2="0" y2="1"><stop offset=".12" stop-color="#ffffff"/><stop offset=".5" stop-color="#d9d2ec"/><stop offset=".95" stop-color="#8b80b4"/></linearGradient><filter id="s3" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter></defs>
+  <g font-family="G" font-weight="700" fill="#fdf4df" stroke="#1d1736" stroke-width="20" paint-order="stroke" stroke-linejoin="round"><text x="78" y="205" font-size="170" transform="rotate(-3 300 160)">a slight chance of</text></g>
+  <text x="335" y="715" font-family="C" font-size="640" fill="#1a1433" opacity=".55" filter="url(#s3)" letter-spacing="26">m</text><path d="M790 505H1050A140 150 0 1 0 1005 620" fill="none" stroke="#1a1433" stroke-width="88" stroke-linecap="round" stroke-linejoin="round" opacity=".55" filter="url(#s3)"/>
+  <g filter="url(#fluff)"><text x="320" y="690" font-family="C" font-size="640" fill="url(#cl)" letter-spacing="26">m</text><path d="M790 505H1050A140 150 0 1 0 1005 620" fill="none" stroke="url(#ce)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g transform="translate(-52 -62)"><g fill="#1d1830"><ellipse cx="545" cy="500" rx="20" ry="30"/><ellipse cx="660" cy="500" rx="20" ry="30"/></g><g fill="#fff"><circle cx="552" cy="489" r="8"/><circle cx="667" cy="489" r="8"/></g>
+  <path d="M584 530q19 20 38 0" fill="none" stroke="#1d1830" stroke-width="9" stroke-linecap="round"/><ellipse cx="505" cy="541" rx="24" ry="13" fill="#f08fa6"/><ellipse cx="702" cy="541" rx="24" ry="13" fill="#f08fa6"/></g>
+  <g stroke="#8fd3e6" stroke-width="13" stroke-linecap="round"><path d="M420 745l-14 46M520 760l-14 46M620 745l-14 46M905 745l-14 46M1005 760l-14 46M470 830l-10 34M570 835l-10 34M955 828l-10 34"/></g>
+  <path d="M800 700L728 800H778L742 890L858 772H806L850 700z" fill="#f6c945" stroke="#1d1736" stroke-width="12" stroke-linejoin="round"/></svg></div>
+<script>
+{let s='';for(let i=0;i<=100;i++){const x=40+i*13.2,m=i%10==0,h=m?52:i%5==0?38:24;s+=`<path d="M${x} 12V${12+h}" stroke="#4d3222" stroke-width="${m?5:3}"/>`;if(m)s+=`<text x="${x}" y="112" font-size="50" text-anchor="middle" fill="#4d3222">${i/10}</text>`}
+document.getElementById('ruler').innerHTML=`<svg width="1400" height="150" font-family="G" font-weight="700"><defs><linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1d296"/><stop offset=".8" stop-color="#dfb571"/><stop offset="1" stop-color="#b98647"/></linearGradient></defs><rect x="6" y="6" width="1388" height="130" rx="12" fill="url(#w)" stroke="#6b4527" stroke-width="5"/>${s}</svg>`}
+{let s='';for(let i=0;i<11;i++)s+=`<path d="M60 ${150+i*62}H1034" stroke="#bcd3de" stroke-width="3"/>`;document.getElementById('plines').innerHTML=s}
+</script>
+</body>

@@ -464,13 +464,13 @@ export const CORE_HOWTOS: HowTo[] = [
     id: 'play.demo',
     group: 'play',
     title: 'A finished demo to take apart',
-    sentence: 'Open a small finished game (a pixel platformer or a 3D ring hunt), play it, then change anything.',
+    sentence: 'Open a small finished game (a 2D sky-island platformer or a 3D storm on an island), play it, then change anything.',
     where: 'File › Open demo',
     asks: ['example game', 'demo', 'sample project', 'show me an example', 'see how it is done', 'learn by example'],
-    keywords: 'demo example sample lantern ring',
-    make: { open: 'demo', arg: 'lantern-hollow' },
+    keywords: 'demo example sample submarine storm platformer',
+    make: { open: 'demo', arg: 'kitepost' },
     ask: 'Walk me through how this project is built: its scenes, behaviors and art.',
-    preview: { kind: 'demo', id: 'lantern-hollow' },
+    preview: { kind: 'demo', id: 'kitepost' },
   },
 
   // --- A plan

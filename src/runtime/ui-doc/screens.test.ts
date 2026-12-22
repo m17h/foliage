@@ -161,6 +161,25 @@ describe('GameRules with its cards as UI documents', () => {
     expect(t.game.screens.shown).toEqual([])
   })
 
+  it('a Quit button on one’s own game-over screen goes back to the title', async () => {
+    const over = ownScreen('pause', { rules: { title: true }, hud: null, style: null, projectName: 'Test' })
+    t = await createTestGame(scene({ GameRules: { goal: 'none', title: true, loseScreen: 'ui/over.ui.json' } }), [], { files: files({ 'ui/over.ui.json': over }) })
+    await settle()
+    t.step(20)
+    t.input.applySynthetic([{ kind: 'key', code: 'Enter', down: true }])
+    t.step(1)
+    t.input.applySynthetic([{ kind: 'key', code: 'Enter', down: false }])
+    t.step(1)
+    expect(rules().state).toBe('playing')
+    ;(rules() as unknown as { lose(): void }).lose()
+    t.step(120)
+    await settle()
+    expect(t.game.screens.shown).toEqual(['ui/over.ui.json'])
+    screensOf(t.game)!.press('ui/over.ui.json', 'quit')
+    await settle()
+    expect(rules().state).toBe('title')
+  })
+
   it('made one’s own while the title shows (the editor’s paused game): the card turns into the document at once, and back on undo', async () => {
     const title = ownScreen('title', { rules: { title: true }, hud: null, style: null, projectName: 'Test' })
     t = await createTestGame(scene({ GameRules: { goal: 'none', title: true } }), [], { files: files({ 'ui/title.ui.json': title }) })

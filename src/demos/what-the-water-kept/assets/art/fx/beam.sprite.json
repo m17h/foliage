@@ -1,0 +1,11 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "beam.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 100,
+ "pivot": [
+  0,
+  0.5
+ ]
+}

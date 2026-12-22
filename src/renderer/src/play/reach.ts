@@ -97,8 +97,10 @@ export async function levelsInOnePiece(doc: SceneDoc): Promise<ReachLevel[]> {
 
 // --- all of it ------------------------------------------------------------------------------------
 
+/** The project's code, without the scripts in art/ that paint and model for it: the game never runs those. */
 function codeFiles(nodes: readonly FileNode[], out: string[] = []): string[] {
   for (const n of nodes) {
+    if (n.path === 'art') continue
     if (n.kind === 'directory') codeFiles(n.children ?? [], out)
     else if (/\.[cm]?[jt]sx?$/i.test(n.path) && !/\.d\.[cm]?ts$/i.test(n.path)) out.push(n.path)
   }

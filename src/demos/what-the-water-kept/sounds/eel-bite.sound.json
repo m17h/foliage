@@ -1,0 +1,79 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Eel bite",
+  "category": "impacts",
+  "length": 1,
+  "volume": 0.9,
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 900,
+        "to": 200
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.3
+      },
+      "gain": 1
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": 130,
+        "ring": 0.5,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.6
+      },
+      "gain": 0.6,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 1700
+      }
+    },
+    {
+      "source": {
+        "type": "crackle",
+        "rate": 90,
+        "pitch": [
+          600,
+          1500
+        ]
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.14
+      },
+      "gain": 0.5
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 40,
+        "pitch": [
+          300,
+          1000
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.03,
+        "decay": 0.8
+      },
+      "gain": 0.4
+    }
+  ],
+  "reverb": {
+    "size": 0.5,
+    "mix": 0.2
+  }
+}

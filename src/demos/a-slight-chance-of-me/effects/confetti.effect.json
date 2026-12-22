@@ -1,0 +1,79 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Hole-punch confetti",
+  "description": "What the islanders throw when the weather is good to them: paper dots in the game's colours.",
+  "category": "rewards",
+  "tags": [
+    "confetti",
+    "wish"
+  ],
+  "color": "#f28b74",
+  "extent": 5,
+  "duration": 0.4,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "dots",
+      "shape": {
+        "type": "cone",
+        "radius": 0.4,
+        "angle": 46
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 54
+        },
+        {
+          "time": 0.12,
+          "count": 26
+        }
+      ],
+      "lifetime": [
+        1.6,
+        2.6
+      ],
+      "speed": [
+        6,
+        11
+      ],
+      "size": [
+        0.17,
+        0.3
+      ],
+      "rotation": [
+        0,
+        360
+      ],
+      "spin": [
+        -420,
+        420
+      ],
+      "palette": [
+        "#f28b74",
+        "#fff3dc",
+        "#58b9c4",
+        "#8fbf5a",
+        "#aaa2d6",
+        "#f6c945"
+      ],
+      "opacity": [
+        1,
+        1,
+        1,
+        0
+      ],
+      "forces": {
+        "gravity": 7,
+        "drag": 1.5,
+        "turbulence": 1.2
+      },
+      "render": {
+        "shape": "confetti",
+        "blend": "normal"
+      },
+      "rate": 0
+    }
+  ]
+}

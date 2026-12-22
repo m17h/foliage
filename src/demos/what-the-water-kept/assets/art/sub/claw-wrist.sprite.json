@@ -1,0 +1,11 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "claw-wrist.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 110,
+ "pivot": [
+  0.35,
+  0.5
+ ]
+}

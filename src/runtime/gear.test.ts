@@ -12,9 +12,9 @@ import type { PixelImage } from '@shared/rig/image'
 import type { SpriteAssetIO } from './render/sprites'
 import { createTestGame, type TestGame } from './testing'
 
-const texts = import.meta.glob('../demos/lantern-hollow/assets/characters/*.rig.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const images = import.meta.glob('../demos/lantern-hollow/assets/characters/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
-const local = (key: string) => key.replace('../demos/lantern-hollow/', '')
+const texts = import.meta.glob('../test-projects/lantern-platformer/assets/characters/*.rig.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const images = import.meta.glob('../test-projects/lantern-platformer/assets/characters/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
+const local = (key: string) => key.replace('../test-projects/lantern-platformer/', '')
 const strip = (url: string) => url.replace(/\?reload=\d+$/, '')
 const bytes = (dataUrl: string) => Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0))
 

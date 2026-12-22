@@ -1,0 +1,66 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Hiss of steam",
+  "description": "Rain meeting a very small fire.",
+  "category": "smoke",
+  "tags": [
+    "steam",
+    "rain"
+  ],
+  "color": "#eef3fb",
+  "extent": 1.5,
+  "duration": 0.3,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "steam",
+      "shape": {
+        "type": "disc",
+        "radius": 0.3
+      },
+      "rate": 0,
+      "bursts": [
+        {
+          "time": 0,
+          "count": 6
+        }
+      ],
+      "lifetime": [
+        0.6,
+        1.2
+      ],
+      "speed": [
+        0.7,
+        1.6
+      ],
+      "size": [
+        0.4,
+        0.7
+      ],
+      "sizeOverLife": [
+        0.5,
+        1.6
+      ],
+      "color": [
+        "#ffffff",
+        "#c9cfe6"
+      ],
+      "opacity": [
+        0,
+        0.55,
+        0
+      ],
+      "forces": {
+        "gravity": -1.6,
+        "drag": 1.4,
+        "turbulence": 0.7
+      },
+      "render": {
+        "shape": "smoke",
+        "blend": "normal",
+        "lit": true
+      }
+    }
+  ]
+}

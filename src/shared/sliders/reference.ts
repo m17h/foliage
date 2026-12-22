@@ -35,7 +35,7 @@ Check it works (every time): after making a control, move it to its min and max 
 Things that fight a slider: a transform on an object with a dynamic body or a movement behavior (physics and the behavior move it back: drive the behavior's speed/height instead); game code that writes a value every frame or reads a parameter once at start (read params live, or follow the slider with game.sliders.on). In Play the game notices when a value is changed right back and the tool says "IN PLAY: Something keeps changing this".
 
 Examples:
-1. Player run speed, every scene (Lantern Hollow: PlatformerCharacter; Ring Runner: PlayerController moveSpeed; top-down: TopDownCharacter walkSpeed, where 0 means Automatic, so give a real value):
+1. Player run speed, every scene (platformer: PlatformerCharacter; a behavior of the game: its own speed parameter; top-down: TopDownCharacter walkSpeed, where 0 means Automatic, so give a real value):
 {"id": "run-speed", "label": "Run speed", "group": "Player", "min": 2, "max": 14, "step": 0.1, "unit": "m/s", "targets": [{"on": "behavior:PlatformerCharacter", "field": "runSpeed"}]}
 2. Glow on/off + strength (look.bloom, which the editor calls Glow: label it "Glow"; 2D scenes too):
 {"id": "glow", "label": "Glow", "group": "Look", "min": 0, "max": 1, "step": 0.01, "value": 0.4, "toggle": {"on": true, "offValue": 0}, "targets": [{"on": "environment", "field": "look.bloom"}]}

@@ -95,7 +95,7 @@ describe('revertStep', () => {
 })
 
 describe('making a built-in screen one’s own keeps what was selected', () => {
-  const inputs = { rules: { titleText: 'Ring Runner', startText: 'Go!' }, hud: null, style: null, projectName: 'Ring Runner' }
+  const inputs = { rules: { titleText: 'Capsule rings', startText: 'Go!' }, hud: null, style: null, projectName: 'Capsule rings' }
   it('finds the node of the piece clicked on the built-in card', () => {
     const doc = ownScreen('title', inputs)
     expect(ownNodeFor(doc, { part: 'card', param: 'startText' })).toBe('start')

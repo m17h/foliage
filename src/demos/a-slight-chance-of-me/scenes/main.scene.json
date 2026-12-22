@@ -1,0 +1,2883 @@
+{
+  "format": "foliage.scene",
+  "version": 1,
+  "name": "The desk",
+  "mode": "3d",
+  "gravity": [
+    0,
+    -9.81,
+    0
+  ],
+  "environment": {
+    "background": "#1b2036",
+    "ambientColor": "#9a92d8",
+    "ambientIntensity": 1.5,
+    "look": {
+      "exposure": 1.1,
+      "toneMapping": "agx",
+      "grade": "none",
+      "temperature": 0.05,
+      "tint": 0,
+      "contrast": 0.18,
+      "saturation": 0.22,
+      "bloom": 0.28,
+      "ao": 0.6,
+      "vignette": 0.3,
+      "antialias": true
+    },
+    "quality": "medium",
+    "sound": {
+      "automatic": true,
+      "ambience": "auto",
+      "ambienceVolume": 0.6,
+      "music": "music/forecast.song.json",
+      "musicVolume": 0.6,
+      "volume": 1
+    }
+  },
+  "entities": [
+    {
+      "id": "main-camera",
+      "name": "Main Camera",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          1,
+          23.5,
+          28.5
+        ],
+        "rotation": [
+          -40,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "camera": {
+          "projection": "perspective",
+          "fov": 34,
+          "orthoSize": 5,
+          "near": 0.5,
+          "far": 300,
+          "pixelPerfect": false,
+          "pixelsPerUnit": 16
+        },
+        "behaviors": {
+          "StormCamera": {}
+        }
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Window light",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          20,
+          20,
+          -20
+        ],
+        "rotation": [
+          -38,
+          135,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "light": {
+          "kind": "directional",
+          "color": "#8d9cff",
+          "intensity": 0.7,
+          "range": 10,
+          "angle": 45,
+          "castShadow": false
+        }
+      }
+    },
+    {
+      "id": "g-desk",
+      "name": "The desk",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {}
+    },
+    {
+      "id": "g-island",
+      "name": "The island",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {}
+    },
+    {
+      "id": "g-folk",
+      "name": "The islanders",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {}
+    },
+    {
+      "id": "desk-top",
+      "name": "Desk top",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          -2.6,
+          -4
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/desk_top.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "wall",
+      "name": "Wall and window",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          -2.6,
+          -38
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/wall.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": false,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "mug",
+      "name": "Coffee mug",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          25,
+          -2.6,
+          1
+        ],
+        "rotation": [
+          0,
+          172,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/mug.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 3.4,
+          "h": 6.5
+        }
+      }
+    },
+    {
+      "id": "lamp",
+      "name": "Desk lamp",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -23,
+          -2.6,
+          -13
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/lamp.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "DeskLamp": {
+            "light": "lamp-light",
+            "window": "sun"
+          }
+        },
+        "footprint": {
+          "r": 5,
+          "h": 1.6
+        }
+      }
+    },
+    {
+      "id": "fan",
+      "name": "The fan",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -33,
+          -2.6,
+          7
+        ],
+        "rotation": [
+          0,
+          -90,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/fan.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "DeskFan": {
+            "shelter": "mug",
+            "dries": 0.42
+          }
+        },
+        "footprint": {
+          "r": 5.5,
+          "h": 16
+        }
+      }
+    },
+    {
+      "id": "cat",
+      "name": "The cat",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          22,
+          -2.6,
+          -23
+        ],
+        "rotation": [
+          0,
+          190,
+          0
+        ],
+        "scale": [
+          1.15,
+          1.15,
+          1.15
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/cat.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "DeskCat": {}
+        },
+        "footprint": {
+          "r": 9,
+          "h": 8.5
+        }
+      }
+    },
+    {
+      "id": "books",
+      "name": "Books",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -6,
+          -2.6,
+          -28
+        ],
+        "rotation": [
+          0,
+          183,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/books.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 8,
+          "h": 8.8
+        }
+      }
+    },
+    {
+      "id": "notebook",
+      "name": "Notebook",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -27,
+          -2.6,
+          21
+        ],
+        "rotation": [
+          0,
+          168,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/notebook.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "pencil",
+      "name": "Pencil",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          21,
+          -2.6,
+          17
+        ],
+        "rotation": [
+          0,
+          205,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/pencil.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "clip-1",
+      "name": "Paperclip by the lamp",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -20,
+          -2.6,
+          1
+        ],
+        "rotation": [
+          0,
+          30,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/clip.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "clip-2",
+      "name": "Paperclip by the fan",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -22,
+          -2.6,
+          4
+        ],
+        "rotation": [
+          0,
+          110,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/clip.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "clip-3",
+      "name": "Paperclip by the cat",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          19,
+          -2.6,
+          -10
+        ],
+        "rotation": [
+          0,
+          75,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/clip.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "eraser",
+      "name": "Eraser",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          8,
+          -2.6,
+          20.5
+        ],
+        "rotation": [
+          0,
+          160,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/eraser.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 2.5,
+          "h": 1.6
+        }
+      }
+    },
+    {
+      "id": "sticky-pad",
+      "name": "Sticky notes",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -22,
+          -2.6,
+          -22
+        ],
+        "rotation": [
+          0,
+          195,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/sticky_pad.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "cookie",
+      "name": "Cookie",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          33,
+          -2.6,
+          -13
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/desk/cookie.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 6,
+          "h": 1.4
+        }
+      }
+    },
+    {
+      "id": "dish",
+      "name": "The good dish",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/dish.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "island",
+      "name": "Moss island",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/island.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "tags": [
+          "ground"
+        ]
+      }
+    },
+    {
+      "id": "battery",
+      "name": "The Great Battery",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0.6,
+          0.78,
+          -0.8
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/battery.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "behaviors": {
+          "TownPower": {},
+          "Wish": {
+            "title": "jump-start the battery",
+            "kind": "zap",
+            "chapter": 1,
+            "amount": 1,
+            "radius": 1.1,
+            "high": 3.5,
+            "owner": "mayor",
+            "pleas": [
+              "could you... zap the battery? politely?",
+              "no power since the last cloud",
+              "the battery! the big standy-up one!"
+            ],
+            "thanks": "LIGHTS! we have LIGHTS"
+          }
+        },
+        "footprint": {
+          "r": 0.95,
+          "h": 3.1
+        }
+      }
+    },
+    {
+      "id": "fairy-lights",
+      "name": "Fairy lights",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/fairy_lights.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        }
+      }
+    },
+    {
+      "id": "die-house",
+      "name": "Dot and Bean's die",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -0.9,
+          0.93,
+          -4.8
+        ],
+        "rotation": [
+          0,
+          190,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/die_house.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Flammable": {
+            "high": 2.4,
+            "radius": 1.2
+          }
+        },
+        "footprint": {
+          "r": 1.4,
+          "h": 3
+        }
+      }
+    },
+    {
+      "id": "bakery",
+      "name": "Matchbox bakery",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          2.6,
+          0.93,
+          -5.3
+        ],
+        "rotation": [
+          0,
+          172,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/matchbox_bakery.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Flammable": {
+            "high": 2.3,
+            "size": 2.1,
+            "radius": 1.7,
+            "soak": 3
+          },
+          "Wish": {
+            "title": "bakery on fire. un-fire it",
+            "kind": "rain",
+            "chapter": 2,
+            "amount": 3,
+            "radius": 1.7,
+            "high": 4,
+            "owner": "crumb",
+            "pleas": [
+              "it's a bit crispy!! HELP",
+              "never bake in a matchbox!!",
+              "MY BUNS"
+            ],
+            "thanks": "saved! and the buns are DONE"
+          }
+        },
+        "footprint": {
+          "r": 1.75,
+          "h": 3.2
+        }
+      }
+    },
+    {
+      "id": "tin-hall",
+      "name": "Town tin",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          4.5,
+          0.83,
+          -2.1
+        ],
+        "rotation": [
+          0,
+          172,
+          0
+        ],
+        "scale": [
+          0.92,
+          0.92,
+          0.92
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/tin_hall.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Flammable": {
+            "high": 3,
+            "radius": 1.2
+          }
+        },
+        "footprint": {
+          "r": 1.55,
+          "h": 3.6
+        }
+      }
+    },
+    {
+      "id": "lab",
+      "name": "Thimble laboratory",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          6.6,
+          1.22,
+          -6
+        ],
+        "rotation": [
+          0,
+          165,
+          0
+        ],
+        "scale": [
+          0.95,
+          0.95,
+          0.95
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/thimble_lab.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Flammable": {
+            "high": 3,
+            "radius": 1.2
+          }
+        },
+        "footprint": {
+          "r": 1.6,
+          "h": 3.4
+        }
+      }
+    },
+    {
+      "id": "slab",
+      "name": "Domino slab",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          8.1,
+          0.93,
+          -2.9
+        ],
+        "rotation": [
+          0,
+          160,
+          0
+        ],
+        "scale": [
+          0.85,
+          0.85,
+          0.85
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/domino_slab.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 1.35,
+          "h": 0.9
+        }
+      }
+    },
+    {
+      "id": "clip-man",
+      "name": "Clive the paperclip",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          8.45,
+          1.66,
+          -3.85
+        ],
+        "rotation": [
+          90,
+          160,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/clip_man.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "ClipMan": {},
+          "Wish": {
+            "title": "bring Clive to life (2 zaps)",
+            "kind": "zap",
+            "chapter": 2,
+            "amount": 2,
+            "radius": 1.3,
+            "high": 1.7,
+            "owner": "pim",
+            "pleas": [
+              "he only needs a SPARK",
+              "cloud! two bolts, on the slab!",
+              "for science! and also he's my friend"
+            ],
+            "thanks": "IT'S ALIVE. IT'S STATIONERY"
+          }
+        }
+      }
+    },
+    {
+      "id": "reel",
+      "name": "Cotton reel cottage",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -4.4,
+          0.83,
+          -0.1
+        ],
+        "rotation": [
+          0,
+          195,
+          0
+        ],
+        "scale": [
+          0.92,
+          0.92,
+          0.92
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/reel_cottage.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Flammable": {
+            "high": 3,
+            "radius": 1.2
+          }
+        },
+        "footprint": {
+          "r": 1.6,
+          "h": 3.4
+        }
+      }
+    },
+    {
+      "id": "lighthouse",
+      "name": "Pencil lighthouse",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          10.3,
+          0.72,
+          1.5
+        ],
+        "rotation": [
+          0,
+          175,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/lighthouse.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "PencilLight": {
+            "keeper": "wick"
+          }
+        },
+        "footprint": {
+          "r": 1.2,
+          "h": 5.5
+        }
+      }
+    },
+    {
+      "id": "turnips",
+      "name": "Turnip bed",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -6.2,
+          0.66,
+          3.6
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/turnip_bed.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TurnipBed": {},
+          "Wish": {
+            "title": "rain on the turnips",
+            "kind": "rain",
+            "chapter": 1,
+            "amount": 3.2,
+            "radius": 1.5,
+            "high": 1.7,
+            "owner": "tuft",
+            "pleas": [
+              "the turnips are gasping",
+              "psst. cloud. over here. turnips",
+              "just a drizzle for the turnips?"
+            ],
+            "thanks": "they have FACES. they always had faces"
+          }
+        },
+        "footprint": {
+          "r": 1.5,
+          "h": 0.8
+        }
+      }
+    },
+    {
+      "id": "pond",
+      "name": "Bottle-cap pond",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0.4,
+          0.14,
+          5.7
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          0.95,
+          1.3,
+          0.95
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/cap_pond.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "behaviors": {
+          "CapPond": {},
+          "Wish": {
+            "title": "fill the duck pond",
+            "kind": "rain",
+            "chapter": 2,
+            "amount": 3.8,
+            "radius": 1.4,
+            "high": 1.6,
+            "owner": "dot",
+            "pleas": [
+              "the ducks have nowhere to BE",
+              "fill the cap!! fill the cap!!",
+              "ducks need wet"
+            ],
+            "thanks": "DUCKS DUCKS DUCKS"
+          }
+        },
+        "footprint": {
+          "r": 1.7,
+          "h": 0.9
+        }
+      }
+    },
+    {
+      "id": "kernel",
+      "name": "The Big Kernel",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          5.8,
+          0.78,
+          3.6
+        ],
+        "rotation": [
+          0,
+          188,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/kernel.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "BigKernel": {},
+          "Wish": {
+            "title": "pop the Big Kernel (4 cm!)",
+            "kind": "zap",
+            "chapter": 3,
+            "amount": 1,
+            "radius": 1.1,
+            "minSize": 4,
+            "high": 2.5,
+            "owner": "mayor",
+            "pleas": [
+              "the prophecy says it POPS",
+              "one enormous zap for the kernel",
+              "we have waited our whole lunch"
+            ],
+            "tooSmall": "it only tickled! get to 4 cm!",
+            "thanks": "IT IS WRITTEN. IT IS FLUFFY"
+          }
+        },
+        "footprint": {
+          "r": 1.05,
+          "h": 2
+        }
+      }
+    },
+    {
+      "id": "picnic",
+      "name": "Postage stamp picnic",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          2.8,
+          0.74,
+          3
+        ],
+        "rotation": [
+          0,
+          168,
+          0
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/stamp_picnic.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "behaviors": {
+          "KeepDry": {
+            "owner": "posy",
+            "radius": 1,
+            "patience": 1.5,
+            "protests": [
+              "not over the SANDWICHES",
+              "my egg is swimming!!",
+              "soup. it's soup now. thank you",
+              "i'm writing a letter"
+            ]
+          }
+        },
+        "footprint": {
+          "r": 0.95,
+          "h": 0.5
+        }
+      }
+    },
+    {
+      "id": "laundry",
+      "name": "Washing line",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -2.3,
+          0.7,
+          2.7
+        ],
+        "rotation": [
+          0,
+          170,
+          0
+        ],
+        "scale": [
+          0.9,
+          0.9,
+          0.9
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/laundry.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "KeepDry": {
+            "owner": "nib",
+            "radius": 1.2,
+            "patience": 1.3,
+            "protests": [
+              "the WASHING!!",
+              "that was DRY",
+              "that is it. i'm writing in",
+              "my one sock!!"
+            ]
+          }
+        },
+        "footprint": {
+          "r": 0.9,
+          "h": 1.8
+        }
+      }
+    },
+    {
+      "id": "bonsai",
+      "name": "The Old Tree",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -5.3,
+          3.75,
+          -4.8
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/bonsai.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "OldTree": {},
+          "Wish": {
+            "title": "soak the old tree",
+            "kind": "rain",
+            "chapter": 3,
+            "amount": 9,
+            "radius": 2,
+            "high": 3.2,
+            "owner": "tuft",
+            "pleas": [
+              "nobody's watered the big one in years",
+              "up on the hill. it's all crunchy",
+              "a proper soak for the old tree"
+            ],
+            "thanks": "it's BLOOMING. i'm not crying, i'm wood"
+          }
+        },
+        "footprint": {
+          "r": 1.7,
+          "h": 2.4
+        }
+      }
+    },
+    {
+      "id": "signpost",
+      "name": "Signpost",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          2,
+          0.72,
+          1
+        ],
+        "rotation": [
+          0,
+          195,
+          0
+        ],
+        "scale": [
+          0.75,
+          0.75,
+          0.75
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/signpost.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "footprint": {
+          "r": 0.25,
+          "h": 1.3
+        }
+      }
+    },
+    {
+      "id": "boat",
+      "name": "Walnut boat",
+      "parent": "g-island",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -10.4,
+          -0.15,
+          8.2
+        ],
+        "rotation": [
+          0,
+          120,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/village/walnut_boat.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        },
+        "behaviors": {
+          "Afloat": {}
+        }
+      }
+    },
+    {
+      "id": "storm",
+      "name": "Me (the storm)",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          -2.5,
+          6.5,
+          8
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/storm.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "Storm": {
+            "mug": "mug"
+          }
+        },
+        "tags": [
+          "player"
+        ]
+      }
+    },
+    {
+      "id": "lamp-light",
+      "name": "Lamp light",
+      "parent": "lamp",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -13,
+          22.6,
+          -7.2
+        ],
+        "rotation": [
+          -74.1,
+          25.3,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "light": {
+          "kind": "spot",
+          "color": "#ffd9a0",
+          "intensity": 2900,
+          "range": 90,
+          "angle": 112,
+          "castShadow": true
+        }
+      }
+    },
+    {
+      "id": "sea",
+      "name": "Sea in a dish",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          32.8,
+          0.02,
+          32.8
+        ]
+      },
+      "components": {
+        "mesh": {
+          "shape": "cylinder",
+          "color": "#b9bec9",
+          "metalness": 0,
+          "roughness": 0.65,
+          "castShadow": true,
+          "receiveShadow": true
+        },
+        "behaviors": {
+          "DishSea": {}
+        }
+      }
+    },
+    {
+      "id": "lamp-button",
+      "name": "The big button",
+      "parent": "g-desk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -21.4,
+          -0.6,
+          -10.7
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "behaviors": {
+          "Wish": {
+            "title": "ZAP THE SUN'S BUTTON (5 cm!!)",
+            "kind": "zap",
+            "chapter": 4,
+            "amount": 1,
+            "radius": 1.8,
+            "minSize": 5,
+            "high": 1.6,
+            "owner": "mayor",
+            "pleas": [
+              "the BUTTON! on the LAMP!",
+              "weather!! fix the sun!!",
+              "it's by the big lamp! left!"
+            ],
+            "tooSmall": "BIGGER! drink the sea!!",
+            "thanks": "THE SUN!! you did the SUN"
+          }
+        },
+        "footprint": {
+          "r": 1.2,
+          "h": 0.5
+        }
+      }
+    },
+    {
+      "id": "mayor",
+      "name": "Mayor Button",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          3.4,
+          0.8,
+          0.6
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/mayor.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "i was elected. by me",
+              "the budget is eleven crumbs",
+              "island's fine. everything's fine",
+              "have you met the kernel",
+              "i cut ribbons. mostly my own"
+            ],
+            "nerve": 0.55,
+            "roam": 2,
+            "voice": 0.8
+          }
+        }
+      }
+    },
+    {
+      "id": "nib",
+      "name": "Nib",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -1.4,
+          0.75,
+          1
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/nib.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "it took me all day to dry that",
+              "i own one sock. it's all i need",
+              "smells like... pencil",
+              "i used to be a clothes peg",
+              "do NOT look at my washing"
+            ],
+            "nerve": 0.3,
+            "roam": 1.8,
+            "voice": 1.05
+          }
+        }
+      }
+    },
+    {
+      "id": "pim",
+      "name": "Doctor Pim",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          6.4,
+          0.95,
+          -3.4
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/pim.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "he only needs a spark",
+              "they called me mad. they were right",
+              "science is just poking",
+              "i have a permit. it is a leaf",
+              "note: cloud is looking at me"
+            ],
+            "nerve": 0.95,
+            "roam": 1.6,
+            "voice": 1.2
+          }
+        }
+      }
+    },
+    {
+      "id": "wick",
+      "name": "Wick",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          8.7,
+          0.75,
+          2.7
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/wick.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "job": "sleep",
+            "says": [
+              "I HAVEN'T BLINKED SINCE TUESDAY",
+              "ships! i can see ALL the ship",
+              "who needs beds",
+              "the light goes ROUND"
+            ],
+            "nerve": 0.7,
+            "roam": 1.6,
+            "voice": 0.65
+          },
+          "Wish": {
+            "title": "rain COFFEE on Wick",
+            "kind": "coffee",
+            "chapter": 3,
+            "amount": 2.5,
+            "radius": 0.9,
+            "high": 1.8,
+            "owner": "wick",
+            "pleas": [
+              "zzz... coffee...",
+              "zz... from the mug... zz",
+              "zzz. raining? wrong kind. zzz"
+            ],
+            "tooSmall": "zz. that's just water. zz",
+            "thanks": "I AM SO AWAKE"
+          }
+        }
+      }
+    },
+    {
+      "id": "tuft",
+      "name": "Tuft",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -4,
+          0.75,
+          4.4
+        ],
+        "rotation": [
+          0,
+          200,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/tuft.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "soil's thirsty",
+              "i named them all turnip",
+              "moss again. always moss",
+              "that tree's older than the desk",
+              "a bit of damp never hurt"
+            ],
+            "nerve": 0.7,
+            "roam": 1.9,
+            "voice": 0.95
+          }
+        }
+      }
+    },
+    {
+      "id": "posy",
+      "name": "Posy",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          3.7,
+          0.76,
+          3.9
+        ],
+        "rotation": [
+          0,
+          215,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/posy.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "job": "sit",
+            "says": [
+              "lovely day for one crumb each",
+              "we ordered sun",
+              "careful. that's the good stamp",
+              "not over the sandwiches",
+              "i brought a hat for the hat"
+            ],
+            "nerve": 0.4,
+            "voice": 1.3
+          }
+        }
+      }
+    },
+    {
+      "id": "crumb",
+      "name": "Crumb the baker",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          1.6,
+          0.85,
+          -3.3
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/crumb.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "one crumb feeds nine",
+              "it's not burnt it's artisan",
+              "fresh dust! get your dust!",
+              "never bake in a matchbox",
+              "smell that? ...no?"
+            ],
+            "nerve": 0.35,
+            "roam": 1.7,
+            "voice": 0.85
+          }
+        }
+      }
+    },
+    {
+      "id": "dot",
+      "name": "Dot",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -1.8,
+          0.72,
+          5
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/dot.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "cloud cloud cloud cloud",
+              "i can fit in a thimble",
+              "do a big one!!",
+              "are you a sheep",
+              "i'm THREE (centimetres)"
+            ],
+            "nerve": 0.9,
+            "roam": 2.4,
+            "lovesRain": true,
+            "small": 0.72,
+            "voice": 1.7
+          }
+        }
+      }
+    },
+    {
+      "id": "bean",
+      "name": "Bean",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          2.6,
+          0.7,
+          5.6
+        ],
+        "rotation": [
+          0,
+          180,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/bean.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "says": [
+              "i licked the desk",
+              "what's thunder made of",
+              "zap dot!!",
+              "i'm not scared. i'm sitting down",
+              "bean."
+            ],
+            "nerve": 0.8,
+            "roam": 2.4,
+            "lovesRain": true,
+            "small": 0.68,
+            "voice": 1.85
+          }
+        }
+      }
+    },
+    {
+      "id": "skip",
+      "name": "Captain Skip",
+      "parent": "boat",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0.1,
+          -0.12,
+          0.25
+        ],
+        "rotation": [
+          0,
+          40,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/skip.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "TinyPerson": {
+            "job": "sit",
+            "says": [
+              "LAND HO. same land",
+              "stop drinking my ocean",
+              "i've sailed round it nine thousand times",
+              "there be a mug to the east",
+              "the edge is made of GLASS"
+            ],
+            "nerve": 1,
+            "voice": 0.75
+          }
+        }
+      }
+    },
+    {
+      "id": "sheep-1",
+      "name": "Sheep",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -7.6,
+          0.8,
+          -0.6
+        ],
+        "rotation": [
+          0,
+          120,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/sheep.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "CloudSheep": {}
+        }
+      }
+    },
+    {
+      "id": "sheep-2",
+      "name": "Rounder sheep",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -6.6,
+          0.8,
+          0.5
+        ],
+        "rotation": [
+          0,
+          220,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/sheep.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "CloudSheep": {
+            "pace": 1.2
+          },
+          "Wish": {
+            "title": "wash the round sheep",
+            "kind": "rain",
+            "chapter": 3,
+            "amount": 4,
+            "radius": 0.8,
+            "high": 1.7,
+            "owner": "nib",
+            "pleas": [
+              "the round one smells of pencil",
+              "he follows you. he thinks you're his mum",
+              "sheep wash! sheep wash!"
+            ],
+            "thanks": "he's so CLEAN. he's twice the sheep"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheep-3",
+      "name": "Sheep who worries",
+      "parent": "g-folk",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -8.4,
+          0.8,
+          1
+        ],
+        "rotation": [
+          0,
+          60,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/sheep.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true,
+          "lod": false
+        },
+        "behaviors": {
+          "CloudSheep": {
+            "pace": 1.8,
+            "says": [
+              "mum?",
+              "MUM",
+              "mum are you leaving",
+              "baa (concerned)"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "duck-1",
+      "name": "Pin duck in front",
+      "parent": "pond",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0.5,
+          0.4,
+          0.2
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/duck.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "duck-2",
+      "name": "Pin duck behind",
+      "parent": "pond",
+      "enabled": true,
+      "transform": {
+        "position": [
+          -0.5,
+          0.4,
+          0.3
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/duck.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "duck-3",
+      "name": "Smallest pin duck",
+      "parent": "pond",
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0.4,
+          -0.5
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "model": {
+          "file": "assets/models/folk/duck.glb",
+          "animation": "",
+          "autoplay": true,
+          "loop": true,
+          "speed": 1,
+          "height": 0,
+          "anchor": "file",
+          "color": "#ffffff",
+          "castShadow": true,
+          "receiveShadow": true,
+          "inPlace": true
+        }
+      }
+    },
+    {
+      "id": "forecast",
+      "name": "Forecast (the rules of the day)",
+      "parent": null,
+      "enabled": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "components": {
+        "links": [
+          {
+            "when": "dried-out",
+            "do": "lose",
+            "target": "self"
+          }
+        ],
+        "behaviors": {
+          "Forecast": {},
+          "GameRules": {
+            "goal": "none",
+            "useLives": "off",
+            "falls": false,
+            "title": true,
+            "titleText": "A Slight Chance of Me",
+            "titleScreen": "ui/title.ui.json",
+            "pauseScreen": "ui/pause.ui.json",
+            "winScreen": "ui/win.ui.json",
+            "loseScreen": "ui/lose.ui.json",
+            "help": true,
+            "helpFor": 9,
+            "helpText": "{move} drift (over the sea you drink and grow)  ·  {rain} rain  ·  {zap} zap  ·  {grumble} grumble",
+            "pauseMenu": "on",
+            "save": "on",
+            "winEvent": "sun-returned",
+            "transition": "iris",
+            "transitionAt": "storm",
+            "transitionColor": "#1b1638",
+            "transitionTime": 0.9,
+            "showStatus": false,
+            "newGameAsk": "Start a new day? The wishes you granted go back on the note.",
+            "newGameText": "a new day",
+            "continueText": "float on",
+            "winSound": "",
+            "loseSound": "",
+            "titleColor": "#d8573f"
+          },
+          "UiScreen": {
+            "file": "ui/hud.ui.json",
+            "shows": "always"
+          },
+          "ScreenStyle": {
+            "font": "look",
+            "fontFile": "assets/fonts/gaegu-700-normal.ttf",
+            "colors": "own",
+            "textColor": "#2b2342",
+            "panelColor": "#fbf3e1",
+            "accentColor": "#d8573f",
+            "rounding": "large",
+            "border": "none",
+            "shadow": "soft",
+            "helpAt": "bottom",
+            "helpY": 12
+          }
+        }
+      }
+    }
+  ]
+}

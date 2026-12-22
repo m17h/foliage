@@ -3,9 +3,9 @@ import type { ExportResult, ExportSummary } from '../../shared/export'
 import { describeExport, exportToolLabels, exportTools } from './export-tools'
 
 const summary: ExportSummary = {
-  name: 'Ring Runner', platform: 'win32', platformLabel: 'Windows', folder: 'C:\\E\\Ring Runner',
-  program: 'C:\\E\\Ring Runner\\Ring Runner\\Ring Runner.exe', appPath: 'C:\\E\\Ring Runner\\Ring Runner',
-  zipPath: 'C:\\E\\Ring Runner\\Ring Runner (Windows).zip', webFolder: null, webBytes: null, webZipBytes: null, webZipPath: null, appBytes: 330 * 1024 * 1024,
+  name: 'Capsule rings', platform: 'win32', platformLabel: 'Windows', folder: 'C:\\E\\Capsule rings',
+  program: 'C:\\E\\Capsule rings\\Capsule rings\\Capsule rings.exe', appPath: 'C:\\E\\Capsule rings\\Capsule rings',
+  zipPath: 'C:\\E\\Capsule rings\\Capsule rings (Windows).zip', webFolder: null, webBytes: null, webZipBytes: null, webZipPath: null, appBytes: 330 * 1024 * 1024,
   zipBytes: 144 * 1024 * 1024, projectFiles: 2, projectBytes: 15_000, codeBytes: 7 * 1024 * 1024, notes: ['A note.'], durationMs: 8600,
 }
 
@@ -22,22 +22,22 @@ describe('export_game tool', () => {
   it('calls game.export and reports where the game is', async () => {
     const invoke = vi.fn(async () => ({ ok: true, summary }) satisfies ExportResult)
     const [def] = exportTools(invoke as never)
-    const out = await (def!.handler as unknown as Handler)({ name: 'Ring Runner', web: true }, {})
-    expect(invoke).toHaveBeenCalledWith('game.export', { name: 'Ring Runner', web: true })
+    const out = await (def!.handler as unknown as Handler)({ name: 'Capsule rings', web: true }, {})
+    expect(invoke).toHaveBeenCalledWith('game.export', { name: 'Capsule rings', web: true })
     expect(out.isError).toBeUndefined()
     expect(out.content[0]!.text).toBe(describeExport(summary))
-    expect(out.content[0]!.text).toContain('To send: C:\\E\\Ring Runner\\Ring Runner (Windows).zip (144 MB)')
+    expect(out.content[0]!.text).toContain('To send: C:\\E\\Capsule rings\\Capsule rings (Windows).zip (144 MB)')
     expect(out.content[0]!.text).toContain('Note: A note.')
   })
 
   it('reports a web upload without suggesting a desktop program', async () => {
     const web = { ...summary, program: null, appPath: null, appBytes: 0, zipPath: null, zipBytes: null,
-      webFolder: '/out/web', webBytes: 2000, webZipPath: '/out/Ring Runner (Web).zip', webZipBytes: 1200 }
+      webFolder: '/out/web', webBytes: 2000, webZipPath: '/out/Capsule rings (Web).zip', webZipBytes: 1200 }
     const invoke = vi.fn(async () => ({ ok: true, summary: web }) satisfies ExportResult)
     const [def] = exportTools(invoke as never)
     const out = await (def!.handler as unknown as Handler)({ webOnly: true }, {})
     expect(invoke).toHaveBeenCalledWith('game.export', { webOnly: true })
-    expect(out.content[0]!.text).toContain('Upload as an HTML game: /out/Ring Runner (Web).zip')
+    expect(out.content[0]!.text).toContain('Upload as an HTML game: /out/Capsule rings (Web).zip')
     expect(out.content[0]!.text).not.toMatch(/Windows|Program:|null/)
     expect(exportToolLabels({ webOnly: true }).export_game).toBe('Export game (web only)')
   })
@@ -50,7 +50,7 @@ describe('export_game tool', () => {
   })
 
   it('labels the call for the transcript', () => {
-    expect(exportToolLabels({ name: 'Ring Runner', web: true }).export_game).toBe('Export game · Ring Runner (and web)')
+    expect(exportToolLabels({ name: 'Capsule rings', web: true }).export_game).toBe('Export game · Capsule rings (and web)')
     expect(exportToolLabels({}).export_game).toBe('Export game')
   })
 })

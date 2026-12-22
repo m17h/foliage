@@ -1,0 +1,24 @@
+{
+  "name": "Bring the gramophone aboard and keep it",
+  "steps": [
+    { "kind": "wait", "ms": 900 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 900 },
+    { "kind": "keys", "keys": ["KeyA", "KeyS"], "ms": 2700 },
+    { "kind": "keys", "keys": ["KeyA"], "ms": 3300 },
+    { "kind": "wait", "ms": 1300 },
+    { "kind": "keys", "keys": ["Space"], "ms": 150 },
+    { "kind": "wait", "ms": 300 },
+    { "kind": "event", "name": "gripped" },
+    { "kind": "keys", "keys": ["KeyD", "KeyW"], "ms": 4200 },
+    { "kind": "keys", "keys": ["KeyD"], "ms": 3000 },
+    { "kind": "wait", "ms": 600 },
+    { "kind": "event", "name": "keepsake-aboard" },
+    { "kind": "wait", "ms": 3000 },
+    { "kind": "saved", "present": true },
+    { "kind": "reopen" },
+    { "kind": "wait", "ms": 900 },
+    { "kind": "keys", "keys": ["Enter"], "ms": 150 },
+    { "kind": "wait", "ms": 2500 }
+  ]
+}

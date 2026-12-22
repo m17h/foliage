@@ -1,0 +1,97 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The lamp giving up",
+  "category": "world",
+  "length": 2.4,
+  "volume": 0.8,
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "square",
+        "pitch": 118
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 1400,
+        "q": 0.7
+      },
+      "tremolo": {
+        "rate": 9,
+        "depth": 1,
+        "shape": "square"
+      },
+      "envelope": [
+        [
+          0,
+          0.8
+        ],
+        [
+          1.6,
+          0.8
+        ],
+        [
+          1.7,
+          0
+        ]
+      ],
+      "gain": 0.3
+    },
+    {
+      "source": {
+        "type": "crackle",
+        "rate": 26,
+        "pitch": [
+          1800,
+          5200
+        ]
+      },
+      "envelope": [
+        [
+          0,
+          1
+        ],
+        [
+          1.6,
+          1
+        ],
+        [
+          1.75,
+          0
+        ]
+      ],
+      "gain": 0.6
+    },
+    {
+      "start": 1.68,
+      "source": {
+        "type": "modal",
+        "material": "glass",
+        "pitch": 1900,
+        "ring": 0.4,
+        "hardness": 0.9
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.3
+      },
+      "gain": 0.5
+    },
+    {
+      "start": 1.68,
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 190,
+        "to": 45,
+        "glide": 0.5
+      },
+      "envelope": {
+        "attack": 0.003,
+        "decay": 0.6
+      },
+      "gain": 1
+    }
+  ]
+}

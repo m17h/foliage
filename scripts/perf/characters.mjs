@@ -1,9 +1,9 @@
-// Lantern Hollow, already in gameplay. Exercise independent sprite animators
+// Lantern platformer, already in gameplay. Exercise independent sprite animators
 // and lit drawing with a shared sheet, without adding physics or controllers.
 export async function measureCharacters(app, sample) {
   const characters = await app.gameEval(`(() => {
     const { world, camera } = window.__game
-    if (!camera.isOrthographicCamera) throw new Error('Expected the Lantern Hollow 2D camera')
+    if (!camera.isOrthographicCamera) throw new Error('Expected the Lantern platformer 2D camera')
     const n = 16
     // Fit the current viewport, leaving room for the HUD. Hero frames are
     // 24 px at 16 px per unit, anchored at the bottom center.

@@ -1,0 +1,104 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Air leak",
+  "description": "A burst of air escaping the hull.",
+  "category": "water",
+  "color": "#e8fff4",
+  "extent": 3,
+  "duration": 0.5,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "big",
+      "shape": {
+        "type": "sphere",
+        "radius": 0.5
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 16
+        }
+      ],
+      "lifetime": [
+        0.8,
+        1.7
+      ],
+      "speed": [
+        0.8,
+        3
+      ],
+      "size": [
+        0.16,
+        0.42
+      ],
+      "sizeOverLife": [
+        0.5,
+        1,
+        1.15
+      ],
+      "opacity": [
+        1,
+        0.9,
+        0
+      ],
+      "forces": {
+        "gravity": -2.4,
+        "drag": 1.8,
+        "turbulence": 1
+      },
+      "render": {
+        "shape": "bubble",
+        "blend": "normal",
+        "align": "camera",
+        "picture": {
+          "file": "assets/art/fx/bubble.webp"
+        }
+      }
+    },
+    {
+      "name": "small",
+      "shape": {
+        "type": "sphere",
+        "radius": 0.6
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 30
+        }
+      ],
+      "lifetime": [
+        0.6,
+        2.2
+      ],
+      "speed": [
+        0.5,
+        2.6
+      ],
+      "size": [
+        0.05,
+        0.13
+      ],
+      "opacity": [
+        1,
+        0.8,
+        0
+      ],
+      "forces": {
+        "gravity": -1.9,
+        "drag": 1.5,
+        "turbulence": 1.4
+      },
+      "render": {
+        "shape": "bubble",
+        "blend": "normal",
+        "align": "camera",
+        "picture": {
+          "file": "assets/art/fx/bubble.webp"
+        }
+      }
+    }
+  ]
+}

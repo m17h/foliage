@@ -1,0 +1,119 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Title",
+  "look": "game",
+  "layer": "screen",
+  "pauses": false,
+  "backdrop": "#061a2430",
+  "style": {
+    "fontFile": "assets/fonts/IMFeENrm28P.ttf",
+    "textColor": "#fbeec4",
+    "accentColor": "#f0a83e",
+    "panelColor": "#12343f",
+    "panelOpacity": 0.9,
+    "rounding": "medium",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "start",
+  "nodes": [
+    {
+      "id": "logo",
+      "type": "image",
+      "image": "assets/art/ui/title.webp",
+      "fit": "contain",
+      "width": "50%",
+      "place": {
+        "at": "top",
+        "x": 0,
+        "y": -3,
+        "size": 1
+      }
+    },
+    {
+      "id": "story",
+      "name": "Story",
+      "type": "widget",
+      "widget": "painted-words",
+      "text": "Nineteen years ago the harbour came in and stayed. Tonight, seven people want something back.",
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 3,
+        "size": 1
+      },
+      "width": "44em"
+    },
+    {
+      "id": "menu",
+      "type": "column",
+      "gap": 0.55,
+      "align": "center",
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 13,
+        "size": 1
+      },
+      "children": [
+        {
+          "id": "continue",
+          "type": "button",
+          "text": "Go on with the night",
+          "action": {
+            "do": "continue"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          },
+          "visible": "rules.saved"
+        },
+        {
+          "id": "new",
+          "type": "button",
+          "text": "A new night",
+          "action": {
+            "do": "newGame"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          },
+          "visible": "rules.saved"
+        },
+        {
+          "id": "start",
+          "type": "button",
+          "text": "Take her down",
+          "action": {
+            "do": "start"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          },
+          "visible": "!rules.saved"
+        },
+        {
+          "id": "settings",
+          "type": "button",
+          "text": "Settings",
+          "action": {
+            "do": "open",
+            "screen": "builtin:settings"
+          },
+          "width": "15em",
+          "style": {
+            "textSize": 1.12,
+            "background": "#0b2631d9"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,167 @@
+{
+  "format": "foliage.song",
+  "version": 1,
+  "name": "Drizzle on the blotter",
+  "description": "A small, slightly damp waddle: kalimba drips, a clarinet that has opinions, pizzicato feet.",
+  "tempo": 98,
+  "key": "F major",
+  "swing": 0.18,
+  "volume": 0.5,
+  "sections": [
+    { "name":"drips","bars":4 },
+    { "name":"waddle","bars":8 },
+    { "name":"clarinet","bars":8 },
+    { "name":"puddle","bars":4 },
+    { "name":"waddle again","bars":8 }
+  ],
+  "loopFrom": "waddle",
+  "tracks": [
+    {
+      "name": "Kalimba drips",
+      "instrument": "kalimba",
+      "gain": -5,
+      "pan": 0.1,
+      "sends": { "room":-10,"echo":-18 },
+      "parts": [
+        {
+          "in": "drips",
+          "kind": "melody",
+          "notes": "r:0.5 C5:0.25:0.6 C5:0.25:0.5 A5:1:0.8 r:2 | r:4 | r:0.5 D5:0.25:0.6 D5:0.25:0.5 G#5:1:0.8 r:2 | r:2 G5:0.5:0.6 E5:0.5:0.5 r:1"
+        },
+        {
+          "in": ["waddle","waddle again"],
+          "kind": "melody",
+          "notes": "r:0.5 C5:0.25:0.65 C5:0.25:0.5 A5:1:0.9 r:0.5 G5:0.5:0.65 E5:0.5:0.6 r:0.5 | r:0.5 C5:0.25:0.65 C5:0.25:0.5 A#5:1:0.9 r:0.5 A5:0.5:0.65 F5:0.5:0.6 r:0.5 | r:0.5 D5:0.25:0.65 D5:0.25:0.5 G#5:1.5:0.95 G5:0.5:0.7 F5:1:0.65 | E5:0.5:0.75 r:0.5 G5:0.5:0.6 C5:1:0.7 r:1.5 | r:0.5 C5:0.25:0.65 C5:0.25:0.5 A5:1:0.9 r:0.5 G5:0.5:0.65 A5:0.5:0.7 r:0.5 | C6:0.75:0.95 A5:0.25:0.6 F5:1:0.7 r:0.5 D5:0.5:0.6 F5:0.5:0.65 r:0.5 | G#5:0.5:0.9 G5:0.25:0.6 F5:0.25:0.6 D5:1:0.7 r:0.5 E5:0.5:0.7 G5:1:0.75 | F5:1:0.85 r:0.5 C5:0.25:0.5 C5:0.25:0.45 F5:0.5:0.7 r:1.5"
+        },
+        {
+          "in": "clarinet",
+          "kind": "melody",
+          "repeat": "fill",
+          "notes": "r:1.5 A5:0.25:0.45 A5:0.25:0.35 r:2 | r:3 D5:0.25:0.45 F5:0.25:0.4 r:0.5"
+        },
+        {
+          "in": "puddle",
+          "kind": "melody",
+          "notes": "C6:0.5:0.6 r:1 A5:0.5:0.5 r:2 | r:1 G#5:0.5:0.6 r:0.5 F5:0.5:0.5 r:1.5 | C5:0.5:0.5 r:0.5 F5:0.5:0.5 r:0.5 A5:0.5:0.6 r:1.5 | r:0.5 E5:0.25:0.5 E5:0.25:0.4 A#5:1:0.75 r:2"
+        }
+      ]
+    },
+    {
+      "name": "Clarinet",
+      "instrument": "clarinet",
+      "gain": -9,
+      "pan": -0.15,
+      "sends": { "room":-9 },
+      "parts": [
+        { "in":"waddle","bar":4,"kind":"melody","notes":"r:2 E4:0.5:0.55 G4:0.5:0.6 A#4:1:0.65" },
+        { "in":"waddle","bar":8,"kind":"melody","notes":"r:2.5 C4:0.5:0.6 C#4:1:0.7" },
+        {
+          "in": "clarinet",
+          "kind": "melody",
+          "notes": "D4:1.5:0.75 F4:0.5:0.6 A4:1:0.75 G4:1:0.6 | A#4:2.5:0.85 r:0.5 A4:0.5:0.6 G4:0.5:0.6 | A4:1.25:0.75 G4:0.25:0.5 C#4:1:0.65 E4:1.5:0.7 | D4:2.5:0.65 r:1.5 | r:0.5 D5:1:0.9 C5:0.5:0.7 A#4:1:0.7 F4:1:0.65 | C5:1.5:0.85 A4:0.5:0.65 F4:1:0.6 r:1 | A#4:0.5:0.75 A4:0.5:0.65 G4:1:0.7 D4:0.5:0.6 F4:1.5:0.75 | E4:1:0.7 G4:0.5:0.6 A#4:0.5:0.65 C5:1:0.75 r:1"
+        },
+        {
+          "in": "waddle again",
+          "bar": 2,
+          "kind": "melody",
+          "notes": "r:2 D4:0.5:0.5 F4:0.5:0.5 r:1 | r:3 C#4:0.5:0.55 D4:0.5:0.55 | C4:1.5:0.6 r:2.5 | r:4 | A3:1:0.5 A#3:1:0.55 D4:2:0.6 | F4:1:0.6 E4:0.5:0.55 D4:0.5:0.5 C4:2:0.55 | A3:1:0.6 r:3"
+        }
+      ]
+    },
+    {
+      "name": "Pizzicato feet",
+      "instrument": "string-section-plucked",
+      "gain": -8,
+      "sends": { "room":-13 },
+      "parts": [
+        {
+          "in": ["waddle","waddle again"],
+          "kind": "melody",
+          "notes": "F2:0.5:0.85 r:0.5 A3+E4:0.25:0.5 r:0.75 C3:0.5:0.7 r:0.5 A3+E4:0.25:0.5 r:0.75 | A#2:0.5:0.85 r:0.5 D4+F4:0.25:0.5 r:0.75 F2:0.5:0.7 r:0.5 D4+F4:0.25:0.5 G2:0.5:0.5 r:0.25 | A#2:0.5:0.85 r:0.5 C#4+F4:0.25:0.55 r:0.75 G2:0.5:0.7 r:0.5 C#4+G4:0.25:0.55 r:0.75 | C3:0.5:0.85 r:0.5 A#3+E4:0.25:0.5 r:0.75 G2:0.5:0.7 A2:0.5:0.6 B2:0.5:0.65 C3:0.5:0.7 | F2:0.5:0.85 r:0.5 A3+E4:0.25:0.5 r:0.75 D#3:0.5:0.75 r:0.5 A3+C4:0.25:0.5 r:0.75 | D3:0.5:0.85 r:0.5 A3+F4:0.25:0.5 r:0.75 A2:0.5:0.7 r:0.5 A3+F4:0.25:0.5 r:0.75 | C#3:0.5:0.85 r:0.5 A#3+F4:0.25:0.55 r:0.75 C3:0.5:0.75 r:0.5 A#3+E4:0.25:0.5 r:0.75 | F2:0.5:0.9 r:0.5 A3+C4:0.25:0.5 r:1.25 C3:0.5:0.6 F2:0.5:0.8 r:0.5"
+        },
+        {
+          "in": "clarinet",
+          "kind": "melody",
+          "notes": "D3:0.5:0.75 r:1 F3+A3:0.25:0.4 r:0.75 F3+A3:0.25:0.4 r:1.25 | G2:0.5:0.75 r:1 F3+A#3:0.25:0.4 r:0.75 F3+A#3:0.25:0.4 r:1.25 | A2:0.5:0.75 r:1 G3+C#4:0.25:0.4 r:0.75 G3+C#4:0.25:0.4 r:1.25 | D3:0.5:0.75 r:0.5 C3:0.5:0.65 r:0.5 A2:0.5:0.65 r:0.5 G2:0.5:0.6 r:0.5 | A#2:0.5:0.75 r:1 F3+D4:0.25:0.45 r:0.75 F3+D4:0.25:0.4 r:1.25 | A2:0.5:0.75 r:1 F3+C4:0.25:0.45 r:0.75 F3+C4:0.25:0.4 r:1.25 | G2:0.5:0.75 r:1 F3+A#3:0.25:0.45 r:0.75 F3+A#3:0.25:0.4 r:1.25 | C3:0.5:0.8 r:0.5 A#2:0.5:0.65 r:0.5 G2:0.5:0.65 r:0.5 E2:0.5:0.75 r:0.5"
+        },
+        {
+          "in": "puddle",
+          "kind": "melody",
+          "notes": "F2:0.5:0.6 r:3.5 | A#2:0.5:0.6 r:3.5 | F2:0.5:0.6 r:3.5 | C3:0.5:0.65 r:1.5 D3:0.5:0.6 r:0.5 E3:0.5:0.7 r:0.5"
+        }
+      ]
+    },
+    {
+      "name": "Wet air",
+      "instrument": "vibraphone",
+      "gain": -15,
+      "pan": 0.35,
+      "sends": { "hall":-6 },
+      "parts": [
+        { "in":"drips","kind":"chords","progression":"Fmaj9 Fmaj9 Bbm6 C9","style":"pad","velocity":0.5 },
+        {
+          "in": "clarinet",
+          "kind": "chords",
+          "progression": "Dm9 Gm9 A7 Dm7 Bbmaj9 F/A Gm9 C9",
+          "style": "arp",
+          "arp": { "pattern":"up","rate":"1/4" },
+          "velocity": 0.45
+        },
+        {
+          "in": "puddle",
+          "kind": "chords",
+          "progression": "Fmaj9 Bbm6 Fmaj9 C9",
+          "style": "arp",
+          "arp": { "pattern":"updown","rate":"1/8" },
+          "velocity": [0.35,0.6]
+        }
+      ]
+    },
+    {
+      "name": "Desk percussion",
+      "instrument": "hand-percussion-kit",
+      "gain": -13,
+      "sends": { "room":-14 },
+      "parts": [
+        {
+          "in": ["waddle","waddle again"],
+          "kind": "steps",
+          "repeat": 3,
+          "rows": { "woodblock":"..o.....x.....o.","shaker":"o.x.o.x.o.x.o.xo","cajon-low":"x.........x....." }
+        },
+        {
+          "in": ["waddle","waddle again"],
+          "bar": 4,
+          "kind": "steps",
+          "rows": { "woodblock":"x..x..x.....o.o.","shaker":"o.x.o.x.o.......","cajon-low":"x.........x....." }
+        },
+        {
+          "in": ["waddle","waddle again"],
+          "bar": 5,
+          "kind": "steps",
+          "repeat": 3,
+          "rows": { "woodblock":"..o.....x.....o.","shaker":"o.x.o.x.o.x.o.xo","cajon-low":"x.........x....." }
+        },
+        {
+          "in": ["waddle","waddle again"],
+          "bar": 8,
+          "kind": "steps",
+          "rows": { "woodblock":"x.......o.o.x...","triangle":"............x..." }
+        },
+        {
+          "in": "clarinet",
+          "kind": "steps",
+          "repeat": 7,
+          "rows": { "shaker":"..o...x...o...x.","cajon-low":"x.....o........." }
+        },
+        {
+          "in": "puddle",
+          "bar": 4,
+          "kind": "steps",
+          "rows": { "woodblock":"........o.o.x.X.","shaker":"............3456" }
+        }
+      ]
+    }
+  ],
+  "master": { "effects":[{"type":"compressor","ratio":1.8}] }
+}

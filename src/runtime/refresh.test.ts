@@ -10,9 +10,9 @@ import { DEFAULT_CONTROLS, type Action } from '@shared/controls'
 import type { Entity } from './api'
 import { defineBehavior } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
-import PlayerController from '../demos/ring-runner/behaviors/PlayerController'
-import FollowCamera from '../demos/ring-runner/behaviors/FollowCamera'
-import demoScene from '../demos/ring-runner/scenes/main.scene.json'
+import PlayerController from '../test-projects/capsule-rings/behaviors/PlayerController'
+import FollowCamera from '../test-projects/capsule-rings/behaviors/FollowCamera'
+import demoScene from '../test-projects/capsule-rings/scenes/main.scene.json'
 
 let t: TestGame | null = null
 afterEach(() => {

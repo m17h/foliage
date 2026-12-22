@@ -19,7 +19,7 @@ describe('ui_screen in the editor', () => {
     const text = outline('ui/shop.ui.json', doc)
     expect(text).toContain('ui/shop.ui.json "Shop" (screen, pauses)')
     expect(text).toContain('- buy-potion (button) "Potion · 5" → event buy, sound [set by hand: text]')
-    const title = outline('ui/title.ui.json', ownScreen('title', { rules: { title: true }, hud: null, style: null, projectName: 'Lantern Hollow' }))
+    const title = outline('ui/title.ui.json', ownScreen('title', { rules: { title: true }, hud: null, style: null, projectName: 'Lantern platformer' }))
     expect(title).toContain('- start (button) "Start" → start · shows when !rules.saved')
   })
 })

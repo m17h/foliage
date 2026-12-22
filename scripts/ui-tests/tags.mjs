@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path'
 import { App } from './driver.mjs'
-import { expect, newProject, settledShot, startFromTitle, untilFile, waitForEditor } from './scenarios.mjs'
+import { expect, newProject, openTestProject, settledShot, startFromTitle, untilFile, waitForEditor } from './scenarios.mjs'
 
 const S = 'window.__foliage'
 const FIELD = '[data-agent-panel] textarea'
@@ -177,8 +177,7 @@ export const tagScenarios = [
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
       await app.click({ text: 'Play', selector: '[role=group][aria-label="Play controls"] button' })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
       const rules = `window.__game.world.getEntity('game').get('GameRules').state`
@@ -274,8 +273,7 @@ export const tagScenarios = [
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
 
       // An object, from its row's menu.
       await app.rightClick('#hierarchy-row-player')
@@ -330,8 +328,7 @@ export const tagScenarios = [
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)

@@ -1,0 +1,11 @@
+{
+ "format": "foliage.sprite",
+ "version": 1,
+ "image": "ring.webp",
+ "filter": "smooth",
+ "pixelsPerUnit": 320,
+ "pivot": [
+  0.5,
+  0.5
+ ]
+}

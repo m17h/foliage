@@ -1,0 +1,65 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The tank fills",
+  "category": "pickups",
+  "length": 1.8,
+  "volume": 0.6,
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 900,
+        "to": 2600,
+        "glide": 1.1,
+        "q": 0.8
+      },
+      "envelope": {
+        "attack": 0.12,
+        "hold": 0.5,
+        "decay": 0.8
+      },
+      "gain": 0.4
+    },
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 34,
+        "pitch": [
+          400,
+          1400
+        ],
+        "rise": 0.6
+      },
+      "envelope": {
+        "attack": 0.05,
+        "hold": 0.6,
+        "decay": 0.8
+      },
+      "gain": 0.5
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "sine",
+        "pitch": 392,
+        "to": 523,
+        "glide": 0.5
+      },
+      "envelope": {
+        "attack": 0.2,
+        "decay": 1.1
+      },
+      "gain": 0.18,
+      "start": 0.15
+    }
+  ],
+  "reverb": {
+    "size": 0.4,
+    "mix": 0.2
+  }
+}

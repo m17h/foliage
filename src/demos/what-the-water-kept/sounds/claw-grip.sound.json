@@ -1,0 +1,76 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Claw closes",
+  "category": "impacts",
+  "length": 0.6,
+  "volume": 0.6,
+  "variation": {
+    "pitch": 1.2,
+    "variants": 4
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          420,
+          480
+        ],
+        "ring": 0.22,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.28
+      },
+      "gain": 0.7,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 3200
+      }
+    },
+    {
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          210,
+          240
+        ],
+        "ring": 0.3,
+        "hardness": 0.5
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.3
+      },
+      "gain": 0.5,
+      "start": 0.06,
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 2000
+      }
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "lowpass",
+        "cutoff": 1600
+      },
+      "envelope": {
+        "attack": 0.002,
+        "decay": 0.09
+      },
+      "gain": 0.4
+    }
+  ],
+  "reverb": {
+    "size": 0.5,
+    "mix": 0.22
+  }
+}

@@ -16,7 +16,9 @@ import { programCode, readProgram, supply, programSoundFiles } from '@shared/pro
 import { isProgram } from '@shared/program/format'
 import { programAudioKey } from '@shared/program/frame'
 import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/program/rendered'
+import { isPackage } from '@shared/program/packages'
 import { programSources } from '@shared/program/sources'
+import { readPackage } from './packages'
 
 export interface SongAudioFile {
   name: string
@@ -91,7 +93,7 @@ async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
 /** The frame of a program with its code, what that imports, and a hash of every sound file it plays. */
 async function withProgram(projectRoot: string, frame: object): Promise<unknown> {
   const entry = programCode(frame)
-  const code = entry ? await readProgram(entry, async (file) => (await readInside(projectRoot, file))?.toString('utf8') ?? null) : {}
+  const code = entry ? await readProgram(entry, async (file) => (isPackage(file) ? readPackage(projectRoot, file) : (await readInside(projectRoot, file))?.toString('utf8') ?? null)) : {}
   const sounds = new Map<string, string>()
   for (const file of programSoundFiles({ ...frame, $code: code })) {
     const bytes = await readInside(projectRoot, file)

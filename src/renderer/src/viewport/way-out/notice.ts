@@ -20,7 +20,7 @@ import { create } from 'zustand'
 import type { Entity, SceneDoc } from '@shared/scene'
 import { ownerOf } from '@shared/placement'
 import { sceneStore, type SceneState } from '@/store/scene'
-import { userChange } from '@/store/hand-edits'
+import { userChange } from '@/store/user-change'
 import { keepOpenWays, markWayDismissed, noteOpenedWay } from '@/store/way-outs'
 import type { Vec3, WayExitFound, WayReply, WayResult, WayScene } from './protocol'
 

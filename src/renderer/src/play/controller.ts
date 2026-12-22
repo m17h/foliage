@@ -33,6 +33,7 @@ import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
+import { userChange } from '@/store/user-change'
 import { flushPendingSave } from '@/store/persistence'
 import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
 import { uiDocsStore } from '@/ui-docs/store'
@@ -45,7 +46,7 @@ import { addTrace, beginTraceRun } from './trace-store'
 import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
 import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
 import { pauseEditStore } from './edit/store'
-import { noteSnapBack } from './edit/snap-backs'
+import { noteMovers, noteSnapBack } from './edit/snap-backs'
 import { clearPlaySave, MAX_PLAY_SAVE, playSaveOwner, setPlaySaveOwner, type PlaySaveOwner, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 import { playSettingChanged } from './shaking'
 
@@ -1436,6 +1437,10 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     }
     if (state.path !== gameScene || !current.started || !state.doc || !previous.doc) return
     // Objects, transforms and components (play/edit/bridge.ts); also the end of a drag, which changes no document.
+    if (state.doc.entities !== previous.doc.entities) {
+      const was = new Map(previous.doc.entities.map((e) => [e.id, e.transform]))
+      noteMovers(state.doc.entities.filter((e) => was.get(e.id) !== e.transform).map((e) => e.id), userChange(state, previous) !== false)
+    }
     liveBridge.sceneChanged(previous.doc, state.doc, state.gestureBase !== null, previous.gestureBase !== null)
     if (state.doc === previous.doc) return
     for (const change of paramChanges(previous.doc, state.doc)) post(current, change)

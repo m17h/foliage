@@ -9,6 +9,7 @@ import { PROJECT_DATA_DIR } from '@shared/project'
 import { changeSong } from '@shared/music/edit'
 import { isSongRef } from '@shared/music/rendered'
 import { anyAudioKey } from '@shared/program/any'
+import { isPackage } from '@shared/program/packages'
 import { isSoundPath } from '@shared/sound/format'
 import { beforeAfterChange, handLost, parseVersions, VERSIONS_FILE, VERSIONS_FOLDER, versionsText, type ChangedBy, type SongVersion, type VersionEntry, type Versions } from '@shared/music/versions'
 import { bridge } from '@/lib/bridge'
@@ -92,7 +93,8 @@ export function pruneVersions(): void {
 
 /** A song as it is, with the code of its instruments as far as it has been read. */
 function versionOf(song: SoundDocument, changed: Record<string, string> = {}): SongVersion {
-  const code = Object.fromEntries(codeFilesOf(song).flatMap((file) => {
+  // Packages are the project's: a version keeps the code written for it.
+  const code = Object.fromEntries(codeFilesOf(song).filter((file) => !isPackage(file)).flatMap((file) => {
     const text = changed[file] ?? knownCode(file)
     return typeof text === 'string' ? [[file, text]] : []
   }))

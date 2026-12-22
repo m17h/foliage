@@ -38,7 +38,9 @@ export interface SplitResult {
 export function splitProblem(doc: SceneDoc | null, id: string | null | undefined): string | null {
   const entity = doc && id ? findEntity(doc, id) : undefined
   const model = entity?.components.model
-  if (!doc || !entity || !model?.file) return 'Select an object that shows a 3D model.'
+  if (!doc || !id) return 'Select an object that shows a 3D model.'
+  if (!entity) return `There is no object "${id}" in the open scene (yet): make it first, then split it.`
+  if (!model?.file) return `"${entity.name}" shows no 3D model, so there is nothing to split.`
   if (copyInfo(doc, entity.id)) return 'It is a copy of a reusable object: open the original to split it, or unlink the copy.'
   if (model.file.startsWith('builtin:')) return 'The built-in hero moves as one body.'
   if ((entity.components.surface as SurfaceComponent | undefined)?.paint) return 'It has marks painted by hand, which belong to the whole model.'

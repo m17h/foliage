@@ -9,11 +9,12 @@ import { GAME_ORIGIN } from '@shared/play'
 import { isSongRef as isSong, SONG_ROUTE, songRenderId } from '@shared/music/rendered'
 import { isSoundPath } from '@shared/sound/format'
 import { anyAudioKey, isRendered } from '@shared/program/any'
+import { isPackage } from '@shared/program/packages'
 import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/program/rendered'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { projectStore } from '@/store/project'
-import { forgetSongCode, knownCode, loadSongCode, rememberCode, songNeeds } from './song-code'
+import { forgetSongCode, knownCode, loadSongCode, readCode, rememberCode, songNeeds } from './song-code'
 import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
@@ -188,10 +189,19 @@ async function openProject(path: string | null): Promise<void> {
 async function readAgain(file: string): Promise<void> {
   const known = knownCode(file)
   if (known === undefined) return forgetSongCode(file)
-  const text = await readProjectText(file)
+  const text = await readCode(file)
   if (text === known) return
   if (typeof known === 'string') for (const fn of codeListeners) fn([...needsOf].filter(([, files]) => files.includes(file)).map(([song]) => song), file, known)
   rememberCode(file, text)
+}
+
+/** Sounds that use npm packages, after the project's packages changed. */
+async function readPackagesAgain(): Promise<void> {
+  const used = new Set([...needsOf.values()].flat().filter(isPackage))
+  const before = new Map([...used].map((file) => [file, knownCode(file)]))
+  for (const file of used) await readAgain(file)
+  const changed = [...used].filter((file) => knownCode(file) !== before.get(file))
+  if (changed.length) enqueue([...needsOf].filter(([, files]) => files.some((f) => changed.includes(f))).map(([song]) => song))
 }
 
 /** The song or sound with its code and sounds as they are on disk now: word that a file changed may still be on its way. */
@@ -210,6 +220,8 @@ export function startSongs(): void {
     if (event.isDirectory) return
     const path = event.path.replaceAll('\\', '/')
     if (isSong(path) || isSoundPath(path)) return enqueue([path])
+    // Packages were installed, updated or removed.
+    if (path === 'package.json' || path === 'package-lock.json') return void readPackagesAgain()
     const songs = [...needsOf].filter(([, files]) => files.includes(path)).map(([song]) => song)
     if (!songs.length) return
     void readAgain(path).then(() => enqueue(songs))

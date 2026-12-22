@@ -118,10 +118,12 @@ const CHANGED = 'Changed: the recordings were shortened, tuned, levelled and mix
 /** The credits file of a game, or null when none of its songs plays a recording. */
 export function creditsText(game: string, songs: readonly { name: string; sources: readonly SoundSource[] }[]): string | null {
   const all = byId(songs.flatMap((s) => s.sources.map((x) => x.id)))
-  if (!all.length) return null
+  // npm packages that programs make sounds with (program/packages.ts).
+  const packages = [...new Map(songs.flatMap((s) => s.sources.filter((x) => x.id.startsWith('npm:')).map((x) => [x.name, x] as const))).values()]
+  if (!all.length && !packages.length) return null
   const block = (s: SoundSource): string => {
     const where = songs.filter((song) => song.sources.some((x) => x.id === s.id)).map((song) => song.name)
-    return [...(s.credit ? [s.credit] : []), `${s.name}, by ${s.by}`, `Licence: ${s.licence}`, s.licenceUrl, `From: ${s.url}`, ...(s.credit ? [CHANGED] : []), `Heard in: ${[...new Set(where)].join(', ')}`].join('\n')
+    return [...(s.credit ? [s.credit] : []), `${s.name}, by ${s.by}`, `Licence: ${s.licence}`, ...(s.licenceUrl ? [s.licenceUrl] : []), `From: ${s.url}`, ...(s.credit ? [CHANGED] : []), `Heard in: ${[...new Set(where)].join(', ')}`].join('\n')
   }
   const asked = all.filter((s) => s.credit)
   const free = all.filter((s) => !s.credit)
@@ -132,6 +134,7 @@ export function creditsText(game: string, songs: readonly { name: string; source
       ? ['These recordings may be used in any game, also one that is sold, as long as they are credited.', 'Keep this file with the game, or show these lines in its credits.', '', ...asked.flatMap((s) => [block(s), ''])]
       : []),
     ...(free.length ? [asked.length ? 'These ask for nothing. With thanks to the people who recorded them:' : 'The game uses these recordings. They ask for no credit; this is a thank you to the people who made them.', '', ...free.flatMap((s) => [block(s), ''])] : []),
+    ...(packages.length ? ['Sounds were made with these programs. The game carries the sounds, not the programs:', '', ...packages.flatMap((s) => [block(s), ''])] : []),
   ].join('\n').trimEnd() + '\n'
 }
 

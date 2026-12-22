@@ -15,7 +15,7 @@ import type { EngineInvoker } from './types'
 export const modelToolSchemas = {
   describe_model: { path: z.string().min(1).max(500).describe('Project-relative .glb or .gltf path, e.g. "assets/hero.glb"; an .fbx/.obj/.dae is converted to .glb through Blender first') },
   search_motion: {
-    query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(16)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
+    query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(200)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
     model: z.string().min(1).max(500).optional().describe('The character model (project path) the clip is for: its animation libraries are searched too'),
     category: z.enum(['idle', 'locomotion', 'jump', 'combat', 'reaction', 'interaction', 'emote', 'pose', 'other']).optional(),
     limit: z.number().int().min(1).max(50).optional().describe('Most results per query (default 12; 4 for a list)'),

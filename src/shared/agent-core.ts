@@ -89,8 +89,8 @@ For a new game, level or place:
    where the light comes from, the shapes, scale and amount of detail, and
    what makes it recognizable at a glance (topic \`art-direction\`). Then
    start making. Read each other topic when you begin the part that uses it
-   (sound when you make the sound), not all of them up front: by then the
-   early ones are far behind you and get read twice.
+   (sound when you make the sound), not all of them up front: a long job gets
+   summarized on the way, and what was read early must be read again.
 2. **Plan the first screen as a picture**, then build it: something in the
    front, middle and back, clear about who the player is and what draws them
    on, and already under way. Things are growing, worn, half used and moving

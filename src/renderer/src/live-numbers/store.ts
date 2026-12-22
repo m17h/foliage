@@ -141,9 +141,21 @@ export function liveValuesOnly(running: LiveBuildInfo | null | undefined, next: 
   return changed || Object.keys(next.files).some((f) => next.files[f] !== running.files[f])
 }
 
-/** The running game now has this build's code (it only changed values it already had). */
+/**
+ * The running game now has this build's code (it only changed values it already had). A build may be
+ * a step behind what was written meanwhile: files the game already had the later values of stay known,
+ * or a change right after another would not reach the game.
+ */
 export function adoptLiveBuild(info: LiveBuildInfo): void {
-  useLiveNumbers.setState((s) => (s.session ? { session: { files: { ...info.files }, compatible: {} } } : {}))
+  useLiveNumbers.setState((s) => {
+    if (!s.session) return {}
+    const compatible: Record<string, string[]> = {}
+    for (const [file, hashes] of Object.entries(s.session.compatible)) {
+      const same = [s.session.files[file]!, ...hashes]
+      if (same.includes(info.files[file]!)) compatible[file] = same.slice(-50)
+    }
+    return { session: { files: { ...info.files }, compatible } }
+  })
 }
 
 export type GameState = 'running' | 'stale' | 'absent' | 'stopped'
@@ -304,7 +316,9 @@ export function liveFileChanged(event: { path: string; isDirectory?: boolean }):
   if (t) clearTimeout(t)
   reloads.set(file, setTimeout(() => {
     reloads.delete(file)
-    void loadLiveScan(file, true)
+    // Our own write under way brings the file's new scan with it, and knows that the game has it.
+    const reload = () => void loadLiveScan(file, true)
+    void (writing.get(file) ?? Promise.resolve()).then(reload, reload)
   }, RELOAD_DELAY_MS))
 }
 

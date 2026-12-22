@@ -160,8 +160,9 @@ export const deepEditScenario = {
     await app.waitFor("document.querySelector('[data-testid=original-settings]')", 'the settings of the lamp')
     await retype(app, '[data-testid=original-settings] input[aria-label$=" hex"]', '33AAFF')
     await untilFile(join(folder, 'assets/objects/lamp.object.json'), (text) => !!text && /#33aaff/i.test(text), 'the color in the original')
-    const colors = "window.__game.world.findByName('Lamp') && JSON.stringify([...window.__game.scene.children].map((o) => { let c; o.traverse((m) => (c ??= m.material?.color?.getHexString?.())); return c }).filter((c) => c === '33aaff').length)"
-    await app.waitForGame(`${colors} === '3'`, 'every lamp in the game to change color')
+    const lamps = "window.__game.world.list.filter((e) => e.name === 'Lamp')"
+    const blue = "((e) => { let found = false; e.object3D.traverse((m) => { found ||= m.material?.color?.getHexString?.() === '33aaff' }); return found })"
+    await app.waitForGame(`${lamps}.length === 3 && ${lamps}.every(${blue})`, 'every lamp in the game to change color')
     await settledShot(app, 'made')
 
     // One Ctrl+Z after another: the lamp, the setting, then the color.

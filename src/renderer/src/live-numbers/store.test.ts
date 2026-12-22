@@ -153,6 +153,23 @@ describe('changing a value by hand', () => {
 })
 
 describe('Tuning sliders on code values', () => {
+  it('a build that finishes a step behind what was written keeps later changes reaching the game', async () => {
+    m.setLiveSession(build(SOURCE))
+    await m.loadLiveScan(FILE)
+    const jump = () => m.liveNumber(FILE, 'JUMP_POWER@n0')!
+    await m.commitLive(jump(), 9)
+    // The build of an earlier change (another file) comes in only now, still with the old text of this one.
+    m.adoptLiveBuild(build(SOURCE))
+    posted.length = 0
+    await m.commitLive(jump(), 11)
+    expect(posted.some((p) => p.type === 'set-live-value' && p.value === 11)).toBe(true)
+    // Code the game never had is still older code.
+    m.adoptLiveBuild(build('something else'))
+    posted.length = 0
+    await m.commitLive(jump(), 12)
+    expect(posted).toEqual([])
+  })
+
   it('a code target is a valid address that resolves to the value and plans a write', async () => {
     const n = await jump()
     const parsed = parseOn(`code:${FILE}`)

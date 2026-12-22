@@ -144,7 +144,7 @@ person change notes. Its parts: melody (pitch:beats:velocity, r rests), \`{ "kin
 Sounds: takes (to ${PROGRAM_LIMITS.takes}; never one twice in a row), loop, length, volume, radius (meters it carries), group. A slider the game moves while it
 sounds (an engine's speed): \`live\`, in \`sound-helpers\`.
 Both: sliders { name: { value, min 0, max 1, label, about } }, the three to five things a person would want to turn, good at every value; parts
-[{ name, gain dB, mute, layer }]; seed. What the person set by hand stays when you write the file again.
+[{ name, gain dB, levels { section: dB }, mute, layer }]; seed. What the person set by hand stays when you write the file again.
 Small changes: \`changes: [{ "at": "sliders/air/value", "to": 0.6 }, { "at": "parts/water/gain", "to": -8 }]\`.
 Made with Python or another tool? \`parts: [{ "name": "drums", "file": "music/drums.wav" }]\`, and \`script\` names the file that made it.
 

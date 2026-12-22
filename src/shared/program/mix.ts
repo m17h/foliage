@@ -41,6 +41,33 @@ export const settingsOf = (parts: readonly SoundPart[], name: string): SoundPart
 /** The gain a part plays with, 0 when it is muted. */
 export const gainOf = (setting: SoundPart | undefined): number => (setting?.mute ? 0 : dbToGain(setting?.gain ?? 0))
 
+/** Seconds before a section in which its level is reached. */
+const RAMP = 0.03
+
+/**
+ * A part with its own level in each section (`from`, in samples: the level holds until the next one). Behind the end the
+ * loop goes on at `intro`, so the level there is reached before it goes round.
+ */
+export function leveled(audio: TrackAudio, sections: readonly { from: number; db: number }[], { loops, intro }: Pick<LoopPlace, 'loops' | 'intro'>, samples: number): TrackAudio {
+  if (sections.every((s) => s.db === 0)) return audio
+  const at = (i: number): number => dbToGain(sections.findLast((s) => s.from <= i)?.db ?? 0)
+  const steps = [...sections.map((s) => ({ from: s.from, gain: dbToGain(s.db) })), ...(loops ? [{ from: samples, gain: at(intro) }, ...sections.filter((s) => s.from > intro).map((s) => ({ from: samples + s.from - intro, gain: dbToGain(s.db) }))] : [])]
+  const ramp = Math.round(RAMP * audio.sampleRate)
+  const { L, R } = audio
+  const scale = 'scale' in audio ? audio.scale : 1
+  const curve = new Float32Array(L.length)
+  let k = 0
+  for (let i = 0; i < curve.length; i++) {
+    while (k + 1 < steps.length && steps[k + 1]!.from <= i) k++
+    const [now, next] = [steps[k]!.gain, steps[k + 1]]
+    const left = next ? next.from - i : Infinity
+    curve[i] = left < ramp ? next!.gain + (now - next!.gain) * (left / ramp) : now
+  }
+  const turned = (x: { [i: number]: number }): Float32Array<ArrayBuffer> => Float32Array.from(curve, (g, i) => x[i]! * scale * g)
+  const left = turned(L)
+  return { sampleRate: audio.sampleRate, L: left, R: R === L ? left : turned(R) }
+}
+
 function addInto(out: Stereo, audio: TrackAudio, gain: number): void {
   const { L, R } = audio
   const g = gain * ('scale' in audio ? audio.scale : 1)

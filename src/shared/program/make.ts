@@ -9,7 +9,9 @@ import { cleanPath } from '../music/code/sounds'
 import { jobKey, planRuns, PROGRAM_SAMPLE_RATE, samplesOf, type PlannedRun, type ProgramFrame } from './frame'
 import type { ProgramJob, RunInfo } from './job'
 import { layParts } from './lay'
-import { keepUnder, mixParts, settingsOf, type HeardPart, type LoopPlace, type MadePart, type Mixed } from './mix'
+import type { SoundPart } from './format'
+import { keepUnder, leveled, mixParts, settingsOf, type HeardPart, type LoopPlace, type MadePart, type Mixed } from './mix'
+import { songTimes, type ProgramSong } from './song'
 import { widen } from '../music/engine/types'
 
 export interface MakeTools {
@@ -102,7 +104,8 @@ export async function makeFrame(frame: ProgramFrame, tools: MakeTools, onPart?: 
   const done = await Promise.all(plan.map(async (planned) => ({ planned, ...(await tools.run(planned.job)) })))
   const master = done[0]?.info.master ?? false
   const layers = frame.layers.map((l) => l.name)
-  const levels = JSON.stringify([frame.parts.map(({ name, gain, mute, layer, file }) => [name, gain ?? 0, !!mute, layer, file]), layers, frame.supplied.$sounds])
+  const levels = JSON.stringify([frame.parts.map(({ name, gain, levels, mute, layer, file }) => [name, gain ?? 0, levels, !!mute, layer, file]), layers, frame.supplied.$sounds])
+  const sections = frame.kind === 'song' ? songTimes(frame.doc as ProgramSong).sections : []
   const faults = same(done, 'faults')
   const notes = same(done, 'notes')
   const names: string[] = []
@@ -113,9 +116,14 @@ export async function makeFrame(frame: ProgramFrame, tools: MakeTools, onPart?: 
     const again = Math.max(run?.info.again ?? 0, files?.again ?? 0)
     const place: LoopPlace = { loops: frame.loop, intro, again }
     const length = frame.loop ? samples + again : samples
-    const whole = async (audio: Promise<TrackAudio>): Promise<TrackAudio> => (frame.loop ? extend(await audio, length, intro, samples) : audio)
-    const own = run?.info.parts.map(({ name }, i): MadePart => ({ name, audio: () => whole(tools.part(run.planned.job, run.key, i)) })) ?? []
-    const more = files?.parts.map((p): MadePart => ({ name: p.name, audio: () => whole(p.audio()) })) ?? []
+    const levelsOf = (name: string): SoundPart['levels'] => settingsOf(frame.parts, name)?.levels
+    const whole = async (name: string, audio: Promise<TrackAudio>): Promise<TrackAudio> => {
+      const long = frame.loop ? extend(await audio, length, intro, samples) : await audio
+      const byName = levelsOf(name)
+      return byName && sections.length ? leveled(long, sections.map((s) => ({ from: Math.round(s.start * rate), db: byName[s.name] ?? 0 })), place, samples) : long
+    }
+    const own = run?.info.parts.map(({ name }, i): MadePart => ({ name, audio: () => whole(name, tools.part(run.planned.job, run.key, i)) })) ?? []
+    const more = files?.parts.map((p): MadePart => ({ name: p.name, audio: () => whole(p.name, p.audio()) })) ?? []
     const parts = [...own.filter((p) => !more.some((m) => m.name === p.name)), ...more]
     for (const p of parts) if (!names.includes(p.name)) names.push(p.name)
     if (!runs.length && files) {
@@ -134,7 +142,7 @@ export async function makeFrame(frame: ProgramFrame, tools: MakeTools, onPart?: 
       }
       return widen(await tools.part(job, mastered.key, 0))
     } : null
-    const mixed = await mixParts(parts, length, rate, frame.parts, layers, place, runMaster, onPart && ((part) => onPart(run?.planned ?? null, { ...part, key: `${run?.key ?? levels} ${part.name}` }, { samples, again })))
+    const mixed = await mixParts(parts, length, rate, frame.parts, layers, place, runMaster, onPart && ((part) => onPart(run?.planned ?? null, { ...part, key: `${run?.key ?? levels} ${part.name}${levelsOf(part.name) ? JSON.stringify(levelsOf(part.name)) : ''}` }, { samples, again })))
     runs.push({ take: run?.planned.take ?? 0, step: run?.planned.step ?? 0, samples: frame.loop ? samples : mixed.mix.L.length, again, tail: Math.max(run?.info.tail ?? 0, files?.tail ?? 0), mixed })
   }
   const mixes = keepUnder(runs.map((r) => r.mixed))

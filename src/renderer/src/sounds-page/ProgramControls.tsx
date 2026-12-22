@@ -4,8 +4,8 @@
  * and one click away. What is set here is kept when the AI changes the sound.
  */
 import { useMemo, useState } from 'react'
-import { Dices, FileCode2, Play, Sparkles, Volume2, VolumeX } from 'lucide-react'
-import { Button, Field, IconButton, More, Select, Slider, Switch } from '@/components/ui'
+import { ChevronDown, Dices, FileCode2, Play, Sparkles, Volume2, VolumeX } from 'lucide-react'
+import { Button, Collapse, Field, IconButton, More, Select, Slider, Switch } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useSongs } from '@/music/service'
 import { codeFilesOf, knownCode } from '@/music/song-code'
@@ -52,7 +52,7 @@ export function ProgramControls({ item }: { item: SoundItem }) {
   return (
     <>
       <Sliders path={path} sliders={doc.sliders ?? {}} live={frame.kind === 'sound' ? frame.doc.live?.slider : undefined} onDone={heard} />
-      <Parts item={item} set={doc.parts ?? []} made={render?.parts ?? []} onDone={heard} noSliders={!Object.keys(doc.sliders ?? {}).length} />
+      <Parts item={item} sections={frame.kind === 'song' ? sectionNames(frame.doc) : []} set={doc.parts ?? []} made={render?.parts ?? []} onDone={heard} noSliders={!Object.keys(doc.sliders ?? {}).length} />
       {frame.kind === 'song' ? (
         <>
           <SongSettings path={path} song={frame.doc} goesBy={goesBy} />
@@ -68,6 +68,9 @@ export function ProgramControls({ item }: { item: SoundItem }) {
     </>
   )
 }
+
+/** The sections a part can have a level of its own in: none when there is only one. */
+const sectionNames = (song: ProgramSong): string[] => (song.sections && song.sections.length > 1 ? song.sections.map((s) => s.name).filter((name) => !name.includes('/')) : [])
 
 function SongSettings({ path, song, goesBy }: { path: string; song: ProgramSong; goesBy: ReturnType<typeof followedBy> }) {
   const shift = song.transpose ?? 0
@@ -126,8 +129,9 @@ const nameOf = (id: string): string => {
 /** The quietest a part's slider goes, dB. */
 const FLOOR = -36
 
-function Parts({ item, set, made, onDone, noSliders }: { item: SoundItem; set: readonly SoundPart[]; made: readonly string[]; onDone: OnDone; noSliders: boolean }) {
+function Parts({ item, sections, set, made, onDone, noSliders }: { item: SoundItem; sections: readonly string[]; set: readonly SoundPart[]; made: readonly string[]; onDone: OnDone; noSliders: boolean }) {
   const path = item.ref
+  const [open, setOpen] = useState<string | null>(null)
   const isMade = (name: string): boolean => made.some((n) => n.toLowerCase() === name.toLowerCase())
   // Until it has been made, only what the file lists is known.
   const names = [...made.filter(Boolean), ...set.filter((p) => !isMade(p.name) && (p.file || !made.length)).map((p) => p.name)]
@@ -150,23 +154,37 @@ function Parts({ item, set, made, onDone, noSliders }: { item: SoundItem; set: r
         const at = `parts/${place(part?.name ?? name, index)}`
         const muted = !!part?.mute
         return (
-          <div key={name} className="flex h-8 items-center gap-1.5" data-part={name}>
-            <IconButton
-              label={muted ? `Hear ${name}` : `Mute ${name}`}
-              icon={muted ? VolumeX : Volume2}
-              pressed={muted}
-              onClick={() => {
-                changeSong(path, `${name}: ${muted ? 'on' : 'muted'}`, [{ at: `${at}/mute`, to: !muted }])
-                onDone?.()
-              }}
-            />
-            <span className={cn('flex min-w-0 flex-1 flex-col leading-tight', muted && 'opacity-50')} title={part?.file ?? name}>
-              <span className="truncate text-sm text-fg">{name}</span>
-              {part?.layer ? <span className="truncate text-2xs text-fg-subtle">{part.layer}</span> : null}
-            </span>
-            <div className="w-48 shrink-0">
-              <SongSlider path={path} at={`${at}/gain`} label={`${name}: volume`} value={Math.max(FLOOR, Math.min(12, part?.gain ?? 0))} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit=" dB" withInput dimmed={muted} {...andThen(onDone)} />
+          <div key={name} data-part={name}>
+            <div className="flex h-8 items-center gap-1.5">
+              <IconButton
+                label={muted ? `Hear ${name}` : `Mute ${name}`}
+                icon={muted ? VolumeX : Volume2}
+                pressed={muted}
+                onClick={() => {
+                  changeSong(path, `${name}: ${muted ? 'on' : 'muted'}`, [{ at: `${at}/mute`, to: !muted }])
+                  onDone?.()
+                }}
+              />
+              <span className={cn('flex min-w-0 flex-1 flex-col leading-tight', muted && 'opacity-50')} title={part?.file ?? name}>
+                <span className="truncate text-sm text-fg">{name}</span>
+                {part?.layer ? <span className="truncate text-2xs text-fg-subtle">{part.layer}</span> : null}
+              </span>
+              <div className="w-48 shrink-0">
+                <SongSlider path={path} at={`${at}/gain`} label={`${name}: volume`} value={Math.max(FLOOR, Math.min(12, part?.gain ?? 0))} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit=" dB" withInput dimmed={muted} {...andThen(onDone)} />
+              </div>
+              {sections.length ? <IconButton label={`${name}: volume in each section`} icon={ChevronDown} aria-expanded={open === name} className={cn('transition-transform duration-100', open === name && 'rotate-180', Object.values(part?.levels ?? {}).some(Boolean) && 'text-accent')} onClick={() => setOpen(open === name ? null : name)} /> : null}
             </div>
+            {sections.length ? (
+              <Collapse open={open === name}>
+                <div className="mb-2 ml-3 flex flex-col gap-1 border-l border-line pl-4">
+                  {sections.map((section) => (
+                    <Field key={section} label={section} hint="Louder or softer in this section only">
+                      <SongSlider path={path} at={`${at}/levels/${section}`} label={`${name} in ${section}`} value={part?.levels?.[section] ?? 0} min={-24} max={12} step={0.5} precision={1} reset={0} unit=" dB" withInput dimmed={muted} />
+                    </Field>
+                  ))}
+                </div>
+              </Collapse>
+            ) : null}
           </div>
         )
       })}

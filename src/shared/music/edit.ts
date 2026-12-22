@@ -103,7 +103,7 @@ function renameEverywhere(before: Record<string, unknown>, after: Record<string,
     const [list, name, ...rest] = at.split('/')
     const now = name === undefined ? undefined : lists[list ?? '']?.get(name)
     const place = now ? [list, now, ...rest] : [list, ...(name === undefined ? [] : [name]), ...rest]
-    if (list === 'tracks' && rest[0] === 'levels' && rest[1] !== undefined) place[3] = sections.get(rest[1]) ?? rest[1]
+    if ((list === 'tracks' || list === 'parts') && rest[0] === 'levels' && rest[1] !== undefined) place[3] = sections.get(rest[1]) ?? rest[1]
     return place.join('/')
   })
   // The song's own "key" is musical, not a track.

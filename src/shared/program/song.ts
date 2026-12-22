@@ -152,6 +152,7 @@ function integrity(doc: ProgramSong): { errors: string[]; warnings: string[] } {
   if (doc.loopFrom !== undefined && !sections.includes(doc.loopFrom)) errors.push(`loopFrom: there is no section "${doc.loopFrom}" (sections: ${listed(sections)}).`)
   if (doc.key && !parseKey(doc.key)) errors.push(`key: "${doc.key}" is not a key. Write it like "D minor", "F# dorian" or "Bb major".`)
   const layers = doc.layers?.map((l) => l.name) ?? []
+  for (const p of doc.parts ?? []) for (const name of Object.keys(p.levels ?? {})) if (!sections.includes(name)) errors.push(`parts, "${p.name}": "levels" names section "${name}" (sections: ${listed(sections)}).`)
   for (const p of doc.parts ?? []) if (p.layer && !layers.includes(p.layer)) errors.push(`parts, "${p.name}": layer "${p.layer}" is not in the song's "layers" (${listed(layers)}).`)
   for (const line of doc.score ?? []) {
     line.parts.forEach((part: SongPart, i) => {

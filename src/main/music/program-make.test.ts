@@ -48,6 +48,26 @@ const song = { format: 'foliage.song', version: 1, name: 'Test tune', code: 'mus
 const flat = '(audio) => ({ a: new Float32Array(audio.length).fill(0.1), b: new Float32Array(audio.length).fill(0.2) })'
 
 describe('a song made by a program', () => {
+  it('has a part louder or softer in one section, also behind an intro, and runs nothing again for it', async () => {
+    const at = async (more: object, levels?: object) => {
+      const t = tools()
+      const made = await make('music/x.song.json', { ...song, tempo: 60, timeSignature: [1, 4], sections: [{ name: 'in', bars: 1 }, { name: 'go', bars: 1 }, { name: 'end', bars: 1 }], parts: [{ name: 'a', ...(levels ? { levels } : {}) }, { name: 'b', mute: true }], ...more }, `export default ${flat}`, t)
+      return { x: made.runs[0]!.mixed.mix.L, again: made.runs[0]!.again, jobs: t.ran.map((j) => JSON.stringify(j)) }
+    }
+    const plain = await at({})
+    const set = await at({}, { go: 6, end: -60 })
+    expect(set.jobs).toEqual(plain.jobs)
+    const heard = (x: Float32Array, seconds: number): number => Math.round(20 * Math.log10(x[Math.round(seconds * RATE)]! / 0.1))
+    expect([0.5, 1, 1.5, 2, 2.5].map((s) => heard(set.x, s))).toEqual([0, 6, 6, -60, -60])
+    // No step anywhere, the seam included: its level is reached before it goes round.
+    const steps = Array.from(set.x, (v, i) => Math.abs(v - set.x[i ? i - 1 : set.x.length - 1]!))
+    expect(steps.reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(0.001)
+    const behind = await at({ loopFrom: 'go', code: 'music/x.js' }, { go: 6 })
+    expect(heard(behind.x, 0.5)).toBe(0)
+    expect(Math.abs(behind.x[RATE * 3 + behind.again - 1]! - behind.x[RATE + behind.again]!)).toBeLessThan(0.001)
+    expect(validateProgramSong({ ...song, length: 3, parts: [{ name: 'a', levels: { go: 3 } }] })).toMatchObject({ ok: false, error: expect.stringContaining('names section "go"') })
+  })
+
   it('is mixed as the person set it, and a level asks for no other run', async () => {
     const at = async (parts: object[]) => {
       const t = tools()

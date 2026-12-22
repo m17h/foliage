@@ -383,6 +383,7 @@ function integrity(doc: SoundDoc): { error: string | null; warnings: string[] } 
   } else {
     const wrong = programProblems(doc)
     if (doc.parts?.some((p) => p.layer)) wrong.push('parts: "layer" is for songs.')
+    if (doc.parts?.some((p) => p.levels)) wrong.push('parts: "levels" is for songs with sections. Use "gain".')
     if (wrong.length) return { error: wrong.slice(0, 6).join('\n'), warnings }
     if (doc.reverb) warnings.push('"reverb" is for recipes and does nothing here: make the place in the program (dsp.space).')
     if (doc.loop && doc.takes) warnings.push('A loop that has takes starts with one of them at random and stays with it.')

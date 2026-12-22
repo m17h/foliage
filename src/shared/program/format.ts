@@ -52,6 +52,8 @@ export const SoundPartSchema = z.strictObject({
   name: label,
   /** dB on top of what the program made. */
   gain: z.number().min(-60).max(24).optional(),
+  /** Songs: dB louder or softer in a section, by its name. */
+  levels: z.record(label, z.number().min(-60).max(24)).optional(),
   mute: z.boolean().optional(),
   /** Songs: heard only while the game has that layer up. */
   layer: label.optional(),

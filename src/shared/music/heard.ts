@@ -71,7 +71,7 @@ export function readBack(plan: MusicPlan, sections: readonly HeardSection[], tab
     const parts = [
       `in front ${list(front(s), 3) || 'no one but drums'}`,
       tune ? `tune ${tune.name} (${own.length} notes, highest ${midiToName(top.midi)} in bar ${barOf(top.beat) + 1}${behind < -2 ? `; ${Math.round(-behind)} dB behind what covers it` : ''})` : 'no tune found',
-      ...(different < s.bars ? [`${different} of ${s.bars} bars differ`] : []),
+      ...(different < s.bars ? [different === 1 ? `all ${s.bars} bars the same` : `${different} different bars in ${s.bars}`] : []),
     ]
     out.push(`- ${s.name || 'song'}, bars ${s.startBar + 1} to ${s.startBar + s.bars}, ${s.loudness} LUFS: ${parts.join('; ')}.`)
   }

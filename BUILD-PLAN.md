@@ -1497,25 +1497,30 @@ Codex, with far more control.
     bit-identical sound (first check of a 66 s song with 12 code tracks 16 to 10 s, one volume 9 to 4 s; tracks kept between
     sessions, at most 1 GB), and the Sounds page compares before and now, or up to five versions an agent offers, by ear.
     Next: effects, after the owner has listened.
-  - [ ] d. **Sound written freely, with control around it** (owner, 2026-12-22; `docs/design/2026-12-22-sound-as-code.md`). One code file
-    makes a song or an effect however the agent likes; Foliage keeps name, loop, takes, sliders, parts, score, swap and compare. Takes
-    the recordings, helpers and sliders from the effects prototype, not its recipe format. Before a public release: check the
-    licence of the Internet Archive recordings again.
+  - [x] d. **Sound written freely, with control around it** (2026-12-22, 1f83a270; `docs/design/2026-12-22-sound-as-code.md`,
+    `docs/research/2026-12-22-sound-as-code-fresh-agents.md`). One program makes a song or an effect however the agent likes; Foliage keeps
+    name, loop, takes, sliders, parts, score, swap and compare. Before a public release: check the licence of the Internet Archive
+    recordings (Red Library) again.
+  - [x] The owner listened (2026-12-22): "the music I heard and especially from new 5 courier is so good"; other tracks "really great too",
+    but at moments a weird sound or instrument plays too often, or notes feel out of tune.
+  - [ ] e. Out-of-tune notes and odd sounds that come too often: find the causes in those songs, catch them, and let the person point at a
+    moment of a song and say what is wrong with it.
   - [ ] M7 follow-ups: compare recipe effects too; one changed volume under 3 s; memory of plain songs rose to 2.3 GB while they are
     made; a live agent has not offered versions yet.
-  - [ ] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same
+  - [x] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same
     briefs, blind: an agent with plain code against an agent in Foliage. If plain wins, cut or change what gets in the way before
-    adding more. The effects prototype waits for this. Built and measured (`docs/research/2026-12-22-sound-plain-or-foliage.md`,
-    which says what to do for each result); the owner has the clips. Whatever they pick: say plainly whether a loop is clean, give the
-    file's path, a shorter first read, and keep the code a sound was made with. Do these after M2 is merged.
-  - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
-    `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
-    `4-real-instruments\Listen here.html` (real guitar and drums).
+    adding more. Settled: the owner chose the free route (d), and its four quick fixes are in. Measured in
+    `docs/research/2026-12-22-sound-plain-or-foliage.md`; the owner has not picked round by round.
 - [x] **M8 Engine problems found while testing** (2026-12-21). The AI's pictures show the game in a player's wide view, whatever the
   panel's shape. 3D games build their shaders once, in the background: the longest freeze of one exported shooter went from 72 s to 1 to
   3 s (its loading screen from 8 to 13 s). Fire, smoke and mist show in the pixel look and on Low quality.
 - [ ] M8 follow-ups: a tile that is wet only at a corner still blocks walking and starts "Tiles: water" as a whole; a cold editor stalls
   1.4 to 3 s when a project opens; other graphics cards and macOS not tried; shorten the loading screen.
+- [ ] **M9 Nothing holds the agent back** (owner, 2026-12-22: agents can make amazing assets, levels and games now; Foliage must not restrict
+  them, but give better tools). Go through every limit, refusal and narrow choice an agent can meet, with the six builds' transcripts as
+  evidence: remove what protects nobody, and add what they had to do without (a mouse in play tests first).
+- [ ] **M10 Deep in the weeds** (owner, same day: developers must be able to make real manual changes and go deep). Take the new games and
+  try the changes a developer would want to make by hand; fix what can't be done, is hidden or is clumsy. After M6.
 - [ ] **M6 Better demos.** Honeybell Farm is gone (2026-12-22, at the owner's word); copies people already have keep opening.
   Its tests run on `src/test-projects/top-down-map` now. Next: demos made with the M2 instructions. Ring Runner (a capsule
   and cubes) and Lantern Hollow (plain) go too, once better ones replace them (owner, 2026-12-22).

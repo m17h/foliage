@@ -176,8 +176,9 @@ function samePlace(from: LoadedSound, at: number, to: LoadedSound): number {
 export function playSide(ref: string, side: string, sound: LoadedSound, volume: number, shape: AnyRender | null = null): void {
   const player = previewPlayer()
   if (!player) return
-  const at = usePlayer.getState().ref === ref ? voice?.position : null
-  const from = at && voice ? samePlace(voice.sound, at, sound) : 0
+  const at = usePlayer.getState().ref === ref ? playerPosition() : null
+  const heard = whole ?? voice?.sound
+  const from = at && heard ? samePlace(heard, at, sound) : 0
   stopPreview()
   silence(0.06)
   void player.engine.context.resume().catch(() => {})
@@ -241,7 +242,13 @@ function stretchChanged(): void {
   if (!ref || side !== null || loading || !voice || !whole) return
   const round = loopOf(ref)
   if (round?.from === cut?.from && round?.to === cut?.to) return
-  begin(ref, whole, playerPosition() ?? 0)
+  const at = playerPosition() ?? 0
+  if (whole.streamUrl) {
+    // A streamed file plays on, and is only sent back into the stretch (watchEnd).
+    if (round && (at < round.from || at >= round.to)) voice.seek(round.from)
+    return
+  }
+  begin(ref, whole, at)
 }
 useMoments.subscribe(() => {
   stretchChanged()

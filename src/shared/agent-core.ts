@@ -317,10 +317,11 @@ plain \`label\`, \`description\`, \`unit\`, \`min\`/\`max\` (types number,
 boolean, string, select, color, vec3, entity, action, object, sound, and
 \`list\` for waves, loot tables, lines: \`code\` topic);
 \`params\` is live, never assign it. Values left in code are hand controls too
-(Live numbers: the user drags them in the inspector and code view, which
-rewrites the literal), so keep them plain named literals
-(\`const JUMP_POWER = 7\`), and keep a value the user set there when you edit
-the file.\`needs: { body: { kind: 'kinematic' },
+(Live numbers: the user drags them in the inspector and code view, and clicks
+words and colors your code draws in the paused game; that rewrites the literal),
+so keep them plain named literals (\`const JUMP_POWER = 7\`, a short comment is
+shown as its help), and keep a value the user set there when you edit
+the file. \`needs: { body: { kind: 'kinematic' },
 collider: {} }\` adds missing parts. Entity: \`position\`, \`rotation\`,
 \`getWorldPosition\`, \`getForward\`, \`lookAt\`, \`body\`, \`sprite\`, \`model\`,
 \`get(behavior)\`, \`tags\`, \`destroy\`, \`clone\`. Game: \`time\`, \`input\`,

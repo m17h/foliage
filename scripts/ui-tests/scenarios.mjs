@@ -3454,7 +3454,9 @@ async function exportAndPreview(t, name) {
     await wait("!document.getElementById('foliage-loading') && window.__game?.world.getEntity('game')?.get('GameRules').state === 'title'", 'the title screen')
     for (let attempt = 0; attempt < 6; attempt++) {
       await preview('key', { key: 'Enter' })
-      if (await read("window.__game.world.getEntity('game').get('GameRules').state === 'playing'")) return
+      // Continue loads the scene again: for a moment there are no objects.
+      await wait("!!window.__game?.world.getEntity('game')?.get('GameRules')", 'the scene after Enter')
+      if (await read("window.__game.world.getEntity('game')?.get('GameRules').state === 'playing'")) return
     }
     throw new Error('Could not start from the title screen: ' + await read('[document.hasFocus(), document.body.innerText].join(" ")'))
   }

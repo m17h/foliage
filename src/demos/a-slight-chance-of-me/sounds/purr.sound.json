@@ -1,0 +1,56 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The cat, asleep",
+  "category": "nature",
+  "length": 3.4,
+  "volume": 0.6,
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "brown"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 190,
+        "q": 0.8
+      },
+      "tremolo": {
+        "rate": 24,
+        "depth": 0.95
+      },
+      "envelope": [
+        [
+          0,
+          0
+        ],
+        [
+          0.4,
+          1
+        ],
+        [
+          1.5,
+          0.7
+        ],
+        [
+          1.7,
+          0.15
+        ],
+        [
+          2.1,
+          0.8
+        ],
+        [
+          3,
+          0.5
+        ],
+        [
+          3.4,
+          0
+        ]
+      ],
+      "gain": 1
+    }
+  ]
+}

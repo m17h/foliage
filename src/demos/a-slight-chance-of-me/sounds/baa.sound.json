@@ -1,0 +1,48 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Cotton-bud sheep",
+  "category": "nature",
+  "length": 0.6,
+  "volume": 0.45,
+  "radius": 40,
+  "variation": {
+    "pitch": 2,
+    "volume": 1.5,
+    "variants": 5
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": [
+          430,
+          480
+        ],
+        "to": 380,
+        "glide": 0.4,
+        "vibrato": {
+          "rate": 11,
+          "depth": 1.1
+        }
+      },
+      "filter": {
+        "type": "formant",
+        "vowel": "e",
+        "toVowel": "a",
+        "cutoff": 1800
+      },
+      "tremolo": {
+        "rate": 11,
+        "depth": 0.5
+      },
+      "envelope": {
+        "attack": 0.04,
+        "hold": 0.15,
+        "decay": 0.32
+      },
+      "gain": 1
+    }
+  ]
+}

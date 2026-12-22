@@ -1,0 +1,204 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Title",
+  "layer": "screen",
+  "pauses": false,
+  "backdrop": "#0b081400",
+  "look": "clean",
+  "style": {
+    "fontFile": "assets/fonts/gaegu-700-normal.ttf",
+    "textColor": "#2b2342",
+    "accentColor": "#d8573f",
+    "panelColor": "#fbf3e1",
+    "rounding": "large",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "focus": "start",
+  "nodes": [
+    {
+      "id": "logo",
+      "type": "image",
+      "image": "assets/ui/logo.png",
+      "fit": "contain",
+      "width": "46%",
+      "height": "50%",
+      "place": {
+        "at": "left",
+        "x": 4,
+        "y": 15,
+        "size": 1
+      }
+    },
+    {
+      "id": "menu",
+      "type": "column",
+      "gap": 0.6,
+      "align": "start",
+      "place": {
+        "at": "bottom-left",
+        "x": 9,
+        "y": 7,
+        "size": 1.1
+      },
+      "children": [
+        {
+          "id": "continue",
+          "type": "button",
+          "text": "float on",
+          "action": {
+            "do": "continue"
+          },
+          "style": {
+            "textSize": 1.35,
+            "textColor": "#fff6da"
+          },
+          "visible": "rules.saved"
+        },
+        {
+          "id": "start",
+          "type": "button",
+          "text": "float in",
+          "action": {
+            "do": "start"
+          },
+          "style": {
+            "textSize": 1.35,
+            "textColor": "#fff6da"
+          },
+          "visible": "!rules.saved"
+        },
+        {
+          "id": "more",
+          "type": "row",
+          "gap": 0.6,
+          "children": [
+            {
+              "id": "new",
+              "type": "button",
+              "text": "a new day",
+              "action": {
+                "do": "newGame"
+              },
+              "style": {
+                "textColor": "#fff6da",
+                "background": "#14102ecc"
+              },
+              "visible": "rules.saved"
+            },
+            {
+              "id": "settings",
+              "type": "button",
+              "text": "settings",
+              "action": {
+                "do": "open",
+                "screen": "builtin:settings"
+              },
+              "style": {
+                "textColor": "#fff6da",
+                "background": "#14102ecc"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "how",
+      "type": "panel",
+      "frame": "card",
+      "gap": 0.3,
+      "padding": 0.7,
+      "align": "center",
+      "place": {
+        "at": "bottom-right",
+        "x": -2.5,
+        "y": 3.5,
+        "size": 0.82
+      },
+      "children": [
+        {
+          "id": "line",
+          "type": "text",
+          "text": "drink the sea to grow. rain and zaps use you up."
+        },
+        {
+          "id": "keys",
+          "type": "row",
+          "gap": 1.1,
+          "children": [
+            {
+              "id": "h1",
+              "type": "row",
+              "gap": 0.45,
+              "children": [
+                {
+                  "id": "k1",
+                  "type": "keys",
+                  "key": "move"
+                },
+                {
+                  "id": "t1",
+                  "type": "text",
+                  "text": "drift"
+                }
+              ]
+            },
+            {
+              "id": "h2",
+              "type": "row",
+              "gap": 0.45,
+              "children": [
+                {
+                  "id": "k2",
+                  "type": "keys",
+                  "key": "rain"
+                },
+                {
+                  "id": "t2",
+                  "type": "text",
+                  "text": "rain"
+                }
+              ]
+            },
+            {
+              "id": "h3",
+              "type": "row",
+              "gap": 0.45,
+              "children": [
+                {
+                  "id": "k3",
+                  "type": "keys",
+                  "key": "zap"
+                },
+                {
+                  "id": "t3",
+                  "type": "text",
+                  "text": "zap"
+                }
+              ]
+            },
+            {
+              "id": "h4",
+              "type": "row",
+              "gap": 0.45,
+              "children": [
+                {
+                  "id": "k4",
+                  "type": "keys",
+                  "key": "grumble"
+                },
+                {
+                  "id": "t4",
+                  "type": "text",
+                  "text": "grumble"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

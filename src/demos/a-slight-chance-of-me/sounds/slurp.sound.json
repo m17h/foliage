@@ -1,0 +1,45 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Drinking the sea",
+  "category": "water",
+  "length": 4,
+  "loop": true,
+  "volume": 0.5,
+  "layers": [
+    {
+      "source": {
+        "type": "bubbles",
+        "rate": 17,
+        "pitch": [
+          380,
+          1100
+        ],
+        "rise": 0.5,
+        "decay": 0.06
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "noise",
+        "color": "pink"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 900,
+        "q": 2.4,
+        "wander": {
+          "rate": 7,
+          "depth": 0.7
+        }
+      },
+      "tremolo": {
+        "rate": 9,
+        "depth": 0.7,
+        "shape": "sine"
+      },
+      "gain": 0.35
+    }
+  ]
+}

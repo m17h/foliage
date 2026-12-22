@@ -1,0 +1,224 @@
+{
+  "format": "foliage.effect",
+  "version": 1,
+  "name": "Zap lands",
+  "description": "Where the storm's lightning touches down: a white flash, a ring, sparks and a scorch puff.",
+  "category": "impacts",
+  "tags": [
+    "zap",
+    "lightning"
+  ],
+  "color": "#ffe14d",
+  "extent": 3,
+  "duration": 0.6,
+  "loop": false,
+  "emitters": [
+    {
+      "name": "flash",
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 0.16,
+      "speed": 0,
+      "size": 3.4,
+      "sizeOverLife": [
+        0.6,
+        1,
+        0.2
+      ],
+      "color": [
+        "#ffffff",
+        "#fff0a0"
+      ],
+      "opacity": [
+        1,
+        0.9,
+        0
+      ],
+      "brightness": 3,
+      "render": {
+        "shape": "glow",
+        "blend": "add"
+      },
+      "rate": 0
+    },
+    {
+      "name": "star",
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 0.2,
+      "speed": 0,
+      "size": 2.2,
+      "sizeOverLife": [
+        0.4,
+        1,
+        0.8
+      ],
+      "color": [
+        "#ffffff",
+        "#ffe14d"
+      ],
+      "opacity": [
+        1,
+        1,
+        0
+      ],
+      "brightness": 3,
+      "render": {
+        "shape": "star",
+        "blend": "add"
+      },
+      "rate": 0
+    },
+    {
+      "name": "ring",
+      "shape": {
+        "type": "point",
+        "offset": [
+          0,
+          0.08,
+          0
+        ]
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 1
+        }
+      ],
+      "lifetime": 0.42,
+      "speed": 0,
+      "size": 4.2,
+      "sizeOverLife": [
+        0.1,
+        0.75,
+        1
+      ],
+      "color": [
+        "#fffbe0",
+        "#ffd84a"
+      ],
+      "opacity": [
+        0.9,
+        0.6,
+        0
+      ],
+      "brightness": 1.6,
+      "render": {
+        "shape": "ring",
+        "blend": "add",
+        "align": "ground"
+      },
+      "rate": 0
+    },
+    {
+      "name": "sparks",
+      "shape": {
+        "type": "cone",
+        "radius": 0.1,
+        "angle": 70
+      },
+      "bursts": [
+        {
+          "time": 0,
+          "count": 22
+        }
+      ],
+      "lifetime": [
+        0.25,
+        0.6
+      ],
+      "speed": [
+        4,
+        10
+      ],
+      "size": [
+        0.07,
+        0.13
+      ],
+      "color": [
+        "#ffffff",
+        "#ffe14d",
+        "#ff9a3c"
+      ],
+      "opacity": [
+        1,
+        1,
+        0
+      ],
+      "brightness": 6,
+      "forces": {
+        "gravity": 18,
+        "drag": 1
+      },
+      "render": {
+        "shape": "spark",
+        "blend": "add",
+        "align": "velocity",
+        "stretch": 0.045
+      },
+      "rate": 0
+    },
+    {
+      "name": "soot",
+      "shape": {
+        "type": "disc",
+        "radius": 0.3
+      },
+      "bursts": [
+        {
+          "time": 0.04,
+          "count": 7
+        }
+      ],
+      "lifetime": [
+        0.5,
+        1
+      ],
+      "speed": [
+        0.6,
+        1.6
+      ],
+      "size": [
+        0.5,
+        0.9
+      ],
+      "sizeOverLife": [
+        0.5,
+        1.4
+      ],
+      "color": [
+        "#8b84a6",
+        "#5b5478"
+      ],
+      "opacity": [
+        0.55,
+        0.3,
+        0
+      ],
+      "forces": {
+        "gravity": -1.2,
+        "drag": 2
+      },
+      "render": {
+        "shape": "smoke",
+        "blend": "normal",
+        "lit": true
+      },
+      "rate": 0
+    }
+  ],
+  "light": {
+    "color": "#fff2b0",
+    "intensity": 16,
+    "range": 12,
+    "followBursts": true
+  }
+}

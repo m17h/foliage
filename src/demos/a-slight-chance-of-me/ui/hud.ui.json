@@ -1,0 +1,187 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Bits of paper",
+  "layer": "hud",
+  "look": "clean",
+  "style": {
+    "fontFile": "assets/fonts/gaegu-700-normal.ttf",
+    "textColor": "#2b2342",
+    "accentColor": "#d8573f",
+    "panelColor": "#fbf3e1",
+    "rounding": "large",
+    "border": "none",
+    "shadow": "soft"
+  },
+  "nodes": [
+    {
+      "id": "note",
+      "type": "widget",
+      "widget": "note",
+      "place": {
+        "at": "top-left",
+        "x": 1,
+        "y": -1.5,
+        "size": 1
+      },
+      "visible": "rules.state == \"playing\"",
+      "name": "Note"
+    },
+    {
+      "id": "letters",
+      "type": "widget",
+      "widget": "letters",
+      "place": {
+        "at": "top-right",
+        "x": -1.6,
+        "y": -2.4,
+        "size": 1
+      },
+      "visible": "rules.state == \"playing\"",
+      "name": "Complaints"
+    },
+    {
+      "id": "ruler",
+      "type": "widget",
+      "widget": "ruler",
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 2.4,
+        "size": 1
+      },
+      "visible": "rules.state == \"playing\"",
+      "name": "Size ruler"
+    },
+    {
+      "id": "lesson",
+      "name": "One line of help",
+      "type": "panel",
+      "frame": "card",
+      "padding": 0.45,
+      "align": "center",
+      "place": {
+        "at": "bottom",
+        "x": 0,
+        "y": 19.5,
+        "size": 0.92
+      },
+      "children": [
+        {
+          "id": "lesson-move",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "key-move",
+              "type": "keys",
+              "key": "move"
+            },
+            {
+              "id": "say-move",
+              "type": "text",
+              "text": "drift over the sea to drink and grow"
+            }
+          ],
+          "visible": "data.lesson == \"move\""
+        },
+        {
+          "id": "lesson-rain",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "key-rain",
+              "type": "keys",
+              "key": "rain"
+            },
+            {
+              "id": "say-rain",
+              "type": "text",
+              "text": "hold to rain. it uses you up"
+            }
+          ],
+          "visible": "data.lesson == \"rain\""
+        },
+        {
+          "id": "lesson-zap",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "key-zap",
+              "type": "keys",
+              "key": "zap"
+            },
+            {
+              "id": "say-zap",
+              "type": "text",
+              "text": "one bolt, on whatever wants it"
+            }
+          ],
+          "visible": "data.lesson == \"zap\""
+        },
+        {
+          "id": "lesson-drink",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "say-drink",
+              "type": "text",
+              "text": "float over the sea to drink"
+            }
+          ],
+          "visible": "data.lesson == \"drink\""
+        },
+        {
+          "id": "lesson-dry",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "say-dry",
+              "type": "text",
+              "text": "nearly gone! drink the sea"
+            }
+          ],
+          "visible": "data.lesson == \"dry\""
+        },
+        {
+          "id": "lesson-grow",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "say-grow",
+              "type": "text",
+              "text": "too small for this one. drink the sea first"
+            }
+          ],
+          "visible": "data.lesson == \"grow\""
+        },
+        {
+          "id": "lesson-coffee",
+          "type": "row",
+          "gap": 0.5,
+          "align": "center",
+          "children": [
+            {
+              "id": "say-coffee",
+              "type": "text",
+              "text": "over to the mug on the desk, and drink coffee"
+            }
+          ],
+          "visible": "data.lesson == \"coffee\""
+        }
+      ],
+      "visible": "rules.state == \"playing\" && data.lesson"
+    }
+  ]
+}

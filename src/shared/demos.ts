@@ -6,7 +6,7 @@
  */
 import type { SceneMode } from './scene'
 
-export const DEMO_IDS = ['kitepost', 'tidechime', 'lantern-hollow', 'ring-runner'] as const
+export const DEMO_IDS = ['what-the-water-kept', 'a-slight-chance-of-me', 'kitepost', 'tidechime', 'lantern-hollow', 'ring-runner'] as const
 export type DemoId = (typeof DEMO_IDS)[number]
 
 export interface DemoInfo {
@@ -20,6 +20,18 @@ export interface DemoInfo {
 
 /** In the order the Welcome screen and the File menu show them: the best looking first. */
 export const DEMOS: readonly DemoInfo[] = [
+  {
+    id: 'what-the-water-kept',
+    title: 'What the Water Kept',
+    description: 'Steer a small submarine through a drowned town and bring seven keepsakes home.',
+    mode: '2d',
+  },
+  {
+    id: 'a-slight-chance-of-me',
+    title: 'A Slight Chance of Me',
+    description: 'You are a tiny thunderstorm. Rain and zap your way through a small town’s wishes.',
+    mode: '3d',
+  },
   {
     id: 'kitepost',
     title: 'Kitepost',

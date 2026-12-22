@@ -1,0 +1,70 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Paperclip talking",
+  "category": "character",
+  "length": 0.45,
+  "volume": 0.45,
+  "radius": 45,
+  "variation": {
+    "pitch": 2,
+    "volume": 1.5,
+    "variants": 5
+  },
+  "layers": [
+    {
+      "start": 0,
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          1100,
+          1500
+        ],
+        "ring": 0.25,
+        "hardness": 0.8
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.12
+      },
+      "gain": 0.8
+    },
+    {
+      "start": 0.11,
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          1500,
+          1900
+        ],
+        "ring": 0.25,
+        "hardness": 0.8
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.12
+      },
+      "gain": 0.8
+    },
+    {
+      "start": 0.2,
+      "source": {
+        "type": "modal",
+        "material": "metal",
+        "pitch": [
+          900,
+          1300
+        ],
+        "ring": 0.25,
+        "hardness": 0.8
+      },
+      "envelope": {
+        "attack": 0.001,
+        "decay": 0.12
+      },
+      "gain": 0.8
+    }
+  ]
+}

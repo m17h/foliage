@@ -1,0 +1,87 @@
+{
+  "format": "foliage.controls",
+  "version": 1,
+  "settings": {
+    "stickDeadzone": 0.15,
+    "mouseSensitivity": 1,
+    "stickLookSpeed": 900,
+    "invertLookY": false,
+    "vibration": true
+  },
+  "actions": [
+    {
+      "kind": "direction",
+      "id": "move",
+      "label": "Drift",
+      "description": "Float about.",
+      "bindings": [
+        {
+          "type": "keys",
+          "up": "KeyW",
+          "down": "KeyS",
+          "left": "KeyA",
+          "right": "KeyD"
+        },
+        {
+          "type": "keys",
+          "up": "ArrowUp",
+          "down": "ArrowDown",
+          "left": "ArrowLeft",
+          "right": "ArrowRight"
+        },
+        {
+          "type": "stick",
+          "stick": "left"
+        },
+        {
+          "type": "dpad"
+        }
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "rain",
+      "label": "Rain",
+      "description": "Hold to rain. It costs you some of yourself.",
+      "bindings": [
+        "Space",
+        "Mouse0",
+        "GamepadA",
+        "GamepadRT"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "zap",
+      "label": "Zap",
+      "description": "One bolt, straight down.",
+      "bindings": [
+        "KeyE",
+        "Mouse2",
+        "GamepadX",
+        "GamepadLT"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "grumble",
+      "label": "Grumble",
+      "description": "Say hello, or warn them.",
+      "bindings": [
+        "KeyQ",
+        "GamepadB",
+        "GamepadY"
+      ]
+    },
+    {
+      "kind": "button",
+      "id": "pause",
+      "label": "Pause",
+      "description": "Open the pause menu.",
+      "bindings": [
+        "Escape",
+        "GamepadStart"
+      ]
+    }
+  ]
+}

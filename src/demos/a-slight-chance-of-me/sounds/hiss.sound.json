@@ -1,0 +1,55 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "The cat, awake",
+  "category": "nature",
+  "length": 0.75,
+  "volume": 0.8,
+  "layers": [
+    {
+      "source": {
+        "type": "noise",
+        "color": "white"
+      },
+      "filter": {
+        "type": "bandpass",
+        "cutoff": 4200,
+        "to": 2600,
+        "q": 0.9
+      },
+      "envelope": {
+        "attack": 0.03,
+        "hold": 0.2,
+        "decay": 0.42
+      },
+      "gain": 0.8
+    },
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": [
+          620,
+          680
+        ],
+        "to": 300,
+        "glide": 0.4,
+        "vibrato": {
+          "rate": 19,
+          "depth": 2
+        }
+      },
+      "filter": {
+        "type": "formant",
+        "vowel": "a",
+        "toVowel": "o",
+        "cutoff": 1500
+      },
+      "envelope": {
+        "attack": 0.02,
+        "decay": 0.5
+      },
+      "gain": 0.6
+    }
+  ]
+}

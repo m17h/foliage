@@ -1,0 +1,39 @@
+{
+  "format": "foliage.sound",
+  "version": 1,
+  "name": "Pin duck",
+  "category": "nature",
+  "length": 0.32,
+  "volume": 0.5,
+  "radius": 40,
+  "variation": {
+    "pitch": 2,
+    "volume": 1.5,
+    "variants": 4
+  },
+  "layers": [
+    {
+      "source": {
+        "type": "tone",
+        "wave": "saw",
+        "pitch": [
+          520,
+          580
+        ],
+        "to": 340,
+        "glide": 0.18
+      },
+      "filter": {
+        "type": "formant",
+        "vowel": "a",
+        "toVowel": "e",
+        "cutoff": 2100
+      },
+      "envelope": {
+        "attack": 0.012,
+        "decay": 0.2
+      },
+      "gain": 1
+    }
+  ]
+}

@@ -263,6 +263,7 @@ function start(): void {
       minHeight: 270,
       backgroundColor: '#000000',
       show: false,
+      skipTaskbar: !!check,
       fullscreenable: true,
       autoHideMenuBar: true,
       ...(config.icon && process.platform !== 'darwin' ? { icon: path.join(here, config.icon) } : {}),
@@ -294,7 +295,12 @@ function start(): void {
     win.on('enter-full-screen', keepState)
     win.on('leave-full-screen', keepState)
     win.on('page-title-updated', (event) => event.preventDefault())
-    win.once('ready-to-show', () => win?.show())
+    win.once('ready-to-show', () => {
+      if (!check) return win?.show()
+      // A check runs beside someone's work: the game is drawn, but off the screen and without taking the keyboard.
+      win?.setPosition(-32000, -32000)
+      win?.showInactive()
+    })
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
     contents.on('will-navigate', (event, url) => {
       if (!allowedUrl(url)) event.preventDefault()

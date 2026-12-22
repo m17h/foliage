@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { extname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js'
-import { startFromTitle, reachCheckpoint, checkProgress } from './demo-checkpoints.mjs'
+import { startFromTitle, reachCheckpoint, checkProgress, waitUntil } from './demo-checkpoints.mjs'
 
 const [demo, archive, deployed] = process.argv.slice(2)
 const playwright = createRequire(import.meta.url)(process.env.FOLIAGE_WEB_E2E)
@@ -146,7 +146,7 @@ async function checkGame(context, embedded) {
 
   try {
     const frame = await start(false)
-    const audio = frame.waitForFunction(() => {
+    const audio = waitUntil(frame, () => {
       const output = window.__game.soundSystem.stats()
       return output?.state === 'running' && output.peak > -80
     })
@@ -155,7 +155,7 @@ async function checkGame(context, embedded) {
       assert(loaded.has(url + path), 'Missing file: ' + path)
       assert(await checked.get(path), 'File differs from the tested ZIP: ' + path)
     }
-    await frame.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('foliage.save:id:')))
+    await waitUntil(frame, () => Object.keys(localStorage).some(key => key.startsWith('foliage.save:id:')))
     if (embedded) assert.equal(await page.evaluate(() => window.editorMessages), 0, 'Editor messages reached the surrounding page')
     await page.reload()
     await checkProgress(demo, await start(true))

@@ -23,7 +23,7 @@ interface Line {
   el: HTMLElement
   at: (v: THREE.Vector3) => THREE.Vector3
   owner: object
-  age: number
+  shownFor: number
   life: number
   /** How far it stepped aside from its owner's head. */
   dx: number
@@ -109,7 +109,7 @@ export function speech(game: Game): Speech {
         el,
         at,
         owner,
-        age: 0,
+        shownFor: 0,
         life: seconds || 1.5 + text.length * 0.055,
         dx: 0,
         dy: 0,
@@ -137,8 +137,8 @@ export function speech(game: Game): Speech {
       }
       // The oldest keeps its place; the newer ones find theirs round it.
       for (const l of [...lines]) {
-        l.age += dt
-        if (l.age > l.life) {
+        l.shownFor += dt
+        if (l.shownFor > l.life) {
           drop(l)
           continue
         }
@@ -155,9 +155,9 @@ export function speech(game: Game): Speech {
         const k = fresh ? 1 : 1 - Math.exp(-14 * dt)
         l.dx += (dx - l.dx) * k
         l.dy += (dy - l.dy) * k
-        const pop = l.age < 0.16 ? 0.6 + 2.5 * l.age * (1 + (0.16 - l.age) * 4) : 1
-        const out = Math.min(1, (l.life - l.age) * 6)
-        const shake = l.el.classList.contains('jitter') ? Math.sin(l.age * 60) * 2 : 0
+        const pop = l.shownFor < 0.16 ? 0.6 + 2.5 * l.shownFor * (1 + (0.16 - l.shownFor) * 4) : 1
+        const out = Math.min(1, (l.life - l.shownFor) * 6)
+        const shake = l.el.classList.contains('jitter') ? Math.sin(l.shownFor * 60) * 2 : 0
         l.el.style.setProperty('--tip', `${THREE.MathUtils.clamp(head - x - l.dx, -l.w * 0.36, l.w * 0.36)}px`)
         l.el.style.transform = `translate(${x + l.dx - l.w / 2 + shake}px,${y + l.dy - l.h}px) scale(${pop * out}) rotate(${((l.w * 7) % 5) - 2}deg)`
         taken.push({ left: x + dx - l.w / 2, right: x + dx + l.w / 2, top: y + dy - l.h, bottom: y + dy })

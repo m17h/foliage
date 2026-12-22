@@ -202,7 +202,7 @@ export const ControlsDocSchema = z.object({
   version: z.literal(CONTROLS_VERSION).default(CONTROLS_VERSION),
   settings: ControlSettingsSchema.default(DEFAULT_CONTROL_SETTINGS),
   /** In display order. Ids are unique. */
-  actions: z.array(ActionSchema).max(200).default([]),
+  actions: z.array(ActionSchema).max(1000).default([]),
 })
 export type ControlsDoc = z.infer<typeof ControlsDocSchema>
 

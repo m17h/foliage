@@ -28,7 +28,7 @@ export const LinkSchema = z.object({
 })
 export type Link = z.infer<typeof LinkSchema>
 
-export const LinksSchema = z.array(LinkSchema).max(64)
+export const LinksSchema = z.array(LinkSchema).max(500)
 
 /** Actions every link can do without a behavior (no target needed except enable/disable/remove). */
 export const GAME_ACTIONS = [

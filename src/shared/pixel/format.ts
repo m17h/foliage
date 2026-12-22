@@ -35,9 +35,9 @@ export const PIXEL_LIMITS = {
   maxLayers: 64,
   maxFrames: 256,
   maxColors: 255,
-  maxAnimations: 64,
+  maxAnimations: 256,
   maxScripts: 64,
-  maxScriptLength: 100_000,
+  maxScriptLength: 500_000,
   maxTags: 16,
 } as const
 
@@ -382,7 +382,7 @@ const FileSchema = z.object({
     source: z.string().max(PIXEL_LIMITS.maxScriptLength),
     seed: z.number().int().catch(1).default(1),
     layers: z.array(z.string()).max(PIXEL_LIMITS.maxLayers).catch([]).default([]),
-    uses: z.array(z.string().min(1).max(300)).max(16).catch([]).default([]),
+    uses: z.array(z.string().min(1).max(300)).max(64).catch([]).default([]),
   })).max(PIXEL_LIMITS.maxScripts).catch([]).default([]),
   notes: z.string().max(20_000).catch('').default(''),
 })

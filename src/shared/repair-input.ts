@@ -15,6 +15,11 @@ type Holder = Record<PropertyKey, unknown>
 
 const ROUNDS = 12
 
+/** The parts of an object, which belong in its `components` (checked against the scene format by a test). */
+export const COMPONENT_WORDS = new Set([
+  'mesh', 'model', 'sprite', 'light', 'camera', 'body', 'collider', 'terrain', 'tilemap', 'effect', 'surface', 'decal', 'sound', 'links', 'uiPlace', 'path', 'joint', 'sequence', 'water', 'behaviors',
+])
+
 /** The data checked against the schema; when that fails, checked again with what is plainly meant put right (and said in `notes`). */
 export function parseLenient<S extends z.ZodType>(schema: S, input: unknown): LenientResult<z.output<S>> {
   const first = schema.safeParse(input)
@@ -141,8 +146,13 @@ function fix(root: Holder, issue: Issue, at: SchemaAt): string | null {
       const free = () => allowed.filter((k) => !(k in target))
       const inside = (wrong: string) => insideOf(allowed, wrong, target, (part) => at([...issue.path, part], root.root))
       // Nothing here is known: leaving it all out would be doing nothing and calling it done.
-      if (issue.keys.length === Object.keys(target).length && issue.keys.every((wrong) => !closest(wrong, free()) && !inside(wrong))) return null
+      if (issue.keys.length === Object.keys(target).length && issue.keys.every((wrong) => !closest(wrong, free()) && !inside(wrong) && !(COMPONENT_WORDS.has(wrong) && (allowed.includes('components') || allowed.includes('patch'))))) return null
+      // A part of an object given both beside `components` and in them: which one counts is not ours to choose.
+      const own = target.components as Holder | undefined
+      if (allowed.includes('components') && own && typeof own === 'object' && issue.keys.some((wrong) => COMPONENT_WORDS.has(wrong) && wrong in own)) return null
       const notes = issue.keys.map((wrong) => {
+        const placed = intoComponents(allowed, wrong, target)
+        if (placed) return `${prefix}put "${wrong}" in "${placed}"`
         const meant = closest(wrong, free())
         const part = meant ? null : inside(wrong)
         if (part) target[part] = { ...(target[part] as object | undefined), [wrong]: target[wrong] }
@@ -251,6 +261,25 @@ function vector(value: unknown[], key: PropertyKey, set: (next: unknown, note: s
 /** Words people use for what is called something else here; only where the other word is one of the choices. */
 const SAME: Record<string, readonly string[]> = { origin: ['file'], none: ['off'], off: ['none'], centre: ['center'], middle: ['center', 'middle'], center: ['middle'], grey: ['gray'], circle: ['round', 'sphere'], square: ['box'], cube: ['box'], ball: ['sphere'] }
 /** A field one step too high ("position" beside "transform"): the one part here that has it. */
+/** A part of an object ("mesh", "behaviors") given beside `components` (or beside the `patch` that holds them): moved into them. Where it went, or null. */
+function intoComponents(allowed: readonly string[], field: string, target: Holder): string | null {
+  if (!COMPONENT_WORDS.has(field)) return null
+  const object = (v: unknown): v is Holder => !!v && typeof v === 'object' && !Array.isArray(v)
+  const put = (holder: Holder): boolean => {
+    const there = holder.components
+    if (there !== undefined && (!object(there) || field in there)) return false
+    holder.components = { ...(there as Holder | undefined), [field]: target[field] }
+    delete target[field]
+    return true
+  }
+  if (allowed.includes('components')) return put(target) ? 'components' : null
+  if (!allowed.includes('patch') || (target.patch !== undefined && !object(target.patch))) return null
+  const patch = { ...(target.patch as Holder | undefined) }
+  if (!put(patch)) return null
+  target.patch = patch
+  return 'patch.components'
+}
+
 function insideOf(allowed: readonly string[], field: string, target: Holder, at: (part: string) => Json | null): string | null {
   const parts = allowed.filter((part) => {
     const there = target[part]

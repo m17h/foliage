@@ -33,8 +33,8 @@ export const SEQUENCE_KEY = 'sequence'
 
 /** Longest sequence (seconds). */
 export const SEQUENCE_MAX_SECONDS = 600
-export const SEQUENCE_MAX_TRACKS = 100
-export const SEQUENCE_MAX_KEYS = 500
+export const SEQUENCE_MAX_TRACKS = 500
+export const SEQUENCE_MAX_KEYS = 5000
 /** Length of a new sequence, and of one with no length and no keys. */
 export const SEQUENCE_DEFAULT_LENGTH = 3
 

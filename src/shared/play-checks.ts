@@ -5,10 +5,10 @@ import { ID_PATTERN, splitItemRef } from './game-data/format'
 
 export const CHECK_LIMITS = {
   name: 80,
-  steps: 50,
-  maxKeys: 8,
+  steps: 500,
+  maxKeys: 32,
   minKeyMs: 50,
-  maxStepMs: 15_000,
+  maxStepMs: 60_000,
   maxTotalMs: 60_000,
 } as const
 

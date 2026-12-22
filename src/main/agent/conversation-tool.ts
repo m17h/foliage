@@ -9,9 +9,9 @@ export function conversationTool(conversations: Conversations, id: string, relay
     'other_conversations',
     'The user may run several conversations in this project at once. Shows what each other one was asked, its plan and step, the files and objects it changed and what it last said. Look before work that touches shared things (the player, the main scene, controls, shared code). plan: one line telling them what you take on. to + message: hand something to one that is working, when it already does what you were asked (it started first, so it keeps it): pass on what your request adds instead of doing it twice.',
     {
-      plan: z.string().max(300).optional().describe('What you are about to change: files, objects, systems'),
+      plan: z.string().max(2000).optional().describe('What you are about to change: files, objects, systems'),
       to: z.string().max(1000).optional().describe('Name of the conversation the message is for'),
-      message: z.string().max(1500).optional(),
+      message: z.string().max(20_000).optional(),
     },
     async ({ plan, to, message }) => {
       const said: string[] = []

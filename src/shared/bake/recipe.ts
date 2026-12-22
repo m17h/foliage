@@ -69,7 +69,7 @@ export const BakeFixSchema = z.strictObject({
   /** Fingerprint of the pose the fix was painted on (from the bake); the fix applies only while it matches. */
   pose: z.string().min(1).max(40),
   /** Pixels: [x, y, color] in frame coordinates; "" erases. */
-  pixels: z.array(z.tuple([z.number().int().min(0).max(1023), z.number().int().min(0).max(1023), z.union([Hex, z.literal('')])])).max(4096),
+  pixels: z.array(z.tuple([z.number().int().min(0).max(1023), z.number().int().min(0).max(1023), z.union([Hex, z.literal('')])])).max(65_536),
 })
 export type BakeFix = z.infer<typeof BakeFixSchema>
 
@@ -90,7 +90,7 @@ export const BakeRecipeSchema = z.strictObject({
   /** The model, relative to this file's folder (or project-relative when it starts with "/"). */
   model: z.string().min(1).max(400),
   /** Animations to bake; omitted: every animation of the model (none: the rest pose as one picture). */
-  clips: z.array(BakeClipSchema).max(64).optional(),
+  clips: z.array(BakeClipSchema).max(200).optional(),
   /** Camera: side (platformers), topdown (3/4 RPG), isometric (2:1), overhead (straight down). */
   view: z.enum(BAKE_VIEWS).optional(),
   /** Facing directions: 1 (side view: one facing, the engine flips it), 4 or 8. */

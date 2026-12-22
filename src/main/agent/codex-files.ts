@@ -92,7 +92,7 @@ const schemas = {
       old_string: z.string().min(1).max(MAX_WRITE).describe('Exact text, with enough around it to be found once'),
       new_string: z.string().max(MAX_WRITE),
       replace_all: z.boolean().optional(),
-    })).min(1).max(50).describe('Applied in order; all or none'),
+    })).min(1).max(500).describe('Applied in order; all or none'),
   },
   delete_file: { file_path },
 }

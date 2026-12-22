@@ -473,7 +473,7 @@ export const EffectFieldsSchema = z.strictObject({
   color: HexColor.default('#ffffff'),
   /** How big the effect is (meters across), for placing and previews. */
   extent: z.number().min(0.05).max(1000).default(1.5),
-  emitters: z.array(EmitterSchema).min(1).max(12),
+  emitters: z.array(EmitterSchema).min(1).max(64),
   light: EffectLightSchema.optional(),
   /** Scenery it comes with in 3D (the component's `props: false` hides it). */
   props: z.array(z.enum(EFFECT_PROPS)).max(4).default([]),

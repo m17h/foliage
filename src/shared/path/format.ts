@@ -23,7 +23,7 @@ export const PATH_CURVES = ['straight', 'smooth'] as const
 export type PathCurveKind = (typeof PATH_CURVES)[number]
 
 /** Most points a path may have. */
-export const PATH_MAX_POINTS = 500
+export const PATH_MAX_POINTS = 5000
 
 /** Zod 4 numbers are finite already (no Infinity or NaN). */
 const finite = z.number()

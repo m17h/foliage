@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { closest, hexColor, parseLenient } from './repair-input'
+import { closest, COMPONENT_WORDS, hexColor, parseLenient } from './repair-input'
+import { ComponentsSchema } from './scene'
 
 const Vec = z.tuple([z.number(), z.number(), z.number()])
 const Thing = z.strictObject({
@@ -62,6 +63,18 @@ describe('reading a call as it was meant', () => {
     expect(r).toMatchObject({ success: true, data: { name: 'Tree', transform: { position: [1, 2, 3] } }, notes: ['put "position" in "transform"'] })
     expect(parseLenient(Patch, { sky: { sparkle: 1 } }).success).toBe(false)
     expect(parseLenient(Patch, { anything: 1 }).success).toBe(false)
+  })
+
+  it('puts a part of an object given beside components into them', () => {
+    const parts = z.record(z.string(), z.unknown()).optional()
+    const Create = z.strictObject({ name: z.string().optional(), components: parts })
+    expect(parseLenient(Create, { name: 'A', mesh: { shape: 'box' }, components: { light: {} } })).toMatchObject({ success: true, data: { name: 'A', components: { light: {}, mesh: { shape: 'box' } } } })
+    const Update = z.strictObject({ id: z.string(), patch: z.strictObject({ name: z.string().optional(), components: parts }).optional() })
+    // "path" is one letter from "patch", and still a path.
+    expect(parseLenient(Update, { id: 'a', path: { points: [] } })).toMatchObject({ success: true, data: { patch: { components: { path: { points: [] } } } } })
+    // Given twice: not ours to choose.
+    expect(parseLenient(Create, { mesh: { shape: 'box' }, components: { mesh: { shape: 'cone' } } })).toMatchObject({ success: false })
+    expect([...COMPONENT_WORDS].sort()).toEqual(Object.keys(ComponentsSchema.shape).sort())
   })
 
   it('never changes what it was given', () => {

@@ -54,7 +54,7 @@ export const isSituation = (id: string): id is SituationId => (SITUATION_IDS as 
 /** Situations that are actions or reactions (one-shots started by `do`, `hit`, `die`). */
 export const ACTION_SITUATIONS: readonly SituationId[] = ['attack', 'roll', 'cast', 'interact']
 
-const clipList = z.union([z.string().max(200), z.array(z.string().min(1).max(200)).max(12)])
+const clipList = z.union([z.string().max(200), z.array(z.string().min(1).max(200)).max(64)])
 
 export const ActionSettingsSchema = z
   .object({

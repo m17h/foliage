@@ -80,8 +80,8 @@ const MAX_REPORT = 8000
 
 const subAgentsInput = {
   agents: z.array(z.object({
-    title: z.string().trim().min(1).max(60).describe('2-5 words the user sees, e.g. "Village houses"'),
-    task: z.string().trim().min(1).max(8000).describe('The whole task: they see nothing else of this conversation'),
+    title: z.string().trim().min(1).max(200).describe('2-5 words the user sees, e.g. "Village houses"'),
+    task: z.string().trim().min(1).max(100_000).describe('The whole task: they see nothing else of this conversation'),
   })).min(1).max(MAX_SUB_AGENTS),
 }
 const SUB_AGENTS_TOOL = `Start sub-agents on independent parts of a big task, all at once, and get their reports when every one is done. They know Foliage and have your tools, but see only the task you write. The user sees how many are working. When and how: "Sub-agents" in your instructions.`

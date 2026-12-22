@@ -37,13 +37,13 @@ const op = <T extends string, S extends z.ZodRawShape>(name: T, shape: S, descri
   z.strictObject({ op: z.literal(name), ...targetFields, ...shape }).describe(description)
 
 export const DrawOpSchemas = [
-  op('pixels', { points: z.array(point).min(1).max(4096), color, ...paint }, 'Set single pixels'),
+  op('pixels', { points: z.array(point).min(1).max(65_536), color, ...paint }, 'Set single pixels'),
   op('line', { from: point, to: point, color, perfect: z.boolean().optional().describe('Pixel-perfect (no L corners), default true'), ...paint }, 'Line'),
-  op('polyline', { points: z.array(point).min(1).max(1024), color, closed: z.boolean().optional(), ...paint }, 'Connected strokes'),
+  op('polyline', { points: z.array(point).min(1).max(8192), color, closed: z.boolean().optional(), ...paint }, 'Connected strokes'),
   op('rect', { x: n, y: n, w: n.positive(), h: n.positive(), color, fill: z.boolean().optional().describe('Default true'), ...paint }, 'Rectangle'),
   op('ellipse', { x: n, y: n, w: n.positive(), h: n.positive(), color, fill: z.boolean().optional(), ...paint }, 'Ellipse inside the box x,y,w,h'),
   op('circle', { cx: n, cy: n, r: n.min(0), color, fill: z.boolean().optional(), ...paint }, 'Circle of diameter 2r+1 centered on a pixel'),
-  op('polygon', { points: z.array(point).min(2).max(1024), color, fill: z.boolean().optional(), ...paint }, 'Polygon (edges included)'),
+  op('polygon', { points: z.array(point).min(2).max(8192), color, fill: z.boolean().optional(), ...paint }, 'Polygon (edges included)'),
   op('fill', { x: n, y: n, color, diagonal: z.boolean().optional(), global: z.boolean().optional().describe('Every pixel of that color, not just connected'), ...paint }, 'Bucket fill'),
   op('replace', { from: color, to: color, ...paint }, 'Replace a color'),
   op('grid', { x: n.optional(), y: n.optional(), rows: z.array(z.string().max(1024)).min(1).max(1024).describe('Rows of palette keys; "." transparent, "~" keep'), ...paint }, 'Text grid at x,y'),

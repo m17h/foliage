@@ -39,7 +39,7 @@ export type FilterInput = z.infer<typeof FilterInputSchema>
 
 export const slidersRpcSchemas = {
   'sliders.edit': z.strictObject({
-    make: z.array(SliderInputSchema).max(16).optional().describe('Sliders to add, or to replace by id (targets that stay keep their recorded bases)'),
+    make: z.array(SliderInputSchema).max(100).optional().describe('Sliders to add, or to replace by id (targets that stay keep their recorded bases)'),
     values: z.record(z.string(), SliderValueSchema).optional().describe('Move sliders: id -> value'),
     remove: z.array(z.string()).max(64).optional(),
     putBack: z.boolean().optional().describe('With remove: what they drove goes back to how it was (default: stays as it looks)'),

@@ -1502,7 +1502,9 @@ Codex, with far more control.
   3 s (its loading screen from 8 to 13 s). Fire, smoke and mist show in the pixel look and on Low quality.
 - [ ] M8 follow-ups: a tile that is wet only at a corner still blocks walking and starts "Tiles: water" as a whole; a cold editor stalls
   1.4 to 3 s when a project opens; other graphics cards and macOS not tried; shorten the loading screen.
-- [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
+- [ ] **M6 Better demos.** Honeybell Farm is gone (2026-12-22, at the owner's word); copies people already have keep opening.
+  Its tests run on `src/test-projects/top-down-map` now. Next: demos made with the M2 instructions. Ring Runner (a capsule
+  and cubes) and Lantern Hollow (plain) should go too when there are better ones; the owner has been asked.
 
 ---
 

@@ -49,16 +49,16 @@ export function openTrackStore(folder: string, version: string, limits = TRACK_L
   async function sweep(): Promise<void> {
     added = 0
     for (const name of await readdir(folder).catch(() => [])) if (name !== own) await drop(join(folder, name))
-    const files: { path: string; bytes: number; age: number; whole: boolean }[] = []
+    const files: { path: string; bytes: number; unused: number; whole: boolean }[] = []
     for (const name of await readdir(place).catch(() => [])) {
       const path = join(place, name)
       const info = await stat(path).catch(() => null)
-      if (info) files.push({ path, bytes: info.size, age: Date.now() - info.mtimeMs, whole: FILE.test(name) })
+      if (info) files.push({ path, bytes: info.size, unused: Date.now() - info.mtimeMs, whole: FILE.test(name) })
     }
     let total = 0
-    for (const { path, bytes, age, whole } of files.sort((a, b) => a.age - b.age)) {
+    for (const { path, bytes, unused, whole } of files.sort((a, b) => a.unused - b.unused)) {
       // A file that is being written has another name for a moment.
-      if (whole ? total + bytes > limits.bytes || age > limits.days * 86_400_000 : age > 60_000) await drop(path)
+      if (whole ? total + bytes > limits.bytes || unused > limits.days * 86_400_000 : unused > 60_000) await drop(path)
       else total += bytes
     }
   }

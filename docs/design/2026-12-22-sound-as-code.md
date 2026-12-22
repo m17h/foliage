@@ -54,3 +54,21 @@ a person sees and changes.** The same for a song, a footstep and a swamp.
 - The four briefs of the first test are made again this way, and put blind beside the plain versions for the owner.
 - A person can turn a slider, mute a part, change a note (with a score), swap and compare, for music and effects alike.
 - Existing projects open, play and sound as before.
+
+## Built on 2026-12-22: what turned out differently, and why
+
+- **A song made by a program is its own kind of file**, not a song with tracks plus code. `tracks` next to `code` is refused with a hint to
+  put the notes in `score`. One file with two ways of making sound would have left nobody sure which one a slider changes.
+- **The master step hears the mix after the person's levels**, so turning a part down works the way a person expects. Changing a level
+  mixes again and never runs the program. If the whole goes over full scale it is turned down to -1 dB, and the answer says so.
+- **A live slider plays the two nearest of up to eight steps at once** instead of calculating sound while the game runs. It costs the player
+  little and the game ships no code. `distance` is a live slider that follows by itself; `near` is how far a sound carries at full volume.
+- **The answer for an effect shows its shape**: levels by time and pitch, finer at the front of a hit. The first fresh agent wrote that table itself.
+- **`dsp.speaks`** finds where a recorded bow or horn is heard to start. One fresh agent had to build it.
+- **Effects shared with other projects carry audio, never code** (packages have always refused code, since they come from strangers). A loop
+  made by a program can't be shared this way yet and is named as left out. A copy of a sound or song gets its own copy of the code.
+- **No built-in sound of the effects prototype was ported.** Fresh agents make their own, and built-ins are only for quick tests. Left out:
+  `ui-confirm-warm`, `ui-cancel-soft`, `step-wood-boots`, `step-gravel`, `sword-on-metal`, `punch-big`, `pistol`, `plasma-cannon`, `explosion-big`, `door-old-wood`, `chest-treasure`, `heal-aura`, `growl-beast`, `jump-retro`, `rain-on-roof`, `engine-car`.
+  The prototype's branch still has them.
+- **A slider takes as long as the program.** Most effects are heard again within a second or two. A song of a minute with many recorded
+  instruments needs most of a minute. Levels, mutes and swaps are always quick, and settings used before are kept on disk.

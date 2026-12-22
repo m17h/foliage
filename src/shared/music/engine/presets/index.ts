@@ -8,6 +8,17 @@ import { instrumentPresets } from './instruments';
 
 export type PresetKind = 'sfx' | 'music' | 'ambience' | 'instrument';
 
+/** A slider of an instrument, in plain words. It turns one or several numbers of its spec. */
+export interface PresetKnob {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  /** Places in the spec ("effects/0/drive") and what a step of the slider is there (times `by`, plus `from`). */
+  turns: { at: string; by?: number; from?: number }[];
+}
+
 export interface Preset {
   name: string; // kebab-case, unique
   kind: PresetKind;
@@ -16,7 +27,28 @@ export interface Preset {
   tags?: string[];
   /** Still plays in songs that name it, but is not offered: a recorded instrument does the same better. */
   hidden?: boolean;
+  /** The few sliders a person gets for it: a song sets them on the track ("knobs": { "drive": 7 }). */
+  knobs?: Record<string, PresetKnob>;
   spec: SfxSpec | Instrument;
+}
+
+/** The instrument with its sliders set: a copy of the preset's spec, or null when it has none of them. */
+export function turnKnobs(name: string, values: Record<string, number>): Instrument | null {
+  const preset = getPreset(name);
+  const set = Object.entries(values).filter(([knob]) => preset?.knobs?.[knob]);
+  if (!preset || !set.length) return null;
+  const spec = structuredClone(preset.spec);
+  for (const [knob, value] of set) {
+    const { min, max, turns } = preset.knobs[knob];
+    const v = Math.max(min, Math.min(max, value));
+    for (const { at, by = 1, from = 0 } of turns) {
+      const steps = at.split('/');
+      let place = spec;
+      for (const step of steps.slice(0, -1)) place = place[step];
+      place[steps.at(-1)] = v * by + from;
+    }
+  }
+  return spec as Instrument;
 }
 
 export function allPresets(): Preset[] {

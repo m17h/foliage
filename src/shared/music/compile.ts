@@ -3,6 +3,7 @@
  * the end of their section, transposition applied, the stock buses filled in.
  */
 import type { MusicSpec, Part } from './engine/spec/schema'
+import { turnKnobs } from './engine/presets/index'
 import { fitKit } from './kits'
 import { kitPieces, MAX_SONG_SECONDS, partSections, type SongDoc, type SongPart } from './format'
 
@@ -126,6 +127,15 @@ export function compileSong(doc: SongDoc): CompiledSong {
   const heard = intro ? [...sections, ...sections.filter((s) => s.startBar >= intro.bars).map((s) => ({ ...s, startBar: s.startBar + bars - intro.bars }))] : sections
   const instruments: MusicSpec['instruments'] = { ...doc.instruments }
   for (const track of doc.tracks) instruments[track.instrument] ??= { type: 'preset', name: track.instrument }
+  // Sliders set on a track make an instrument of its own.
+  const turned = new Map<string, string>()
+  for (const track of doc.tracks) {
+    const own = track.knobs && !doc.instruments?.[track.instrument] ? turnKnobs(track.instrument, track.knobs) : null
+    if (!own) continue
+    const name = `${track.instrument} (${track.name})`
+    instruments[name] = own
+    turned.set(track.name, name)
+  }
   const used = new Set(doc.tracks.flatMap((t) => Object.keys(t.sends ?? {})))
   for (const bus of Object.values(doc.buses ?? {})) for (const name of Object.keys(bus.sends ?? {})) used.add(name)
   for (const track of doc.tracks) if (track.out) used.add(track.out)
@@ -143,12 +153,13 @@ export function compileSong(doc: SongDoc): CompiledSong {
     humanize: doc.humanize,
     instruments,
     ...(intro ? { intro: { bars: intro.bars, again: intro.again } } : {}),
-    tracks: doc.tracks.map(({ layer: _layer, transpose, parts, levels, ...track }) => {
+    tracks: doc.tracks.map(({ layer: _layer, transpose, parts, levels, knobs: _knobs, ...track }) => {
       const kit = kitPieces(doc, track.instrument)
       const pieces = kit && new Set(kit)
       const semitones = pieces ? 0 : (doc.transpose ?? 0) + (transpose ?? 0)
       return {
         ...track,
+        ...(turned.has(track.name) ? { instrument: turned.get(track.name)! } : {}),
         ...(levels && Object.keys(levels).length ? { steps: levelSteps(levels, heard, barSeconds) } : {}),
         parts: sections.flatMap((section) =>
           (pieces ? parts.flatMap((part) => fitKit(part, pieces, partBars(part, perBar))) : parts).flatMap((part) => {

@@ -12,10 +12,11 @@ import type { TimedNote } from '../groove'
 const RATE = 48000
 const TAPS = 12
 const PHASES = 2048
+export { TAPS as SINC_TAPS, PHASES as SINC_PHASES }
 let kernel: Float32Array | undefined
 
 /** Windowed-sinc weights for every fraction of a sample. */
-function sinc(): Float32Array {
+export function sinc(): Float32Array {
   if (kernel) return kernel
   kernel = new Float32Array((PHASES + 1) * TAPS)
   for (let p = 0; p <= PHASES; p++) {
@@ -111,7 +112,7 @@ export function softTone(velocity: number, level: number, amount: number, pitch:
   return freq < 14000 ? freq : null
 }
 
-interface Source {
+export interface Source {
   name: string
   set: Recording
   from: number

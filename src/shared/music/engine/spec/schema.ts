@@ -10,6 +10,7 @@
  */
 import { z } from 'zod';
 import { recordingNames } from '../../recorded';
+import { AMP_MODELS, CABINETS } from '../dsp/amp';
 
 // ───────────────────────── primitives ─────────────────────────
 
@@ -269,10 +270,26 @@ export const DuckFx = z.object({
   ...fxCommon,
 }).describe('Sidechain ducking (pumping, making room for kicks or dialogue).');
 
+const Knob = (what: string) => z.number().min(0).max(10).optional().describe(`${what} 0..10, default 5.`);
+export const AmpFx = z.object({
+  type: z.literal('amp'),
+  model: z.enum(AMP_MODELS).describe('clean = American, sparkling, breaks up when hit hard; crunch = British rock; high-gain = modern, tight, saturated.'),
+  drive: Knob('How far the preamp is pushed.'),
+  tone: Knob('Dark to bright (where the microphone stands in front of the speaker).'),
+  bass: Knob('Tone control.'),
+  mid: Knob('Tone control. Under 3 is scooped; leads want 6 to 8.'),
+  treble: Knob('Tone control.'),
+  presence: Knob('Bite of the power amp.'),
+  cabinet: z.enum(CABINETS).optional().describe('closed (4x12, the default for crunch and high-gain), open (2x12, default for clean) or none.'),
+  level: Num.optional().describe('dB. The loudness stays about the same at every drive. Default 0.'),
+  ...fxCommon,
+}).describe('A guitar amplifier with its cabinet. It wants a dry sound in (a direct guitar, a bass, a synth): everything that comes in distorts together, so chords and tracks that share it (a bus with an amp) growl as one. Left and right are two amps.');
+
 export const Effect = z.discriminatedUnion('type', [
   FilterFx,
   EqFx,
   DriveFx,
+  AmpFx,
   CompressorFx,
   TransientFx,
   DelayFx,
@@ -411,6 +428,9 @@ export const RecordedInstrument = z
     release: z.number().min(0.01).max(6).optional().describe('Seconds a note takes to die when it ends.'),
     swell: z.number().min(0).max(1).optional().describe('How much long held notes grow and fade. Default 0.6.'),
     velocity: z.object({ amp: z.number().optional().describe('0..1 velocity → loudness. Default 0.75.'), brightness: z.number().optional().describe('0..1 how much darker soft notes are. Default 0.5.') }).optional(),
+    fretted: z.boolean().optional().describe('Played like a guitar: chords are strummed, a string that is struck again stops ringing, and `how` is heard: mute, dead, slide, bend, hammer, pull, vibrato, up, down.'),
+    doubled: z.boolean().optional().describe('With `fretted`: the part is played twice, with other takes, one left and one right.'),
+    vibrato: z.number().min(0).max(1).optional().describe('With `fretted`: how much long single notes sing. Default 0.'),
     standIn: z.string().optional().describe('Built-in instrument that plays where the recordings are not available.'),
     effects: z.array(Effect).optional(),
     gain: Num.optional(),
@@ -531,6 +551,7 @@ export type Source = z.infer<typeof Source>;
 export type FilterFx = z.infer<typeof FilterFx>;
 export type EqFx = z.infer<typeof EqFx>;
 export type DriveFx = z.infer<typeof DriveFx>;
+export type AmpFx = z.infer<typeof AmpFx>;
 export type CompressorFx = z.infer<typeof CompressorFx>;
 export type TransientFx = z.infer<typeof TransientFx>;
 export type DelayFx = z.infer<typeof DelayFx>;

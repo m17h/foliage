@@ -8,6 +8,7 @@ import { dbToGain, makeStereo, type RenderContext, type Stereo } from '../../typ
 import { Accum, scaleInPlace, wrapLoop } from '../buffer';
 import type { TimedNote } from '../groove';
 import { renderKit, resolveKitPieces } from './kit';
+import { renderFretted } from './fretted';
 import { recordedSources, renderRecorded } from './recorded';
 import { renderSynth } from './synth';
 
@@ -71,7 +72,7 @@ export function renderInstrument(instrument: Instrument, notes: TimedNote[], ctx
         ctx.warn('Recorded instruments are not loaded here, so synthesized ones play in their place.');
         return renderInstrument({ type: 'preset', name: inst.standIn ?? 'velvet-tine-rhodes' }, ns, ctx, label, songSamples, loopSamples);
       }
-      acc = renderRecorded(inst, sources, ns, ctx, label, capacity);
+      acc = (inst.fretted ? renderFretted : renderRecorded)(inst, sources, ns, ctx, label, capacity);
       break;
     }
     case 'synth':

@@ -7,7 +7,7 @@
  * the seam is heard at the start; its last moment glides into the start. That way an amp, an echo
  * or a room inside the instrument goes round as if the music had never begun.
  */
-import { dead, palm } from '../engine/dsp/strings'
+import { dead, palm, palmInTune } from '../engine/dsp/strings'
 import { AudioBuffer, AudioBufferSourceNode, AudioGraph, BLOCK, NODES, type AudioNode } from './graph'
 import { cleanPath, isSoundFile, pickZone, SoundsNeeded, type SampleOptions, type SoundNeed, type SoundShelf } from './sounds'
 
@@ -64,6 +64,8 @@ export interface CodeJob {
   sampleRate: number
   /** The recordings and sound files its code speaks of, with the id each is handed over under (./sounds.ts). */
   sounds?: Record<string, string>
+  /** 2: recordings by the pitch an ear hears (../../program/format.ts). */
+  tuning?: number
   seed: number
   /** Samples of the result. A loop's are exactly one round. */
   samples: number
@@ -242,6 +244,7 @@ export class SongAudio extends AudioGraph {
 
   /** A stretch of handed-over sound as a buffer. */
   protected bufferOf(need: SoundNeed, gain: number, how: '' | 'mute' | 'dead', hz: number, velocity: number): AudioBuffer {
+    const inTune = (this.job.tuning ?? 1) > 1
     const hard = how === 'mute' ? Math.round(velocity * 5) / 5 : 1
     const key = `${need.id}/${need.from}/${how}/${hard}`
     let buffer = this.buffers.get(key)
@@ -256,7 +259,7 @@ export class SongAudio extends AudioGraph {
       if (!sound) throw new SoundsNeeded([need])
       const wide = (x: Int16Array): Float32Array => {
         const out = Float32Array.from(x, (v) => v * sound.scale * gain)
-        if (how === 'mute') palm(out, hz, hard)
+        if (how === 'mute') (inTune ? palmInTune : palm)(out, hz, hard)
         else if (how === 'dead') dead(out)
         return out
       }
@@ -305,9 +308,10 @@ export class SongAudio extends AudioGraph {
       },
     })
     const touch = /mute|palm/i.test(how) ? 'mute' : /dead|ghost|scratch/i.test(how) ? 'dead' : ''
-    const hz = zone.note === undefined ? 200 : 440 * 2 ** ((zone.note - 69) / 12)
+    const pitch = (this.job.tuning ?? 1) > 1 ? (zone.ear ?? zone.note) : zone.note
+    const hz = pitch === undefined ? 200 : 440 * 2 ** ((pitch - 69) / 12)
     source.buffer = this.bufferOf({ id, from: zone.at, to: zone.at + Math.min(zone.length, touch ? SHORT[touch] * 48000 : Infinity) }, zone.gain, touch, hz, velocity)
-    if (midi !== undefined && zone.note !== undefined) source.playbackRate.value = 2 ** ((midi - zone.note) / 12)
+    if (midi !== undefined && pitch !== undefined) source.playbackRate.value = 2 ** ((midi - pitch) / 12)
     if (zone.loop && !touch) {
       source.loop = true
       source.loopStart = zone.loop[0] / 48000

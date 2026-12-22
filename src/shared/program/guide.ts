@@ -101,6 +101,11 @@ quick test, or when the user asks for them.
    name its weakest thing. A tune nobody would hum, a held note in which nothing happens, bars that only repeat, a hit without
    weight. Rework that, in notes and sound rather than levels, at least once more, and go on while you can name one. If it is
    not better, \`keep: "before"\` takes the last changes back.
+   **A strange sound is a spice.** Be bold with it, and decide where it comes, how often, what it answers and how it has changed when it
+   comes back. "How often" and "how strange" are good sliders for a song's own oddity.
+   **Tune what is struck.** Metal, bells and FM ring at pitches of their own: \`dsp.hit(1, { pitch: n.hz, tuned: 1 })\` makes an instrument of
+   one, whole ratios do it for FM. Out of tune is a colour too, where you mean it. What the answer notices (a part beside its notes, a
+   sound that keeps coming back) is for your judgement, not a list to clear.
 4. When taste decides, offer \`versions\`: the user hears them side by side and picks one.
 5. Put it into the game. Say that nobody has listened yet, and what to listen for.
 
@@ -145,7 +150,8 @@ person change notes. Its parts: melody (pitch:beats:velocity, r rests), \`{ "kin
 Sounds: takes (to ${PROGRAM_LIMITS.takes}; never one twice in a row), loop, length, volume, radius (meters it carries), group. A slider the game moves while it
 sounds (an engine's speed): \`live\`, in \`sound-helpers\`.
 Both: sliders { name: { value, min 0, max 1, label, about } }, the three to five things a person would want to turn, good at every value; parts
-[{ name, gain dB, levels { section: dB }, mute, layer }]; seed. What the person set by hand stays when you write the file again.
+[{ name, gain dB, levels { section: dB }, moments [{ from, to, gain }] in bars, mute, layer }]; seed. Lines of the score may have often (0..1: the
+share of the times it comes that is heard) and fixes [{ bar, beat, n, to }] (one note there changed; null: left out). What the person set by hand stays when you write the file again.
 Small changes: \`changes: [{ "at": "sliders/air/value", "to": 0.6 }, { "at": "parts/water/gain", "to": -8 }]\`.
 Made with Python or another tool? \`parts: [{ "name": "drums", "file": "music/drums.wav" }]\`, and \`script\` names the file that made it.
 
@@ -185,8 +191,9 @@ Times are seconds, levels dB, pitches Hz unless it says semitones. Every option 
 ### Making sound
 
 - \`samples(seconds, (t, i) => value)\`, silence without the function; \`noise(seconds, "white" | "pink" | "brown" | "blue")\`.
-- \`hit(seconds, { material, shape, size, thickness, pitch, hardness, grit, damping, bounces, bounceTime })\`: a struck object. material ${list(HIT_MATERIALS)};
-  shape ${list(HIT_SHAPES)}; size its longest side in meters; pitch tunes its lowest resonance; hardness 0 a fist, 0.5 wood, 1 steel; damping 1 as the
+- \`hit(seconds, { material, shape, size, thickness, pitch, hardness, grit, damping, bounces, bounceTime, tuned })\`: a struck object. material ${list(HIT_MATERIALS)};
+  shape ${list(HIT_SHAPES)}; size its longest side in meters; pitch tunes its lowest resonance, tuned 0..1 pulls
+  the others to whole multiples of it, so it plays a note; hardness 0 a fist, 0.5 wood, 1 steel; damping 1 as the
   material, 4 held in a hand, 0.5 hanging free. Peaks at -1 dB.
 - \`blast(seconds, { size, tail, bright, roar })\`: size 0.02 a pistol, 1 a grenade, 20 a car, 200 a building. Peaks at -1 dB.
 - \`engine(seconds, { rpm, cylinders, uneven, load, pipe, muffler, mechanical, rough, loop })\`: loop fits whole turns into the length.

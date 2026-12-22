@@ -1,8 +1,9 @@
 /**
  * The notes of a score, to change by hand: melodies as a small piano roll (drag a note up or down,
  * take it out, put one into a pause), drums as a grid, chords as text. Every change is one step.
+ * What sounds in a marked moment is lit.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { Collapse, IconButton, Input, toast } from '@/components/ui'
@@ -10,9 +11,11 @@ import { cn } from '@/lib/cn'
 import { changeSong as changed } from '@shared/music/edit'
 import { parseKey } from '@shared/music/engine/music/theory'
 import { partSections, type SongPart } from '@shared/music/format'
+import { beatsIn } from '@shared/program/moment'
 import { nextPitch, rollOf, spell, stepsOf, withNote, withStep, type Roll } from '@shared/program/notes'
-import { validateProgramSong, type ProgramSong, type ScoreLine } from '@shared/program/song'
+import { songTimes, validateProgramSong, type ProgramSong, type ScoreLine } from '@shared/program/song'
 import { changeSong } from './actions'
+import { momentOf, useMoments } from './moments'
 import { Part } from './Part'
 import { soundDocument } from './store'
 
@@ -63,6 +66,8 @@ interface NotesProps {
 function Notes({ path, song, part, label, at }: NotesProps) {
   const sections = partSections(part)
   const roll = rollOf(part)
+  const steps = part.kind === 'steps' ? Math.max(1, ...Object.values(part.rows).map((r) => stepsOf(r).length)) / (part.stepsPerBeat ?? 4) : 0
+  const lit = useLit(path, song, part, roll?.beats ?? steps)
   const where = sections ? `In ${sections.join(', ')}` : song.sections && song.sections.length > 1 ? 'In every section' : null
   return (
     <div className="flex flex-col gap-1">
@@ -70,14 +75,24 @@ function Notes({ path, song, part, label, at }: NotesProps) {
       {part.kind === 'chords' ? (
         <Chords path={path} text={part.progression} label={label} at={`${at}/progression`} />
       ) : part.kind === 'steps' ? (
-        Object.entries(part.rows).filter(([name]) => !name.includes('/')).map(([name, row]) => <StepRow key={name} path={path} name={name} row={row} beat={part.stepsPerBeat ?? 4} at={`${at}/rows/${name}`} />)
+        Object.entries(part.rows).filter(([name]) => !name.includes('/')).map(([name, row]) => <StepRow key={name} path={path} name={name} row={row} beat={part.stepsPerBeat ?? 4} lit={lit} at={`${at}/rows/${name}`} />)
       ) : roll ? (
-        <PianoRoll path={path} song={song} part={part} roll={roll} label={label} at={`${at}/notes`} />
+        <PianoRoll path={path} song={song} part={part} roll={roll} lit={lit} label={label} at={`${at}/notes`} />
       ) : (
         <p className="text-xs text-fg-subtle">These are drum hits, each at its own moment. Ask the AI to change them.</p>
       )}
     </div>
   )
+}
+
+type Lit = (at: number, beats: number) => boolean
+/** Which beats of a part are heard in the marked moment. */
+function useLit(path: string, song: ProgramSong, part: SongPart, beats: number): Lit {
+  const moment = useMoments((s) => momentOf(path, s))
+  return useMemo(() => {
+    const spans = moment ? beatsIn(moment, songTimes(song), partSections(part), beats) : []
+    return (at, long) => spans.some((s) => at < s.to - 0.01 && at + long > s.from + 0.01)
+  }, [moment, song, part, beats])
 }
 
 /** Whether the song can still be read with this in it. */
@@ -116,7 +131,7 @@ function Chords({ path, text, label, at }: { path: string; text: string; label: 
   )
 }
 
-function StepRow({ path, name, row, beat, at }: { path: string; name: string; row: string; beat: number; at: string }) {
+function StepRow({ path, name, row, beat, lit, at }: { path: string; name: string; row: string; beat: number; lit: Lit; at: string }) {
   return (
     <div className="flex items-center gap-2">
       <span className="w-14 shrink-0 truncate text-xs text-fg-muted" title={name}>
@@ -129,8 +144,9 @@ function StepRow({ path, name, row, beat, at }: { path: string; name: string; ro
             type="button"
             aria-pressed={on}
             aria-label={`${name}, step ${i + 1}`}
+            data-lit={lit(i / beat, 1 / beat) || undefined}
             onClick={() => changeSong(path, `${name}, step ${i + 1}`, [{ at, to: withStep(row, i, !on) }])}
-            className={cn('h-5 w-3.5 rounded-sm border transition-colors duration-100', i % beat === 0 && i ? 'ml-1.5' : 'ml-px', on ? 'border-accent bg-accent' : 'border-line bg-active hover:border-line-strong')}
+            className={cn('h-5 w-3.5 rounded-sm border transition-colors duration-100', i % beat === 0 && i ? 'ml-1.5' : 'ml-px', on ? 'border-accent bg-accent' : 'border-line bg-active hover:border-line-strong', lit(i / beat, 1 / beat) && LIT)}
           />
         ))}
       </div>
@@ -138,10 +154,13 @@ function StepRow({ path, name, row, beat, at }: { path: string; name: string; ro
   )
 }
 
+/** A note heard in the marked moment. */
+const LIT = 'ring-2 ring-fg/60'
+
 /** Pixels of a beat, at least. */
 const WIDE = 20
 
-function PianoRoll({ path, song, part, roll, label, at }: NotesProps & { roll: Roll }) {
+function PianoRoll({ path, song, part, roll, lit, label, at }: NotesProps & { roll: Roll; lit: Lit }) {
   const [chosen, setChosen] = useState<string | null>(null)
   /** While a note is dragged: its pitch until it is let go. */
   const [held, setHeld] = useState<number | null>(null)
@@ -218,6 +237,7 @@ function PianoRoll({ path, song, part, roll, label, at }: NotesProps & { roll: R
                 aria-label={`${name}, beat ${Math.round(n.at * 100) / 100 + 1}`}
                 aria-pressed={mine}
                 title={name}
+                data-lit={lit(n.at, n.beats) || undefined}
                 onFocus={() => setChosen(n.id)}
                 onKeyDown={onKey}
                 onPointerDown={(event) => {
@@ -236,7 +256,7 @@ function PianoRoll({ path, song, part, roll, label, at }: NotesProps & { roll: R
                   if (to !== n.midi) put(n.id, to)
                 }}
                 onPointerCancel={letGo}
-                className={cn('absolute cursor-ns-resize touch-none rounded-sm border border-raised', mine ? 'z-10 bg-fg' : 'bg-accent')}
+                className={cn('absolute cursor-ns-resize touch-none rounded-sm border border-raised', mine ? 'z-10 bg-fg' : 'bg-accent', lit(n.at, n.beats) && LIT)}
                 style={{ left: share(n.at), width: `max(6px, ${share(n.beats)})`, top: (high - midi) * lane, height: Math.max(6, lane), opacity: mine ? 1 : 0.45 + 0.55 * n.velocity }}
               />
             )

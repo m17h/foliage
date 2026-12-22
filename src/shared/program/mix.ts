@@ -68,6 +68,29 @@ export function leveled(audio: TrackAudio, sections: readonly { from: number; db
   return { sampleRate: audio.sampleRate, L: left, R: R === L ? left : turned(R) }
 }
 
+/** Samples in which a moment's level is reached and left again. */
+const MOMENT_RAMP = 0.02
+
+/** A part turned up or down for a moment (`from` to `to` in samples): a glide lies just outside each, so the moment itself has its level. */
+export function momentary(audio: TrackAudio, moments: readonly { from: number; to: number; db: number }[], { loops, intro }: Pick<LoopPlace, 'loops' | 'intro'>, samples: number): TrackAudio {
+  const { L, R } = audio
+  const scale = 'scale' in audio ? audio.scale : 1
+  const ramp = Math.round(MOMENT_RAMP * audio.sampleRate)
+  const curve = new Float32Array(L.length).fill(scale)
+  // Behind the end the loop's start comes again.
+  const all = loops ? moments.flatMap((m) => [m, { ...m, from: m.from + samples - intro, to: m.to + samples - intro }].filter((x, i) => !i || (m.to > intro && x.from < L.length))) : moments
+  for (const { from, to, db } of all) {
+    const gain = dbToGain(db)
+    for (let i = Math.max(0, from - ramp); i < Math.min(curve.length, to + ramp); i++) {
+      const out = i < from ? (from - i) / ramp : i > to ? (i - to) / ramp : 0
+      curve[i]! *= gain + (1 - gain) * out
+    }
+  }
+  const turned = (x: { [i: number]: number }): Float32Array<ArrayBuffer> => Float32Array.from(curve, (g, i) => x[i]! * g)
+  const left = turned(L)
+  return { sampleRate: audio.sampleRate, L: left, R: R === L ? left : turned(R) }
+}
+
 function addInto(out: Stereo, audio: TrackAudio, gain: number): void {
   const { L, R } = audio
   const g = gain * ('scale' in audio ? audio.scale : 1)

@@ -7,7 +7,7 @@
 import { SOUND_FILE_SUFFIX, validateSound, type SoundDoc } from '../sound/format'
 import { cleanPath } from '../music/code/sounds'
 import { hashText, longHash } from '../music/rendered'
-import { liveValues, sliderValues, type LiveSlider, type SoundPart, type SoundSlider } from './format'
+import { liveValues, partLevels, sliderValues, type LiveSlider, type SoundPart, type SoundSlider } from './format'
 import { programSounds, type Supplied } from './code'
 import type { ProgramJob } from './job'
 import { songForProgram, songTimes, validateProgramSong, type ProgramSong } from './song'
@@ -109,6 +109,7 @@ export function planRuns(frame: ProgramFrame): PlannedRun[] {
       song: music?.song ?? null,
       score: music && Object.keys(music.score).length ? music.score : null,
       ...(Object.keys(sounds).length ? { sounds } : {}),
+      ...((doc.tuning ?? 1) > 1 ? { tuning: doc.tuning! } : {}),
     }
     return { take, step, key: jobKey(job), job }
   })).flat()
@@ -124,7 +125,7 @@ export function programAudioKey(doc: unknown): string {
   const list = (sliders && typeof sliders === 'object' ? Object.entries(sliders) : []) as [string, Partial<SoundSlider> | null][]
   const moved = (live as Partial<LiveSlider> | undefined)?.slider
   const values = list.map(([name, s]) => (name === moved ? [name, s?.min ?? 0, s?.max ?? 1] : [name, s?.value]))
-  const levels = Array.isArray(parts) ? parts.map((p) => { const { name, gain, levels, mute, layer, file } = (p ?? {}) as Partial<SoundPart>; return [name, gain ?? 0, levels, !!mute, layer, file] }) : []
+  const levels = Array.isArray(parts) ? parts.map((p) => partLevels((p ?? {}) as Partial<SoundPart>)) : []
   const named = Array.isArray(layers) ? layers.map((l) => (l as { name?: unknown } | null)?.name) : []
   return hashText(`p${PROGRAM_RENDER_VERSION}${JSON.stringify([rest, values, live, levels, named])}`)
 }

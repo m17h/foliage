@@ -59,3 +59,18 @@ it('offers nothing when one version has a mistake, and says which', async () => 
   await expect(composeSong({ versions: [{ name: 'Now', song: tune('A4:4') }, { name: 'B', song: tune('A4:4') }] } as never)).rejects.toThrow('name of its own')
   expect(files.size).toBe(0)
 })
+
+it('tunes the recordings of a new song made by a program by ear, and leaves one from before as it sounds', async () => {
+  const program = { name: 'Copper kettle', code: 'music/kettle.js', tempo: 90, sections: [{ name: 'a', bars: 1 }] }
+  // What it sounds like is measured after the file is written, and not here.
+  const write = (song: object) => composeSong({ path: PATH, song } as never).catch(() => null)
+  const written = () => JSON.parse(files.get(PATH)!)
+  await write(program)
+  expect(written().tuning).toBe(2)
+  await write({ ...program, tempo: 100 })
+  expect(written()).toMatchObject({ tempo: 100, tuning: 2 })
+  files.set(PATH, JSON.stringify({ format: 'foliage.song', version: 1, ...program }))
+  await write({ ...program, tempo: 110 })
+  expect(written().tempo).toBe(110)
+  expect(written().tuning).toBeUndefined()
+})

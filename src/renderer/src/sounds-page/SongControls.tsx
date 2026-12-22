@@ -12,6 +12,7 @@ import { instrumentLabel, instrumentList, kitPieces, validateSong, type SongDoc,
 import { needsCredit } from '@shared/music/sources'
 import { changeSong } from './actions'
 import { Part } from './Part'
+import { SoloButton } from './SoloButton'
 import { decimalsFor, SongSlider } from './SongSlider'
 import { CreditSwitch, SongSourcesPart, useCreditFree } from './Sources'
 import { useSoundFiles } from './store'
@@ -140,6 +141,7 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
     <div className="flex flex-col" data-track={track.name}>
       <div className="flex h-9 items-center gap-1.5">
         <IconButton label={muted ? `Hear ${track.name}` : `Mute ${track.name}`} icon={muted ? VolumeX : Volume2} pressed={muted} onClick={() => set(muted ? 'on' : 'muted', 'mute', !muted)} />
+        <SoloButton path={path} name={track.name} />
         <InstrumentPicker song={song} track={track} muted={muted} onPick={(id) => set(song.instruments?.[id] ? ownLabel(id) : instrumentLabel(id), 'instrument', id)} />
         <div className="w-24 shrink-0">
           <SongSlider path={path} at={`${at}/gain`} label={`${track.name}: volume`} value={Math.max(FLOOR, Math.min(12, gain))} min={FLOOR} max={12} step={0.5} dimmed={muted} />

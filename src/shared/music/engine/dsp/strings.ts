@@ -25,6 +25,33 @@ export function palm(x: Float32Array, hz: number, velocity: number): void {
   }
 }
 
+/** A gentle low-pass that shifts nothing in time: once forwards, once backwards. `k` of sample i. */
+function softened(x: Float32Array, k: (i: number) => number): Float32Array {
+  const out = new Float32Array(x.length)
+  let low = 0
+  for (let i = 0; i < x.length; i++) out[i] = low += (x[i]! - low) * k(i)
+  low = 0
+  for (let i = x.length - 1; i >= 0; i--) out[i] = low += (out[i]! - low) * k(i)
+  return out
+}
+
+/**
+ * The same hand, in tune. In `palm` the highs that die away reach the ear earlier than the low thump
+ * that stays, so the note slides back while it fades and sounds 10 to 30 cents flat; here nothing is
+ * shifted. For songs with `tuning` 2 (../../../program/format.ts); older ones keep `palm`.
+ */
+export function palmInTune(x: Float32Array, hz: number, velocity: number): void {
+  const open = 0.75 + velocity * 0.5
+  const lows = 0.052 * open * Math.min(1.4, Math.max(0.55, (110 / hz) ** 0.35))
+  const split = 1 - Math.exp((-2 * Math.PI * Math.max(180, hz * 2.2)) / RATE)
+  const b = softened(x, (i) => 1 - Math.exp((-2 * Math.PI * Math.max(hz * 6, 5600 * Math.exp(-i / RATE / (0.034 * open)))) / RATE))
+  const d = softened(b, () => split)
+  for (let i = 0; i < x.length; i++) {
+    const t = i / RATE
+    x[i] = d[i]! * 0.95 * Math.exp(-t / lows) + (b[i]! - d[i]!) * Math.exp(-t / (lows * 0.6))
+  }
+}
+
 /** Strings that are only touched: a scratch with a hint of a note. */
 export function dead(x: Float32Array): void {
   let low = 0

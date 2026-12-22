@@ -54,6 +54,8 @@ export const SoundPartSchema = z.strictObject({
   gain: z.number().min(-60).max(24).optional(),
   /** Songs: dB louder or softer in a section, by its name. */
   levels: z.record(label, z.number().min(-60).max(24)).optional(),
+  /** dB louder or softer for a moment only. `from` and `to` in bars counted from 1 (12.5: halfway through bar 12) where the song has a tempo, in seconds everywhere else. */
+  moments: z.array(z.strictObject({ from: z.number().min(0), to: z.number().min(0), gain: z.number().min(-60).max(24) })).max(200).optional(),
   mute: z.boolean().optional(),
   /** Songs: heard only while the game has that layer up. */
   layer: label.optional(),
@@ -71,6 +73,19 @@ export const LiveSchema = z.strictObject({
 })
 export type LiveSlider = z.infer<typeof LiveSchema>
 
+/**
+ * How recordings are tuned. 2: every note of a recorded instrument by what an ear hears of it, and
+ * muted strings do not go flat. Left out: as before, so older songs sound the same. New files get 2.
+ */
+export const TUNING = 2
+export const TuningSchema = z.number().int().min(1).max(TUNING)
+
+/** What a part sounds like is set in these fields; everything else about it is not in the audio. */
+export const partLevels = (part: Partial<SoundPart>): unknown[] => {
+  const { name, gain, levels, mute, layer, file, moments } = part
+  return [name, gain ?? 0, levels, !!mute, layer, file, ...(moments?.length ? [moments] : [])]
+}
+
 /** Where the person's own settings are ("sliders/drive/value"): the agent's tools leave them as they are. */
 export const HandSchema = z.array(z.string().max(200)).max(200)
 
@@ -84,6 +99,7 @@ export const soundProgramFields = {
   takes: z.number().int().min(1).max(PROGRAM_LIMITS.takes).optional(),
   live: LiveSchema.optional(),
   seed: z.number().int().optional(),
+  tuning: TuningSchema.optional(),
   hand: HandSchema.optional(),
 }
 
@@ -95,6 +111,7 @@ export function programProblems(doc: { sliders?: Record<string, SoundSlider>; pa
     else if (s.value < s.min || s.value > s.max) out.push(`sliders.${name}: value ${s.value} is not between min ${s.min} and max ${s.max} (0 and 1 when they are left out).`)
   }
   const names = (doc.parts ?? []).map((p) => p.name)
+  for (const p of doc.parts ?? []) for (const m of p.moments ?? []) if (m.to <= m.from) out.push(`parts, "${p.name}": a moment goes from ${m.from} to ${m.to}: "to" must be later.`)
   for (const name of new Set(names.filter((n, i) => names.indexOf(n) !== i))) out.push(`Two parts are called "${name}": each needs its own name.`)
   if (doc.live && !Object.hasOwn(doc.sliders ?? {}, doc.live.slider)) out.push(`live.slider: there is no slider "${doc.live.slider}" (sliders: ${Object.keys(doc.sliders ?? {}).join(', ') || 'none'}).`)
   return out

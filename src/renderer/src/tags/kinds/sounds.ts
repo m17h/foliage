@@ -18,7 +18,7 @@ import { elementBox } from '../surfaces'
 export type SoundRef = { sound: string }
 
 /** A deleted file; one that was replaced is still what the game asks for. */
-function isGone(sound: string): boolean {
+export function isGone(sound: string): boolean {
   const { files } = projectStore.getState()
   return !isBuiltinSound(sound) && files.length > 0 && !getFileIndex(files).byPath.has(sound) && !swapFor(soundBook(), sound)
 }

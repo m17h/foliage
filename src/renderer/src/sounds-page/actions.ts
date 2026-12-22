@@ -130,9 +130,9 @@ export function changeSong(path: string, label: string, changes: SongChange[]): 
   if (doc) commitSoundFiles(label, [{ path, doc: changeSongByHand(doc, changes) }])
 }
 
-/** The callbacks of a slider that changes one place of a song: live while dragged, one step at the end. */
-export function songGesture(path: string, label: string, at: string): { onChangeStart(): void; onChange(value: number): void; onChangeEnd(value: number): void; onCommit(value: number): void } {
-  const change = (value: number): void => updateSoundGesture((base) => changeSongByHand(base, [{ at, to: value }]))
+/** The callbacks of a slider that changes one place of a song: live while dragged, one step at the end. `made`: what the file gets for a value. */
+export function songGesture(path: string, label: string, at: string, made: (value: number) => unknown = (value) => value): { onChangeStart(): void; onChange(value: number): void; onChangeEnd(value: number): void; onCommit(value: number): void } {
+  const change = (value: number): void => updateSoundGesture((base) => changeSongByHand(base, [{ at, to: made(value) }]))
   return {
     onChangeStart: () => {
       if (!beginSoundGesture(path, label)) return
@@ -144,7 +144,7 @@ export function songGesture(path: string, label: string, at: string): { onChange
       change(value)
       endSoundGesture()
     },
-    onCommit: (value) => changeSong(path, label, [{ at, to: value }]),
+    onCommit: (value) => changeSong(path, label, [{ at, to: made(value) }]),
   }
 }
 

@@ -50,7 +50,8 @@ it('has the motor of the helpers go round', async () => {
 
 it('is short, and names everything there is', () => {
   const first = soundAsCodeReference()
-  expect(first.length).toBeLessThan(9_000)
+  // 10,000 since it says how to keep struck sounds in tune and a strange sound fresh, and what a person can change at one moment.
+  expect(first.length).toBeLessThan(10_000)
   const all = `${first}\n${soundHelpersReference()}`
   for (const name of Object.keys(makeDsp(48000, Math.random))) {
     expect(first, name).toMatch(new RegExp(`\\b${name}\\b`))

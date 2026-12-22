@@ -18,6 +18,9 @@ and never gets the code. Why: `docs/design/2026-12-22-sound-as-code.md`. What ag
 | `mix.ts`, `make.ts` | Parts mixed as the person set them (level, level per section, mute), layer by layer, then the program's `master` |
 | `report.ts` | The answer for someone who cannot hear: loop, levels per part and section, takes, faults, observations |
 | `printed.ts` | What the program printed with `console.log`, whole up to 8,000 characters |
+| `score.ts` | What a person changed about a line without rewriting it: how often it comes (`often`), single notes at one moment (`fixes`) |
+| `moment.ts`, `solo.ts` | A moment someone marks on the Sounds page: its name in bars, the parts and notes heard there, a part turned down just there (`moments`); some parts heard alone |
+| `tuning.ts`, `listen.ts` | The pitch that sounds against the pitch written, note by note; which sounds stand out and come back the same; both said in the answer in a line or two, and only when there is something to say |
 | `notes.ts` | What the Sounds page changes in a score, and which of tempo, sections and key a program goes by |
 | `rendered.ts` | The description of a sound's rendered files (songs use `../music/rendered.ts`) |
 | `recordings.ts`, `recordings.json`, `sources.ts` | The recorded effects: takes, character, where each is from |
@@ -31,6 +34,14 @@ and mutes are only in the key of the finished audio, so changing one mixes again
 Raise `PROGRAM_RENDER_VERSION` when a run or a mix comes out differently.
 
 **Nothing is changed in level unless it is said.** A whole over full scale is turned down to -1 dB, and the answer says by how much.
+
+**Old songs keep their sound.** Recorded instruments have a second tuning by the pitch an ear hears (`ear` in `../music/recorded.json`,
+made by `scripts/music-samples/ear.mjs`), and a muted guitar that stays in tune. Only a song or sound with `"tuning": 2` uses them;
+`compose_song` writes that into new files and leaves files from before as they are. A new way to tune gets the next number.
+
+**What a person changes at a moment is data of its own.** `parts[].moments` (levels, in bars, or seconds without a tempo),
+`score[].often` and `score[].fixes` lie beside what the AI wrote and stay when it writes the notes anew. A fix names its note by
+bar, beat and written pitch; when no such note is there any more, it does nothing. Levels never run the program; the other two do.
 
 **Random numbers are seeded**, `Math.random` too: the same file gives the same sound. Each take has its own.
 

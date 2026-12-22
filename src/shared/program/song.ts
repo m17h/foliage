@@ -11,8 +11,9 @@ import type { CodeSong } from '../music/code/play'
 import { songLength } from '../music/compile'
 import { issueLines, MAX_SONG_SECONDS, parseSong, partSections, SONG_FORMAT, SONG_VERSION, SongLayerSchema, SongPartSchema, SongSectionSchema, unknownFields, validateSong, type SongDoc, type SongParseResult, type SongPart } from '../music/format'
 import { parseKey } from '../music/engine/music/theory'
-import { CodeFileSchema, HandSchema, isProgram, PROGRAM_LIMITS, programProblems, ScriptFileSchema, SoundPartSchema, SoundSlidersSchema } from './format'
+import { CodeFileSchema, HandSchema, isProgram, PROGRAM_LIMITS, programProblems, ScriptFileSchema, SoundPartSchema, SoundSlidersSchema, TuningSchema } from './format'
 import type { ProgramJob } from './job'
+import { traceNotes, withChanges, type HeardNote, type ScoreSong, type TracedNote } from './score'
 
 const label = z.string().trim().min(1).max(60)
 
@@ -22,6 +23,10 @@ export const ScoreLineSchema = z.object({
   mute: z.boolean().optional(),
   /** Semitones. */
   transpose: z.number().min(-48).max(48).optional(),
+  /** Share of the times it comes that are heard, 0..1: the first, the strong ones and those far apart stay. */
+  often: z.number().min(0).max(1).optional(),
+  /** Single notes at one moment of the song changed (`to`: MIDI) or left out (`to`: null), whatever the parts repeat. `n` is the written pitch in MIDI or the drum's name. */
+  fixes: z.array(z.strictObject({ bar: z.number().min(1), beat: z.number().min(1), n: z.union([z.number(), z.string().max(60)]), to: z.number().min(0).max(127).nullable() })).max(500).optional(),
   parts: z.array(SongPartSchema).max(200),
 })
 export type ScoreLine = z.infer<typeof ScoreLineSchema>
@@ -60,6 +65,7 @@ export const ProgramSongSchema = z.object({
   sliders: SoundSlidersSchema.optional(),
   parts: z.array(SoundPartSchema).max(PROGRAM_LIMITS.parts).optional(),
   seed: z.number().int().optional(),
+  tuning: TuningSchema.optional(),
   hand: HandSchema.optional(),
 })
 export type ProgramSong = z.infer<typeof ProgramSongSchema>
@@ -194,18 +200,32 @@ export function parseAnySong(text: string): AnySongResult {
   }
 }
 
+/** The notes of every line that plays, as written, in seconds. */
+function writtenNotes(doc: ProgramSong, times: SongTimes, sampleRate: number): { line: ScoreLine; notes: HeardNote[] }[] {
+  const lines = doc.score ?? []
+  if (!lines.some((l) => !l.mute)) return []
+  const jobs = new Map(codeJobs(asTracks(doc), sampleRate).map((job) => [job.track, job.notes]))
+  // Behind an intro the notes of the loop's start come again after the end: the sound itself is laid there instead.
+  return lines.flatMap((line) => {
+    const notes = jobs.get(line.name)
+    return notes ? [{ line, notes: notes.filter((n) => n.time < times.seconds! - 1e-4).map((n) => ({ ...n, midi: Number.isFinite(n.midi) ? n.midi : null })) }] : []
+  })
+}
+
+const scoreSong = (doc: ProgramSong, times: SongTimes): ScoreSong => ({ beat: 60 / doc.tempo!, beatsPerBar: times.beatsPerBar, sections: times.sections, transpose: doc.transpose ?? 0 })
+
+/** The notes of every line with what the person changed about them, for showing and changing them. */
+export function tracedScore(doc: ProgramSong): { name: string; line: ScoreLine; notes: TracedNote[] }[] {
+  const times = songTimes(doc)
+  return writtenNotes(doc, times, 48000).map(({ line, notes }) => ({ name: line.name, line, notes: traceNotes(notes, line, scoreSong(doc, times)) }))
+}
+
 /** Tempo, bars and sections as the program gets them, and the notes of its score in seconds. */
 export function songForProgram(doc: ProgramSong, sampleRate: number): { song: CodeSong; score: NonNullable<ProgramJob['score']> } {
   const times = songTimes(doc)
   const score: NonNullable<ProgramJob['score']> = {}
   for (const line of doc.score ?? []) score[line.name] = []
-  if (doc.score?.some((l) => !l.mute)) {
-    const seconds = times.seconds!
-    for (const job of codeJobs(asTracks(doc), sampleRate)) {
-      // Behind an intro the notes of the loop's start come again after the end: the sound itself is laid there instead.
-      score[job.track] = job.notes.filter((n) => n.time < seconds - 1e-4).map((n) => ({ ...n, midi: Number.isFinite(n.midi) ? n.midi : null }))
-    }
-  }
+  for (const { line, notes } of writtenNotes(doc, times, sampleRate)) score[line.name] = withChanges(notes, line, scoreSong(doc, times))
   return {
     song: {
       tempo: doc.tempo ?? 0,

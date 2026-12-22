@@ -19,6 +19,8 @@ export interface HitOptions {
   thickness?: Range
   /** Tunes the lowest resonance, Hz (left out: what the object would have). */
   pitch?: Range
+  /** 0 the resonances of the object as they are, 1 whole multiples of the lowest: it plays a note, like a bar in a vibraphone. */
+  tuned?: number
   /** 0 a fist, 0.5 wood, 1 steel on steel. */
   hardness?: Range
   /** 0 a clean tap, 1 gritty. */
@@ -180,6 +182,7 @@ export function hitInto(buf: Float32Array, options: HitOptions, random: () => nu
     modes = [...new Set(keep)]
   }
   const tune = s.pitch !== undefined ? pickLog(s.pitch, random) / modes[0]!.f : 1
+  const tuned = clamp(s.tuned ?? 0, 0, 1)
   const damping = pick(s.damping, random, 1)
   const hardness = clamp(pick(s.hardness, random, 0.6), 0, 1)
   const grit = clamp(pick(s.grit, random, 0.2), 0, 1)
@@ -211,7 +214,9 @@ export function hitInto(buf: Float32Array, options: HitOptions, random: () => nu
   const last = pushes[pushes.length - 1]!
   const drive = new Float32Array(n)
   for (const mode of modes) {
-    const f = mode.f * tune
+    // An instrument maker files a bar until its resonances are multiples of the lowest.
+    const place = mode.f / modes[0]!.f
+    const f = mode.f * tune * (tuned ? (Math.max(1, Math.round(place)) / place) ** tuned : 1)
     const beat = (0.0008 + object() * 0.003) * (object() < 0.5 ? -1 : 1)
     if (f > sampleRate * 0.46) continue
     // Losses: the same share of every cycle, a steady part (what holds it), and more high up.

@@ -17,6 +17,8 @@ export interface ProgramJob {
   take: number
   takes: number
   seed: number
+  /** How recordings are tuned (./format.ts); not there: as in older songs. */
+  tuning?: number
   /** Tempo, bars and sections of a song. */
   song: CodeSong | null
   /** Notes per line of the score; `midi` null for a drum. */

@@ -110,6 +110,25 @@ export const soundsPageScenario = {
     const again = await useTool(app, 'compose_song', { path, song: { ...MILL_SONG, tempo: 100 } })
     expect(!again.failed && again.text.includes('Kept as the user set them by hand: sections/view/on'), 'The hand edit was lost · ' + again.text)
 
+    // One instrument alone, in a marked moment: as loud as in the song, and nothing is written.
+    const before = readFileSync(join(folder, path), 'utf8')
+    const voice = 'window.__foliageSound.heard()'
+    const level = `(() => { const d = ${voice}?.sound.buffers[0]?.getChannelData(0); let s = 0; if (d) for (let i = 0; i < d.length; i += 7) s += d[i] * d[i]; return d ? Math.sqrt(s / (d.length / 7)) : 0 })()`
+    await app.waitFor(`!${detailText()}.includes('Making your change')`, 'the new version', 60_000)
+    await app.click({ text: 'Mark this moment', selector: `${detail} button` })
+    await app.waitFor(`/Bar \\d/.test(document.querySelector('[data-testid=moment]')?.innerText) && document.querySelectorAll('[data-moment-part]').length`, 'the parts heard there', 60_000)
+    const full = await app.waitFor(`${level}`, 'the moment to go round')
+    await app.click('[data-moment-part="Harp"] [aria-label="Hear only Harp"]')
+    await app.waitFor(`${level} > 0 && Math.abs(${level} - ${full}) > ${full * 0.02}`, 'the harp alone', 60_000)
+    const alone = await app.eval(level)
+    console.log('all', full, 'harp alone', alone)
+    expect(alone < full, 'One instrument alone is louder than all of them.')
+    await settledShot(app, 'solo')
+    expect(readFileSync(join(folder, path), 'utf8') === before, 'Listening changed the song.')
+    await app.click({ text: 'Hear all', selector: `${detail} button` })
+    await app.click('[data-testid=moment] [aria-label="Close"]')
+    await app.waitFor("!document.querySelector('[data-testid=moment]')", 'the moment to close')
+
     // "Ask AI" puts the song itself into the message, with what the agent needs to know about it.
     await app.click({ text: 'Ask AI', selector: `${detail} button` })
     await app.waitFor(`!!document.querySelector('[data-testid=draft-tag][data-label="Mill road in the morning"]')`, 'the song as a tag in the message')

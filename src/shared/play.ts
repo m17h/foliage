@@ -321,6 +321,8 @@ export interface UiHit extends UiRef {
    * what it is in): the editor finds them in the game's code when code wrote them.
    */
   said?: string[]
+  /** The CSS classes of what was clicked, nearest first, up to this piece: the editor finds their colors in the game's code. */
+  classes?: string[][]
   /**
    * What was clicked in a layer that covers the view (all of a game's speech bubbles in one element):
    * the box of that thing. The layer as a whole is still what `rect` and the handles mean.
@@ -628,8 +630,8 @@ export type LiveReadsKind = 'binding' | 'live' | 'start' | 'unread'
 /** Editor -> game (Play builds in the editor; exported games ignore them). */
 export type LiveHostMessage =
   /** A live number changed (shared/live-numbers): reads of `id` give `value` from now on. `report`: answer with `live-value-applied`. */
-  /** `shown`: for words, what the screen says now and what it says instead (patterns, shared/live-numbers/words.ts). */
-  | { type: 'set-live-value'; id: string; value: number | string | boolean; report?: boolean; shown?: { from: string; to: string } }
+  /** `shown`: for words, what the screen says now and what it says instead (patterns, shared/live-numbers/words.ts); with `css`, a color of the game's CSS and where it stands. */
+  | { type: 'set-live-value'; id: string; value: number | string | boolean; report?: boolean; shown?: { from: string; to: string; css?: { property: string; selector?: string } } }
   /** Words set on an object changed: the texts of the game's UI that say `from` say `to`. */
   | { type: 'swap-words'; from: string; to: string }
   /** Start these behaviors again on every object that uses them (a value their setup read was changed). */

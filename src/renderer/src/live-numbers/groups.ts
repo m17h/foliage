@@ -66,6 +66,7 @@ function ownerOf(n: LiveNumber): string | null {
 }
 
 function titleOf(n: LiveNumber): string {
+  if (n.css) return 'Colors on the screen'
   if (n.section !== '' || n.place) {
     // Words said in the middle of the code: together, whichever function says them.
     if (n.words) return 'Words'
@@ -88,7 +89,7 @@ export function groupValues(file: string, numbers: readonly LiveNumber[]): CodeG
   const others: LiveNumber[] = []
   for (const [title, list] of byTitle) {
     const rows = groupLiveRows([...list.filter((n) => !n.minor), ...list.filter((n) => n.minor)])
-    if (rows.length < SMALL_GROUP && title !== 'Words' && title !== 'Named values' && byTitle.size > 1) others.push(...rows.flat())
+    if (rows.length < SMALL_GROUP && title !== 'Words' && title !== 'Colors on the screen' && title !== 'Named values' && byTitle.size > 1) others.push(...rows.flat())
     else groups.push({ key: `${file}:${title}`, title, rows })
   }
   if (others.length) groups.push({ key: `${file}:other`, title: groups.length ? 'Other values' : 'Values', rows: groupLiveRows(others) })
@@ -132,7 +133,7 @@ export function codeValues(file: string, behavior: string, scans: Readonly<Recor
   const scan = scans[file]
   if (!scan) return NO_VALUES
   const mine = scan.numbers.filter((n) => n.section === behavior || n.section === '')
-  const rows = groupLiveRows(mine.filter((n) => !n.minor && !n.words)).slice(0, SHOWN_ROWS)
+  const rows = groupLiveRows(mine.filter((n) => !n.minor && !n.words && !n.css)).slice(0, SHOWN_ROWS)
   const shown = new Set(rows.flat().map((n) => n.id))
   const files: CodeFileGroups[] = []
   const add = (path: string, numbers: readonly LiveNumber[]) => {

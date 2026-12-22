@@ -15,7 +15,7 @@
  */
 import { MAX_WORDS_PER_FILE, humanizeName } from '@shared/live-numbers/format'
 import { decodeHtml, unescapeText, wordsPattern, type WordHole } from '@shared/live-numbers/words'
-import { SKIP_KEYS, TRANSPARENT, anchorPath, bindingFor, calleeName, chainName, contextName, isNode, keyName, memberChain, placeName, unwrap, type Frame, type LiveBinding, type N } from './ast'
+import { SKIP_KEYS, TRANSPARENT, anchorPath, bindingFor, calleeName, chainName, contextName, isNode, keyName, mayCut, memberChain, placeName, unwrap, type Frame, type LiveBinding, type N } from './ast'
 
 /** Code put in place of a piece of the file (each on one line, never moving the others). */
 export interface CodeEdit {
@@ -335,7 +335,7 @@ export function findWords(program: N, ctx: WordsContext): FoundWords[] {
         const said = read(a, b, true)
         if (!said || (!ctx.keep?.has(own) && !(/\p{L}{2}/u.test(said.plain) && plainWords(said.plain.trim())))) return
         const span: [number, number] = [offsets[a]!, ends[b - 1]!]
-        const live = liveEdits(text, { quote, node, span, indexes: said.indexes, holeSpans, pattern: wordsPattern({ holes: said.holes, html: true }, said.value), inside: true })
+        const live = quote !== '`' && !mayCut(stack) ? null : liveEdits(text, { quote, node, span, indexes: said.indexes, holeSpans, pattern: wordsPattern({ holes: said.holes, html: true }, said.value), inside: true })
         out.push({
           anchor: own, value: said.value, raw: text.slice(...span), span, node, label, section, place: within, minor: false, html: true, quote,
           ...(said.holes.length ? { holes: said.holes } : {}),

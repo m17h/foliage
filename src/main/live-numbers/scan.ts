@@ -47,6 +47,7 @@ import {
 } from './ast'
 import { commentNotes, localParams, mathName, valueName } from './names'
 import { findWords, type CodeEdit } from './words'
+import { findStyleColors, styleLabel } from './styles'
 import { easeNameOf } from '@shared/tween/ease'
 import {
   MAX_LIVE_PER_FILE,
@@ -251,6 +252,16 @@ export function scanLiveNumbers(text: string, file: string): ScanResult {
   }
 }
 
+/** Where a piece of the file is, in lines and columns. */
+function placeIn(text: string, lines: readonly string[], [start, end]: [number, number]): { start: number; end: number; line: number; column: number; lineText: string } {
+  const before = text.slice(0, start)
+  const line = (before.match(/\r\n|\r|\n/g)?.length ?? 0) + 1
+  return { start, end, line, column: start - Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) - 1, lineText: lines[line - 1] ?? '' }
+}
+
+/** The part of a long line of styling around a column. */
+const contextAt = (line: string, column: number): string => (line.trim().length <= 140 ? line.trim() : line.slice(Math.max(0, column - 90), column + 50).trim())
+
 /** The relative files a module imports, as written (`../lib/lines`); index.ts finds them on disk. */
 function importsOf(ast: N): string[] {
   const program = (ast.program as N | undefined) ?? ast
@@ -375,6 +386,17 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
       span: w.span,
       ...(w.live ? { live: w.live } : {}),
       ...(w.still ? { still: true } : {}),
+    })
+  }
+  for (const c of findStyleColors(program, text, taken, sectionOf)) {
+    const { start, end, line, column, lineText } = placeIn(text, lines, c.span)
+    numbers.push({
+      id: liveId(file, c.anchor), file, anchor: c.anchor, kind: 'color', value: c.value, raw: c.raw, colorStyle: c.colorStyle, label: styleLabel(c),
+      context: contextAt(lineText, column), line, column, endColumn: column + c.raw.length, start, end, minor: false, section: c.section, reads: 'inline',
+      css: { property: c.property, ...(c.selector ? { selector: c.selector } : {}) },
+      ...(c.place ? { place: c.place } : {}),
+      span: c.span,
+      ...(c.live ? { live: c.live } : { still: true as const }),
     })
   }
   for (const n of numbers) {

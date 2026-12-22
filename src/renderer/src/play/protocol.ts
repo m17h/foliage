@@ -140,6 +140,7 @@ const UiHitSchema = UiRefSchema.extend({
   text: capped(200).optional(),
   outer: z.object({ node: capped(200).optional(), part: capped(40).optional(), label: capped(200), rect: UiRectSchema }).optional(),
   said: z.array(capped(700)).max(8).optional(),
+  classes: z.array(z.array(capped(80)).max(12)).max(6).optional(),
   spot: UiRectSchema.optional(),
   veil: z.boolean().optional(),
 })

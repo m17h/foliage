@@ -33,9 +33,9 @@ import { effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffec
 import { isBuiltinEffect } from '@shared/effects/format'
 import { openOwnCopy } from '@/effects/actions'
 import { openEffectWorkbench } from '@/effects/workbench/store'
-import { CodeWordsCard } from '@/live-numbers/WordsControls'
+import { CodeColorsCard, CodeWordsCard } from '@/live-numbers/WordsControls'
 import { inOriginal, isSettingWords } from '@/live-numbers/setting-words'
-import { useWordsOnScreen } from '@/live-numbers/words'
+import { useColorsOnScreen, useWordsOnScreen } from '@/live-numbers/words'
 import { getPauseEditHandle } from './handle'
 import { OriginalSettings } from './OriginalSettings'
 import { originalRootId, useOriginals } from '@/world/originals'
@@ -330,6 +330,7 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
   const infos = usePlayStore((s) => s.behaviors)
   const label = ui.label.charAt(0).toUpperCase() + ui.label.slice(1)
   const words = useWordsOnScreen(ui)
+  const colors = useColorsOnScreen(ui)
   if (ui.kind === 'code') {
     const owner = ui.owner && doc ? findEntity(doc, ui.owner) : undefined
     const source = ui.behavior ? findBehavior(infos, ui.behavior)?.source : undefined
@@ -364,6 +365,7 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
           </div>
         </Card>
         <CodeWordsCard found={words} />
+        <CodeColorsCard found={colors} />
         {owner && ui.behavior && ui.index !== undefined && !ui.spot ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
       </div>
     )

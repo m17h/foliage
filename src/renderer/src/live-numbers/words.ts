@@ -5,7 +5,7 @@
  * matching). The code files of the running game are read when they are first
  * needed.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { UiHit } from '@shared/play'
 import type { LiveNumber } from '@shared/live-numbers/format'
 import { matchWords } from '@shared/live-numbers/words'
@@ -103,6 +103,38 @@ export function useWordsOnScreen(hit: UiHit): ScreenWords[] {
   }, [hit])
   if (ids.hit !== hit) return []
   return ids.ids.flatMap((id) => wordsById(id) ?? [])
+}
+
+/** What a CSS selector is about, as classes: `.wish.done, #hud .scrap:hover` → [[wish, done], [scrap]]. */
+function classesOf(selector: string): string[][] {
+  return selector.split(',').map((one) => [...(one.trim().split(/[\s>+~]+/).at(-1) ?? '').replace(/:[\w-]+\([^)]*\)/g, '').matchAll(/\.([\w-]+)/g)].map((m) => m[1]!)).filter((c) => c.length > 0)
+}
+
+/** The colors the game's CSS gives what was clicked, nearest first (those of the piece itself before those around it). */
+export function colorsOnScreen(hit: Pick<UiHit, 'classes'>, items: readonly LiveNumber[]): LiveNumber[] {
+  const out: LiveNumber[] = []
+  for (const classes of hit.classes ?? []) {
+    for (const n of items) if (n.css?.selector && !out.includes(n) && classesOf(n.css.selector).some((c) => c.every((x) => classes.includes(x)))) out.push(n)
+  }
+  return out
+}
+
+/** Their names without the words they all start with, which only say what was clicked ("Scrap background" → "Background"). */
+export function colorNames(found: readonly LiveNumber[]): string[] {
+  const names = found.map((n) => n.label.split(' '))
+  let same = 0
+  while (names.every((words) => words.length > same + 1 && words[same]!.toLowerCase() === names[0]![same]!.toLowerCase())) same++
+  return names.map((words) => words.slice(same).join(' ')).map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+}
+
+/** The colors behind the selected piece of UI. */
+export function useColorsOnScreen(hit: UiHit): LiveNumber[] {
+  const scans = useLiveNumbers((s) => s.scans)
+  const session = useLiveNumbers((s) => s.session)
+  useEffect(() => {
+    if (hit.classes?.length) void loadGameWords()
+  }, [hit])
+  return useMemo(() => (hit.classes?.length ? colorsOnScreen(hit, gameFiles({ session }).flatMap((f) => scans[f]?.numbers.filter((n) => n.css) ?? [])) : []), [hit, scans, session])
 }
 
 /** Lines that belong with this one (the same list in the code), in the code's order, without it. */

@@ -37,6 +37,7 @@ export interface UiStyleLike {
 /** An element as the pick sees it (a DOM element; tests use stand-ins). */
 export interface UiElementLike {
   tagName: string
+  classList?: ArrayLike<string>
   dataset: Record<string, string | undefined>
   textContent: string | null
   parentElement?: UiElementLike | null
@@ -101,6 +102,8 @@ export function pickUi(env: UiPickEnv, x: number, y: number): UiHit | null {
       const hit = hitOf(env, tagged)
       const said = saidAt(tagged, element)
       if (said.length) hit.said = said
+      const classes = classesAt(tagged, element)
+      if (classes.length) hit.classes = classes
       const spot = spotOf(env, tagged, element)
       if (spot) hit.spot = spot
       if (isVeil(env, element)) hit.veil = true
@@ -185,6 +188,16 @@ function saidAt(tagged: UiElementLike, element: UiElementLike): string[] {
     const words = wordsIn(e)
     if (words.length > 600) break
     if (words && out.at(-1) !== words) out.push(words)
+  }
+  return out
+}
+
+/** The classes of the element at a point, then of what it is in, up to the tagged piece (those without any left out). */
+function classesAt(tagged: UiElementLike, element: UiElementLike): string[][] {
+  const out: string[][] = []
+  for (let e: UiElementLike | null = element; e && out.length < 6; e = e === tagged ? null : parentOf(e)) {
+    const classes = Array.from(e.classList ?? []).filter((c) => c.length <= 80).slice(0, 12)
+    if (classes.length) out.push(classes)
   }
   return out
 }

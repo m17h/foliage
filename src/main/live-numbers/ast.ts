@@ -53,6 +53,42 @@ export function keyName(node: N): string | null {
   return null
 }
 
+/**
+ * A quoted string may be cut in two with code between (`'a'+__flv(0, "b")+'c'`) where it stands: not
+ * before a call of its own (`'a'.trim()`), in a comparison, or as an attribute in JSX.
+ */
+export function mayCut(stack: readonly Frame[]): boolean {
+  const at = stack.at(-1)
+  switch (at?.node.type) {
+    case 'ObjectProperty':
+    case 'ClassProperty':
+      return at.key === 'value'
+    case 'VariableDeclarator':
+      return at.key === 'init'
+    case 'AssignmentExpression':
+    case 'AssignmentPattern':
+      return at.key === 'right'
+    case 'CallExpression':
+    case 'OptionalCallExpression':
+    case 'NewExpression':
+      return at.key === 'arguments'
+    case 'ConditionalExpression':
+      return at.key !== 'test'
+    case 'ArrowFunctionExpression':
+      return at.key === 'body'
+    case 'BinaryExpression':
+      return at.node.operator === '+'
+    case 'ArrayExpression':
+    case 'LogicalExpression':
+    case 'ParenthesizedExpression':
+    case 'ReturnStatement':
+    case 'TemplateLiteral':
+      return true
+    default:
+      return false
+  }
+}
+
 /** The name a callee goes by: `game.after` → "after", `new THREE.Vector3` → "Vector3". */
 export function calleeName(node: N): string | null {
   const callee = node.callee as N | undefined

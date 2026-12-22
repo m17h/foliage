@@ -21,6 +21,36 @@ const saidIn = (text: string) => wordsOf(text).sort((a, b) => a.start - b.start)
 const write = (text: string, n: ScannedNumber | LiveNumber, value: LiveValue) =>
   rewriteLiveNumber(text, { file: n.file, anchor: n.anchor, kind: n.kind, expect: n.value, value, label: n.label, section: n.section })
 
+describe('colors in styling text', () => {
+  const colors = (text: string) => scan(text).numbers.filter((n) => n.css)
+  const css = 'const STYLE = `\n.scrap { background: #fbf3e1; box-shadow: 0 0 ${size}px #0008, 0 0 0 2px #2B2342 }\n.scrap.loud::after { border-color: #fff }`'
+
+  it('are found with their property and the rule or tag they are in', () => {
+    expect(colors(`${css}\nel.innerHTML = '<b class="big red" style="color:#f00">hi there</b><path fill="#0f0"/>'\nel.style.boxShadow = '0 0 8px #ffaa00'`).map((n) => [n.label, n.raw, n.value])).toEqual([
+      ['Scrap background', '#fbf3e1', '#fbf3e1'],
+      ['Scrap shadow', '#2B2342', '#2b2342'],
+      ['Scrap loud added shape border', '#fff', '#ffffff'],
+      ['Big red text color', '#f00', '#ff0000'],
+      ['Fill', '#0f0', '#00ff00'],
+      ['Shadow', '#ffaa00', '#ffaa00'],
+    ])
+  })
+
+  it('leaves alone what only looks like one', () => {
+    expect(colors("open('page.html#abc'); say('room #123'); q('#fade .x')\nconst s = '#add { left: 0 }'")).toEqual([])
+  })
+
+  it('writes just that color, and the game reads it live', () => {
+    const [, shadow] = colors(css)
+    const written = write(css, shadow!, '#ffffff')
+    expect(written.ok && written.text).toBe(css.replace('#2B2342', '#FFFFFF'))
+    const { game, scan: s } = play(`return { a: () => { const parts = [1, 'color:#123456;border:1px solid #abc']; return parts[1] }, b: (n) => \`x{left:\${n}px;color:#123456}\`, c: () => 'color:#123456'.toUpperCase() }`)
+    expect([game.a!(), game.b!(2), game.c!()]).toEqual(['color:#123456;border:1px solid #abc', 'x{left:2px;color:#123456}', 'COLOR:#123456'])
+    for (const n of s.numbers.filter((x) => x.css && !x.still)) (globalThis as { __foliageLive?: LiveTable }).__foliageLive!.set(n.id, '#ff0000')
+    expect([game.a!(), game.b!(2), game.c!()]).toEqual(['color:#ff0000;border:1px solid #ff0000', 'x{left:2px;color:#ff0000}', 'COLOR:#123456'])
+  })
+})
+
 describe('finding words', () => {
   it('finds what people read, wherever it is written', () => {
     expect(

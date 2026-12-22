@@ -97,7 +97,7 @@ import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
 import type { LiveTable } from './live'
-import { swapShownWords } from './live-words'
+import { swapShownColors, swapShownWords } from './live-words'
 // UI documents (game.screens).
 import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
@@ -1227,9 +1227,12 @@ export class GameRuntime implements Game {
         const { id, value } = message
         if (!table || typeof id !== 'string' || id.length > 400) break
         if (typeof value !== 'boolean' && typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) break
-        const reads = table.set(id, value)
+        let reads = table.set(id, value)
         const shown = message.shown
-        if (shown && typeof shown.from === 'string' && typeof shown.to === 'string') {
+        if (shown?.css && typeof shown.css.property === 'string') {
+          // The style sheet on the page has the new color now: nothing needs to start again.
+          if (swapShownColors(this.ui.ownerDocument.querySelectorAll('style'), shown.css, String(shown.from), String(shown.to))) reads = 'live'
+        } else if (shown && typeof shown.from === 'string' && typeof shown.to === 'string') {
           swapShownWords(this.ui, shown.from, shown.to)
           this.screens.swapWords(shown.from, shown.to)
         }

@@ -7,17 +7,19 @@
  */
 import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Crosshair, Type } from 'lucide-react'
+import { Crosshair, Palette, Type } from 'lucide-react'
 import type { LiveNumber } from '@shared/live-numbers/format'
 import { missingHoles } from '@shared/live-numbers/words'
 import { More, Section, Textarea } from '@/components/ui'
 import { useSceneStore } from '@/store/scene'
-import { InCodeMark, LiveNote } from './LiveControls'
+import { InCodeMark, LiveNote, LiveRow } from './LiveControls'
 import { commitLive, shownValue, useLiveNumbers } from './store'
 import { inOriginal, isSettingWords, type SettingWords } from './setting-words'
-import { commitWords, linesBeside, type ScreenWords } from './words'
+import { colorNames, commitWords, linesBeside, type ScreenWords } from './words'
 
 const list = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+/** Colors shown before More. */
+const SHOWN_COLORS = 6
 const braces = (names: readonly string[]) => list([...new Set(names)].map((n) => `{${n}}`))
 
 /** One text of the code: Enter keeps it (Shift+Enter: a new line), Esc goes back. */
@@ -104,6 +106,30 @@ function SettingWordsRow({ words }: { words: SettingWords }) {
       </div>
       <WordsField value={words.value} onCommit={(text) => commitWords(words, text)} />
     </div>
+  )
+}
+
+/** In the paused game: the colors the game's code gives the selected piece of the screen (its CSS). */
+export function CodeColorsCard({ found }: { found: readonly LiveNumber[] }) {
+  if (!found.length) return null
+  const names = colorNames(found)
+  const first = found.slice(0, SHOWN_COLORS)
+  const rest = found.slice(SHOWN_COLORS)
+  return (
+    <Section title="Colors" icon={Palette} storageKey="inspector.code-colors">
+      <div className="flex flex-col gap-1.5 [--field-label-width:112px]" data-testid="code-colors">
+        {first.map((n, i) => (
+          <LiveRow key={n.id} n={n} label={names[i]} />
+        ))}
+        {rest.length ? (
+          <More id="inspector.code-colors" count={rest.length}>
+            {rest.map((n, i) => (
+              <LiveRow key={n.id} n={n} label={names[SHOWN_COLORS + i]} />
+            ))}
+          </More>
+        ) : null}
+      </div>
+    </Section>
   )
 }
 

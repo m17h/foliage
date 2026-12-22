@@ -81,6 +81,8 @@ export interface LiveNumber {
   place?: string
   /** The comment beside or above it in the code, in the author's words. */
   note?: string
+  /** A color in styling text (CSS in the code): its property and the rule or classes it is for. */
+  css?: { property: string; selector?: string }
   /** The name of an easing curve (`ease: 'backOut'`): picked from the curves (shared/tween/ease.ts). */
   ease?: true
   /** Parts of one vector (`new Vector3(0, 2, 0)`, `{ x: 1, y: 2 }`): shown as one x/y/z row. */
@@ -199,6 +201,8 @@ export function formatNumber(value: number, step?: number): string {
 }
 
 function quoteLike(raw: string, text: string): string {
+  // A color inside a longer text (CSS) has no quotes of its own.
+  if (raw[0] === '#') return text
   const q = raw[0] === "'" ? "'" : '"'
   return `${q}${escapeText(text, q)}${q}`
 }
@@ -241,7 +245,7 @@ export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 
           return quoteLike(n.raw, `#${cased(short ? `${hex[0]}${hex[2]}${hex[4]}` : hex)}`)
         }
         case 'hex-alpha': {
-          const inner = n.raw.slice(1, -1)
+          const inner = n.raw[0] === '#' ? n.raw : n.raw.slice(1, -1)
           return quoteLike(n.raw, `#${cased(hex)}${inner.slice(7, 9)}`)
         }
         default:
@@ -258,7 +262,7 @@ export function runtimeValue(n: Pick<LiveNumber, 'kind' | 'colorStyle' | 'raw' |
   if (n.colorStyle === 'number') return parseInt(value.slice(1), 16)
   // The same text the code would have: what `literalText` writes, without its quotes.
   const text = literalText({ kind: 'color', raw: n.raw, colorStyle: n.colorStyle }, value)
-  return text.slice(1, -1)
+  return n.raw[0] === '#' ? text : text.slice(1, -1)
 }
 
 /** Whether `value` is something this live number can take. */

@@ -253,12 +253,12 @@ export function LiveNote({ n, className }: { n: LiveNumber; className?: string }
 const hintOf = (label: string, n: LiveNumber) => [label, n.note, n.context].filter(Boolean).join('\n')
 
 /** One value as an inspector row: its name, the "in code" mark, the control; right-click makes a slider. */
-export function LiveRow({ n }: { n: LiveNumber }) {
+export function LiveRow({ n, label = n.label }: { n: LiveNumber; label?: string }) {
   const address = liveAddress(n)
   const control = <LiveControl n={n} />
   return (
     <div className="flex flex-col" data-live-number={n.id}>
-      <Field label={n.label} hint={hintOf(n.label, n)} accessory={<InCodeMark n={n} />}>
+      <Field label={label} hint={hintOf(n.label, n)} accessory={<InCodeMark n={n} />}>
         {address ? (
           <SliderSource address={address} color={n.kind === 'color'}>
             {control}

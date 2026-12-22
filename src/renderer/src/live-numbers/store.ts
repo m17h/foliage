@@ -110,7 +110,7 @@ interface GameLink {
 let link: GameLink | null = null
 /** Values given to the running game this run (as the game reads them), by id. */
 let sent = new Map<string, LiveValue>()
-/** What words changed this run say on the screen now, by id (else: what the file says). */
+/** What words (and colors of the CSS) changed this run say on the screen now, by id (else: what the file says). */
 let said = new Map<string, string>()
 
 /** The play controller connects the running game (null: none). */
@@ -164,10 +164,10 @@ function sendToGame(n: LiveNumber, value: LiveValue, report: boolean): GameState
   if (game !== 'running') return game
   const v = runtimeValue(n, value)
   const before = said.get(n.id) ?? n.value
-  const shown = n.words && before !== value ? { from: wordsPattern({ holes: n.holes }, String(before)), to: wordsPattern({ holes: n.holes }, String(value)) } : null
+  const shown = n.css && before !== value ? { from: String(before), to: String(value), css: n.css } : n.words && before !== value ? { from: wordsPattern({ holes: n.holes }, String(before)), to: wordsPattern({ holes: n.holes }, String(value)) } : null
   if (!link?.post({ type: 'set-live-value', id: n.id, value: v, ...(report ? { report: true } : {}), ...(shown ? { shown } : {}) })) return 'stopped'
   sent.set(n.id, v)
-  if (n.words) said.set(n.id, String(value))
+  if (n.words || n.css) said.set(n.id, String(value))
   return 'running'
 }
 

@@ -280,6 +280,6 @@ export function createLivePlugin(options: LivePluginOptions): LivePlugin {
 /** A number's value as the game reads it from the code (a `0x` color is a number, a string color its text). */
 export function gameValueOf(n: ScannedNumber): LiveValue {
   if (n.kind === 'text') return wordsPattern(n, String(n.value))
-  if (n.kind === 'color') return n.colorStyle === 'number' ? parseInt(n.raw.slice(2), 16) : n.raw.slice(1, -1)
+  if (n.kind === 'color') return n.colorStyle === 'number' ? parseInt(n.raw.slice(2), 16) : n.css ? n.raw : n.raw.slice(1, -1)
   return n.value
 }

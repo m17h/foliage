@@ -13,7 +13,7 @@ export interface ViewportCapture {
 
 export interface ViewportHandle {
   /** Renders the current view to an image, scaled so its longest side is <= maxSize; `colliders`: physics outlines over it. */
-  capture(maxSize?: number, options?: { colliders?: import('@shared/engine-rpc').CaptureColliders }): Promise<ViewportCapture>
+  capture(maxSize?: number, options?: { colliders?: import('@shared/engine-rpc').CaptureColliders; size?: import('@shared/player-view').ViewSize }): Promise<ViewportCapture>
   /** Frames the current selection (or the whole scene when nothing is selected). */
   focusSelection(): void
   /** 3D view: looks at a place in the world so a sphere of `radius` meters around it fills the view. */

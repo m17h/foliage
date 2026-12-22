@@ -194,8 +194,15 @@ export class GameRenderer {
     this.resize()
   }
 
+  /** Draws at this size whatever the page's (a picture of a window that is not shown); null: the page's again. */
+  forceSize(size: { width: number; height: number } | null): void {
+    this.forced = size
+    this.resize()
+  }
+  private forced: { width: number; height: number } | null = null
+
   readonly resize = (): void => {
-    const rect = this.container.getBoundingClientRect()
+    const rect = this.forced ?? this.container.getBoundingClientRect()
     const width = Math.max(1, Math.floor(rect.width || window.innerWidth))
     const height = Math.max(1, Math.floor(rect.height || window.innerHeight))
     // Low quality draws one pixel per CSS pixel on high-DPI screens (a quarter of the pixels at 2x).

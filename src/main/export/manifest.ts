@@ -4,6 +4,7 @@
  * receives the game.
  */
 import { GAME_PAGE_CSP } from '../game/protocol'
+import { PLAYER_VIEW } from '@shared/player-view'
 import type { ExportPlatform } from '@shared/export'
 import type { ShellConfig } from './shell/main'
 
@@ -58,7 +59,7 @@ export function shellPackageJson(name: string, version = '1.0.0'): string {
   return `${JSON.stringify({ name: packageSlug(name), productName: name, version, private: true, main: 'main.js' }, null, 2)}\n`
 }
 
-export const DEFAULT_WINDOW = { width: 1280, height: 720 } as const
+export const DEFAULT_WINDOW = PLAYER_VIEW
 
 export function shellConfig(name: string, icon: string | null): ShellConfig {
   return { title: name, width: DEFAULT_WINDOW.width, height: DEFAULT_WINDOW.height, icon, gameDir: 'game', dataFolder: dataFolderName(name) }

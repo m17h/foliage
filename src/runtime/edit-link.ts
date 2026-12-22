@@ -35,6 +35,8 @@ export interface EditContext {
   sceneDoc(): SceneDoc | null
   /** The editor paused Play. */
   paused(): boolean
+  /** The game is laid out at another size for a picture for a moment (picture.ts): what is said about the view would not fit the panel. */
+  picturing?(): boolean
   /** Places an object's code-made UI again (its `uiPlace` changed). */
   placeUi(entity: EntityImpl): void
   warn(message: string): void

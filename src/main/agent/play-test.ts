@@ -7,6 +7,7 @@
  * objects that are not in the game make it fail, said at the top.
  */
 import type { EngineCapture, GameInputStep, GamePlayReport, GameStateReport } from '../../shared/engine-rpc'
+import type { PictureSize } from '../../shared/player-view'
 import type { SnapshotEntity } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { PLACEMENT_HINT } from '../../shared/placement'
@@ -26,6 +27,8 @@ export interface PlayTestOptions {
   consoleLimit?: number
   /** Screenshot size limit in px. */
   maxSize?: number
+  /** The view the pictures are laid out for (default: a player's window). */
+  size?: PictureSize
 }
 
 const r2 = (v: number) => Math.round(v * 100) / 100
@@ -77,7 +80,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  * in time with its moment, which one picture cannot show. The game runs in real time meanwhile; each
  * picture says when it was taken (a picture itself takes some milliseconds, so gaps are at least that).
  */
-export async function frameStrip(invoke: EngineInvoker, frames: { count: number; every: number }, maxSize?: number, now: () => number = () => Date.now()): Promise<{ text: string; content: Content[] }> {
+export async function frameStrip(invoke: EngineInvoker, frames: { count: number; every: number }, maxSize?: number, now: () => number = () => Date.now(), view?: PictureSize): Promise<{ text: string; content: Content[] }> {
   const count = Math.max(2, Math.min(8, Math.round(frames.count)))
   const every = Math.max(0, frames.every)
   const size = Math.min(maxSize ?? FRAME_SIZE, FRAME_SIZE)
@@ -88,7 +91,7 @@ export async function frameStrip(invoke: EngineInvoker, frames: { count: number;
     const wait = start + i * every - now()
     if (wait > 0) await sleep(wait)
     const at = now() - start
-    const shot = (await invoke('game.capture', { maxSize: size })) as EngineCapture
+    const shot = (await invoke('game.capture', { maxSize: size, ...(view ? { size: view } : {}), ...(i < count - 1 ? { more: true } : {}) })) as EngineCapture
     times.push(at)
     content.push({ type: 'text', text: `frame ${i + 1}: ${at} ms` }, { type: 'image', data: shot.base64, mimeType: shot.mimeType })
   }
@@ -210,12 +213,12 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     }
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
     if (options.frames) {
-      const strip = await frameStrip(invoke, options.frames, options.maxSize)
+      const strip = await frameStrip(invoke, options.frames, options.maxSize, undefined, options.size)
       out.push(strip.text)
       content.push(...strip.content)
     }
     if (options.capture) {
-      const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}), ...(options.capture === 'navmesh' ? { navmesh: true } : {}) })) as EngineCapture & { note?: string }
+      const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.size ? { size: options.size } : {}), ...(options.capture === 'colliders' ? { colliders: true } : {}), ...(options.capture === 'navmesh' ? { navmesh: true } : {}) })) as EngineCapture & { note?: string }
       content.push({ type: 'image', data: shot.base64, mimeType: shot.mimeType })
       if (shot.note) content.push({ type: 'text', text: shot.note })
     }

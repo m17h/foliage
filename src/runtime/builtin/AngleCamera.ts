@@ -222,6 +222,10 @@ export default defineBehavior({
       start() {
         place(0)
       },
+      /** The world stands still and the view has another size for a picture: keeps to the level's edges in that one. */
+      reframe() {
+        if (started && params.useBounds) place(0)
+      },
       update() {
         if (params.turnAction && game.input.pressed(params.turnAction)) turn += params.turnStep
       },

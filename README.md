@@ -369,6 +369,17 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   back to project files. While a game plays (started by the user or the
   agent) it keeps running at full speed when the window is covered, hidden
   or minimized; normal background throttling returns as soon as play stops.
+- **Pictures for the AI show what a player sees.** `game.capture` (`play_game` `capture`,
+  `frames`, `view`) lays the game out at 1280x720, the window an exported game
+  opens in, whatever the shape of the editor's panel; `size` asks for another
+  (`"390x844"`) or `"panel"`, as the user sees it. The game's own page is moved
+  for a moment (30 to 60 ms) into room past the right edge of the editor's page,
+  which is made bigger than its window through DevTools
+  (`src/main/game/picture-layout.ts`, `src/renderer/src/play/picture.ts`), so the
+  HUD and custom code lay out as in any window; the panel shows a still and the
+  interface keeps its size. In the game, `src/runtime/picture.ts` keeps cameras
+  from easing back afterwards. `pick` reads its point in the last picture. A
+  window that is not drawn gives the game's canvas at the same size, without HTML.
 - **Pause and change (BUILD-PLAN 4g).** Pausing is changing: F6 (forwarded
   by the main process, so it works while the game has the keyboard), the
   toolbar's Pause or Claude's `play_game({pause: true})` freezes the game (and

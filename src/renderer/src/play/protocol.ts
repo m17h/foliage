@@ -35,6 +35,9 @@ const capped = (max: number) => z.string().transform((s) => (s.length > max ? `$
 const finite = z.number().refine(Number.isFinite)
 const vec3 = z.tuple([finite, finite, finite])
 
+const UiBoxesSchema = z.array(z.object({ x: finite.min(-100_000).max(100_000), y: finite.min(-100_000).max(100_000), width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) })).max(UI_BOXES_MAX)
+const ViewSizeSchema = z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) })
+
 const OriginSchema = z.object({
   behavior: capped(80).optional(),
   hook: capped(40).optional(),
@@ -242,6 +245,7 @@ const MessageSchema = z.discriminatedUnion('type', [
     requestId: z.number().int().nonnegative(),
     image: z.object({ mimeType: z.literal('image/jpeg'), base64: z.string().max(24_000_000).regex(/^[A-Za-z0-9+/=]*$/), width: z.number().int().min(1).max(4096), height: z.number().int().min(1).max(4096) }).nullable(),
   }),
+  z.object({ type: z.literal('picture'), requestId: z.number().int().nonnegative(), size: ViewSizeSchema, boxes: UiBoxesSchema }),
   z.object({ type: z.literal('placement'), requestId: z.number().int().nonnegative(), lines: z.array(capped(MAX_TEXT)).max(40) }),
   z.object({ type: z.literal('reach'), requestId: z.number().int().nonnegative(), facts: z.object({
     things: z.array(z.object({ origin: SpawnOriginSchema, count: count(100_000), parts: count(1_000_000), names: z.array(capped(80)).max(3), on: z.object({ id: capped(MAX_ID), name: capped(200), camera: z.boolean() }).nullable() })).max(12),
@@ -276,8 +280,8 @@ const MessageSchema = z.discriminatedUnion('type', [
   // Where the game's own UI draws (the Tuning panel keeps clear of it).
   z.object({
     type: z.literal('ui-boxes'),
-    boxes: z.array(z.object({ x: finite.min(-100_000).max(100_000), y: finite.min(-100_000).max(100_000), width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) })).max(UI_BOXES_MAX),
-    size: z.object({ width: finite.min(0).max(100_000), height: finite.min(0).max(100_000) }),
+    boxes: UiBoxesSchema,
+    size: ViewSizeSchema,
   }),
   // Live numbers: how the game reads a value it was given; behaviors started again.
   z.object({ type: z.literal('live-value-applied'), id: z.string().max(MAX_LIVE_ID), reads: z.enum(['binding', 'live', 'start', 'unread']), behaviors: z.array(capped(80)).max(40) }),

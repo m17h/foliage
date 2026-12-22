@@ -4259,3 +4259,53 @@ scenarios.push({
     await app.eval(`${S}.play.getState().status !== 'stopped' && document.querySelector('[role=group][aria-label="Play controls"] button[aria-label^="Stop"]')?.click()`)
   },
 })
+
+scenarios.push({
+  name: 'Claude sees the game as a player does, and the panel keeps its shape',
+  timeoutMs: 180_000,
+  async run(t) {
+    const { app } = t
+    const ok = await app.eval(`${S}.project.getState().copyDemo('lantern-hollow')`, 60_000)
+    expect(ok === true, 'The demo did not open.')
+    await waitForEditor(t)
+    const started = await app.call('tool:play_game', { mode: 'start', waitMs: 1500 }, 90_000)
+    expect(!started.isError, `The game did not start: ${started.text}`)
+    // The whole editor as laid out: every box that could have moved, the game's page and what it shows.
+    const editor = () => app.eval(`(() => {
+      const box = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(',') }
+      const frame = document.querySelector('iframe[src^="age-game"]')
+      return JSON.stringify({ window: [innerWidth, innerHeight], game: box(frame), buttons: [...document.querySelectorAll('button')].filter((b) => b.offsetParent).map(box).join(' '), styles: document.body.style.cssText + document.documentElement.style.cssText + frame.style.zIndex, cover: !!document.querySelector('[data-picture-cover]') })
+    })()`)
+    const view = () => app.gameEval('(() => { const c = __game.camera; const p = c.getWorldPosition(c.position.clone()); return JSON.stringify([innerWidth, innerHeight, c.left, c.right, p.x, p.y].map((n) => +n.toFixed(4))) })()')
+    await app.call('game.pause', { pause: true })
+    await app.eval('new Promise((r) => setTimeout(r, 400))')
+    const before = [await editor(), await view()]
+    const [panelWidth, panelHeight] = JSON.parse(before[1])
+    expect(panelWidth < panelHeight * 1.2, `This test needs a panel that is not wide; it is ${panelWidth}x${panelHeight}.`)
+
+    const size = async (params) => { const c = await app.call('game.capture', params); return { width: c.width, height: c.height, note: c.note ?? '' } }
+    for (const [params, width, height] of [[{}, 1280, 720], [{ size: { width: 390, height: 844 } }, 390, 844], [{ colliders: true, maxSize: 640 }, 640, 360], [{ size: 'panel' }, panelWidth, panelHeight]]) {
+      const got = await size(params)
+      expect(Math.abs(got.width - width) <= 1 && Math.abs(got.height - height) <= 1, `A picture with ${JSON.stringify(params)} is ${got.width}x${got.height} instead of ${width}x${height}. ${got.note}`)
+      expect(!/not drawing|could not be laid out/.test(got.note), `A picture with ${JSON.stringify(params)} fell back: ${got.note}`)
+    }
+    // Pointing goes by the last picture: a gem near the wide view's edge is outside the panel's.
+    const gem = async () => (await app.call('game.pick', { x: 0.874, y: 0.11 })).objects.some((o) => /^Gem/.test(o.name))
+    expect(!(await gem()), 'The panel shows a gem where only the wide picture has one.')
+    await size({})
+    expect(await gem(), 'No gem where the wide picture shows one.')
+
+    await app.eval('new Promise((r) => setTimeout(r, 900))')
+    const after = [await editor(), await view()]
+    expect(after[0] === before[0], `The editor changed after the pictures:\n${before[0]}\n${after[0]}`)
+    expect(after[1] === before[1], `The game's view changed after the pictures: ${before[1]} -> ${after[1]}`)
+    await settledShot(app, 'after-pictures')
+
+    // A window nobody sees: the game's own frame, in the same shape.
+    await app.call('dev:minimize', {})
+    const hidden = await size({})
+    expect(hidden.width === 1280 && hidden.height === 720, `The picture of a minimized window is ${hidden.width}x${hidden.height}.`)
+    await app.call('dev:restore', {})
+    await app.call('game.stop', {})
+  },
+})

@@ -49,6 +49,7 @@ import { wayOutScene } from '../way-out/snapshot'
 import type { WayScene } from '../way-out/protocol'
 import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera } from 'three'
 import { isMaterialPath } from '@shared/material'
+import type { ViewSize } from '@shared/player-view'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
 import { sunRotationForTime } from '@shared/look/sun'
 import { isModelPath, ModelComponentSchema, SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
@@ -3252,23 +3253,28 @@ export class ViewportEngine implements ViewportHandle {
     overlay.render(this.backend.renderer, camera)
   }
 
-  async capture(maxSize = 1280, options: { colliders?: CaptureColliders } = {}): Promise<ViewportCapture> {
+  async capture(maxSize = 1280, options: { colliders?: CaptureColliders; size?: ViewSize } = {}): Promise<ViewportCapture> {
     if (this.disposed || this.backend.contextLost) throw new Error('The viewport is not available.')
     // Make sure the view reflects the latest document even if no frame ran yet.
     const state = sceneStore.getState()
     this.applyDoc(this.withPreview(state.doc), state.path, this.sync.doc)
     this.controller.apply()
+    const { size } = options
     return captureView(this.backend, maxSize, {
       render: (pixelRatio) => {
+        if (size) this.controller.setAspect(size.width, size.height)
         this.controller.setBufferSize(this.backend.renderer.domElement.width, this.backend.renderer.domElement.height)
+        if (size) this.controller.apply()
         this.renderView(true, pixelRatio)
         if (options.colliders) this.drawColliderOutlines(options.colliders !== 'objects')
       },
       restore: () => {
+        if (size) this.controller.setAspect(this.backend.width, this.backend.height)
         this.controller.setBufferSize(this.backend.bufferWidth, this.backend.bufferHeight)
+        if (size) this.controller.apply()
         this.renderNow()
       },
-    })
+    }, size)
   }
 }
 

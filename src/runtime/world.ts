@@ -2116,7 +2116,10 @@ export function fitCameraToAspect(camera: PerspectiveCamera | OrthographicCamera
   if (camera instanceof PerspectiveCamera) {
     camera.aspect = aspect
   } else {
-    const half = component?.orthoSize ?? (camera.top - camera.bottom) / 2 / Math.max(camera.zoom, 1e-6)
+    // A camera made in code keeps the height its first fit gave it: fitted again (each resize), its zoom must not count twice.
+    const fitted = camera.userData.fittedHalf as number | undefined
+    const half = component?.orthoSize ?? (fitted !== undefined && camera.top === fitted && camera.bottom === -fitted ? fitted : (camera.top - camera.bottom) / 2 / Math.max(camera.zoom, 1e-6))
+    camera.userData.fittedHalf = half
     camera.left = -half * aspect
     camera.right = half * aspect
     camera.top = half

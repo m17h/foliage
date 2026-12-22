@@ -286,11 +286,27 @@ describe('engine MCP tools', () => {
     expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input', 'game.reach'])
   })
 
+  it('size reaches every picture and the pick that belongs to it: a phone, or the panel as the user sees it', async () => {
+    const sizes: unknown[] = []
+    const invoke = (async (method: string, params: { size?: unknown }) => {
+      if (method !== 'game.state') sizes.push([method, params.size])
+      return method.endsWith('apture') ? { mimeType: 'image/png', data: 'AA' } : { status: 'playing' }
+    }) as unknown as EngineInvoker
+    await playGame(invoke, { capture: true, size: '390x844' })
+    await playGame(invoke, { capture: true, size: 'panel' })
+    await playGame(invoke, { capture: true })
+    await playGame(invoke, { pick: { x: 0.5, y: 0.5 }, size: '390x844' })
+    expect(sizes).toEqual([
+      ['game.capture', { width: 390, height: 844 }], ['game.capture', 'panel'], ['game.capture', undefined], ['game.pick', { width: 390, height: 844 }],
+    ])
+  })
+
   it('play_game refuses pause, pick and view where they cannot work, and stops at the first error', async () => {
     const invoke = vi.fn() as unknown as EngineInvoker
     expect(await playGame(invoke, { mode: 'start', pause: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('running game') }] })
     expect(await playGame(invoke, { mode: 'stop', pick: { x: 0, y: 0 } })).toMatchObject({ isError: true })
     expect(await playGame(invoke, { view: { at: [0, 0, 0] } })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('capture') }] })
+    expect(await playGame(invoke, { capture: true, size: 'wide' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('1280x720') }] })
     expect(await playGame(invoke, { pause: true, input: [{ ms: 10 }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: false') }] })
     expect(await playGame(invoke, { pause: false, view: { at: [0, 0, 0] }, capture: true })).toMatchObject({ isError: true })
     expect(invoke).not.toHaveBeenCalled()

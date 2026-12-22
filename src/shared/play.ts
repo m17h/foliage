@@ -404,6 +404,8 @@ export type GameMessage =
   | { type: 'quality-comparison'; requestId: number; result: QualityComparison | null }
   /** Answer to `capture`: the game's canvas (no HTML over it), or null when it could not be read. */
   | { type: 'capture'; requestId: number; image: { mimeType: 'image/jpeg'; base64: string; width: number; height: number } | null }
+  /** Answer to `picture`: the size the game is laid out at now, and where its HUD draws in it. */
+  | { type: 'picture'; requestId: number; size: { width: number; height: number }; boxes: UiBox[] }
   /** Answer to `placement`: the placement lint's lines (empty when everything stands where it should). */
   | { type: 'placement'; requestId: number; lines: string[] }
   /** Answer to `reach`: what in the running game a person can't reach by hand (runtime/reach.ts). */
@@ -481,8 +483,13 @@ export type HostMessage =
   | { type: 'replay-advance'; requestId: number; ticks: number }
   /** A nonempty watch list restricts the snapshot to matching ids or names, before the entity cap. */
   | { type: 'snapshot'; requestId: number; watch?: string[]; reading?: SnapshotReading; subjectsOnly?: boolean }
-  /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing). */
-  | { type: 'capture'; requestId: number; maxSize: number }
+  /** Render a frame now and send the canvas back (a picture when the editor window is covered and the compositor shows nothing), at `size` if given. */
+  | { type: 'capture'; requestId: number; maxSize: number; size?: { width: number; height: number } }
+  /**
+   * The editor is about to give the game's page another size for a picture (null: the panel's again, `home`).
+   * Answered once the game is drawn at it (runtime/picture.ts); nothing about the view is reported meanwhile.
+   */
+  | { type: 'picture'; requestId: number; size: { width: number; height: number } | null; home: { width: number; height: number } }
   /** The placement lint on the scene as its file places things (runtime/placement.ts). */
   | { type: 'placement'; requestId: number }
   /** What in the running game a person can't reach by hand (shared/reach.ts). */

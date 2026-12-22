@@ -28,6 +28,7 @@ import type { SurfaceRpcMethods } from './surface/rpc'
 import type { EditorRpcMethods } from './editor-rpc'
 import type { ExportRpcMethods } from './export'
 import type { UiRpcMethods } from './ui-doc/rpc'
+import type { PictureSize, ViewSize } from './player-view'
 import type { BuildMessage, CaptureSubject, ErrorOrigin, GameSnapshot, GameStats, LogLevel, PlayStatus, UiHit } from './play'
 import type { EntityPatch, EntityPreset } from './scene-ops'
 import type { Entity, Environment, Transform } from './scene'
@@ -244,10 +245,10 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { ids: string[]; focus?: boolean; ui?: string }
     result: { selection: string[]; ui?: string }
   }
-  /** Screenshot of the scene viewport as the user currently sees it. */
+  /** Picture of the scene from the user's current camera, in the player's view shape (`size`: another one, or "panel", as the user sees it). */
   'viewport.capture': {
     /** view: picture from here (the user's camera is put back after): look at \`at\` from \`from\`, or at \`distance\`. */
-    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number }; colliders?: CaptureColliders }
+    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number }; colliders?: CaptureColliders; size?: PictureSize }
     result: EngineCapture
   }
 
@@ -295,9 +296,20 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** The running game's canvas, rendered on demand (no HTML over it): what game.capture falls back to when the window shows nothing. */
   'game.canvasCapture': {
-    params: { maxSize?: number }
+    params: { maxSize?: number; size?: ViewSize }
     result: EngineCapture | null
   }
+  /** Lays the running game out at `size` past the page's edge for a picture (renderer play/picture.ts); `page`: the page size that shows it. Used by `game.capture` and `game.pick`. */
+  'game.pictureBegin': {
+    params: { size?: ViewSize; still?: string }
+    result: { x: number; y: number; width: number; height: number; page: ViewSize }
+  }
+  /** Resolves once the game is drawn like that; `again`: another picture of the same layout. */
+  'game.pictureReady': {
+    params: { again?: boolean }
+    result: { ok: boolean; subjects: (CaptureSubject & { underUi: boolean })[] }
+  }
+  'game.pictureEnd': { params: { drawn?: boolean }; result: { ok: true } }
   /** Collider outlines over the running game's frames (for a "colliders" picture), or off again. */
   'game.outlines': {
     params: { on: boolean; tiles?: boolean }
@@ -308,9 +320,13 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { on: boolean }
     result: { ok: boolean }
   }
-  /** Screenshot of the running game as the user sees it, HTML overlays included. Runs in the main process. */
+  /**
+   * Picture of the running game as a player sees it, HTML overlays included: laid out at `size` (default the
+   * player's window, shared/player-view.ts; "panel": the editor's game panel as it is). `more`: another picture
+   * follows soon, so the layout is kept for it. Runs in the main process.
+   */
   'game.capture': {
-    params: { maxSize?: number; colliders?: CaptureColliders; navmesh?: boolean }
+    params: { maxSize?: number; colliders?: CaptureColliders; navmesh?: boolean; size?: PictureSize; more?: boolean }
     result: EngineCapture
   }
   /** Pauses the running game (the user can then click and change things in it) or continues it. */
@@ -326,8 +342,16 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
     params: { transition: boolean | string }
     result: { kind: string; out: number; in: number; color: string; note: string }
   }
-  /** What is at a point of the game view: `x`, `y` are fractions (0..1) from its top-left corner. */
+  /**
+   * What is at a point of the game: `x`, `y` are fractions (0..1) from the top-left corner of a picture of
+   * `size` (default: the last picture taken, else the player's window). Runs in the main process.
+   */
   'game.pick': {
+    params: { x: number; y: number; size?: PictureSize }
+    result: GamePickReport
+  }
+  /** The same on the view as it is laid out now. Used by `game.pick`. */
+  'game.pickHere': {
     params: { x: number; y: number }
     result: GamePickReport
   }
@@ -342,7 +366,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
 }
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
-export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'blender.run', 'blender.status', 'editor.capture', 'game.export'] as const
+export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'game.pick', 'blender.run', 'blender.status', 'editor.capture', 'game.export'] as const
 export type MainEngineRpcMethod = (typeof MAIN_ENGINE_METHODS)[number]
 export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMethod>
 

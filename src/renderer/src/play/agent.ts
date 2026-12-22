@@ -26,6 +26,8 @@ import { useHudStore } from '@/sliders/hud'
 import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
+import { pictureSizeNow, withUi } from './picture'
+import type { ViewSize } from '@shared/player-view'
 import { checkSceneLinks, linkProblemLines, traceSummary } from '@shared/event-trace'
 import { useTraceStore } from './trace-store'
 import { liveStart, madeAt } from './edit/actions'
@@ -228,9 +230,9 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>, joine
   return { ...report, inputMs }
 }
 
-export async function gameCanvasCapture(params: { maxSize?: number }) {
+export async function gameCanvasCapture(params: { maxSize?: number; size?: ViewSize }) {
   if (!currentSession()) throw new Error('The game is not running. Start it with play_game first.')
-  return captureGameCanvas(params.maxSize ?? 1280)
+  return captureGameCanvas(params.maxSize ?? 1280, params.size)
 }
 
 export async function gameViewRect() {
@@ -242,12 +244,7 @@ export async function gameViewRect() {
   if (!rect) throw new Error('The game view is not visible in the editor right now.')
   if (rect.width < 2 || rect.height < 2) throw new Error('The game view is too small to capture.')
   const { boxes, size } = useHudStore.getState()
-  const subjects = points.map((point) => {
-    const x = point.x * (size?.width ?? 0)
-    const y = point.y * (size?.height ?? 0)
-    const underUi = !!size && !!boxes?.some((b) => x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height)
-    return { ...point, underUi }
-  })
+  const subjects = withUi(points, boxes, size)
   return { x: rect.left, y: rect.top, width: rect.width, height: rect.height, subjects }
 }
 
@@ -322,10 +319,11 @@ export async function makerOf(origin: SpawnOrigin): Promise<GamePickMaker> {
 }
 
 /** play_game pick: the UI piece on top and the objects at a point of the game view (fractions 0..1), front to back. */
+/** `x`, `y`: shares of the view as it is laid out now (for a picture, while one is; else in its panel). */
 export async function pickInGame({ x, y }: { x: number; y: number }): Promise<GamePickReport> {
   if (!currentSession()) throw new Error(NOT_RUNNING)
   const rect = playFrameRect()
-  const size = pauseEditStore.getState().view?.size ?? (rect ? { width: rect.width, height: rect.height } : null)
+  const size = pictureSizeNow() ?? pauseEditStore.getState().view?.size ?? (rect ? { width: rect.width, height: rect.height } : null)
   if (!size || size.width < 2 || size.height < 2) throw new Error('The game view is not visible in the editor right now.')
   const px = x * size.width
   const py = y * size.height

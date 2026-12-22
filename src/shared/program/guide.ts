@@ -96,6 +96,7 @@ quick test, or when the user asks for them.
 2. Write the program with your file tools, then its file with \`compose_song\` (songs and sounds). The answer says where the
    loop goes round and whether it is clean, how loud each part is where, how different the takes are, and faults, with a
    picture. It is measured on the finished audio: don't check that again.
+   A set of sounds side by side, to balance them: \`describe_sound { sounds: [...] }\`.
 3. **Clean numbers are not quality.** They find accidents. With none left the work begins: hold it against your sentence and
    name its weakest thing. A tune nobody would hum, a held note in which nothing happens, bars that only repeat, a hit without
    weight. Rework that, in notes and sound rather than levels, at least once more, and go on while you can name one. If it is

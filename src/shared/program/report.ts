@@ -13,6 +13,7 @@ import { mixFindings, mixTable, mixText, type MixSection } from '../music/mix'
 import { ask, type Steps } from '../music/work'
 import { analyzeSound, describeAnalysis, spectrogram, type SoundAnalysis } from '../sound/analysis'
 import type { SoundDoc } from '../sound/format'
+import { applyFilter } from '../sound/synth'
 import { liveValues } from './format'
 import { loudest } from './loudness'
 import type { Made, MadeRun } from './make'
@@ -110,6 +111,42 @@ export function checkLoop({ mixed, samples, again, tail }: Pick<MadeRun, 'mixed'
     clean: !click,
     line: `Loop: ${click ? 'IT CLICKS' : gap ? 'no click, but a pause' : 'clean'}. It ${parts.join('; ')}.${click ? '' : ' This is measured on the finished audio, so the seam needs no other check.'}`,
   }
+}
+
+const EDGES = [120, 500, 2000, 6000]
+const BAND_NAMES = ['low', 'body', 'mid', 'bright', 'air']
+
+/** The shape of a sound: how loud each range is when. A hit is looked at in steps that double, anything else in equal ones. */
+export function shape(audio: Stereo): string[] {
+  const { sampleRate: rate, L } = audio
+  const seconds = L.length / rate
+  let at = 0
+  for (const x of [audio.L, audio.R]) for (let i = 0; i < x.length; i++) if (Math.abs(x[i]!) > Math.max(Math.abs(audio.L[at]!), Math.abs(audio.R[at]!))) at = i
+  const hit = at / L.length < 0.15 && at / rate < 0.15
+  const times = [0]
+  if (hit) for (let t = 0.01; t < seconds * 0.95; t *= 2) times.push(t)
+  else for (let i = 1; i < 14; i++) times.push((i * seconds) / 14)
+  times.push(seconds)
+  const channels = audio.L === audio.R ? [L] : [audio.L, audio.R]
+  const cut = (x: Float32Array, band: number): Float32Array => {
+    const out = x.slice()
+    for (let twice = 0; twice < 2; twice++) {
+      if (band > 0) applyFilter(out, { type: 'highpass', cutoff: EDGES[band - 1]!, q: 0.7, gain: 0, glide: 0 }, () => 0.5, rate)
+      if (band < EDGES.length) applyFilter(out, { type: 'lowpass', cutoff: EDGES[band]!, q: 0.7, gain: 0, glide: 0 }, () => 0.5, rate)
+    }
+    return out
+  }
+  const row = (name: string, xs: readonly Float32Array[]): string => `${name.padEnd(7)}${times.slice(1).map((to, i) => {
+    const power = xs.reduce((sum, x) => sum + level(x, Math.round(times[i]! * rate), Math.round(to * rate)) ** 2, 0) / xs.length
+    return (power > 1e-9 ? String(Math.round(10 * Math.log10(power))) : '.').padStart(6)
+  }).join('')}`
+  const clock = (t: number): string => (hit && t < 0.995 ? `${Math.round(t * 1000)}ms` : `${t.toFixed(1)}s`)
+  return [
+    'Its shape, dB by time and pitch (low under 120 Hz, body to 500, mid to 2000, bright to 6000, air):',
+    `${'from'.padEnd(7)}${times.slice(0, -1).map((t) => clock(t).padStart(6)).join('')}`,
+    row('all', channels),
+    ...BAND_NAMES.map((name, band) => row(name, channels.map((x) => cut(x, band)))),
+  ]
 }
 
 const SLICES = 8
@@ -417,7 +454,9 @@ export function soundReport(made: Made, measures: readonly PartMeasure[], levels
   }
   // A pitch over time only where there is one.
   const told = describeAnalysis(first.analysis, false).slice(1).map((l) => (first.analysis.pitch ? l : l.replace(/; pitch over time: [^.]*Hz\./, '.')))
-  lines.push(...told.map((l) => (made.runs.length > 1 ? `First: ${l}` : l)))
+  const seen = frame.loop ? told : told.filter((l) => !l.startsWith('Loudness over time')).map((l) => l.replace(/; over time: [\d ]*Hz\./, '.'))
+  lines.push(...seen.map((l) => (made.runs.length > 1 ? `First: ${l}` : l)))
+  if (!frame.loop) lines.push(...shape(mixes[0]!).map((l, i) => (i === 0 && made.runs.length > 1 ? `First: ${l[0]!.toLowerCase()}${l.slice(1)}` : l)))
   if (measures.length > 1) {
     const down = 10 ** (-made.down / 20)
     lines.push(`Parts${frame.takes > 1 ? ' (first take)' : ''}:`, ...mixText(mixTable(measures.map((m) => ({ ...m, name: m.name || 'Whole', gain: m.gain * down })), sectionsOf(made, first.seconds))))

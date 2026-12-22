@@ -7,7 +7,7 @@ import { programAudioKey, readFrame } from '@shared/program/frame'
 import type { ProgramJob } from '@shared/program/job'
 import type { ProgramRun } from '@shared/program/run'
 import { makeFrame, type Made, type MakeTools } from '@shared/program/make'
-import { checkLoop, soundReport } from '@shared/program/report'
+import { checkLoop, shape, soundReport } from '@shared/program/report'
 import { songForProgram, validateProgramSong } from '@shared/program/song'
 import { effectRecordingSource, programSources } from '@shared/program/sources'
 import { RECORDINGS } from '@shared/program/recordings'
@@ -140,6 +140,19 @@ describe('a sound made by a program', () => {
     expect(other.faults).toEqual([])
     const same = await report({ takes: 2 }, 'export default (audio, dsp) => dsp.fade(dsp.samples(0.2, (t) => Math.sin(1500 * t) * Math.exp(-t * 20)), 0, 0.02)')
     expect(same.faults.join()).toMatch(/Takes 1 and 2 are the same sound/)
+  })
+
+  it('is told as levels by time and pitch, finer at the front of a hit', () => {
+    const hit = Float32Array.from({ length: RATE }, (_, i) => (i < RATE * 0.01 ? 0.5 * Math.sin((2 * Math.PI * 9000 * i) / RATE) : 0.5 * Math.sin((2 * Math.PI * 60 * i) / RATE) * Math.exp(-5 * (i / RATE))))
+    const [, from, all, low, , , , air] = shape({ L: hit, R: hit, sampleRate: RATE })
+    const row = (line: string) => line.trim().split(/\s+/).slice(1)
+    expect(row(from!)).toEqual(['0ms', '10ms', '20ms', '40ms', '80ms', '160ms', '320ms', '640ms'])
+    expect(row(all!).map(Number)[0]).toBe(-9)
+    expect(Number(row(air!)[0]) - Number(row(low!)[0])).toBeGreaterThan(20)
+    expect(row(air!)[4]).toBe('.')
+    // Something that swells is looked at in equal steps.
+    const swell = hit.slice().reverse()
+    expect(row(shape({ L: swell, R: swell, sampleRate: RATE })[1]!)).toHaveLength(14)
   })
 
   it('is rendered at every step of its live slider, which must change something', async () => {

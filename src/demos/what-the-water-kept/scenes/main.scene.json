@@ -8307,7 +8307,7 @@
           },
           "Keepsake": {
             "title": "The gramophone",
-            "picture": "keep/gramophone.webp",
+            "picture": "assets/art/keep/gramophone.webp",
             "owner": "Mrs. Okafor, Café Maree",
             "letter": "“It still plays. A little slower, a little wetter. So do I.”",
             "hint": "Brass, on the café roof.",
@@ -8469,7 +8469,7 @@
           },
           "Keepsake": {
             "title": "The clockwork bird",
-            "picture": "keep/birdcage.webp",
+            "picture": "assets/art/keep/birdcage.webp",
             "owner": "Tobias, the bell-ringer’s boy",
             "letter": "“He only knew the one song. I was always going to teach him another.”",
             "hint": "Something small, singing in the belfry.",
@@ -8630,7 +8630,7 @@
           },
           "Keepsake": {
             "title": "The rocking horse",
-            "picture": "keep/horse.webp",
+            "picture": "assets/art/keep/horse.webp",
             "owner": "Ida, who was four",
             "letter": "“I’m far too tall for him now. He doesn’t seem to mind.”",
             "hint": "A torn roof to the west. A child’s attic.",
@@ -8790,7 +8790,7 @@
           },
           "Keepsake": {
             "title": "The portrait",
-            "picture": "keep/portrait.webp",
+            "picture": "assets/art/keep/portrait.webp",
             "owner": "The younger sister",
             "letter": "“There. That’s her laughing, just before the paint dried on it.”",
             "hint": "Behind the shutters, across from the café wall.",
@@ -8950,7 +8950,7 @@
           },
           "Keepsake": {
             "title": "The cello",
-            "picture": "keep/cello.webp",
+            "picture": "assets/art/keep/cello.webp",
             "owner": "M. Laurent, second desk",
             "letter": "“We stopped in the middle of a bar. I have been holding that note for nineteen years.”",
             "hint": "The opera. Down through the broken dome.",
@@ -9110,7 +9110,7 @@
           },
           "Keepsake": {
             "title": "The orange tree",
-            "picture": "keep/orange-tree.webp",
+            "picture": "assets/art/keep/orange-tree.webp",
             "owner": "The glasshouse keeper",
             "letter": "“Nobody watered it for nineteen years. Well. Everybody did.”",
             "hint": "Far east. Glass, and air still under it.",
@@ -9270,7 +9270,7 @@
           },
           "Keepsake": {
             "title": "The harbour bell",
-            "picture": "keep/bell.webp",
+            "picture": "assets/art/keep/bell.webp",
             "owner": "Everyone",
             "letter": "“Ring it. Let the water hear that we are still here.”",
             "hint": "Under the square. Follow the pull of the water down.",

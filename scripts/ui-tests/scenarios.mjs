@@ -17,7 +17,7 @@ import { copyTestProject } from '../lib/test-projects.mjs'
 import { App } from './driver.mjs'
 import { tagScenarios } from './tags.mjs'
 
-export { newProject, waitForEditor, settledShot, untilFile, startFromTitle, pressInGame }
+export { newProject, openTestProject, waitForEditor, settledShot, untilFile, startFromTitle, pressInGame }
 const S = 'window.__foliage'
 
 export function expect(ok, message) {
@@ -137,10 +137,10 @@ export const scenarios = [
       }
       // The best-looking demos come first, and nothing else is offered.
       const demos = state.buttons.map((b) => b.match(/^Play the (.+) demo/)?.[1]).filter(Boolean)
-      expect(demos.join() === 'Kitepost,Tidechime,Lantern Hollow,Ring Runner', 'Unexpected demos on Welcome: ' + demos)
+      expect(demos.join() === 'What the Water Kept,A Slight Chance of Me,Kitepost,Tidechime', 'Unexpected demos on Welcome: ' + demos)
       expect(state.version, 'The welcome screen does not show the version.')
-      // One way to each thing (B24): the Lantern Hollow demo is offered once, with no extra "Play a demo".
-      expect(state.buttons.filter((b) => /Lantern Hollow/.test(b)).length === 1, 'The Lantern Hollow demo is offered more than once.')
+      // One way to each thing (B24): each demo is offered once, with no extra "Play a demo".
+      for (const demo of demos) expect(state.buttons.filter((b) => b.includes(demo)).length === 1, `The ${demo} demo is offered more than once.`)
       expect(!state.buttons.some((b) => /^Play a demo/i.test(b)), 'Welcome has a separate "Play a demo" button again.')
     },
   },
@@ -172,14 +172,13 @@ export const scenarios = [
     },
   },
   {
-    name: 'Opens Lantern Hollow, plays, stops, and Continue resumes at the checkpoint',
+    name: 'Opens Lantern platformer, plays, stops, and Continue resumes at the checkpoint',
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
       const project = await app.eval(`${S}.project.getState().project`)
-      expect(project.name === 'Lantern Hollow', `Opened "${project.name}".`)
+      expect(project.name === 'Lantern platformer', `Opened "${project.name}".`)
       expect(existsSync(join(project.path, 'scenes', 'main.scene.json')), 'The demo copy has no main scene on disk.')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
@@ -189,7 +188,7 @@ export const scenarios = [
       await app.waitForGame(`window.__game.totalFrames > ${first + 30}`, '30 more frames')
       const errors = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error').map((l) => l.text ?? l.message ?? JSON.stringify(l)).slice(0, 3)`)
       expect(!errors?.length, `The game logged errors:\n${(errors ?? []).join('\n')}`)
-      expect(await app.gameEval('!!window.__game.view.scene.environment?.isTexture'), 'The 3D portal in Lantern Hollow lost its studio lighting.')
+      expect(await app.gameEval('!!window.__game.view.scene.environment?.isTexture'), 'The 3D portal in Lantern platformer lost its studio lighting.')
       // Start from the title card and reach the checkpoint (the resting wisp at x 30), which saves.
       const rules = `window.__game.world.getEntity('game').get('GameRules').state`
       const heroX = `window.__game.world.getEntity('player').position.x`
@@ -821,8 +820,7 @@ export const scenarios = [
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
       const project = await app.eval(`${S}.project.getState().project.path`)
       // A second level: a copy of the first (as a user's Duplicate scene would make).
       const LEVEL2 = 'scenes/level2.scene.json'
@@ -880,8 +878,7 @@ export const scenarios = [
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -995,8 +992,7 @@ export const scenarios = [
     async run(t) {
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       const env = `${S}.scene.getState().doc.environment`
       // By hand: the switch in the scene's Look.
       await app.click('#look-pixel-art')
@@ -1027,8 +1023,7 @@ export const scenarios = [
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -1090,8 +1085,7 @@ export const scenarios = [
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       // A torch object of the scene (its own effect component), beside the player.
       const torch = await app.eval(`(() => { const s = ${S}.scene.getState(); const p = s.doc.entities.find((e) => e.name === 'Player').transform.position; return s.createFromPreset('empty', { name: 'Wall torch', position: [p[0] - 1.6, p[1], p[2]], components: { effect: { effect: 'builtin:torch' } } }) })()`)
       expect(typeof torch === 'string', 'Could not add the torch object.')
@@ -1343,9 +1337,8 @@ export const scenarios = [
         return r
       }
 
-      // 3D: Ring Runner (no follow camera listens to camera-shake: the view shakes by itself).
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      // 3D: Capsule rings (no follow camera listens to camera-shake: the view shakes by itself).
+      await openTestProject(t, 'capsule-rings')
       await app.eval(`window.bridge.invoke('project:writeFile', 'effects/hit.effect.json', ${JSON.stringify(JSON.stringify(hit))})`)
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -1392,8 +1385,7 @@ export const scenarios = [
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       // A behavior written the way Claude often writes one: it keeps where its object started and never heard of `edited`.
       const code = "import { defineBehavior } from 'engine'\nexport default defineBehavior({ name: 'Drifter', params: {}, setup({ entity, game }) { const center = entity.position.clone(); return { update() { entity.position.x = center.x + Math.sin(game.time.elapsed * 2) * 0.5 } } } })\n"
       await app.eval(`window.bridge.invoke('project:writeFile', 'behaviors/Drifter.ts', ${JSON.stringify(code)})`)
@@ -1459,8 +1451,7 @@ export const scenarios = [
       // Made my own, every built-in card draws exactly the same (boxes of the card, title, buttons, hint; three looks, three sizes).
       const differences = await app.eval(`${S}.pauseEdit.compareOwn().then((d) => JSON.stringify(d))`, 60_000)
       expect(differences === '[]', `"Make this screen my own" changes how a card looks: ${differences}`)
-      await app.click({ text: 'Play the Lantern Hollow demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'lantern-platformer')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -1568,8 +1559,7 @@ export const scenarios = [
       const { app } = t
       await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       await app.eval(`localStorage.setItem('foliage.pauseEdit.seen', '3')`)
-      await app.click({ text: 'Play the Ring Runner demo' })
-      await waitForEditor(t, 60_000)
+      await openTestProject(t, 'capsule-rings')
       const play = `[role=group][aria-label="Play controls"] button`
       await app.click({ text: 'Play', selector: play })
       await app.waitFor(`${S}.play.getState().status === 'playing'`, 'Play to start', 60_000)
@@ -1898,9 +1888,10 @@ export const scenarios = [
     name: 'The loading box shows real progress until the world is there; the inspector says which asset an object uses and who shares it',
     async run(t) {
       const { app } = t
+      await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
       // Every word the box says, from the click on.
       await app.eval(`(() => { window.__box = []; const look = () => { const b = document.querySelector('[data-testid=project-loading]'); const v = b ? Number(b.querySelector('[role=progressbar]').getAttribute('aria-valuenow')) : null; if (window.__box.at(-1) !== v) window.__box.push(v); requestAnimationFrame(look) }; look() })()`)
-      await app.click({ text: 'Play the Lantern Hollow demo' })
+      await app.click({ text: 'Play the Kitepost demo' })
       await waitForEditor(t, 60_000)
       const box = (await app.eval('window.__box')).filter((v) => v !== null)
       expect(box.length >= 3 && box.at(-1) === 100, `The loading box went through ${JSON.stringify(box)}.`)
@@ -2326,8 +2317,7 @@ scenarios.push({
   async run(t) {
     const { app } = t
     await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-    await app.click({ text: 'Play the Lantern Hollow demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'lantern-platformer')
     const project = await app.eval(`${S}.project.getState().project.path`)
     // Game data written as Claude writes it (files): armor with a speed, a bag, and gear whose speed changes the hero's run speed.
     mkdirSync(join(project, 'data'), { recursive: true })
@@ -2400,13 +2390,12 @@ async function still(app) {
 }
 
 scenarios.push({
-  name: 'Example: a pixel RPG\'s gear (2D, Lantern Hollow): tables and inventories from starting points, pictures, the inventory screen in the running game',
+  name: 'Example: a pixel RPG\'s gear (2D, Lantern platformer): tables and inventories from starting points, pictures, the inventory screen in the running game',
   timeoutMs: 240_000,
   async run(t) {
     const { app } = t
     await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-    await app.click({ text: 'Play the Lantern Hollow demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'lantern-platformer')
     await app.key('8', ['control'])
     await app.waitFor(`document.querySelector('[role=region][aria-label="Data"]') && !${GD}.store.getState().loading`, 'the Data screen')
     await still(app)
@@ -2568,13 +2557,12 @@ const tried = (path) => `${S}.gear.getState().byPath[${JSON.stringify(path)}]`
 const sheetOf = (id) => `window.__game.world.getEntity(${JSON.stringify(id)}).sprite.view.sheet?.rig`
 
 scenarios.push({
-  name: 'Gear on a side-view character (Lantern Hollow): a slot that shows, try on in the Gear view, a helmet hides the hat, nudge and undo, worn while playing in every animation, the sword follows the attack, taken off, recolored while paused',
+  name: 'Gear on a side-view character (Lantern platformer): a slot that shows, try on in the Gear view, a helmet hides the hat, nudge and undo, worn while playing in every animation, the sword follows the attack, taken off, recolored while paused',
   timeoutMs: 300_000,
   async run(t) {
     const { app } = t
     await app.waitFor(`document.body.innerText.includes('New project')`, 'the welcome screen')
-    await app.click({ text: 'Play the Lantern Hollow demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'lantern-platformer')
     const dir = await gearDemo(t)
     // The hero wears its wanderer hat in this scene, so a helmet has something to hide.
     await app.eval(`${S}.scene.getState().commit('Hat on', (doc) => ({ ...doc, entities: doc.entities.map((e) => (e.id === 'player' ? { ...e, components: { ...e.components, sprite: { ...e.components.sprite, equip: { ...(e.components.sprite.equip ?? {}), hat: 'pointed' } } } } : e)) }))`)
@@ -3574,12 +3562,11 @@ scenarios.push({
   },
 })
 scenarios.push({
-  name: 'Ring Runner ships a Play check that catches a missed pickup and a wrong score',
+  name: 'Capsule rings ships a Play check that catches a missed pickup and a wrong score',
   async run(t) {
     const { app } = t
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Ring Runner demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'capsule-rings')
     const run = () => app.call('tool:play_game', { check: 'tests/first-ring.playcheck.json' })
     const first = await run()
     expect(!first.isError && first.text.includes('PASSED'), 'Could not collect the first ring: ' + first.text)
@@ -3643,8 +3630,7 @@ scenarios.push({
   async run(t) {
     const { app } = t
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Ring Runner demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'capsule-rings')
     const path = await app.eval(S + '.project.getState().project.path')
     mkdirSync(join(path, 'data'), { recursive: true })
     writeFileSync(join(path, 'data', 'goods.data.json'), JSON.stringify({
@@ -3943,6 +3929,9 @@ scenarios.push(soundsPageScenario)
 import { platformerScenario } from './platformer.mjs'
 scenarios.push(platformerScenario)
 
+import { demoGameScenarios } from './demo-games.mjs'
+scenarios.push(...demoGameScenarios)
+
 import { replayScenario } from './replay.mjs'
 scenarios.push(replayScenario)
 
@@ -4230,9 +4219,7 @@ scenarios.push({
   timeoutMs: 180_000,
   async run(t) {
     const { app } = t
-    const ok = await app.eval(`${S}.project.getState().copyDemo('lantern-hollow')`, 60_000)
-    expect(ok === true, 'The demo did not open.')
-    await waitForEditor(t)
+    await openTestProject(t, 'lantern-platformer')
     const started = await app.call('tool:play_game', { mode: 'start', waitMs: 1500 }, 90_000)
     expect(!started.isError, `The game did not start: ${started.text}`)
     // The whole editor as laid out: every box that could have moved, the game's page and what it shows.

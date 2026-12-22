@@ -6,7 +6,7 @@
  * physics character by that velocity and tell the motor what happened.
  *
  * The platformer's core (run, jump, coyote time, jump buffering, short hops,
- * fall gravity) is the same math as Lantern Hollow's original controller, so
+ * fall gravity) is the same math as Lantern platformer's original controller, so
  * a game tuned on it moves exactly the same; double jumps, wall slides and
  * jumps, dashes and ladders are added on top and are off until switched on.
  */

@@ -71,7 +71,7 @@ Rules for good entries:
 | `{ kind: 'material', ref: 'builtin:mossy-stone' }` | a material or decal swatch |
 | `{ kind: 'terrain', start: 'hills' }` | a terrain starting point's map |
 | `{ kind: 'mood', id: 'golden-hour' }` | a mood's sky and land |
-| `{ kind: 'demo', id: 'lantern-hollow' }` | a demo's card picture |
+| `{ kind: 'demo', id: 'kitepost' }` | a demo's card picture |
 | `{ kind: 'drawn', id }` | a little scene drawn in `Preview.tsx` (`DRAWN`), or an icon tile (`ICONS`) |
 
 To add a drawn picture, add a function to `DRAWN` in `Preview.tsx`

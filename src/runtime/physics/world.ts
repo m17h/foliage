@@ -914,6 +914,14 @@ export class PhysicsWorld implements Physics {
     this.teleports.add(body)
   }
 
+  /** The entity got a new parent: its place in the world is the same, only its numbers changed. */
+  reparented(body: BodyImpl): void {
+    const { z } = body.entity.object3D.position
+    body.simPosition.z = z
+    body.prevPosition.z = z
+    this.markTeleport(body)
+  }
+
   /** Moves the body to the entity's current world pose immediately. */
   applyEntityPose(body: BodyImpl): void {
     const object = body.entity.object3D

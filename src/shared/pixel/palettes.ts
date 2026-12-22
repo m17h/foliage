@@ -139,15 +139,6 @@ export function builtinPalette(name: string): BuiltinPalette | undefined {
   return BUILTIN_PALETTES.find((p) => p.name === name.toLowerCase())
 }
 
-/** Generic Lantern Hollow palette, so its art can be redrawn in documents. */
-export const LANTERN_HOLLOW_PALETTE = {
-  colors: [
-    ['outline', '#1c1626'], ['skin', '#f4c9a0'], ['skinShade', '#d39673'], ['hair', '#7a4a32'], ['hairDark', '#4f2d22'], ['hairLight', '#a0663f'],
-    ['coat', '#3b8f86'], ['coatDark', '#286660'], ['coatLight', '#5fbba8'], ['scarf', '#e0473c'], ['scarfDark', '#a32f3a'], ['scarfLight', '#ff8a5c'],
-    ['pants', '#3d3756'], ['pantsDark', '#29243d'], ['boots', '#6b4532'], ['bootsDark', '#45291f'], ['belt', '#d8a94e'],
-  ].map(([name, color]) => ({ name: name!, color: color! })),
-}
-
 /** Base colors for ramps a game often wants but a palette may lack (used to say how to add one). */
 const MATERIAL_BASES: Record<string, string> = {
   dirt: '#7a5232', earth: '#7a5232', soil: '#6b4a2e', mud: '#5c4030', path: '#9a7448', sand: '#d6b46a', grass: '#5aa83a', moss: '#5f8a3a',

@@ -140,11 +140,13 @@ the game normally, waits for the process to exit, relaunches with the same
 profile, then tries a second blank profile. Each demo's `relaunch` folder
 contains screenshots and a `proof.json` with the process IDs and HUD text.
 
+- What the Water Kept brings a keepsake aboard and keeps it on deck.
+- A Slight Chance of Me grants the turnips' wish and keeps it granted.
 - Kitepost delivers a letter and keeps its stamp.
 - Tidechime rings the Sun bell and keeps its marker.
-- Lantern Hollow collects a gem and checks that it stays taken.
-- The top-down map (`src/test-projects`) takes a crate and keeps it taken.
-- Ring Runner has no Continue feature. Its score should reset.
+- The small games in `src/test-projects`: Lantern platformer collects a gem and checks that it
+  stays taken. The top-down map takes a crate and keeps it taken.
+  Capsule rings has no Continue feature. Its score should reset.
 
 This checks isolated profiles on the current PC. Still ask another person
 to extract the ZIP on a clean Windows machine and try it without guidance.

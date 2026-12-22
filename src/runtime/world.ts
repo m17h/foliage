@@ -1270,7 +1270,7 @@ export class SceneWorld {
     }
     this.link(entity, parent)
     this.updateActiveTree(entity)
-    if (entity.body) this.services.physics.markTeleport(entity.body)
+    if (entity.body) this.services.physics.reparented(entity.body)
   }
 
   // --- tags ---------------------------------------------------------------------------------

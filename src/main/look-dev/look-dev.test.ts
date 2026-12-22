@@ -2,7 +2,7 @@
  * LOOK_DEV=1 npx vitest run src/main/look-dev/look-dev.test.ts
  *
  * Writes scratch projects for checking the world look in the real app
- * (scripts/shot.mjs --project .shots/look-...): the Ring Runner demo with
+ * (scripts/shot.mjs --project .shots/look-...): the Capsule rings demo with
  * each mood applied, and a heavier test world (hundreds of meshes, several
  * lights, a big ground for cascaded shadows). Skipped in normal test runs.
  */
@@ -18,7 +18,7 @@ const shots = join(root, '.shots')
 function copyDemo(name: string): string {
   const dir = join(shots, name)
   if (!existsSync(dir)) {
-    cpSync(join(root, 'src/demos/ring-runner'), dir, { recursive: true })
+    cpSync(join(root, 'src/test-projects/capsule-rings'), dir, { recursive: true })
     writeFileSync(join(dir, 'foliage.project.json'), JSON.stringify({ format: 'foliage.project', version: 1, name, mainScene: 'scenes/main.scene.json' }, null, 2))
   }
   return dir
@@ -95,7 +95,7 @@ describe.skipIf(!process.env.LOOK_DEV)('look dev projects', () => {
     copyDemo('look-rr-before')
     for (const mood of MOODS) {
       const dir = copyDemo(`look-rr-${mood.id}`)
-      const doc = applyMood(readMain(join(root, 'src/demos/ring-runner')), mood.id)
+      const doc = applyMood(readMain(join(root, 'src/test-projects/capsule-rings')), mood.id)
       writeFileSync(join(dir, 'scenes/main.scene.json'), serializeScene(doc))
     }
     for (const variant of ['plain', 'clear-day', 'golden-hour']) {

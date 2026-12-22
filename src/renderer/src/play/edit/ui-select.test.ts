@@ -9,7 +9,7 @@ const count: UiHit = { kind: 'node', doc: 'ui/hud.ui.json', node: 'count', label
 describe('clicking the game’s UI', () => {
   it('selects a button at once, and words the whole card first, then the words', () => {
     expect(uiClickTarget(start, null)).toBe(start)
-    const title: UiHit = { ...start, choice: undefined, param: 'titleText', text: 'Ring Runner' }
+    const title: UiHit = { ...start, choice: undefined, param: 'titleText', text: 'Capsule rings' }
     const first = uiClickTarget(title, null)
     expect(first).toMatchObject({ kind: 'part', part: 'card', screen: 'title' })
     expect(first.param).toBeUndefined()

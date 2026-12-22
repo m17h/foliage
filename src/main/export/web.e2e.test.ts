@@ -7,7 +7,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { it } from 'vitest'
-import { demoInfo } from '@shared/demos'
+import { DEMO_IDS, demoInfo } from '@shared/demos'
 import { PROJECT_MANIFEST_FILE } from '@shared/project'
 import { repoLayout } from '../game/engine-paths'
 import { PackStore } from '../motion/packs'
@@ -15,8 +15,8 @@ import { buildDemoFiles } from '../project/templates'
 import { exportGame } from './run'
 
 const repo = resolve(import.meta.dirname, '../../..')
-/** Two demos, and the tile map project no demo covers (src/test-projects). */
-const games = ['kitepost', 'tidechime', 'top-down-map'] as const
+/** Every demo, and the tile map project no demo covers (src/test-projects). */
+const games = [...DEMO_IDS, 'top-down-map'] as const
 
 it.skipIf(!process.env.FOLIAGE_WEB_E2E).each(games)('plays %s from a hosted Web ZIP', async (game) => {
   const work = mkdtempSync(join(tmpdir(), 'foliage-web-'))

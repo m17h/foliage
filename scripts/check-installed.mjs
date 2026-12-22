@@ -9,14 +9,14 @@
  *
  * Checks, in order: the welcome screen; a 2D project from the template; Claude
  * Code is detected (or the "Connect Claude Code" steps are shown); Pixel Studio
- * opens and draws; the Lantern Hollow demo opens and plays; the game exports
+ * opens and draws; the Kitepost demo opens and plays; the game exports
  * and the exported program runs; the uninstaller removes the app, its Start
  * menu shortcut and its uninstall entry, and leaves every project in
  * Documents\Foliage Projects as it was. Screenshots: .shots/installed/.
  *
  * Writes outside the temp folder (all undone at the end): the Start menu
- * shortcut and uninstall entry (by the installer), and a copy of the Lantern
- * Hollow demo in Documents\Foliage Projects\Demos (only if none exists; it is
+ * shortcut and uninstall entry (by the installer), and a copy of the
+ * Kitepost demo in Documents\Foliage Projects\Demos (only if none exists; it is
  * kept until after the uninstall to prove projects survive, then removed).
  * The app's settings go to a temp folder (--user-data-dir).
  */
@@ -47,10 +47,10 @@ if (!existsSync(installer)) {
 
 // --- what must survive -------------------------------------------------------------------------
 const projectsBefore = listing(projectsRoot)
-const demoCopy = join(projectsRoot, 'Demos', 'Lantern Hollow')
+const demoCopy = join(projectsRoot, 'Demos', 'Kitepost')
 const demosExisted = existsSync(join(projectsRoot, 'Demos'))
 if (existsSync(demoCopy)) {
-  console.error(`A Lantern Hollow copy already exists at ${demoCopy}; this check would open it. Move it away first.`)
+  console.error(`A Kitepost copy already exists at ${demoCopy}; this check would open it. Move it away first.`)
   process.exit(2)
 }
 requireNotInstalled()
@@ -118,16 +118,16 @@ try {
   step('Opens Pixel Studio, draws, and the drawing is saved', Boolean(blankPicture) && savedStroke(), relative(root, await cdp.shot('4-pixel-studio')))
   await cdp.click({ text: 'Close', selector: 'button' })
 
-  // 5. Lantern Hollow demo, Play and Stop
+  // 5. Kitepost demo, Play and Stop
   await cdp.click({ text: 'File', selector: 'button' })
   await cdp.click({ text: 'Open demo', selector: '[role=menuitem]' })
-  await cdp.click({ text: 'Lantern Hollow', selector: '[role=menuitem]' })
-  await cdp.waitFor(`document.body.innerText.includes('Lantern Hollow') && document.querySelector("[aria-label='Play controls'] button")`, 'the demo to open', 90_000)
+  await cdp.click({ text: 'Kitepost', selector: '[role=menuitem]' })
+  await cdp.waitFor(`document.body.innerText.includes('Kitepost') && document.querySelector("[aria-label='Play controls'] button")`, 'the demo to open', 90_000)
   // Its name shows while it is still being copied.
   const demoScene = join(demoCopy, 'scenes', 'main.scene.json')
   for (const until = Date.now() + 60_000; !existsSync(demoScene) && Date.now() < until; ) await sleep(200)
-  await cdp.waitFor(`document.querySelector('header')?.textContent.includes('Lantern Hollow')`, 'the demo in the title bar', 60_000)
-  step('Opens the Lantern Hollow demo', existsSync(demoScene), relative(documents, demoCopy))
+  await cdp.waitFor(`document.querySelector('header')?.textContent.includes('Kitepost')`, 'the demo in the title bar', 60_000)
+  step('Opens the Kitepost demo', existsSync(demoScene), relative(documents, demoCopy))
   // A click in the very moment the demo opens is lost.
   await cdp.waitFor(`!document.querySelector('[data-testid=project-loading]')`, 'the loading screen to go', 90_000)
   await sleep(500)
@@ -144,7 +144,7 @@ try {
   await cdp.waitFor(`document.querySelector("[aria-label='Play controls'] button")?.getAttribute('aria-label') === 'Play'`, 'Stop')
 
   // 6. Export the demo, then run the exported program
-  const exportDir = join(work, 'exports', 'Lantern Hollow')
+  const exportDir = join(work, 'exports', 'Kitepost')
   await cdp.click({ text: 'File', selector: 'button' })
   await cdp.click({ text: 'Export game', selector: '[role=menuitem]' })
   await cdp.waitFor(`[...document.querySelectorAll('#export-game-form input')].some((i) => /Foliage Exports/.test(i.value))`, 'the Export game dialog')
@@ -152,7 +152,7 @@ try {
   const exportStart = Date.now()
   await cdp.click({ text: 'Export', selector: '[role=dialog] button[type=submit]' })
   await cdp.waitFor(`document.querySelector('[role=dialog]')?.textContent.includes('is ready')`, 'the export to finish', 300_000)
-  const exe = join(exportDir, 'Lantern Hollow', 'Lantern Hollow.exe')
+  const exe = join(exportDir, 'Kitepost', 'Kitepost.exe')
   step('Exports the game', existsSync(exe), `${((Date.now() - exportStart) / 1000).toFixed(0)} s; ${relative(root, await cdp.shot('6-exported'))}`)
   const check = join(work, 'game-check')
   mkdirSync(check)

@@ -1,0 +1,7 @@
+{
+  "format": "foliage.project",
+  "version": 1,
+  "name": "Capsule rings",
+  "mainScene": "scenes/main.scene.json",
+  "upgrades": 1
+}

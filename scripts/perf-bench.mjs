@@ -2,13 +2,13 @@
 /**
  * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Top-down map"]
  * npm run bench:perf -- --startup-memory --demo "Top-down map"
- * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
+ * npm run bench:perf -- --memory     (one measured hour, default Capsule rings)
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
  * npm run bench:perf -- --memory-control idle   (or play, switch, mixed)
  * npm run bench:perf -- --memory-control mixed --cycles 100 --gc-every 10
  * npm run bench:perf -- --memory-control mixed --cycles 100 --no-editor-gc
- * Fresh copies of two demos and of src/test-projects/top-down-map (a tile map, a game palette and
- * built-in 2D art, which no demo has), one real editor window at a time. No Claude calls.
+ * Fresh copies of the small games in src/test-projects (a lit 2D platformer, a plain 3D game, and a
+ * tile map with a game palette and built-in 2D art), one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -45,7 +45,8 @@ const memory = memoryPlan(values)
 const startup = !!values['startup-memory']
 if (startup && (memory || values.trace || values.stress)) throw Error('Run --startup-memory on its own.')
 const MAP = 'Top-down map'
-const demos = ['Lantern Hollow', 'Ring Runner', MAP]
+const PROJECTS = { 'Lantern platformer': 'lantern-platformer', 'Capsule rings': 'capsule-rings', [MAP]: 'top-down-map' }
+const demos = Object.keys(PROJECTS)
 if (values.demo !== undefined && !demos.includes(values.demo)) throw new Error('--demo must be one of ' + demos.join(', '))
 const restarts = Number(values.restarts)
 if (!Number.isInteger(restarts) || restarts < 1 || restarts > 100) throw new Error('--restarts must be 1 to 100')
@@ -68,7 +69,7 @@ function median(numbers) {
 }
 
 async function enterGameplay(app, name) {
-  if (name === 'Ring Runner') return
+  if (name === 'Capsule rings') return
   const rules = "window.__game.world.getEntity('game').get('GameRules').state"
   await app.waitForGame(`${rules} === 'title'`, 'the title card')
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -164,7 +165,7 @@ async function monitored(app, samples, phase, action) {
 // Measure through a real state change. The gap includes the driver's time to
 // notice the first drawing and arrange input, so preserve both intervals.
 async function firstAction(app, name) {
-  const move = name === 'Ring Runner'
+  const move = name === 'Capsule rings'
   await app.gameEval(`(() => {
     const g = window.__game
     const x = g.world.getEntity('player')?.position.x
@@ -198,12 +199,11 @@ async function measure(name) {
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
     const welcomeMs = Math.round(performance.now() - t0)
     const samples = startup ? [] : undefined
-    // The map is a project on disk, so its openMs has no demo copy in it.
-    const folder = name === MAP ? copyTestProject('top-down-map', join(dir, 'projects'), name) : null
+    // Projects on disk already: openMs has no copying in it.
+    const folder = copyTestProject(PROJECTS[name], join(dir, 'projects'), name)
     const openMs = await monitored(app, samples, 'open', async () => {
       const opened = performance.now()
-      if (folder) await app.eval(`window.__foliage.project.getState().open(${JSON.stringify(folder)})`, 60_000)
-      else await app.click({ text: 'Play the ' + name + ' demo' })
+      await app.eval(`window.__foliage.project.getState().open(${JSON.stringify(folder)})`, 60_000)
       await app.waitFor(`window.__foliage.scene.getState().doc && ${viewport}?.renderCount && !document.querySelector('[data-testid=project-loading]')`, 'the demo', 60_000)
       return Math.round(performance.now() - opened)
     })
@@ -261,7 +261,7 @@ async function measure(name) {
         await stop(app, name)
         return result
       }
-      if (name === 'Lantern Hollow') {
+      if (name === 'Lantern platformer') {
         characters = await workload(measureCharacters)
         tilemap = await workload(measureTilemap)
       } else {
@@ -282,7 +282,7 @@ async function measure(name) {
     tuning.repeatMs = median(tuning.commandToDrawMs.slice(1))
     const make = tuning.make?.commandToDrawMs
     console.log(`  Tuning creation ${make == null ? 'coalesced' : make + ' ms'}  first move ${tuning.commandToDrawMs[0]} ms  repeat ${tuning.repeatMs} ms`)
-    const chat = values.stress && name === 'Ring Runner' ? await measureChat(app) : undefined
+    const chat = values.stress && name === 'Capsule rings' ? await measureChat(app) : undefined
     if (chat) console.log(`  ${chat.rows} chat rows  mount ${chat.mountMs} ms  update median ${chat.medianMs} ms  p95 ${chat.p95Ms} ms`)
     const experiments = chat ? await measureExperiments(app) : undefined
     if (experiments) console.log(`  ${experiments.peak} concurrent experiments  ${experiments.elapsedMs} ms  hidden editor MB ${experiments.hostMemoryMB.join(', ')}`)
@@ -297,7 +297,7 @@ async function measure(name) {
 }
 
 console.log('Performance results and logs in', run)
-for (const name of values.demo ? [values.demo] : memory ? ['Ring Runner'] : demos) {
+for (const name of values.demo ? [values.demo] : memory ? ['Capsule rings'] : demos) {
   report.demos.push(await measure(name))
   writeFileSync(join(run, 'results.json'), JSON.stringify(report, null, 2) + '\n')
 }

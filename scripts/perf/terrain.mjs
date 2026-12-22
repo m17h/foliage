@@ -15,7 +15,7 @@ const files = [
 async function prepare(path) {
   const game = window.__game
   const previous = game.world.getEntity('main-camera')
-  if (game.camera !== previous?.camera || !game.camera.isPerspectiveCamera) throw new Error('Expected the Ring Runner camera')
+  if (game.camera !== previous?.camera || !game.camera.isPerspectiveCamera) throw new Error('Expected the Capsule rings camera')
   const { data } = await game.terrains.load(path)
   const { n, count, heights, paint } = data
   for (let z = 0; z < n; z++) {

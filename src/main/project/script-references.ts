@@ -61,7 +61,11 @@ export function checkCode(path: string, text: string, add: (file: string) => voi
       // Sound names and behavior parameters often select a built-in with no project file.
       if (file && isSoundFile(file)) add(file)
       else if (arg?.type === 'TemplateLiteral' && arg.expressions.length && arg.quasis.some((part) => part.value.raw.includes('/'))) dynamic()
-    } else if (typeof file !== 'string') dynamic()
+    } else if (typeof file !== 'string') {
+      // A setting names its file in the scene, where the export checks it.
+      const setting = arg?.type === 'MemberExpression' && arg.object.type === 'Identifier' && arg.object.name === 'params'
+      if (modules || !setting) dynamic()
+    }
     else if (method !== 'open') add(file)
     else if (!file.startsWith('builtin:')) add(screenPath(file))
   })

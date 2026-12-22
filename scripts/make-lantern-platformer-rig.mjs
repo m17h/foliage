@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * Draws the Lantern Hollow hero as a layered character: each part once, in
+ * Draws the Lantern platformer hero as a layered character: each part once, in
  * a neutral pose, without outlines (the composer adds a 1 px outline around
  * the whole character, like the hand-drawn sheet), plus the animations as
  * numbers. Writes PNG parts and `hero.rig.json` into
- * src/demos/lantern-hollow/assets/characters/.
+ * src/test-projects/lantern-platformer/assets/characters/.
  *
- *   node scripts/make-lantern-hollow-rig.mjs
+ *   node scripts/make-lantern-platformer-rig.mjs
  *
  * The idle, run, jump and fall poses follow the formulas of the original
- * frame-by-frame hero (scripts/make-lantern-hollow-art.mjs): body bob, lean,
+ * frame-by-frame hero (scripts/make-lantern-platformer-art.mjs): body bob, lean,
  * where each foot and hand is. Feet are placed with IK (`reach`), so the
  * same numbers work for a character with longer legs. Also writes a second
  * character, the Warden, with other proportions, that uses the hero's
@@ -23,7 +23,7 @@ import { deflateSync } from 'node:zlib'
 import { motionsForRig } from '../src/shared/rig/motions.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = join(root, 'src', 'demos', 'lantern-hollow', 'assets', 'characters')
+const outDir = join(root, 'src', 'test-projects', 'lantern-platformer', 'assets', 'characters')
 
 const P = {
   outline: '#1c1626',

@@ -3,7 +3,7 @@ import type { Game } from 'engine'
 /** What the painted parts of the HUD show. Where they sit, how big they are and their words: ui/hud.ui.json. */
 export interface HudFacts {
   air(): { share: number; low: boolean; filling: boolean; hurt: number }
-  /** Each keepsake's picture, and whether it is still below, in the claw or on deck. */
+  /** The address of each keepsake's picture, and whether it is still below, in the claw or on deck. */
   keepsakes(): { picture: string; place: 'below' | 'claw' | 'deck' }[]
   towLines(): { left: number; of: number }
 }
@@ -24,13 +24,12 @@ function eachFrame(draw: () => void) {
 
 /** Registers the pictures of the HUD: the "widget" parts of ui/hud.ui.json. */
 export function paintHud(game: Game, facts: HudFacts) {
-  const art = (file: string) => game.url('assets/art/' + file)
-  const brush = `background:url(${art('ui/brush.webp')}) center/100% 100% no-repeat`
+  const brush = `background:url(${game.url('assets/art/ui/brush.webp')}) center/100% 100% no-repeat`
 
   // The gauge: a brass dial whose needle trembles when the air runs low.
   game.screens.widget('air-dial', (el) => {
     const layer = 'position:absolute;inset:0;width:100%'
-    el.innerHTML = `<div style="position:relative;width:100%;aspect-ratio:1"><img src="${art('ui/dial.webp')}" style="${layer}"><img src="${art('ui/needle.webp')}" style="${layer}"></div>`
+    el.innerHTML = `<div style="position:relative;width:100%;aspect-ratio:1"><img src="${game.url('assets/art/ui/dial.webp')}" style="${layer}"><img src="${game.url('assets/art/ui/needle.webp')}" style="${layer}"></div>`
     const dial = el.firstElementChild as HTMLElement
     const needle = dial.children[1] as HTMLElement
     let shown = 1
@@ -83,7 +82,7 @@ export function paintHud(game: Game, facts: HudFacts) {
       if (now === was) return
       was = now
       row.innerHTML = list
-        .map((k) => `<img src="${art(k.picture)}" style="height:2.5em;width:2.3em;object-fit:contain;transition:all .4s;${looks[k.place]}">`)
+        .map((k) => `<img src="${k.picture}" style="height:2.5em;width:2.3em;object-fit:contain;transition:all .4s;${looks[k.place]}">`)
         .join('')
     })
   })
@@ -97,7 +96,7 @@ export function paintHud(game: Game, facts: HudFacts) {
       was = `${left}/${of}`
       const hooks = Array.from(
         { length: of },
-        (_, i) => `<img src="${art('boat/hook.webp')}" style="height:1.7em;${i < left ? '' : 'filter:brightness(0) opacity(.45)'}">`,
+        (_, i) => `<img src="${game.url('assets/art/boat/hook.webp')}" style="height:1.7em;${i < left ? '' : 'filter:brightness(0) opacity(.45)'}">`,
       )
       el.innerHTML = `<div style="${brush};display:flex;gap:.15em;justify-content:center;padding:.4em 1em .45em">${hooks.join('')}</div>`
     })
@@ -105,7 +104,7 @@ export function paintHud(game: Game, facts: HudFacts) {
 
   // A letter on paper, sliding up when a keepsake comes aboard.
   game.screens.widget('letter', (el) => {
-    el.innerHTML = `<div style="position:relative;opacity:0;transition:all .7s cubic-bezier(.2,.9,.3,1)"><img src="${art('ui/letter.webp')}" style="display:block;width:100%"><div style="position:absolute;inset:12% 7% 16% 7%;display:flex;flex-direction:column;justify-content:center;text-align:center;color:#33262a;text-shadow:none"><div style="font-size:1.12em;line-height:1.25;text-wrap:balance"></div><div style="font-size:.92em;margin-top:.45em;color:#8a4a2a"></div></div></div>`
+    el.innerHTML = `<div style="position:relative;opacity:0;transition:all .7s cubic-bezier(.2,.9,.3,1)"><img src="${game.url('assets/art/ui/letter.webp')}" style="display:block;width:100%"><div style="position:absolute;inset:12% 7% 16% 7%;display:flex;flex-direction:column;justify-content:center;text-align:center;color:#33262a;text-shadow:none"><div style="font-size:1.12em;line-height:1.25;text-wrap:balance"></div><div style="font-size:.92em;margin-top:.45em;color:#8a4a2a"></div></div></div>`
     const paper = el.firstElementChild as HTMLElement
     const [words, from] = Array.from(paper.children[1]!.children) as HTMLElement[]
     let was: unknown

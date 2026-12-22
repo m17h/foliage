@@ -241,7 +241,7 @@ export default defineBehavior({
     return {
       start() {
         entity.scale.setScalar(radius())
-        game.sound.preload([params.zapSound, params.rainSound, params.drinkSound, params.smallRumble, params.bigRumble])
+        void game.sound.preload([params.zapSound, params.rainSound, params.drinkSound, params.smallRumble, params.bigRumble])
       },
       update(dt) {
         const playing = (story(game)?.playing ?? true) && !frozen && !gone

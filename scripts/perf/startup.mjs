@@ -183,7 +183,7 @@ export async function tune(app) {
 // automatic restart. A newer build alone doesn't prove its code ran.
 export async function editBehavior(app, dir, name) {
   const project = await app.eval('window.__foliage.project.getState().project.path')
-  const behavior = { 'Lantern Hollow': 'GemCounter.ts', 'Ring Runner': 'ScoreKeeper.ts', 'Top-down map': 'TakeCrates.ts' }[name]
+  const behavior = { 'Lantern platformer': 'GemCounter.ts', 'Capsule rings': 'ScoreKeeper.ts', 'Top-down map': 'TakeCrates.ts' }[name]
   const file = realpathSync(join(project, 'behaviors', behavior))
   const rel = relative(realpathSync(join(dir, 'projects')), file)
   if (isAbsolute(rel) || rel.split(sep)[0] === '..') throw new Error('Expected a disposable demo copy')

@@ -1,0 +1,7 @@
+{
+  "format": "foliage.project",
+  "version": 1,
+  "name": "Lantern platformer",
+  "mainScene": "scenes/main.scene.json",
+  "upgrades": 1
+}

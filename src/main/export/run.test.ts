@@ -52,10 +52,11 @@ function demoProject(demo: DemoId, extra: Record<string, string> = {}): ProjectI
   return { path, name: title, manifest }
 }
 
-/** The top-down tile map project (src/test-projects): chunks, a game palette and built-in 2D art. */
-function mapProject(): ProjectInfo {
+/** A small project only the tests use (src/test-projects), with `extra` files on top. */
+function testProject(id: string, extra: Record<string, string> = {}): ProjectInfo {
   const path = temp('foliage-export-project-')
-  cpSync(join(repo, 'src/test-projects/top-down-map'), path, { recursive: true })
+  cpSync(join(repo, 'src/test-projects', id), path, { recursive: true })
+  writeFiles(path, extra)
   const manifest = JSON.parse(readFileSync(join(path, PROJECT_MANIFEST_FILE), 'utf8'))
   return { path, name: manifest.name, manifest }
 }
@@ -94,7 +95,7 @@ function deps(project: ProjectInfo, progress: ExportProgress[] = []): ExportDeps
 
 describe('export game', () => {
   it('builds a web ZIP directly without desktop files, keeping the desktop export intact', async () => {
-    const project = mapProject()
+    const project = testProject('top-down-map')
     const progress: ExportProgress[] = []
     const d = { ...deps(project, progress), runtime: null }
     const desktop = join(d.documentsDir, 'Foliage Exports', project.name)
@@ -126,7 +127,7 @@ describe('export game', () => {
   }, 60_000)
 
   it('checks nested model files and bundled game code without blocking a web export', async () => {
-    const project = demoProject('ring-runner', {
+    const project = testProject('capsule-rings', {
       'assets/rock.gltf': JSON.stringify({ images: [{ uri: 'stone.png' }] }),
       'assets/Stone.png': 'placeholder',
     })
@@ -142,7 +143,7 @@ describe('export game', () => {
   }, 60_000)
 
   it('stops if saving edits fails before a web build', async () => {
-    const d = deps(demoProject('ring-runner'))
+    const d = deps(testProject('capsule-rings'))
     d.flushEditor = async () => { throw new Error('Save failed') }
     expect(await exportGame({ webOnly: true }, d)).toMatchObject({ ok: false, error: expect.stringContaining('Save failed') })
     expect(readdirSync(d.documentsDir)).toEqual([])
@@ -166,7 +167,8 @@ describe('export game', () => {
       expect(info.strings).toMatchObject({ ProductName: project.name, FileDescription: project.name, OriginalFilename: `${project.name}.exe` })
       expect(info.strings.CompanyName).toBeUndefined()
       expect(info.iconSizes).toEqual([16, 32, 48, 256])
-      expect(s.notes).toEqual([])
+      // A song is rendered when the project opens in the editor; here it never was.
+      expect(s.notes.filter((note) => !note.startsWith('A song was not ready'))).toEqual([])
     }
     const appRoot = join(s.folder, project.name)
     // Electron without its default app and with English only; the README goes along.
@@ -201,7 +203,6 @@ describe('export game', () => {
     for (const file of behaviors) expect(js.includes('behaviors/' + file), file).toBe(true)
     expect(s.codeBytes).toBe(Buffer.byteLength(js))
     expect(served.some((f) => f.endsWith('.playcheck.json'))).toBe(false)
-    if (demo === 'ring-runner') expect(existsSync(join(project.path, 'tests/first-ring.playcheck.json'))).toBe(true)
     if (demo === 'kitepost') expect(served).toContain('project/assets/pip.png')
     if (demo === 'tidechime') {
       expect(served).toContain('project/assets/ferry.glb')
@@ -209,7 +210,6 @@ describe('export game', () => {
       expect(served).toContain('project/assets/bronze.sound.json')
       expect(served).toContain('engine/motion-packs/quaternius-ual1/UAL1_Standard.glb')
     }
-    if (demo === 'lantern-hollow') expect(served).toContain('project/assets/sprites/hero.png')
     // Code loaded on first use sits in engine/; 3D navigation (Recast, about 1 MB) only for a game with a 3D scene.
     const chunks = served.filter((f) => /^engine\/[^/]+\.js$/.test(f))
     expect(chunks.length).toBeGreaterThan(0)
@@ -237,7 +237,7 @@ describe('export game', () => {
   }, 120_000)
 
   it('exports a tile map with its palette and every chunk in a Windows program', async () => {
-    const result = await exportGame({ zip: false }, deps(mapProject()))
+    const result = await exportGame({ zip: false }, deps(testProject('top-down-map')))
     if (!result.ok) throw new Error(result.error)
     const app = join(result.summary.appPath!, 'resources', 'app')
     const served: string[] = JSON.parse(readFileSync(join(app, 'files.json'), 'utf8'))
@@ -251,7 +251,7 @@ describe('export game', () => {
   }, 60_000)
 
   it('refuses while the game code has an error, and says where', async () => {
-    const project = demoProject('ring-runner', { 'behaviors/Broken.ts': 'export const x = (\n' })
+    const project = testProject('capsule-rings', { 'behaviors/Broken.ts': 'export const x = (\n' })
     const d = deps(project)
     const result = await exportGame({}, d)
     expect(result.ok).toBe(false)
@@ -264,7 +264,7 @@ describe('export game', () => {
     const song = (name: string, instrument: string) => JSON.stringify({ format: 'foliage.song', version: 1, name, tempo: 120, tracks: [{ name: 'A', instrument, parts: [{ kind: 'melody', notes: 'E3:4' }] }] })
     const exported = async (instruments: Record<string, string>) => {
       const songs = Object.fromEntries(Object.entries(instruments).map(([name, instrument]) => [`music/${name}.song.json`, song(name, instrument)]))
-      const project = demoProject('ring-runner', songs)
+      const project = testProject('capsule-rings', songs)
       for (const [path, text] of Object.entries(songs)) {
         const key = songAudioKey(JSON.parse(text))
         const file = `${songRenderId(path)}.${key}-0.ogg`
@@ -290,7 +290,7 @@ describe('export game', () => {
   }, 60_000)
 
   it('stops before building when the editor could not save the latest changes', async () => {
-    const project = demoProject('ring-runner')
+    const project = testProject('capsule-rings')
     const d = { ...deps(project), flushEditor: async () => "Couldn't save the scene scenes/main.scene.json (disk full)." }
     const result = await exportGame({}, d)
     expect(result).toEqual({ ok: false, error: "Couldn't save the scene scenes/main.scene.json (disk full)." })
@@ -298,7 +298,7 @@ describe('export game', () => {
   })
 
   it('never replaces a folder it did not make, nor exports into the project', async () => {
-    const project = demoProject('ring-runner')
+    const project = testProject('capsule-rings')
     const d = deps(project)
     const busy = join(temp(), 'My Stuff')
     writeFiles(busy, { 'thesis.docx': 'important' })
@@ -311,7 +311,7 @@ describe('export game', () => {
   })
 
   it('brings the built-in hero its motion packs (and their license) and the model decoders', async () => {
-    const project = demoProject('ring-runner', { 'assets/objects/hero.object.json': JSON.stringify({ model: { path: 'builtin:hero?skin=%23ffffff' } }) })
+    const project = testProject('capsule-rings', { 'assets/objects/hero.object.json': JSON.stringify({ model: { path: 'builtin:hero?skin=%23ffffff' } }) })
     const d = deps(project)
     const read: string[] = []
     d.readPackFile = async (id, file) => {
@@ -333,7 +333,7 @@ describe('export game', () => {
   }, 60_000)
 
   it("uses the project's icon.png for the program and the window", async () => {
-    const project = demoProject('ring-runner')
+    const project = testProject('capsule-rings')
     writeFileSync(join(project.path, 'icon.png'), 'stands for an image')
     const red = (size: number) => encodePng(new Uint8Array(size * size * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 255 : 0)), size, size)
     const d = deps(project)
@@ -357,7 +357,7 @@ describe('export game', () => {
   }, 60_000)
 
   it('says so when the game has no scene to start', async () => {
-    const project = demoProject('ring-runner')
+    const project = testProject('capsule-rings')
     rmSync(join(project.path, 'scenes', 'main.scene.json'))
     const result = await exportGame({}, deps(project))
     expect(result.ok ? '' : result.error).toMatch(/first scene \(scenes\/main\.scene\.json\) is missing/)

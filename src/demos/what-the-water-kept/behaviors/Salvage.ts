@@ -105,7 +105,7 @@ export default defineBehavior({
       air: () => ({ share: tank()?.share() ?? 1, low: !!tank()?.low(), filling: !!tank()?.filling(), hurt: tank()?.hurt() ?? 0 }),
       keepsakes: () =>
         keepsakes.map((k) => ({
-          picture: k.get('Keepsake')!.info().picture,
+          picture: k.get('Keepsake')!.picture(),
           place: isAboard(k) ? 'deck' : arm()?.holding() === k ? 'claw' : 'below',
         })),
       towLines: () => ({ left: hauls, of: params.hauls }),

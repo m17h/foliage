@@ -8,7 +8,7 @@ export default defineBehavior({
     owner: { type: 'string', default: '', label: 'Whose it is' },
     letter: { type: 'string', multiline: true, default: '', label: 'What they say', description: 'Shown on paper when it comes aboard.' },
     hint: { type: 'string', default: '', label: 'Where to look', description: 'Shown when the sonar finds it.' },
-    picture: { type: 'string', default: '', label: 'Picture', description: 'Its picture in the list at the top of the screen.' },
+    picture: { type: 'string', default: '', label: 'Picture', description: 'The image file of its picture in the list at the top of the screen.' },
     last: { type: 'boolean', default: false, label: 'Found last', description: 'The sonar only answers for it once all others are aboard.' },
     deck: {
       type: 'vec3',
@@ -35,6 +35,7 @@ export default defineBehavior({
         if (glow) glow.enabled = false
       },
       info: () => params,
+      picture: () => (params.picture ? game.url(params.picture) : ''),
     }
   },
 })

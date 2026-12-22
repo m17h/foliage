@@ -491,6 +491,18 @@ describe('gameplay kit: engine behaviors', () => {
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.02) // no sliding up the wall
     expect(t.warnings.filter((w) => w.includes('changed its z')).length).toBe(1)
   })
+
+  it('2D: a body put on a parent that draws at another depth keeps its place, with nothing to say about z', async () => {
+    t = await createTestGame(topDown([{ id: 'boat', name: 'Boat', transform: { position: [3, 1, 2] } }]))
+    t.step(5)
+    const hero = t.world.getEntity('player')!
+    const place = () => hero.object3D.getWorldPosition(hero.position.clone()).toArray().map((n) => +n.toFixed(3))
+    const before = place()
+    hero.setParent(t.world.getEntity('boat')!)
+    t.frames(144, 20)
+    expect(place()).toEqual(before)
+    expect(t.warnings.filter((w) => w.includes('changed its z'))).toEqual([])
+  })
 })
 
 describe('gameplay kit: icons', () => {

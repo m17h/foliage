@@ -26,7 +26,7 @@ afterAll(() => remove())
 type Ran = { actions: UiAction[]; node: string; value?: unknown }
 
 function host(look: HudLook, values: Record<string, unknown> = {}, ran: Ran[] = []): RenderHost {
-  const sample = sampleReader({}, 'Lantern Hollow')
+  const sample = sampleReader({}, 'Lantern platformer')
   return {
     look,
     style: DEFAULT_UI_STYLE,
@@ -45,7 +45,7 @@ function draw(doc: UiDoc, look: HudLook, w = 960, h = 540, values: Record<string
   return { view, container, root: view.root as unknown as FakeElement }
 }
 
-const RULES: OwnInputs = { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern Hollow' }
+const RULES: OwnInputs = { rules: { title: true }, hud: {}, style: null, projectName: 'Lantern platformer' }
 
 /** Every element under `el` (with itself). */
 function all(el: FakeElement, out: FakeElement[] = []): FakeElement[] {
@@ -197,7 +197,7 @@ describe('"make this screen my own" equals the built-in screen', () => {
   const actionOf = (doc: UiDoc, id: string) => actionList(findNode(doc, id)?.action)
 
   it('the title card: the same title, line, buttons, words and actions', () => {
-    const inputs: OwnInputs = { rules: { title: true, subtitle: 'A cozy night', startText: 'Begin' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    const inputs: OwnInputs = { rules: { title: true, subtitle: 'A cozy night', startText: 'Begin' }, hud: null, style: null, projectName: 'Lantern platformer' }
     const doc = ownScreen('title', inputs)
     const spec = previewScreenSpec('title', { ...inputs, sceneMode: '2d' }, (p) => p)
     const fresh = buttonsOf(doc, { 'rules.saved': false })
@@ -215,7 +215,7 @@ describe('"make this screen my own" equals the built-in screen', () => {
   })
 
   it('the pause menu, the win card and the game-over card', () => {
-    const inputs: OwnInputs = { rules: { title: true, next: 'scenes/level2.scene.json' }, hud: null, style: null, projectName: 'Lantern Hollow' }
+    const inputs: OwnInputs = { rules: { title: true, next: 'scenes/level2.scene.json' }, hud: null, style: null, projectName: 'Lantern platformer' }
     for (const kind of ['pause', 'win', 'lose'] as const) {
       const doc = ownScreen(kind, inputs)
       const spec = previewScreenSpec(kind, { ...inputs, sceneMode: '2d' }, (p) => p)

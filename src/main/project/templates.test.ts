@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ENGINE_BEHAVIORS } from '../../shared/animator/rpc'
 import { GUIDE_FILE, parseGuide, serializeGuide } from '@shared/art-guide'
@@ -7,7 +9,6 @@ import { DEMO_IDS } from '@shared/demos'
 import { PROJECT_TEMPLATES } from '@shared/project'
 import { BOARD_GUIDE, ENGINE_GUIDE_FILE, GAME_CODE_GUIDE, SCENE_FORMAT_GUIDE } from '@shared/agent-guide'
 import { parseSpriteSheet } from '@shared/sprite'
-import { isRigPath, parseRig, rigSources, sourcePath } from '@shared/rig/format'
 import { parseBoard } from '@shared/board'
 import { parseUiDoc, serializeUiDoc } from '@shared/ui-doc/format'
 import { buildDemoFiles, buildTemplateFiles, type ProjectFiles } from './templates'
@@ -69,21 +70,20 @@ describe('bare templates', () => {
 })
 
 describe('demos', () => {
-  it('ring-runner contains a valid scene and the behaviors it uses', () => {
-    const files = buildDemoFiles('Demo', 'ring-runner')
+  it.each(DEMO_IDS)('%s contains a valid scene and the behaviors it uses', (demo) => {
+    const files = buildDemoFiles('Demo', demo)
     const scene = parseScene(files.get('scenes/main.scene.json') as string)
-    expect(scene.ok).toBe(true)
-    if (!scene.ok) return
+    if (!scene.ok) throw new Error(scene.error)
     const used = new Set(scene.doc.entities.flatMap((e) => Object.keys(e.components.behaviors ?? {})))
-    expect([...used].sort()).toEqual(['Collectible', 'FollowCamera', 'PlayerController', 'ScoreKeeper', 'UiScreen'])
-    for (const name of used) {
-      if ((ENGINE_BEHAVIORS as readonly string[]).includes(name)) continue
+    // Its own behaviors ship with it; the engine's (GameRules, PlatformerCharacter) come with the engine.
+    const own = [...used].filter((name) => !existsSync(join(import.meta.dirname, '../../runtime/builtin', `${name}.ts`)))
+    expect(own.length).toBeGreaterThan(0)
+    for (const name of own) {
       const source = files.get(`behaviors/${name}.ts`)
       expect(source, name).toContain(`name: '${name}'`)
-      expect(source).toContain(`from 'engine'`)
+      expect(source, name).toContain(`from 'engine'`)
     }
-    for (const id of ['main-camera', 'sun', 'ground', 'cube']) expect(scene.doc.entities.some((e) => e.id === id)).toBe(true)
-    expect(files.has('assets/.gitkeep')).toBe(true)
+    expect(files.has('assets/.gitkeep')).toBe(false)
   })
 
   it('ships an editable art guide with the demo that has one, and forces no style on a guide without', () => {
@@ -94,30 +94,16 @@ describe('demos', () => {
     expect(buildTemplateFiles('Blank', '2d').has(GUIDE_FILE)).toBe(false)
   })
 
-  it('lantern-hollow contains a 2D scene, its behaviors and every sprite sheet and image it uses', () => {
-    const files = buildDemoFiles('Demo', 'lantern-hollow')
+  it.each(DEMO_IDS)('%s ships every picture, sprite sheet and model its scene shows', (demo) => {
+    const files = buildDemoFiles('Demo', demo)
     const scene = parseScene(files.get('scenes/main.scene.json') as string)
-    expect(scene.ok).toBe(true)
-    if (!scene.ok) return
-    expect(scene.doc.mode).toBe('2d')
-    const used = new Set(scene.doc.entities.flatMap((e) => Object.keys(e.components.behaviors ?? {})))
-    // Its own behaviors ship with it; the engine's (PlatformerCharacter, FollowCamera2D) come with the engine.
-    for (const name of used) if (!(ENGINE_BEHAVIORS as readonly string[]).includes(name)) expect(files.get(`behaviors/${name}.ts`), name).toContain(`name: '${name}'`)
+    if (!scene.ok) throw new Error(scene.error)
+    // Every project file the scene names, wherever it names it.
+    const named = new Set(JSON.stringify(scene.doc).match(/(?<=")(?:assets|art|effects|sounds|ui|tilemaps|animators)\/[^"#?]+\.\w+(?=["#?])/g))
+    for (const path of named) expect(files.has(path), path).toBe(true)
     for (const entity of scene.doc.entities) {
       const image = entity.components.sprite?.image
-      if (!image) continue
-      if (isRigPath(image)) {
-        // A layered character: every part image it uses ships with the demo.
-        const rig = parseRig(files.get(image) as string)
-        expect(rig.ok, image).toBe(true)
-        if (!rig.ok) continue
-        const folder = image.slice(0, image.lastIndexOf('/') + 1)
-        for (const source of rigSources(rig.rig)) {
-          const bytes = files.get(folder + sourcePath(source))
-          expect(bytes, folder + sourcePath(source)).toBeInstanceOf(Uint8Array)
-        }
-        continue
-      }
+      if (!image || !image.endsWith('.json')) continue
       const sheet = parseSpriteSheet(files.get(image) as string)
       expect(sheet.ok, image).toBe(true)
       if (!sheet.ok) continue
@@ -125,11 +111,8 @@ describe('demos', () => {
       for (const file of [sheet.sheet.image, sheet.sheet.normalMap].filter(Boolean)) {
         const bytes = files.get(folder + file)
         expect(bytes, folder + file).toBeInstanceOf(Uint8Array)
-        // PNG signature.
-        expect([...(bytes as Uint8Array).slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
       }
     }
-    expect(files.has('assets/.gitkeep')).toBe(false)
   })
 
   it.each(DEMO_IDS)('%s: ships the UI documents its Screen behaviors show (its HUD), valid and in the canonical format', (demo) => {
@@ -140,7 +123,7 @@ describe('demos', () => {
       const screen = e.components.behaviors?.UiScreen as { file?: string } | undefined
       return screen?.file ? [screen.file] : []
     })
-    expect(shown).toEqual(['ui/hud.ui.json'])
+    expect(shown).toContain('ui/hud.ui.json')
     for (const path of shown) {
       const text = files.get(path)
       expect(typeof text, path).toBe('string')
@@ -148,8 +131,8 @@ describe('demos', () => {
       expect(doc.ok && doc.warnings, path).toEqual([])
       expect(text).toBe(doc.ok ? serializeUiDoc(doc.doc) : '')
     }
-    // No code draws the HUD: the demos' behaviors count, the documents show.
-    for (const [path, content] of files) if (path.startsWith('behaviors/')) expect(content, path).not.toContain('addUI')
+    // No code draws the HUD: the demos' behaviors count, the documents show. (The storm's Wish pins words over things in the world.)
+    for (const [path, content] of files) if (path.startsWith('behaviors/') && path !== 'behaviors/Wish.ts') expect(content, path).not.toContain('addUI')
   })
 
   it.each(DEMO_IDS)('%s: copies only the game, not its card preview, under the chosen name', (demo) => {
@@ -178,8 +161,10 @@ describe('demos', () => {
 })
 
 describe('every project', () => {
-  it.each(ALL)('%s writes the default controls to controls.json', (_, build) => {
-    expect(parseControls((build().get('controls.json') as string | undefined) ?? '')).toEqual({ ok: true, doc: DEFAULT_CONTROLS })
+  it.each(ALL)('%s has its controls in controls.json: the defaults, or a demo\'s own', (name, build) => {
+    const controls = parseControls((build().get('controls.json') as string | undefined) ?? '')
+    expect(controls.ok, name).toBe(true)
+    if (name.startsWith('template')) expect(controls).toEqual({ ok: true, doc: DEFAULT_CONTROLS })
   })
 
   it.each(ALL)('%s carries the agent instructions: a short AGENTS.md and the full reference', (_, build) => {

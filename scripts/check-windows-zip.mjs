@@ -5,14 +5,14 @@ import { once } from 'node:events'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
-import { checkProgress, reachCheckpoint, startFromTitle } from './demo-checkpoints.mjs'
+import { checkProgress, offersContinue, reachCheckpoint, startFromTitle } from './demo-checkpoints.mjs'
 
 const [demo, program, output] = process.argv.slice(2)
 const { _electron: electron } = createRequire(import.meta.url)(process.env.FOLIAGE_WINDOWS_E2E)
 const evidence = join(output, 'relaunch')
 mkdirSync(evidence)
 const reports = []
-const arcade = demo === 'ring-runner'
+const arcade = demo === 'capsule-rings'
 
 async function play(frame, keys, continuing) {
   if (arcade) {
@@ -24,8 +24,8 @@ async function play(frame, keys, continuing) {
     }
     return
   }
-  await startFromTitle(frame, keys, continuing ? 'Continue' : 'Start')
-  if (demo === 'lantern-hollow') {
+  await startFromTitle(frame, keys, demo, continuing)
+  if (demo === 'lantern-platformer') {
     if (continuing) {
       await frame.waitForFunction(() => window.__game.world.getEntity('gem-1')?.enabled === false && window.__game.screens.data.get('gems') === 1)
     } else {
@@ -71,14 +71,14 @@ for (const phase of ['start', 'continue', 'fresh']) {
     assert.equal(page.url(), 'age-game://game/index.html')
     const continuing = phase === 'continue'
     const title = await frame.locator('body').innerText()
-    assert.equal(title.includes('Continue'), continuing && !arcade, title)
+    assert.equal(offersContinue(demo, title), continuing && !arcade, title)
     const saved = () => frame.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('foliage.save:id:')).length)
     assert.equal(await saved(), continuing && !arcade ? 1 : 0)
     await page.screenshot({ path: join(evidence, phase + '-title.png') })
     if (phase !== 'fresh') {
       await play(frame, page.keyboard, continuing)
       if (arcade) assert.equal(await saved(), 0)
-      else if (demo !== 'lantern-hollow') await frame.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('foliage.save:id:')))
+      else if (demo !== 'lantern-platformer') await frame.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('foliage.save:id:')))
       await page.screenshot({ path: join(evidence, phase + '-checkpoint.png') })
     }
     assert.deepEqual(errors, [])

@@ -1,13 +1,12 @@
 import { join } from 'node:path'
-import { expect, settledShot, untilFile, waitForEditor } from './scenarios.mjs'
+import { expect, openTestProject, settledShot, untilFile } from './scenarios.mjs'
 
 export const replayScenario = {
   name: 'Gameplay replay captures a contact, shares one moment and flags a changed score on identical input',
   async run(t) {
     const { app } = t
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    await app.click({ text: 'Play the Ring Runner demo' })
-    await waitForEditor(t, 60_000)
+    await openTestProject(t, 'capsule-rings')
     const path = await app.eval('window.__foliage.project.getState().project.path')
     const save = 'foliage.playSave.v1:' + path.replaceAll('\\', '/').toLowerCase()
     const keys = JSON.stringify([save, save + '#claude'])

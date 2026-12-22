@@ -5,7 +5,7 @@ import tileOverlay from '../tilemap/TileOverlay.tsx?raw'
 import paintBar from '../surfaces/PaintBar.tsx?raw'
 import worldOverlays from '../world/ui/WorldOverlays.tsx?raw'
 
-// "One way to each thing" (B24: the AI panel once in the View menu, Lantern Hollow once on
+// "One way to each thing" (B24: the AI panel once in the View menu, each demo once on
 // Welcome) is checked in the running app by the UI tests (scripts/ui-tests, scenarios 1 and 5).
 
 // Source text of the brush overlays (they need a window to run); the check is about what they wire up.

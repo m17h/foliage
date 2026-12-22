@@ -6,7 +6,7 @@
  */
 import type { SceneMode } from './scene'
 
-export const DEMO_IDS = ['what-the-water-kept', 'a-slight-chance-of-me', 'kitepost', 'tidechime', 'lantern-hollow', 'ring-runner'] as const
+export const DEMO_IDS = ['what-the-water-kept', 'a-slight-chance-of-me', 'kitepost', 'tidechime'] as const
 export type DemoId = (typeof DEMO_IDS)[number]
 
 export interface DemoInfo {
@@ -42,18 +42,6 @@ export const DEMOS: readonly DemoInfo[] = [
     id: 'tidechime',
     title: 'Tidechime',
     description: 'Ring three island bells and echo their song to call a ferry.',
-    mode: '3d',
-  },
-  {
-    id: 'lantern-hollow',
-    title: 'Lantern Hollow',
-    description: 'A lantern-lit pixel-art platformer: gather gems, then reach the portal.',
-    mode: '2d',
-  },
-  {
-    id: 'ring-runner',
-    title: 'Ring Runner',
-    description: 'Run, jump and collect five glowing rings in a small 3D world.',
     mode: '3d',
   },
 ]

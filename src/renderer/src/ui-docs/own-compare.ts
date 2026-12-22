@@ -67,15 +67,15 @@ export async function compareOwnScreens(options: { looks?: string[]; kinds?: ('t
           const a = make()
           const b = make()
           const rules: Record<string, unknown> = { look, goal: 'collect', ...(kind === 'win' ? { next: 'scenes/next.scene.json' } : {}) }
-          const inputs: PreviewInputs = { rules, hud: null, style, sceneMode: '2d', projectName: 'Lantern Hollow' }
+          const inputs: PreviewInputs = { rules, hud: null, style, sceneMode: '2d', projectName: 'Lantern platformer' }
           const preview = new ScreenPreview(a, (p) => p, '2d')
           preview.show(kind, inputs)
           const spec = previewScreenSpec(kind, inputs, (p) => p)
-          const doc = ownScreen(kind, { rules, hud: null, style, projectName: 'Lantern Hollow' })
+          const doc = ownScreen(kind, { rules, hud: null, style, projectName: 'Lantern platformer' })
           const host: RenderHost = {
             look: look as RenderHost['look'],
             style: styleFromParams(style ?? {}),
-            read: sampleReader({ 'rules.text': spec.text, 'rules.goal': kind === 'title' ? spec.text : '', 'rules.next': kind === 'win' }, 'Lantern Hollow'),
+            read: sampleReader({ 'rules.text': spec.text, 'rules.goal': kind === 'title' ? spec.text : '', 'rules.next': kind === 'win' }, 'Lantern platformer'),
             url: (p) => p,
             run: () => {},
             keys: sampleKeys,

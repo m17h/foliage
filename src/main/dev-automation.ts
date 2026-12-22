@@ -7,8 +7,8 @@
  *   FOLIAGE_SHOT_SIZE      window content size as "WIDTHxHEIGHT"
  *   FOLIAGE_OPEN_PROJECT   absolute path of a project folder to open after load
  *   FOLIAGE_CREATE_SAMPLE  when set, create the project at FOLIAGE_OPEN_PROJECT first, from FOLIAGE_DEMO or
- *                      FOLIAGE_TEMPLATE (default: the ring-runner demo)
- *   FOLIAGE_DEMO           demo copied by FOLIAGE_CREATE_SAMPLE (any id in shared/demos.ts, like lantern-hollow)
+ *                      FOLIAGE_TEMPLATE (default: 3d)
+ *   FOLIAGE_DEMO           demo copied by FOLIAGE_CREATE_SAMPLE (any id in shared/demos.ts, like kitepost)
  *   FOLIAGE_TEMPLATE       bare template for FOLIAGE_CREATE_SAMPLE (3d, 2d) when FOLIAGE_DEMO is not set
  *   FOLIAGE_DEFAULT_PARENT_DIR  absolute folder used instead of Documents/Foliage Projects for new
  *                      projects and demo copies (read by the project service)
@@ -528,9 +528,9 @@ export function runDevAutomation(window: BrowserWindow): void {
         if (process.env.FOLIAGE_CREATE_SAMPLE) {
           await mkdir(dirname(projectPath), { recursive: true })
           const target = { name: basename(projectPath), parentDir: dirname(projectPath) }
-          const template = process.env.FOLIAGE_TEMPLATE as ProjectTemplate | undefined
-          const demo = (process.env.FOLIAGE_DEMO as DemoId | undefined) || (template ? null : 'ring-runner')
-          const created = demo ? await copyDemo(demo, target) : await createProject({ ...target, template: template! })
+          const template = (process.env.FOLIAGE_TEMPLATE as ProjectTemplate | undefined) || '3d'
+          const demo = process.env.FOLIAGE_DEMO as DemoId | undefined
+          const created = demo ? await copyDemo(demo, target) : await createProject({ ...target, template })
           if (!created.ok) throw new Error(created.error)
           await closeProject()
         }

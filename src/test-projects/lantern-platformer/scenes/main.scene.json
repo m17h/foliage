@@ -186,7 +186,7 @@
           "GameRules": {
             "goal": "none",
             "title": true,
-            "titleText": "Lantern Hollow",
+            "titleText": "Lantern platformer",
             "winText": "You made it!",
             "winEvent": "goal-reached",
             "winSound": ""

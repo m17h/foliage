@@ -174,7 +174,6 @@ export default defineBehavior({
     let post: ((why: string) => void) | null = null
     let note: ((dt: number) => void) | null = null
     let rule: ((dt: number) => void) | null = null
-    const url = (f: string) => `url(${game.url('assets/ui/' + f)})`
     const boxOf = (el: HTMLElement): Box => {
       const at = el.getBoundingClientRect()
       const all = game.ui.getBoundingClientRect()
@@ -183,7 +182,7 @@ export default defineBehavior({
     const FONT = `<style>@font-face{font-family:Scribble;src:url(${game.url('assets/fonts/gaegu-700-normal.ttf')});font-weight:700}</style>`
     game.screens.widget('note', (el) => {
       el.style.cssText += ';position:relative;pointer-events:none'
-      el.innerHTML = `${FONT}<div data-n style="width:31vh;height:31vh;background:${url('sticky.png')} center/100% 100%;transform-origin:20% 0;box-sizing:border-box;padding:3.1vh 3vh 0 3.2vh;font:700 2.75vh/1.05 Scribble,cursive;color:#2b2342;text-align:left"><div data-h style="font-size:3.1vh;margin-bottom:.9vh"></div><div data-l></div></div>`
+      el.innerHTML = `${FONT}<div data-n style="width:31vh;height:31vh;background:url(${game.url('assets/ui/sticky.png')}) center/100% 100%;transform-origin:20% 0;box-sizing:border-box;padding:3.1vh 3vh 0 3.2vh;font:700 2.75vh/1.05 Scribble,cursive;color:#2b2342;text-align:left"><div data-h style="font-size:3.1vh;margin-bottom:.9vh"></div><div data-l></div></div>`
       const box = el.querySelector('[data-n]') as HTMLElement
       const h = el.querySelector('[data-h]') as HTMLElement
       const list = el.querySelector('[data-l]') as HTMLElement
@@ -238,7 +237,7 @@ export default defineBehavior({
     game.screens.widget('ruler', (el) => {
       el.style.cssText += ';position:relative;pointer-events:none'
       // 0 sits at 40/1400 and 10 at 1360/1400 of the picture.
-      el.innerHTML = `${FONT}<div style="position:relative;width:64vh;height:6.9vh;background:${url('ruler.png')} center/100% 100%;filter:drop-shadow(0 .5vh .6vh #0c082077)">
+      el.innerHTML = `${FONT}<div style="position:relative;width:64vh;height:6.9vh;background:url(${game.url('assets/ui/ruler.png')}) center/100% 100%;filter:drop-shadow(0 .5vh .6vh #0c082077)">
         <div data-room style="position:absolute;top:5%;height:36%;background:repeating-linear-gradient(115deg,#2b234266 0 .35vh,#0000 .35vh 1vh);right:.6vh;border-left:.35vh solid #d8573f"></div>
         <div data-low style="position:absolute;left:.4vh;top:5%;height:36%;width:7%;background:#e2614a99;border-radius:.6vh 0 0 0"></div>
         <svg data-me viewBox="0 0 60 44" style="position:absolute;width:7.6vh;height:5.6vh;bottom:72%;overflow:visible;transform-origin:50% 100%"><g stroke="#2b2342" stroke-width="3"><path data-body d="M14 38a11 11 0 0 1-1-21 13 13 0 0 1 24-6 11 11 0 0 1 12 9 9 9 0 0 1-2 18z" fill="#fbf7ff"/><path d="M26 40h8l-4 8z" fill="#2b2342"/></g><circle cx="24" cy="24" r="2.6" fill="#2b2342"/><circle cx="37" cy="24" r="2.6" fill="#2b2342"/><path data-mouth d="M27 29q3.5 4 7 0" stroke="#2b2342" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>
@@ -279,7 +278,7 @@ export default defineBehavior({
     game.screens.widget('letters', (el) => {
       el.style.cssText += ';position:relative;pointer-events:none'
       const n = params.maxComplaints
-      el.innerHTML = `${FONT}<div data-card style="padding:1.1vh 1.4vh .9vh;background:#fbf3e1;border-radius:1.4vh 2vh 1.3vh 2.1vh/2vh 1.3vh 2.1vh 1.4vh;box-shadow:0 .3vh 0 #2b234244,0 .6vh 1.7vh #0c082055;transform-origin:80% 0;transition:transform .5s cubic-bezier(.3,1.4,.5,1),opacity .3s"><div style="display:flex;gap:.6vh;justify-content:flex-end">${Array.from({ length: n }, () => `<div style="width:6vh;height:4.5vh;position:relative;background:#2b234212;border-radius:.7vh"><div data-env style="position:absolute;inset:-.3vh;background:${url('env.png')} center/100% 100%;opacity:0;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .2s"></div></div>`).join('')}</div><div data-why style="text-align:center;margin-top:.7vh;font:700 2.5vh/1 Scribble,cursive;color:#2b2342"></div></div>`
+      el.innerHTML = `${FONT}<div data-card style="padding:1.1vh 1.4vh .9vh;background:#fbf3e1;border-radius:1.4vh 2vh 1.3vh 2.1vh/2vh 1.3vh 2.1vh 1.4vh;box-shadow:0 .3vh 0 #2b234244,0 .6vh 1.7vh #0c082055;transform-origin:80% 0;transition:transform .5s cubic-bezier(.3,1.4,.5,1),opacity .3s"><div style="display:flex;gap:.6vh;justify-content:flex-end">${Array.from({ length: n }, () => `<div style="width:6vh;height:4.5vh;position:relative;background:#2b234212;border-radius:.7vh"><div data-env style="position:absolute;inset:-.3vh;background:url(${game.url('assets/ui/env.png')}) center/100% 100%;opacity:0;transition:transform .45s cubic-bezier(.3,1.5,.5,1),opacity .2s"></div></div>`).join('')}</div><div data-why style="text-align:center;margin-top:.7vh;font:700 2.5vh/1 Scribble,cursive;color:#2b2342"></div></div>`
       const card = el.querySelector('[data-card]') as HTMLElement
       const envs = [...el.querySelectorAll<HTMLElement>('[data-env]')]
       const why = el.querySelector('[data-why]') as HTMLElement

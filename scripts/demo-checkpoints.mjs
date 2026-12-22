@@ -1,8 +1,18 @@
 /** Real keyboard input and read-only progress checks for exported games: the demos, and src/test-projects/top-down-map. */
 import { setTimeout as delay } from 'node:timers/promises'
 
-export async function startFromTitle(frame, keys, text) {
-  await frame.waitForFunction(label => document.body.innerText.includes(label), text)
+/** What a game's title card says on its first and its Continue choice. The rest say Start and Continue. */
+const TITLE_CHOICES = {
+  'what-the-water-kept': ['Take her down', 'Go on with the night'],
+  'a-slight-chance-of-me': ['float in', 'float on'],
+}
+export const titleChoice = (demo, continuing) => (TITLE_CHOICES[demo] ?? ['Start', 'Continue'])[continuing ? 1 : 0]
+const says = (text, label) => text.toLowerCase().includes(label.toLowerCase())
+/** Whether the title card offers to go on from a save. */
+export const offersContinue = (demo, text) => says(text, titleChoice(demo, true))
+
+export async function startFromTitle(frame, keys, demo, continuing) {
+  await frame.waitForFunction(label => document.body.innerText.toLowerCase().includes(label.toLowerCase()), titleChoice(demo, continuing))
   await frame.locator('body').click({ position: { x: 20, y: 20 } })
   // GameRules intentionally ignores input during the first title frames.
   await delay(650)
@@ -31,6 +41,33 @@ export async function reachCheckpoint(demo, frame, keys) {
     await keys.press('Space', { delay: 180 })
     await wait(() => window.__game.world.getEntity('player').position.x > 15.7)
     await keys.up('KeyD')
+  } else if (demo === 'what-the-water-kept') {
+    // Down to the gramophone in the shallow street, grip it, and bring it up under the crane.
+    const hold = async (held, ms) => {
+      for (const key of held) await keys.down(key)
+      await delay(ms)
+      for (const key of held) await keys.up(key)
+    }
+    await delay(900)
+    await hold(['KeyA', 'KeyS'], 2700)
+    await hold(['KeyA'], 3300)
+    await delay(1300)
+    await keys.press('Space', { delay: 150 })
+    await wait(() => window.__game.world.getEntity('arm').get('MechanicalArm').holding()?.get('Keepsake'))
+    await hold(['KeyD', 'KeyW'], 4200)
+    await hold(['KeyD'], 3000)
+  } else if (demo === 'a-slight-chance-of-me') {
+    // Over to the turnips, and rain until they have had enough.
+    await delay(3200)
+    await keys.down('KeyA')
+    await keys.down('KeyW')
+    await delay(420)
+    await keys.up('KeyA')
+    await keys.up('KeyW')
+    await delay(700)
+    await keys.down('Space')
+    await wait(() => window.__game.world.findByBehavior('Wish').some(wish => wish.get('Wish').done))
+    await keys.up('Space')
   } else {
     await keys.down('KeyW')
     await wait(() => window.__game.world.getEntity('player').position.z < 0.4)
@@ -48,6 +85,10 @@ export async function checkProgress(demo, frame) {
     await frame.waitForFunction(() => !window.__game.world.getEntity('crate-1').enabled && document.body.innerText.includes('Crates 1 / 3'))
   } else if (demo === 'kitepost') {
     await frame.waitForFunction(() => !window.__game.world.getEntity('stamp-1').enabled && document.body.innerText.includes('Windmill'))
+  } else if (demo === 'what-the-water-kept') {
+    await frame.waitForFunction(() => window.__game.world.findByBehavior('Keepsake').filter(k => k.get('Keepsake').aboard()).length === 1)
+  } else if (demo === 'a-slight-chance-of-me') {
+    await frame.waitForFunction(() => window.__game.world.findByBehavior('Wish').filter(wish => wish.get('Wish').done).length === 1)
   } else {
     await frame.waitForFunction(() => window.__game.world.getEntity('sun-star').enabled)
   }

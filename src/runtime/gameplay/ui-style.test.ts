@@ -180,7 +180,7 @@ describe('the UI drawn with a style', () => {
     const ui = fakeUI(fakeGame(960, 540))
     const screen = () => (ui.root as unknown as FakeElement).children.find((c) => c.style.zIndex === '3')!.innerHTML
     const entering = 'translateY(0.8em) scale(0.96)'
-    ui.showScreen({ kind: 'title', title: 'Lantern Hollow', choices: ['Start'], selected: 0, accent: '#ffffff', backdrop: '#000000' })
+    ui.showScreen({ kind: 'title', title: 'Lantern platformer', choices: ['Start'], selected: 0, accent: '#ffffff', backdrop: '#000000' })
     expect(screen()).toContain(entering)
     // A drag in the paused game (ScreenStyle), the Hud's look, another pick: redrawn where it rests.
     ui.setStyle(styleFromParams({ cardAt: 'left', cardX: 4 }))
@@ -188,7 +188,7 @@ describe('the UI drawn with a style', () => {
     expect(screen()).toContain('translateY(0) scale(1)')
     ui.configure({ look: 'storybook', health: 'hearts', counters: [] })
     expect(screen()).not.toContain(entering)
-    ui.showScreen({ kind: 'title', title: 'Lantern Hollow', choices: ['Start', 'Settings'], selected: 1, accent: '#ffffff', backdrop: '#000000' })
+    ui.showScreen({ kind: 'title', title: 'Lantern platformer', choices: ['Start', 'Settings'], selected: 1, accent: '#ffffff', backdrop: '#000000' })
     expect(screen()).not.toContain(entering)
     // Hidden and shown again: it rises in again.
     ui.hideScreen()

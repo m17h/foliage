@@ -2,7 +2,7 @@
  * Project upgrades (shared/project-upgrades.ts, main/project/upgrade.ts): a
  * game made before a behavior default changed opens with the old value written
  * into its behaviors, so it plays as it did; a project made now is left alone.
- * Checked on both demos as copies made before the change, on fresh projects,
+ * Checked on the demos as copies made before the change, on fresh projects,
  * (The table against the engine's behaviors: runtime/project-upgrades.test.ts.)
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -82,10 +82,10 @@ describe('project upgrades', () => {
           for (const [key, value] of Object.entries(params)) expect(now[key]).toEqual(value)
         }
       }
-      // A demo with none of those behaviors (Ring Runner's are its own) has nothing to keep.
+      // A demo with none of those behaviors (its behaviors are its own) has nothing to keep.
       if (checked) expect(outcome.notice).toMatch(/earlier Foliage/)
       else expect([outcome.written, outcome.notice]).toEqual([[], null])
-      if (demo === 'lantern-hollow') expect(checked).toBeGreaterThan(0)
+      if (demo === 'kitepost') expect(checked).toBeGreaterThan(0)
       // A second open changes nothing.
       const again = await upgradeProject(dir)
       expect(again.written).toEqual([])

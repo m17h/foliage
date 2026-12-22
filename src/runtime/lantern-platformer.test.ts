@@ -1,13 +1,13 @@
-/** Plays the Lantern Hollow demo headlessly: real behaviors, real sheets and physics, synthetic input. */
+/** Plays the Lantern platformer demo headlessly: real behaviors, real sheets and physics, synthetic input. */
 import { afterEach, describe, expect, it } from 'vitest'
 import { OrthographicCamera } from 'three'
 import { clampView, viewHalfSize } from './builtin/FollowCamera2D'
-import Gem from '../demos/lantern-hollow/behaviors/Gem'
-import GemCounter from '../demos/lantern-hollow/behaviors/GemCounter'
-import Parallax from '../demos/lantern-hollow/behaviors/Parallax'
-import Portal from '../demos/lantern-hollow/behaviors/Portal'
-import Wisp from '../demos/lantern-hollow/behaviors/Wisp'
-import scene from '../demos/lantern-hollow/scenes/main.scene.json'
+import Gem from '../test-projects/lantern-platformer/behaviors/Gem'
+import GemCounter from '../test-projects/lantern-platformer/behaviors/GemCounter'
+import Parallax from '../test-projects/lantern-platformer/behaviors/Parallax'
+import Portal from '../test-projects/lantern-platformer/behaviors/Portal'
+import Wisp from '../test-projects/lantern-platformer/behaviors/Wisp'
+import scene from '../test-projects/lantern-platformer/scenes/main.scene.json'
 import { buildRegistry } from './behaviors'
 import type { SpriteAssetIO } from './render/sprites'
 import { createTestGame, type TestGame } from './testing'
@@ -21,11 +21,11 @@ import { saveOnQuit } from './gameplay/progress'
 const behaviors = { Gem, GemCounter, Parallax, Portal, Wisp }
 const modules = Object.entries(behaviors).map(([name, definition]) => ({ path: `behaviors/${name}.ts`, exports: { default: definition } }))
 
-const sheets = import.meta.glob(['../demos/lantern-hollow/assets/**/*.sprite.json', '../demos/lantern-hollow/assets/**/*.rig.json'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const images = import.meta.glob('../demos/lantern-hollow/assets/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
-const local = (key: string) => key.replace('../demos/lantern-hollow/', '')
+const sheets = import.meta.glob(['../test-projects/lantern-platformer/assets/**/*.sprite.json', '../test-projects/lantern-platformer/assets/**/*.rig.json'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const images = import.meta.glob('../test-projects/lantern-platformer/assets/**/*.png', { query: '?inline', import: 'default', eager: true }) as Record<string, string>
+const local = (key: string) => key.replace('../test-projects/lantern-platformer/', '')
 // The HUD is a UI document (shown by the Screen behavior on the Game object); its text reads what GemCounter counts.
-const uiDocs = import.meta.glob('../demos/lantern-hollow/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const uiDocs = import.meta.glob('../test-projects/lantern-platformer/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const files = new Map(Object.entries(uiDocs).map(([key, text]) => [local(key), new TextEncoder().encode(text)]))
 const HUD = 'ui/hud.ui.json'
 
@@ -80,7 +80,7 @@ const startPlay = () => {
   tap('Enter')
 }
 
-describe('Lantern Hollow demo', () => {
+describe('Lantern platformer demo', () => {
   it('has valid behavior metadata with labels and ranges on every parameter', () => {
     const registry = buildRegistry(modules)
     expect(registry.problems).toEqual([])

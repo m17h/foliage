@@ -396,7 +396,7 @@ export async function findDemoCopy(demo: DemoId): Promise<DemoCopy | null> {
 
 /**
  * Copies a demo into a new folder and opens it. By default the copy goes to
- * the Demos folder, named after the demo ("Ring Runner", then "Ring Runner 2",
+ * the Demos folder, named after the demo ("Kitepost", then "Kitepost 2",
  * ...): an existing folder is never reused or overwritten.
  */
 export async function copyDemo(demo: DemoId, options?: { name?: string; parentDir?: string }): Promise<Result<ProjectInfo>> {

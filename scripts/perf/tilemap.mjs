@@ -53,14 +53,14 @@ function scroll(speed) {
   run.raf = requestAnimationFrame(move)
 }
 
-/** Run on the final Lantern Hollow Play, after the ordinary demo timings. */
+/** Run on the final Lantern platformer Play, after the ordinary demo timings. */
 export async function measureTilemap(app, sample) {
   const made = await app.eval(`window.bridge.invoke('project:makeFiles', ${JSON.stringify(files)})`)
   if (!made.ok) throw new Error(made.error)
   await app.gameEval(`(() => {
     const game = window.__game
     const previous = game.world.getEntity('main-camera')
-    if (game.camera !== previous?.camera || !game.camera.isOrthographicCamera) throw new Error('Expected the Lantern Hollow camera')
+    if (game.camera !== previous?.camera || !game.camera.isOrthographicCamera) throw new Error('Expected the Lantern platformer camera')
     const entity = game.spawn({ name: 'Scrolling map', transform: { position: [1000, 500, 0] },
       components: { tilemap: { file: ${JSON.stringify(file)}, collider: false } } })
     window.__perfMap = { entity, previous, renderedFrames: 0 }

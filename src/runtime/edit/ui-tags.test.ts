@@ -29,8 +29,8 @@ describe('built-in screens in the paused game', () => {
     const ui = gameplayUI(t.game)
     expect(ui.screenSpec).toMatchObject({ kind: 'title', choices: ['Start', 'Settings'], choiceParams: ['startText', 'settingsText'], textParams: { title: 'titleText', subtitle: 'subtitle' } })
     // Paused in the editor: nothing runs, but the card follows the change.
-    t.world.editParams('rules', 'GameRules', { title: true, subtitle: 'A short trip', startText: 'Go!', titleText: 'Lantern Hollow' })
-    expect(ui.screenSpec).toMatchObject({ title: 'Lantern Hollow', choices: ['Go!', 'Settings'] })
+    t.world.editParams('rules', 'GameRules', { title: true, subtitle: 'A short trip', startText: 'Go!', titleText: 'Lantern platformer' })
+    expect(ui.screenSpec).toMatchObject({ title: 'Lantern platformer', choices: ['Go!', 'Settings'] })
   })
 
   it('ScreenStyle shows a style changed by hand while paused, without a frame running', async () => {

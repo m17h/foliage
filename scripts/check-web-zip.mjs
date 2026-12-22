@@ -27,7 +27,7 @@ console.log(demo, {
 const prefix = '/sites/My Games/v1/'
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json',
-  '.wasm': 'application/wasm', '.png': 'image/png', '.glb': 'model/gltf-binary',
+  '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ttf': 'font/ttf', '.glb': 'model/gltf-binary',
 }
 
 async function serve(handler) {
@@ -101,7 +101,7 @@ async function checkGame(context, embedded) {
   const errors = []
   const loaded = new Set()
   const checked = new Map()
-  const asset = { kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb', 'top-down-map': 'tilemaps/square.tilemap/1-0.chunk' }[demo]
+  const asset = { 'what-the-water-kept': 'assets/art/sub/hull.webp', 'a-slight-chance-of-me': 'assets/models/island.glb', kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb', 'top-down-map': 'tilemaps/square.tilemap/1-0.chunk' }[demo]
   const expected = ['game.js', 'project/' + asset]
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => {
@@ -137,15 +137,15 @@ async function checkGame(context, embedded) {
   const target = embedded ? page.frameLocator('iframe') : page
   await target.locator('#foliage-loading progress').waitFor({ timeout: 5000 })
 
-  async function start(text) {
+  async function start(continuing) {
     await target.locator('#foliage-loading').waitFor({ state: 'detached' })
     const frame = embedded ? page.frame({ url: url + '**' }) : page.mainFrame()
-    await startFromTitle(frame, page.keyboard, text)
+    await startFromTitle(frame, page.keyboard, demo, continuing)
     return frame
   }
 
   try {
-    const frame = await start('Start')
+    const frame = await start(false)
     const audio = frame.waitForFunction(() => {
       const output = window.__game.soundSystem.stats()
       return output?.state === 'running' && output.peak > -80
@@ -158,7 +158,7 @@ async function checkGame(context, embedded) {
     await frame.waitForFunction(() => Object.keys(localStorage).some(key => key.startsWith('foliage.save:id:')))
     if (embedded) assert.equal(await page.evaluate(() => window.editorMessages), 0, 'Editor messages reached the surrounding page')
     await page.reload()
-    await checkProgress(demo, await start('Continue'))
+    await checkProgress(demo, await start(true))
     if (embedded) assert.equal(await page.evaluate(() => window.editorMessages), 0, 'Editor messages reached the surrounding page')
     assert.deepEqual(errors, [])
   } catch (error) {

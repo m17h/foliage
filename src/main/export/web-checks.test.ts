@@ -152,6 +152,17 @@ describe('web export diagnostics', () => {
     expect(notes).not.toMatch(/unused|comment|other\.png|escaped|\$\{who\}/)
   })
 
+  it('checks a file named by a setting in the scene, not as a path that depends on the running game', () => {
+    const checks = new WebChecks(['behaviors/Prize.ts'])
+    checks.visit('behaviors/Prize.ts', 'const picture = game.url(params.picture)')
+    const prize = (picture: string) => ({ components: { behaviors: { Prize: { picture, text: 'red and/or blue' } } } })
+    checks.visit('main.scene.json', JSON.stringify({ entities: [prize('art/cup.png'), prize('art/gone.png')] }))
+    const notes = checks.notes(files('main.scene.json', 'art/cup.png')).join(' ')
+    expect(notes).toContain('1 referenced file.')
+    expect(notes).toContain('“art/gone.png” in main.scene.json')
+    expect(notes).not.toContain('depend on the running game')
+  })
+
   it('makes incomplete checks visible without reading beyond corpus limits or failing the export', async () => {
     const checks = new WebChecks([])
     const input = [{ path: 'huge.gltf', size: 8_500_000, absolute: 'not-read' }]

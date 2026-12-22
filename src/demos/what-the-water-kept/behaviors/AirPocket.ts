@@ -20,9 +20,9 @@ export default defineBehavior({
     return {
       /** Its water line when the point is in or right under it, else null. */
       surfaceFor(x: number, y: number): number | null {
-        const dx = Math.abs(x - entity.position.x)
-        const dy = y - entity.position.y
-        return dx < params.width / 2 && dy < params.height && dy > -params.below ? entity.position.y : null
+        if (Math.abs(x - entity.position.x) >= params.width / 2) return null
+        if (y >= entity.position.y + params.height || y <= entity.position.y - params.below) return null
+        return entity.position.y
       },
     }
   },

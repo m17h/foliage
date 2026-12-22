@@ -14,11 +14,11 @@ import { createTestGame, type TestGame } from '../testing'
 import { blockRecastForTests } from './recast'
 import { BUDGET_MS, setNavBakeBudget } from './navmesh'
 import { navWorldOf } from '.'
-import ringRunner from '../../demos/ring-runner/scenes/main.scene.json'
-import Collectible from '../../demos/ring-runner/behaviors/Collectible'
-import FollowCamera from '../../demos/ring-runner/behaviors/FollowCamera'
-import PlayerController from '../../demos/ring-runner/behaviors/PlayerController'
-import ScoreKeeper from '../../demos/ring-runner/behaviors/ScoreKeeper'
+import capsuleRings from '../../test-projects/capsule-rings/scenes/main.scene.json'
+import Collectible from '../../test-projects/capsule-rings/behaviors/Collectible'
+import FollowCamera from '../../test-projects/capsule-rings/behaviors/FollowCamera'
+import PlayerController from '../../test-projects/capsule-rings/behaviors/PlayerController'
+import ScoreKeeper from '../../test-projects/capsule-rings/behaviors/ScoreKeeper'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -169,8 +169,8 @@ function village(size: number, houses: number, trees: number, enemies: number, s
 
 const bench = !!process.env.NAV_BENCH
 describe.skipIf(!bench)('3D navigation measurements', () => {
-  it('Ring Runner demo with 12 enemies', async () => {
-    const doc = JSON.parse(JSON.stringify(ringRunner)) as { entities: unknown[] }
+  it('Capsule rings demo with 12 enemies', async () => {
+    const doc = JSON.parse(JSON.stringify(capsuleRings)) as { entities: unknown[] }
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2
       doc.entities.push(walker(`e${i}`, [Math.cos(a) * 8, 0.5, Math.sin(a) * 8]))
@@ -184,7 +184,7 @@ describe.skipIf(!bench)('3D navigation measurements', () => {
     t = await createTestGame(doc, modules)
     await settle(t)
     const r = run(t, 600, 3)
-    report('Ring Runner + 12 enemies', t, r)
+    report('Capsule rings + 12 enemies', t, r)
     expect(t.game.nav.status).toBe('ready')
     expect(t.errors).toEqual([])
   })

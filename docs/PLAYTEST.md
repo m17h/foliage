@@ -1,6 +1,6 @@
 # First play on another Windows PC
 
-Use **Kitepost**, **Tidechime** and **Lantern Hollow**. Give the player the
+Use **What the Water Kept**, **Kitepost** and **Tidechime**. Give the player the
 Windows ZIP for one game at a time. Pick someone who has not seen the games.
 Keep the walkthroughs, screenshots and expected route out of sight until
 the player finishes. Record the archive name and SHA-256 next to the notes
@@ -24,7 +24,7 @@ Record approximate times. Write down the player's own words before explaining
 a control. If they need help, note the exact hint and when you gave it.
 Keep personal information and account details out of the notes.
 
-| Observation | Kitepost | Tidechime | Lantern Hollow |
+| Observation | What the Water Kept | Kitepost | Tidechime |
 | --- | --- | --- | --- |
 | Build hash and Windows version | | | |
 | GPU, window size and input device | | | |
@@ -36,8 +36,8 @@ Keep personal information and account details out of the notes.
 | Finish and restart | | | |
 | Help given or point of stopping | | | |
 
-Afterward check whether the player could work out a long crossing, recover
-from a wrong note, and find the portal. Ask which cue they used.
+Afterward check whether the player could grip the first keepsake and watch the
+air, work out a long crossing, and recover from a wrong note. Ask which cue they used.
 For any failure, record the shortest sequence that repeats it. Recheck a fix
 with a fresh profile and a returning profile.
 

@@ -19,6 +19,8 @@ import type { ProjectFile } from './plan'
 import type { ZipSource } from './zip-writer'
 
 const DOCUMENT = /\.(?:(scene|object|sprite|rig|effect|material|motion|sound|tilemap|tileset|terrain|ui)\.json|gltf)$|^sounds\/sounds\.json$/i
+/** A behavior's setting that names a file, like a picture it shows (`game.url(params.picture)`). */
+const SETTING_FILE = /^[^\s:]+\/[^\s:]*\.(?:png|jpe?g|webp|gif|svg|glb|gltf|wav|mp3|ogg|ttf|otf|woff2?|json|mp4|webm)$/i
 const MAX_REFERENCES = 50_000
 const MIB = 1024 * 1024
 const label = (path: string) => path.length > 130 ? path.slice(0, 63) + '…' + path.slice(-63) : path
@@ -105,6 +107,9 @@ function checkDocument(kind: string, path: string, doc: Record<string, unknown>,
         add(c.surface?.paint?.file)
         for (const material of Object.values(c.surface?.materials ?? {})) add(material)
         add((c.copyOf as { file?: unknown } | undefined)?.file)
+        for (const params of Object.values(c.behaviors ?? {})) {
+          for (const value of Object.values(params ?? {})) if (typeof value === 'string' && SETTING_FILE.test(value)) add(value)
+        }
       }
       break
     }

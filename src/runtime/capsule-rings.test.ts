@@ -1,15 +1,15 @@
-/** Plays the Ring Runner demo headlessly: real behaviors, real physics, synthetic input. */
+/** Plays the Capsule rings demo headlessly: real behaviors, real physics, synthetic input. */
 import { Vector3 } from 'three'
 import { afterEach, describe, expect, it } from 'vitest'
-import Collectible from '../demos/ring-runner/behaviors/Collectible'
-import FollowCamera from '../demos/ring-runner/behaviors/FollowCamera'
-import PlayerController from '../demos/ring-runner/behaviors/PlayerController'
-import ScoreKeeper from '../demos/ring-runner/behaviors/ScoreKeeper'
+import Collectible from '../test-projects/capsule-rings/behaviors/Collectible'
+import FollowCamera from '../test-projects/capsule-rings/behaviors/FollowCamera'
+import PlayerController from '../test-projects/capsule-rings/behaviors/PlayerController'
+import ScoreKeeper from '../test-projects/capsule-rings/behaviors/ScoreKeeper'
 import { findNode, parseUiDoc } from '@shared/ui-doc/format'
 import { buildRegistry } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
 import { screensOf } from './ui-doc/screens'
-import scene from '../demos/ring-runner/scenes/main.scene.json'
+import scene from '../test-projects/capsule-rings/scenes/main.scene.json'
 
 const modules = [
   { path: 'behaviors/Collectible.ts', exports: { default: Collectible } },
@@ -19,11 +19,11 @@ const modules = [
 ]
 
 // The HUD is a UI document (shown by the Screen behavior on the Game object); its texts read what ScoreKeeper counts.
-const uiDocs = import.meta.glob('../demos/ring-runner/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const files = new Map(Object.entries(uiDocs).map(([key, text]) => [key.replace('../demos/ring-runner/', ''), new TextEncoder().encode(text)]))
+const uiDocs = import.meta.glob('../test-projects/capsule-rings/ui/*.ui.json', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const files = new Map(Object.entries(uiDocs).map(([key, text]) => [key.replace('../test-projects/capsule-rings/', ''), new TextEncoder().encode(text)]))
 const HUD = 'ui/hud.ui.json'
 const hud = (() => {
-  const read = parseUiDoc(uiDocs[`../demos/ring-runner/${HUD}`] ?? '')
+  const read = parseUiDoc(uiDocs[`../test-projects/capsule-rings/${HUD}`] ?? '')
   if (!read.ok) throw new Error(read.error)
   return read.doc
 })()
@@ -38,7 +38,7 @@ afterEach(() => {
   t = null
 })
 
-describe('Ring Runner demo', () => {
+describe('Capsule rings demo', () => {
   it('has valid behavior metadata with labels and descriptions on every parameter', () => {
     const registry = buildRegistry(modules)
     expect(registry.problems).toEqual([])

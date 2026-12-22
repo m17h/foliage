@@ -84,7 +84,7 @@ function scenePath(v: unknown): string | null {
 function items(v: unknown): SavedItem[] {
   if (!Array.isArray(v)) return []
   const out: SavedItem[] = []
-  for (const raw of v.slice(0, 500)) {
+  for (const raw of v.slice(0, 5000)) {
     if (!isRecord(raw) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > 120) continue
     const count = Number(raw.count)
     if (!Number.isFinite(count) || count < 0) continue
@@ -99,10 +99,10 @@ function progress(v: unknown): ProgressRecord | null {
   if (!scene) return null
   const c = v.checkpoint
   const checkpoint = Array.isArray(c) && c.length === 3 && c.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e7) ? ([c[0], c[1], c[2]] as [number, number, number]) : null
-  const lives = typeof v.lives === 'number' && Number.isFinite(v.lives) ? Math.max(0, Math.min(99, Math.round(v.lives))) : null
+  const lives = typeof v.lives === 'number' && Number.isFinite(v.lives) ? Math.max(0, Math.min(1e6, Math.round(v.lives))) : null
   const done: ProgressRecord['done'] = {}
   if (isRecord(v.done)) {
-    for (const [path, map] of Object.entries(v.done).slice(0, 200)) {
+    for (const [path, map] of Object.entries(v.done).slice(0, 2000)) {
       const p = scenePath(path)
       if (!p || !isRecord(map)) continue
       const kept: Record<string, unknown> = {}

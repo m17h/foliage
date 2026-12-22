@@ -19,7 +19,7 @@ export const worldRpcSchemas = {
       center: xz.optional(),
       radius: z.number().positive().max(5000).optional(),
       rect: rect.optional().describe('[x0, z0, x1, z1] (2D: [x0, y0, x1, y1]) instead of center and radius'),
-      count: z.number().int().min(1).max(500),
+      count: z.number().int().min(1).max(5000),
       spacing: z.number().positive().max(500).optional(),
       seed: z.number().int().optional(),
     }).refine((s) => s.rect || (s.center && s.radius), 'scatter needs rect, or center and radius').optional(),

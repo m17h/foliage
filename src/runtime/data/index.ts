@@ -1058,7 +1058,7 @@ export function readSavedGameData(v: unknown): SavedGameData | null {
   }
   const inventories: SavedInventory[] = []
   if (Array.isArray(raw.inventories)) {
-    for (const i of raw.inventories.slice(0, 200)) {
+    for (const i of raw.inventories.slice(0, 5000)) {
       if (!i || typeof i !== 'object') continue
       const o = i as Record<string, unknown>
       if (typeof o.kind !== 'string' || typeof o.owner !== 'string' || o.kind.length > 80 || o.owner.length > 200) continue

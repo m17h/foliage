@@ -15,10 +15,10 @@ import { emitterNameOf, HAND_EFFECT_KEY, isPlainObject, readField, renameEmitter
 import { SUB_EVENTS, type SubEvent } from './format'
 
 /** The format's limit on parts in one effect. */
-export const MAX_PARTS = 12
+export const MAX_PARTS = 64
 /** The format's limits on chains per part and bursts per part. */
-export const MAX_CHAINS = 6
-export const MAX_BURSTS = 16
+export const MAX_CHAINS = 64
+export const MAX_BURSTS = 500
 
 type Part = Record<string, unknown>
 

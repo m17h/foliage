@@ -26,8 +26,8 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
   object; \`code\`: file:line; \`template\`, \`param\`, \`clonedFrom\`). It works while the game runs
   too, but only a paused game holds still. One call can do several: \`{pause: true, pick: {x: 0.5,
   y: 0.6}, capture: true}\`.
-- \`play_game({capture: true, view: {at, from?}})\` while paused: a picture from elsewhere (Look
-  around; without \`from\` the direction stays). The user's view is put back after, unless they
+- \`play_game({capture: true, view: {at, from?}})\`, paused or running: a picture from elsewhere (\`at\` and
+  \`from\` are points or objects' names; without \`from\` the direction stays). The user's view is put back after, unless they
   were looking around themselves (then it stays at yours, and the result says so).
 - Every edit works while paused (\`update_entity\`, \`create_entity\`, \`delete_entities\`,
   \`set_environment\`...) and shows in the paused game at once. Some parts show only the next time

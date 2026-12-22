@@ -40,7 +40,7 @@ export const TILEMAPS_DIR = 'tilemaps'
 export const CHUNK = 32
 export const MAX_TILEMAP_SIZE = 4096
 export const MIN_TILEMAP_SIZE = 4
-export const MAX_LAYERS = 8
+export const MAX_LAYERS = 32
 /** Terrains a map can use (cell values 1..255). */
 export const MAX_TERRAINS = 255
 /** Explicit tiles a map can use (cell values 256..4095). */

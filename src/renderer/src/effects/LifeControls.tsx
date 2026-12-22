@@ -99,7 +99,7 @@ export function CurveField({ value, max, onChangeStart, onChange, onChangeEnd, o
     onChangeEnd?.(keysToCurve(next))
   }
   const addAt = (event: ReactPointerEvent) => {
-    if (event.button !== 0 || keys.length >= 16) return
+    if (event.button !== 0 || keys.length >= 64) return
     const { t } = at(event)
     onCommit?.(keysToCurve(addKey(keys, t)))
   }
@@ -194,7 +194,7 @@ export function GradientField({ value, onChangeStart, onChange, onChangeEnd, onC
           className="h-4 w-full cursor-copy rounded-sm border border-line"
           style={{ background: css }}
           onPointerDown={(e) => {
-            if (e.button !== 0 || stops.length >= 16) return
+            if (e.button !== 0 || stops.length >= 64) return
             const next = addStop(stops, tAt(e.clientX))
             setSelected(next.findIndex((s) => s.t === tidy(tAt(e.clientX))))
             onCommit?.(stopsToGradient(next))

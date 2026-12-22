@@ -885,7 +885,7 @@ export class UiDocView {
     let key: string | null = null
     const draw = () => {
       const value = items ? ctx.read(items) : null
-      const list = Array.isArray(value) ? value.slice(0, 100) : []
+      const list = Array.isArray(value) ? value.slice(0, 2000) : []
       const next = JSON.stringify(list)
       if (next === key) {
         for (const u of child.updaters) u()

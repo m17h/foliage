@@ -76,7 +76,7 @@ const toolSet = ({ definitions }: ToolSet) => createHash('sha256').update(defini
 
 /** At work at the same time in one reply. Each uses the user's limit. */
 export const MAX_SUB_AGENTS = 6
-const MAX_REPORT = 8000
+const MAX_REPORT = 40_000
 
 const subAgentsInput = {
   agents: z.array(z.object({

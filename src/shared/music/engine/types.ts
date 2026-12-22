@@ -37,6 +37,8 @@ export interface RenderContext {
   getKey?(name: string): Stereo | undefined;
   /** Finished tracks of earlier renders, so changing one instrument does not render the others again. */
   tracks?: TrackCache;
+  /** What an instrument written as code played for a track (../code/play.ts works it out beforehand). */
+  played?(track: string): Stereo | undefined;
   /** Hears every track as it goes into the mix (after its effects and gain). */
   onTrack?(name: string, buf: Stereo): void;
 }

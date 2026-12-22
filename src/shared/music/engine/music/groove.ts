@@ -14,6 +14,7 @@ export interface TimedNote {
   midi: number;
   velocity: number;
   piece?: string;
+  how?: string;
 }
 
 export interface GrooveOptions {
@@ -94,7 +95,7 @@ export function applyGroove(events: SeqEvent[], o: GrooveOptions): TimedNote[] {
     if (o.loopSeconds && o.loopSeconds > 0) {
       time = ((time % o.loopSeconds) + o.loopSeconds) % o.loopSeconds;
     } else if (time < 0) time = 0;
-    out.push({ time, dur, midi: e.midi, velocity: vel, piece: e.piece });
+    out.push({ time, dur, midi: e.midi, velocity: vel, piece: e.piece, ...(e.how ? { how: e.how } : {}) });
   }
   out.sort((a, b) => a.time - b.time);
   return out;

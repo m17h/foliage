@@ -30,6 +30,31 @@ export interface RenderedSong {
   warnings: string[]
 }
 
+/** What the instruments written as code played, by track (./code/jobs.ts asks for it, the sandbox plays it). */
+export type PlayedTracks = ReadonlyMap<string, Stereo>
+
+/** Seconds the end of a loop with an intro glides into what the loop holds before its start. */
+const GLIDE = 0.03
+
+/** A song with an intro: exactly its bars and the loop's start once more, ready to go round. */
+function closeIntro(rendered: RenderedSong): RenderedSong {
+  const { intro, seconds } = rendered.compiled
+  if (!intro) return rendered
+  const { sampleRate } = rendered.mix
+  const end = Math.round((seconds + intro.again) * sampleRate)
+  const start = end - Math.round((seconds - intro.seconds) * sampleRate)
+  const n = Math.min(start, Math.round(GLIDE * sampleRate))
+  const close = (x: Float32Array): Float32Array => {
+    const out = new Float32Array(end)
+    out.set(x.subarray(0, end))
+    for (let i = 1; i <= n; i++) out[end - i] = out[end - i]! + (out[start - i]! - out[end - i]!) * (1 - i / (n + 1))
+    return out
+  }
+  const both = (a: Stereo): Stereo => ({ sampleRate, L: close(a.L), R: close(a.R) })
+  const mix = both(rendered.mix)
+  return { ...rendered, mix, stems: rendered.stems.map((s) => ({ ...s, audio: s.audio === rendered.mix ? mix : both(s.audio) })) }
+}
+
 function sum(stems: readonly Stereo[]): Stereo {
   const out = makeStereo(Math.max(1, ...stems.map((s) => s.L.length)), stems[0]?.sampleRate ?? SONG_SAMPLE_RATE)
   for (const stem of stems) {
@@ -59,7 +84,7 @@ function endWhenSilent(rendered: RenderedSong): RenderedSong {
   return { ...rendered, mix, stems: rendered.stems.map((s) => ({ ...s, audio: s.audio === rendered.mix ? mix : trim(s.audio) })) }
 }
 
-export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?: TrackCache; onTrack?: (name: string, audio: Stereo) => void } = {}): RenderedSong {
+export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?: TrackCache; played?: PlayedTracks; onTrack?: (name: string, audio: Stereo) => void } = {}): RenderedSong {
   const compiled = compileSong(doc)
   const { spec } = compiled
   const warnings: string[] = []
@@ -69,11 +94,13 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     rng: createRng(spec.seed ?? 1),
     tracks: options.tracks,
     onTrack: options.onTrack,
+    played: (track) => options.played?.get(track),
     warn: (message) => {
       if (!warnings.includes(message)) warnings.push(message)
     },
   })
-  const loop = !!spec.loop
+  const loop = !!spec.loop && !compiled.intro
+  const finish = (rendered: RenderedSong): RenderedSong => (loop ? rendered : compiled.intro ? closeIntro(rendered) : endWhenSilent(rendered))
   const tone = (mixes: Stereo[]): void => {
     if (spec.master?.tone === 'as-is' || spec.master?.normalize === 'none') return
     const found = findTone(mixes)
@@ -85,8 +112,7 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     const music = renderMusic(spec, ctx)
     tone([music])
     const mix = applyMaster(music, spec.master, ctx, 'music', { loop })
-    const rendered = { compiled, stems: [{ layer: '', audio: mix }], mix, warnings }
-    return loop ? rendered : endWhenSilent(rendered)
+    return finish({ compiled, stems: [{ layer: '', audio: mix }], mix, warnings })
   }
   const music = layers.map((layer) => {
     const tracks = spec.tracks.map((track, i) => ((doc.tracks[i]?.layer ?? '') === layer ? track : { ...track, mute: true }))
@@ -105,8 +131,7 @@ export function renderSong(doc: SongDoc, options: { sampleRate?: number; tracks?
     }
     return { layer: layers[i] ?? '', audio }
   })
-  const rendered = { compiled, stems, mix, warnings }
-  return loop ? rendered : endWhenSilent(rendered)
+  return finish({ compiled, stems, mix, warnings })
 }
 
 /** Keeps the tracks rendered last, up to a size, so a hand edit renders only what it changed. */

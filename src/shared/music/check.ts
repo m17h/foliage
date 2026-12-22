@@ -12,7 +12,8 @@ import { midiToName } from './engine/spec/notes'
 import type { Stereo } from './engine/types'
 import { compileSong } from './compile'
 import { kitPieces, type SongDoc } from './format'
-import { renderSong, SONG_SAMPLE_RATE, type RenderedSong } from './render'
+import { mixFindings, mixTable, mixText, type MixTable } from './mix'
+import { renderSong, SONG_SAMPLE_RATE, type PlayedTracks, type RenderedSong } from './render'
 import type { TrackCache } from './engine/types'
 
 export interface TrackReport {
@@ -37,6 +38,8 @@ export interface SongReport {
   barLoudness: number[]
   seconds: number
   bars: number
+  /** Every instrument in every section. */
+  table: MixTable
 }
 
 /** The notes of a song in seconds, per track, without rendering any audio. */
@@ -161,7 +164,7 @@ export function checkNotes(doc: SongDoc, plan = planSong(doc)): Finding[] {
 
 const mean = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0) / Math.max(1, values.length)
 
-export function checkSong(doc: SongDoc, options: { tracks?: TrackCache } = {}): { report: SongReport; rendered: RenderedSong } {
+export function checkSong(doc: SongDoc, options: { tracks?: TrackCache; played?: PlayedTracks } = {}): { report: SongReport; rendered: RenderedSong } {
   const heard = new Map<string, Stereo>()
   const rendered = renderSong(doc, {
     ...options,
@@ -203,10 +206,20 @@ export function checkSong(doc: SongDoc, options: { tracks?: TrackCache } = {}): 
   }
   const barLoudness = Array.from({ length: compiled.bars }, (_, i) => between(i * barSeconds, (i + 1) * barSeconds))
   const sections = compiled.sections.map((s) => ({ ...s, loudness: between(s.startBar * barSeconds, (s.startBar + s.bars) * barSeconds) }))
+  const scale = 10 ** ((analysis.loudness.integrated - whole) / 20)
+  for (const audio of raw) {
+    for (const x of [audio.L, audio.R]) for (let i = 0; i < x.length; i++) x[i]! *= scale
+  }
+  // As loud as in the finished song. A section that comes back is measured where it plays first.
+  const spans = (compiled.sections.length ? compiled.sections : [{ name: '', startBar: 0, bars: compiled.bars }]).filter((s, i, all) => all.findIndex((o) => o.name === s.name) === i)
+  const table = mixTable([...heard].map(([name, audio]) => ({ name, audio })), spans.map((s) => ({ name: s.name, start: s.startBar * barSeconds, end: (s.startBar + s.bars) * barSeconds })))
+  const { intro } = compiled
+  const round: Stereo = intro ? { sampleRate: mix.sampleRate, L: mix.L.subarray(Math.round((intro.seconds + intro.again) * mix.sampleRate)), R: mix.R.subarray(Math.round((intro.seconds + intro.again) * mix.sampleRate)) } : mix
   const findings: Finding[] = [
-    ...critique(analysis, { spec: compiled.spec, loop: doc.loop, loopSeamJump: doc.loop ? measureLoopSeam(mix) : undefined }).filter((f) => f.code !== 'not-loop' && (doc.loop || !['flat-arrangement', 'no-low-end'].includes(f.code))),
+    ...critique(analysis, { spec: compiled.spec, loop: doc.loop, loopSeamJump: doc.loop ? measureLoopSeam(round) : undefined }).filter((f) => f.code !== 'not-loop' && (doc.loop || !['flat-arrangement', 'no-low-end'].includes(f.code))),
     ...checkNotes(doc, plan),
     ...balance(tracks),
+    ...mixFindings(table),
   ]
   const silent = barLoudness.flatMap((l, i) => (l < -45 ? [i + 1] : []))
   if (silent.length && doc.loop) findings.push({ level: 'warn', code: 'silent-bars', message: `Nothing is heard in ${barList(silent)}.`, fix: 'Shorten the section or give something to play there.' })
@@ -216,7 +229,7 @@ export function checkSong(doc: SongDoc, options: { tracks?: TrackCache } = {}): 
   }
   const order = { error: 0, warn: 1, info: 2 }
   findings.sort((a, b) => order[a.level] - order[b.level])
-  return { report: { analysis, findings, tracks, sections, barLoudness, seconds: compiled.seconds, bars: compiled.bars }, rendered }
+  return { report: { analysis, findings, tracks, sections, barLoudness, seconds: compiled.seconds, bars: compiled.bars, table }, rendered }
 }
 
 function balance(tracks: readonly TrackReport[]): Finding[] {
@@ -237,13 +250,14 @@ export function describeSong(doc: SongDoc, rendered: RenderedSong, report: SongR
   const { analysis: a } = report
   const bands = a.spectrum.bands.filter((b) => b.percent >= 0.5).map((b) => `${b.band} ${Math.round(b.percent)}%`).join(', ')
   const lines = [
-    `Song "${doc.name}" (${path}): ${doc.tempo} BPM${rendered.compiled.spec.key ? `, ${rendered.compiled.spec.key}` : ''}, ${(doc.timeSignature ?? [4, 4]).join('/')}, ${report.bars} bars, ${report.seconds.toFixed(1)} s, ${doc.loop ? 'loops' : 'plays once'}, volume ${doc.volume}.`,
+    `Song "${doc.name}" (${path}): ${doc.tempo} BPM${rendered.compiled.spec.key ? `, ${rendered.compiled.spec.key}` : ''}, ${(doc.timeSignature ?? [4, 4]).join('/')}, ${report.bars} bars, ${report.seconds.toFixed(1)} s, ${doc.loop ? (rendered.compiled.intro ? `loops from "${doc.loopFrom}"` : 'loops') : 'plays once'}, volume ${doc.volume}.`,
     `Loudness ${a.loudness.integrated} LUFS, true peak ${a.peak.true} dB, crest ${a.crestDb} dB, loudness range ${a.loudness.range} LU, stereo width ${a.stereo.width}. Energy: ${bands}.`,
   ]
   if (report.sections.length) lines.push(`Sections: ${report.sections.map((s) => `${s.name} (bars ${s.startBar + 1} to ${s.startBar + s.bars}, ${s.loudness} LUFS)`).join(', ')}.`)
   if (rendered.stems.length > 1) lines.push(`Layers the game can raise and lower: ${rendered.stems.filter((s) => s.layer).map((s) => `${s.layer} (${doc.layers?.find((l) => l.name === s.layer)?.on === false ? 'off' : 'on'} at the start)`).join(', ')}.`)
   lines.push('Tracks (level against the whole mix):')
   for (const t of report.tracks) lines.push(`- ${t.name}: ${t.instrument}, ${t.muted ? 'muted' : `${t.level} LU`}, ${t.notes} notes${t.range ? `, ${t.range}` : ''}${t.layer ? `, layer ${t.layer}` : ''}`)
+  lines.push(...mixText(report.table))
   const real = report.findings
   lines.push(real.length ? 'To improve:' : 'Nothing measurable to fix.')
   for (const f of real) lines.push(`- ${f.level === 'info' ? '(idea) ' : ''}${f.message}${f.fix ? ` ${f.fix}` : ''}`)

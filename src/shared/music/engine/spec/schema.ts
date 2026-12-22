@@ -339,11 +339,14 @@ export const SfxSpec = z
 // ───────────────────────── music ─────────────────────────
 
 export const NoteName = z.union([z.number().describe('MIDI note number (60 = C4).'), z.string().describe('Note name, e.g. "C4", "F#2", "Bb3".')]);
+/** How a note is played: a word the instrument's code understands. */
+const How = z.string().regex(/^[A-Za-z][\w-]{0,30}$/).describe('How it is played ("mute", "slide", "accent"): a word the instrument written as code acts on; other instruments ignore it.');
 export const NoteEvent = z.object({
   t: z.number().describe('Start in beats from the part start (quarter note = 1).'),
   n: NoteName,
   d: z.number().optional().describe('Duration in beats. Default 1.'),
   v: z.number().optional().describe('Velocity 0..1. Default 0.8. VARY IT: flat velocities sound robotic.'),
+  how: How.optional(),
 });
 
 const partCommon = {
@@ -352,13 +355,14 @@ const partCommon = {
   bars: z.number().optional().describe('Length of one repetition in bars (default: inferred, rounded up to whole bars).'),
   until: z.number().optional().describe('Bar (1-based) the part stops before; set when a song file is compiled.'),
   transpose: z.number().optional().describe('Semitones.'),
+  how: How.optional(),
   velocity: z.union([z.number(), z.tuple([z.number(), z.number()])]).optional().describe('Velocity multiplier 0..2 for dynamics across sections, or [from, to]: grows or fades over the part. Default 1.'),
 };
 
 export const NotesPart = z.object({ kind: z.literal('notes'), notes: z.array(NoteEvent), ...partCommon });
 export const MelodyPart = z.object({
   kind: z.literal('melody'),
-  notes: z.string().describe('Compact melody: space-separated "pitch:beats[:velocity]", "r:beats" is a rest, chords as "C4+E4+G4:2". On a kit instrument, pitch may be a piece name ("snare:0.5"). Example: "D5:1 F5:0.5 A5:0.5:0.9 r:1 C5:2".'),
+  notes: z.string().describe('Compact melody: space-separated "pitch:beats[:velocity[:how]]", "r:beats" is a rest, chords as "C4+E4+G4:2". On a kit instrument, pitch may be a piece name ("snare:0.5"). Example: "D5:1 F5:0.5 A5:0.5:0.9 r:1 C5:2".'),
   ...partCommon,
 });
 export const StepsPart = z.object({
@@ -428,6 +432,32 @@ export const KitInstrument = z.object({
   gain: Num.optional(),
 }).describe('Drum/percussion kit: named one-shot pieces triggered by steps rows or notes.');
 
+/** A named value of an instrument written as code: a number, or a number with its slider. */
+export const CodeParam = z.union([
+  z.number(),
+  z.object({
+    value: z.number(),
+    min: z.number(),
+    max: z.number(),
+    step: z.number().positive().optional(),
+    label: z.string().max(60).optional().describe('What it does, in plain words: "Drive".'),
+    unit: z.string().max(12).optional(),
+  }),
+]);
+export const CodeInstrument = z
+  .object({
+    type: z.literal('code'),
+    file: z.string().regex(/^(?!.*\.\.)[^\\:*?"<>|]+\.js$/i, 'a .js file of the project, like "music/rig.js"').optional().describe('The project file its function is in: "music/rig.js".'),
+    code: z.string().max(200_000).optional().describe('The code itself, for something short. With `file` it is filled in from the file.'),
+    play: z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a function name').describe('The function that plays: export function <play>(audio, params) { ... return (note) => { ... } }.'),
+    params: z.record(z.string().regex(/^[A-Za-z_$][\w$]*$/, 'a name like "drive"'), CodeParam).optional().describe('Named values the code reads and the person gets sliders for.'),
+    pieces: z.array(z.string().min(1).max(40)).min(1).max(40).optional().describe('Makes it a kit: the names `steps` rows may use. A note then has `piece`.'),
+    effects: z.array(Effect).optional(),
+    gain: Num.optional(),
+  })
+  .refine((i) => i.file || i.code, { error: 'needs "file" (a .js file of the project) or "code"' })
+  .describe('An instrument written as code: any graph of audio nodes, any DSP.');
+
 export const PresetInstrument = z.object({
   type: z.literal('preset'),
   name: z.string().describe('Built-in instrument preset name (see list_presets).'),
@@ -436,7 +466,7 @@ export const PresetInstrument = z.object({
   transpose: z.number().optional(),
 });
 
-export const Instrument = z.discriminatedUnion('type', [SynthInstrument, RecordedInstrument, KitInstrument, PresetInstrument]);
+export const Instrument = z.discriminatedUnion('type', [SynthInstrument, RecordedInstrument, KitInstrument, CodeInstrument, PresetInstrument]);
 
 export const Track = z.object({
   name: z.string(),
@@ -446,6 +476,8 @@ export const Track = z.object({
   pan: Param.optional(),
   effects: z.array(Effect).optional(),
   sends: z.record(z.string(), z.number()).optional().describe('Bus name → send level in dB (e.g. {"verb": -12}).'),
+  out: z.string().optional().describe('Bus the track plays through instead of going straight into the mix.'),
+  steps: z.array(z.object({ time: z.number(), db: z.number() })).optional().describe('Level changes in time; set when a song file is compiled.'),
   humanize: z.object({ timing: z.number().optional().describe('ms of random timing offset. Default 0 (song default applies).'), velocity: z.number().optional().describe('0..1 random velocity variation.') }).optional(),
   mute: z.boolean().optional(),
   solo: z.boolean().optional(),
@@ -463,6 +495,7 @@ export const MusicSpec = z
     swing: z.number().optional().describe('0..1 swing of off-beat 16ths (0.5-0.6 = groove). Default 0.'),
     bars: z.number().int().optional().describe('Total length in bars (default: end of the last part).'),
     loop: z.boolean().optional().describe('Render a seamless loop: tails past the end are wrapped to the start. Use for game music.'),
+    intro: z.object({ bars: z.number(), again: z.number() }).optional().describe('A loop whose first bars play once; the rest is followed by its own first seconds (`again`). Set when a song file is compiled.'),
     humanize: z.object({ timing: z.number().optional(), velocity: z.number().optional() }).optional().describe('Default {timing: 6 ms, velocity: 0.08}.'),
     instruments: z.record(z.string(), Instrument),
     tracks: z.array(Track).min(1),
@@ -518,6 +551,7 @@ export type SynthInstrument = z.infer<typeof SynthInstrument>;
 export type RecordedInstrument = z.infer<typeof RecordedInstrument>;
 export type KitPiece = z.infer<typeof KitPiece>;
 export type KitInstrument = z.infer<typeof KitInstrument>;
+export type CodeInstrument = z.infer<typeof CodeInstrument>;
 export type PresetInstrument = z.infer<typeof PresetInstrument>;
 export type Instrument = z.infer<typeof Instrument>;
 export type Track = z.infer<typeof Track>;

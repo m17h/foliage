@@ -3,6 +3,7 @@ import { MOST_SAMPLES } from '@shared/music/code/rpc'
 import { PROGRAM_GLOBALS } from '@shared/program/audio'
 import { PROGRAM_LIMITS } from '@shared/program/format'
 import type { ProgramJob, RunInfo } from '@shared/program/job'
+import { printedLines } from '@shared/program/printed'
 import { SANDBOX_RUNTIME } from '../pixel/policy'
 import type { BundledProgram } from './program-bundle'
 
@@ -16,7 +17,7 @@ const words = (list: unknown, most: number): string[] => (Array.isArray(list) ? 
 export function readRun(raw: unknown, job: ProgramJob, { where }: BundledProgram, ms: number): { ok: true; info: RunInfo } | { ok: false; error: string } {
   const answer = (raw ?? {}) as Record<string, unknown>
   if (answer.ok !== true) {
-    const logs = words(answer.logs, 20)
+    const logs = printedLines(answer.logs)
     const said = logs.length ? `\nIt printed before that:\n${logs.join('\n')}` : ''
     if (answer.error === 'timeout') return { ok: false, error: `${job.file} did not finish within ${PROGRAM_LIMITS.minutes} minutes and was stopped. Look for an endless loop, and make shared material (noise, rooms, recordings) once instead of per note.${said}` }
     const message = String(answer.error ?? 'It gave no sound.').replace(/^Uncaught /, '').slice(0, 2000)
@@ -43,7 +44,7 @@ export function readRun(raw: unknown, job: ProgramJob, { where }: BundledProgram
       master: answer.master === true,
       faults: words(answer.faults, 20),
       notes: words(answer.notes, 20),
-      logs: words(answer.logs, 60),
+      logs: printedLines(answer.logs),
       ms,
     },
   }

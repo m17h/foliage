@@ -18,6 +18,7 @@ import { liveValues } from './format'
 import { loudest } from './loudness'
 import type { Made, MadeRun } from './make'
 import { isMono } from './mix'
+import { printedLines } from './printed'
 import { asTracks, songTimes, type ProgramSong } from './song'
 
 /** A part as it was mixed: measured once, whatever its level. */
@@ -305,7 +306,7 @@ function ending(lines: string[], faults: string[], noticed: string[], made: Made
     ...lines,
     ...(faults.length ? ['Faults to fix:', ...faults.map((f) => `- ${f}`)] : ['No faults found (clicks, clipping, silence, parts nobody can hear). That says nothing about whether it is good.']),
     ...(seen.length ? ['Noticed; each can be right, so keep what you meant:', ...seen.map((n) => `- ${n}`)] : []),
-    ...(made.logs.length ? ['The program printed:', ...made.logs.slice(0, 40)] : []),
+    ...(made.logs.length ? ['The program printed:', ...printedLines(made.logs)] : []),
   ]
 }
 

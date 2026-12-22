@@ -9,6 +9,7 @@
  */
 import { PROGRAM_GLOBALS } from '../../program/audio'
 import type { ProgramJob } from '../../program/job'
+import { printer } from '../../program/printed'
 import { runProgram, type ProgramModule } from '../../program/run'
 import { shelfOf } from './shelf'
 import { playCode, type CodeJob, type LoadCode } from './play'
@@ -102,11 +103,8 @@ function placesOf(error: unknown): { line: number; column: number }[] {
 }
 
 async function run({ program: job, sounds }: { program: ProgramJob; sounds: Record<string, HandedSound> }): Promise<void> {
-  const logs: string[] = []
-  const write = (...all: unknown[]): void => {
-    if (logs.length < 60) logs.push(all.map((x) => (typeof x === 'string' ? x : x instanceof Error ? x.message : ArrayBuffer.isView(x) ? `${x.constructor.name}(${(x as unknown as { length: number }).length})` : (JSON.stringify(x) ?? String(x)))).join(' ').slice(0, 300))
-  }
-  for (const name of ['log', 'info', 'warn', 'error', 'debug', 'table'] as const) console[name] = write
+  const { lines: logs, print } = printer()
+  for (const name of ['log', 'info', 'warn', 'error', 'debug', 'table'] as const) console[name] = print
   try {
     const load = (): ProgramModule => {
       if (typeof self.__program !== 'function') throw new Error('The program did not load.')

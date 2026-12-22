@@ -265,6 +265,8 @@ export class OscillatorNode extends AudioScheduledSourceNode {
     this.frequency = new AudioParam(context, 440, 'frequency')
     this.detune = new AudioParam(context, 0, 'detune')
     const { periodicWave, ...rest } = options ?? {}
+    // { type: 'custom', periodicWave } is how a browser wants it written.
+    if (periodicWave && rest.type === 'custom') delete rest.type
     option(this, rest)
     if (periodicWave) this.setPeriodicWave(periodicWave as PeriodicWave)
   }

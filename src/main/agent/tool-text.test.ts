@@ -12,7 +12,7 @@ describe('tool text agrees with the core guide', () => {
   it('place_objects says the same scripting rule as the core (B15)', async () => {
     const tools = (await server((async () => null) as never).get('tools/list')!({ method: 'tools/list', params: {} }, {})).tools!
     const place = tools.find((t) => t.name === 'place_objects')!.description!
-    expect(place).toContain('script only a layout it cannot express')
+    expect(place).toContain('Place by script only what it cannot express')
     expect(place).not.toMatch(/never compute positions/i)
   })
 

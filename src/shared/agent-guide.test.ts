@@ -18,19 +18,18 @@ describe('agent instructions', () => {
 
   it('2D: before a level is done, close shots along the path with collider outlines, and the placement lint (P12)', () => {
     const core = buildAgentSystemGuide()
-    expect(core).toContain("2D: before calling a level done, take close\nshots along the hero's path (`view` `distance` 3, about 100+ px/m, `colliders: true`)\nand fix every `placement` line `play_game` reports.")
+    expect(core).toContain("2D: before calling a level done, take close shots\n  along the hero's path (`view` `distance` 3, about 100+ px/m,\n  `colliders: true`) and fix every `placement` line `play_game` reports.")
   })
 
   it('say one thing about placing by script (B15)', () => {
     const core = buildAgentSystemGuide()
-    expect(core).toContain('write a\n    script only for a layout they cannot express')
+    expect(core).toContain('write a script only for a\n  layout it cannot express')
     expect(core).not.toMatch(/never compute positions/i)
   })
 
-  it('run Finish only for new scenes and keep what the user set by hand (B16, B19)', () => {
+  it('keep a small request small and what the user set by hand (B16, B19)', () => {
     const core = buildAgentSystemGuide()
-    expect(core).toContain('When you make a\nnew scene or level, **Finish** it; other requests skip Finish')
-    expect(core).not.toMatch(/Finish \(every scene\)|Whatever route\s+you take, \*\*Finish/)
+    expect(core).toContain('A smaller request gets the same care at its own size: change what was asked')
     expect(core).toContain("**Values the user changed by hand are theirs:** don't reset them; if your\nchange needs to, say so.")
     expect(core).toMatch(/Leave the look, mood, sound and other environment\s+settings as they are unless the user asks/)
   })
@@ -41,14 +40,15 @@ describe('agent instructions', () => {
     expect(core).not.toContain('`environment.sound` on')
   })
 
-  it('have one "which way" table with one default per row, hand-drawn only when asked (B18)', () => {
+  it('never start a game from ready-made art, nor praise speed (2026-12-22)', () => {
     const core = buildAgentSystemGuide()
-    expect(core.match(/\*\*Which way\*\*/g)).toHaveLength(1)
-    const rows = core.split('\n').filter((l) => /^\s+\| (a |props)/.test(l))
-    expect(rows.length).toBeGreaterThanOrEqual(4)
-    expect(rows.find((r) => r.includes('a 2D character'))).toContain('a 2D kit hero')
-    expect(rows.find((r) => r.includes('hand-drawn'))).toContain('when the user asks')
-    expect(core).toContain('Hand-drawn, when asked: `create_character`')
+    expect(core).toContain('**What the player sees is made for this game**')
+    expect(core).toMatch(/That is for a quick test, or when the user asks\s+for it/)
+    // Said once: the ready-made art has one sentence here and its own topics.
+    expect(core.match(/2D kit/g)).toHaveLength(1)
+    for (const text of [core, buildEngineGuideFile()]) expect(text).not.toMatch(/good filler|ready-made first|build fast|fastest (path|route)|look once|in ONE round|kit hero first|Which way/i)
+    // The tool steps are a topic, without a look of their own.
+    expect(GUIDE_TOPICS.making).not.toMatch(/2D kit|Starter kit|builtin:hero/)
   })
 
   it('claim lock checks for direct file edits only on scene files (B11)', () => {
@@ -62,7 +62,8 @@ describe('agent instructions', () => {
     // 24,000 for the art-direction pointer and the 2.5D playbook (2026-12-10).
     // 24,500 since game data, gear and experiments each got a pointer here (2026-12-10); their detail is in topics.
     // 24,650 since the agent composes music (compose_song and its topic).
-    expect(core.length).toBeLessThan(24_650)
+    // 20,000 since genre recipes became general rules and tool steps moved to the topic `making` (2026-12-22).
+    expect(core.length).toBeLessThan(20_000)
     expect(core).toContain('mcp__engine__')
     expect(core).toContain(REFERENCE_INDEX)
     expect(core).toContain('mcp__engine__engine_reference')

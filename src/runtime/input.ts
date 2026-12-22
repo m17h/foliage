@@ -375,7 +375,24 @@ export class InputState implements Input, InputSource {
   }
 
   lockPointer(): void {
-    this.requestLock()
+    if (this.freed) this.freed.lock = true
+    else this.requestLock()
+  }
+
+  /** Set while a title, win or game-over card needs the mouse; `lock`: catch it again when the card goes. */
+  private freed: { lock: boolean } | null = null
+
+  /** Keeps the mouse free for a card's buttons: the game behind it still runs its code, and must not catch the mouse. */
+  freePointer(on: boolean): void {
+    if (on === !!this.freed) return
+    if (on) {
+      this.freed = { lock: this.pointerLocked }
+      if (this.pointerLocked) this.unlockPointer()
+      return
+    }
+    const { lock } = this.freed!
+    this.freed = null
+    if (lock) this.requestLock()
   }
 
   unlockPointer(): void {

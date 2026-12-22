@@ -12,8 +12,8 @@ recipe, never the PNG.
   consistent volume and lighting, models made with Blender, buildings and
   props in isometric. Draw by hand (\`pixel_*\`) for tiles, effects and tiny
   sprites; use layered characters for 2D-designed heroes with swappable gear.
-- Defaults are good: pass only view, directions and height the game needs;
-  then look at the pictures, adjust one thing at a time (\`model_to_pixel_art\` with \`recipe\`),
+- Start with view, directions and the height the game needs; then look at
+  the pictures, adjust one thing at a time (\`model_to_pixel_art\` with \`recipe\`),
   and fix single frames with \`baked_pixel_art\` (faces, hands).
 - A game's hero: side view 48-72 px, \`detail\` high, \`turn\` ±20-30 (three-quarter),
   \`motion\` smooth, more \`frames\` for idle, run and attacks; check every strip.

@@ -422,13 +422,14 @@ export function devScriptResults(): unknown[] {
   return agents.scriptResults
 }
 
-export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null; answerAsks?: boolean } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
+export async function devChatTurn(page: DevPage, text: string, options: { timeoutMs?: number; model?: string | null; effort?: string | null; answerAsks?: boolean } = {}): Promise<LiveTurnReport & { threadId: string | null }> {
   const started = Date.now()
   const threadId = await page.executeJavaScript(`(() => {
     const agent = window.__foliage && window.__foliage.agent && window.__foliage.agent.getState()
     if (!agent) return null
     agent.setPermissionMode('auto')
     agent.setModel(${JSON.stringify(options.model || null)})
+    if (${JSON.stringify(options.effort ?? null)}) agent.setEffort(${JSON.stringify(options.effort ?? null)})
     return agent.activeThreadId
   })()`, true)
   if (typeof threadId !== 'string') {

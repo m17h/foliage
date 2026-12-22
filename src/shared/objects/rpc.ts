@@ -13,7 +13,7 @@ const rect = z.tuple([z.number(), z.number(), z.number(), z.number()])
 export const worldRpcSchemas = {
   'world.place': z.strictObject({
     source: z.union([z.string().min(1).max(500), z.array(z.string().min(1).max(500)).min(1).max(20)]).optional()
-      .describe('.object.json, Starter kit/<piece>.object.json, .glb or a Shape name; in 2D also 2D kit/<id>, a .sprite.json, an image or builtin: art; several mix'),
+      .describe('.object.json, .glb or a Shape name; in 2D also a .sprite.json or an image; several mix'),
     points: z.array(xz).max(500).optional().describe('[x, z] spots (2D: [x, y]; as many as sources: paired in order)'),
     scatter: z.strictObject({
       center: xz.optional(),

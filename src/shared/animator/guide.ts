@@ -14,8 +14,8 @@ returns a contact sheet (stand → walk → run → sprint → jump → attack �
 of \`play_game({mode: "running"})\` (each entity's animator: state, action,
 clips with weights).
 
-**The built-in hero** (\`builtin:hero\`) is a 3D character made by the
-engine's code, no file needed: a rigged adventurer (tunic, cloak, sword) on
+**The built-in hero** (\`builtin:hero\`; for quick tests, or when the user
+wants it) is a 3D character made by the engine's code, no file needed: a rigged adventurer (tunic, cloak, sword) on
 the engine skeleton. It moves with the bundled animation packs' clips (read
 in place, nothing copied): idle, walk, run (Jog_Fwd_Loop), sprint, jump,
 fall, land, a three-swing sword combo (Sword_Regular_A/B/C) for "attack",

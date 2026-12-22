@@ -40,7 +40,7 @@ export function kit2dReference(): string {
   const out: string[] = [
     '# 2D kit',
     '',
-    'Ready-made pixel art drawn by the engine from its own 3D models (no files, no Blender): props, buildings, nature, items, characters and creatures, in two looks and two views. Use it before drawing or modeling anything common; everything stays editable.',
+    'Ready-made pixel art drawn by the engine from its own 3D models (no files, no Blender): props, buildings, nature, items, characters and creatures, in two looks and two views. For quick tests, and for when the user asks for it. A game built from it looks like the others built from it, so a finished game has art of its own (topics art-direction, making).',
     '',
     '## Names',
     '- Looks: `classic` (16 px per meter, a 16 px tile is 1 m, 4 tones, one dark outline) and `rich` (32 px per meter, 6 hue-shifted tones, selective outlines). Keep one look per game.',

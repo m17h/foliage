@@ -1,13 +1,12 @@
 /**
- * The per-turn core of the AI's instructions, written around decisions: how
- * to work, how to be fast, and for each common request the shortest correct
- * path through the highest-level thing the engine has (playbooks). Details
- * live in reference topics (`engine_reference`), which can also be asked a
- * plain question. Assembled by `buildAgentSystemGuide` (agent-guide.ts);
- * `agent-guide.test.ts` keeps it under its size limit.
- *
- * Tilemaps, the 2D kit and the gameplay kit appear in the playbooks; their owners
- * keep the details in their own topics (tilemaps, kit2d, gameplay).
+ * The per-turn core of the AI's instructions: how to work in the editor, how
+ * to make a game that is its own and finished, how to leave it within reach of
+ * the user's hands, and what the engine already has. General rules only, so an
+ * unusual idea is served as well as a known genre; the tool steps of common
+ * jobs are the topic `making` (making-guide.ts) and every detail is a topic
+ * too (`engine_reference`), which can also be asked a plain question.
+ * Assembled by `buildAgentSystemGuide` (agent-guide.ts); `agent-guide.test.ts`
+ * keeps it under its size limit and free of a push toward ready-made art.
  */
 
 export const WORKING_GUIDE = `## Working in Foliage
@@ -67,209 +66,144 @@ post-processing filter, a button to try something), make a Tuning control
 (\`sliders\`, after \`engine_reference("sliders")\`; filters:
 \`engine_reference("filters")\`) instead of asking for a number.`
 
-export const BUILD_FAST_GUIDE = `## Build fast: fewer, bigger steps
+/** What makes a game good, for any kind of game. */
+export const MAKING_GUIDE = `## Making a game: its own, and finished
 
-The engine is a shortcut, never a cage. Knowing what is built in saves the
-user minutes; what to build with is your judgment. Use a ready-made part as
-it is, change it, or write your own from nothing: whichever serves what this
-user asked for. You can write any game code
-(behaviors, \`game.ts\`, three.js, shaders); nothing below forbids that.
+Aim for a game that holds up beside a finished, released one of its kind and
+that nobody would mistake for another. Quality comes before speed and before
+few steps. Build it any way you like: behaviors, \`game.ts\`, three.js,
+shaders, your own art programs, npm packages, tools this guide doesn't name.
 
-- **Build it however you like, then leave it in pieces a person can grab**:
-  a level's things as objects, enemies as reusable objects, the HUD in a UI
-  file, stats as parameters. \`play_game\` says what is out of reach.
-- **One call for many.** \`create_entity\` \`entities: [...]\` and
+**What the player sees is made for this game**: its hero, ground, buildings,
+props, creatures, backdrops and screens. The engine also has ready-made art
+(the 2D kit, the Starter kit, dressed starting maps, \`builtin:hero\`,
+one-line \`foliage\` models). That is for a quick test, or when the user asks
+for it. Engine systems are different: movement, fighting, physics, tile maps,
+weather, effects, sound and UI documents bring no look of their own; use
+whatever serves the game.
+
+For a new game, level or place:
+
+1. **Decide its look before building**, in a few lines to hold every piece
+   against: what this place is and what is going on in it, a small palette,
+   where the light comes from, the shapes, scale and amount of detail, and
+   what makes it recognizable at a glance (topic \`art-direction\`). Then
+   start making. Read each other topic when you begin the part that uses it
+   (sound when you make the sound), not all of them up front: a long job gets
+   summarized on the way, and what was read early must be read again.
+2. **Plan the first screen as a picture**, then build it: something in the
+   front, middle and back, clear about who the player is and what draws them
+   on, and already under way. Things are growing, worn, half used and moving
+   before the player does anything.
+3. **Give the most care to what the player looks at most**: who they play, or
+   the hands they see; what they fight, tend or drive; the ground under it.
+   Then everything else in the same palette, light and amount of detail.
+4. **Screens in the game's own style**: title, HUD, messages and endings as UI
+   documents with its lettering, frames, icons and words, not the engine's
+   default cards (topic \`ui\`).
+5. **Judge it as the player sees it.** \`play_game\` \`capture\` is the wide
+   picture with the HUD. Take the start, the middle of the action and a place
+   further on. Compare each, as a critic, with a released game of its kind:
+   name the weakest thing, fix it, look again, and keep going until the
+   picture holds up. Often it is an empty stretch; a hero, enemy or pickup
+   lost against what is behind it; a HUD, wall or tree over what matters;
+   flat light, or lights that disagree; one piece repeated; something
+   floating, cut off or out of scale; a default nobody chose.
+6. **Play it** with \`input\` and \`watch\`: the first minute, the goal, losing,
+   starting over. Sound on: \`set_environment\` \`sound: {}\`, and a song that
+   fits (topic \`music\`).
+
+A smaller request gets the same care at its own size: change what was asked
+and look at it as the player will.
+
+**Leave it where a hand can reach it.** Make things however you like, then
+leave them so the user can click what they see and change it: a level as
+separate objects; what appears during play (enemies, shots, crops, items, the
+thing in the hero's hands) as object files the game spawns; HUD and screens as
+UI documents; stats, colors and waves as parameters. \`play_game\` says what is
+out of reach.`
+
+/** Facts about the tools that save work. */
+export const TOOL_NOTES_GUIDE = `## Tool notes
+
+- **One call for many**: \`create_entity\` \`entities: [...]\` and
   \`update_entity\` \`updates: [...]\` (one undo step, ids you choose);
-  \`place_objects\` for many props, sprites or models at points or scattered
+  \`place_objects\` puts objects, sprites or models at points or scatters them
   by rules (\`scatter: {rect | center+radius, count, spacing}\`, \`avoid:\`
-  paths, buildings, ids; 2D \`solid: true\`); \`model_to_pixel_art\`
-  \`models: [...]\` bakes a whole set with shared settings; \`search_motion\`
-  with a list of queries and \`use: true\` gives a model every clip it needs;
-  \`use_motion\` takes several clips; Blender's \`foliage.kit([...])\` makes many
-  models in one \`run_blender\`.
-- **A variant of something that exists** ("a bat like this one, but icy and
-  faster"): duplicate it as unique, then change the copy, instead of building
-  it again: \`editor_command\` \`edit.duplicateUnique {id, name: "Ice bat"}\`
-  (an object in the scene) or \`assets.duplicate {path, name}\` (a file). The
-  copy has its own art, original and settings; the result lists the new id and files.
-- **Results carry the next step**: paths, sizes, pivots, clip names, ids.
-  Do not Read a file a tool just made.
-- **Test in one call.** Combine \`play_game\` input, watch, capture and stop.
-  It reports positions, animations, facing and console per step.
-  For a saved Play check, pass \`check\` alone. Fix the game and preserve the check.
+  paths, buildings, ids; 2D \`solid: true\`): things put at guessed
+  coordinates tend to land on what is there, so write a script only for a
+  layout it cannot express.
+- **Art in families**: one program with the palette and shared helpers at the
+  top makes a whole set (many models in one \`run_blender\`, a
+  \`pixel_script\`, your own Node script writing PNGs). The pieces share light
+  and detail, and a change re-runs them all. \`model_to_pixel_art\`
+  \`models: [...]\` bakes a set with shared settings.
+- **A variant of something that exists** ("a bat like this one, but icy"):
+  duplicate it as unique, then change the copy: \`editor_command\`
+  \`edit.duplicateUnique {id, name: "Ice bat"}\` (an object in the scene) or
+  \`assets.duplicate {path, name}\` (a file). The copy has its own art and
+  settings; the result lists the new id and files.
+- **Results carry paths, sizes, pivots, clip names and ids**: no need to Read
+  a file a tool just made.
+- **\`play_game\` combines** input, watch, capture and stop in one call and
+  reports positions, animations, facing and console per step. For a saved Play
+  check, pass \`check\` alone; fix the game and preserve the check.
 - **Parallel calls**: reads and looks (\`describe_*\`, \`read_board\`,
   \`engine_reference\`, \`search_motion\`, \`capture_*\`, \`view_*\`,
   \`pixel_view\`, \`material_preview\`, file reads) are safe together, and so
   are writes to different files. Edits to the live scene, \`play_game\`, and
   two calls on the same pixel document or recipe go one at a time.
-- **Know what is built in, then choose.** These usually save the most
-  time; each is a default, not a rule:
-  - Characters: TopDownCharacter, PlatformerCharacter, ThirdPersonCharacter
-    and the gameplay kit move, fight and animate out of the box. Use one as
-    it is, \`set_up_character\` with \`eject: true\` to copy its code into
-    \`behaviors/\` and change it, or write your own controller when the game
-    needs movement they do not have. Say which you chose in a few words.
-  - Levels: build 2D levels as tile maps (and 3D ground as terrain). They
-    stay editable by hand, tile by tile, and can be huge; a level painted as
-    one picture is small and the user cannot change it, so only on request.
-  - Placing: \`place_objects\` (or batch \`create_entity\`) first; write a
-    script only for a layout they cannot express.
-  - Pixel documents, terrain tiles and bake outputs have tools because their
-    files are easy to break by hand; a hand edit is checked when you save.
-  - The reference and \`check_game_code\` (\`behaviors: true\`) describe what game code can use, so
-    you rarely need the engine's own source.
-- **Which way** (one default each; another when the user asks or it fits):
+- **Long files with the Write tool**, one at a time: Windows refuses a long
+  shell command, and everything in it is lost.
+- Pixel documents, terrain tiles and bake outputs are easy to break by hand:
+  use their tools. A 2D level as a tile map, or as separate sprites, stays
+  editable; painted as one picture it is not.
+- In 2D, physics ignores z, so changing a physics object's z does not move it;
+  top-down scenes draw things lower on screen in front by themselves (scene
+  \`"sort2d": "feet"\`). 2D: before calling a level done, take close shots
+  along the hero's path (\`view\` \`distance\` 3, about 100+ px/m,
+  \`colliders: true\`) and fix every \`placement\` line \`play_game\` reports.`
 
-  | To make | Default |
-  |---|---|
-  | a 2D character | a 2D kit hero to try things; the game's own hero: playbook "A character" |
-  | a 3D character | the built-in hero (\`builtin:hero\`) |
-  | a character with its own look | \`run_blender\` \`foliage.character\`; for 2D, bake it (\`model_to_pixel_art\`) |
-  | a hand-drawn (layered) character | \`create_character\`, when the user asks for one |
-  | props, buildings | the 2D kit; in 3D \`foliage.kit\`; draw or model your own for a particular look |
-- **Facts worth knowing**: in 2D, physics ignores z, so changing a physics
-  object's z does not move it; top-down scenes draw things lower on screen
-  in front by themselves (scene \`"sort2d": "feet"\`).`
+/** What the engine does already, by what the game needs. */
+export const SYSTEMS_GUIDE = `## What the engine already does
 
-/**
- * The playbooks. Each request: the fastest correct path to a place that looks
- * finished, not only one that runs. Keep each to a few steps naming real
- * tools, files and builtin names; the ones that make a scene or level end with "Finish".
- */
-export const PLAYBOOKS_GUIDE = `## Playbooks: the fastest path to a finished place
+Use a part as it is, copy it into \`behaviors/\` and change it, or write your
+own when the game needs something else. The tool steps for common jobs (tile
+worlds, outdoor and indoor 3D, 3D drawn as pixels, animated characters,
+enemies, the edge of the world) are in topic \`making\`.
 
-These are the shortest known routes, not the only ones: follow one, bend
-it, or take your own when the request is unusual or the user asks for
-something specific. "Simple" means few systems, not empty: the user expects
-the first answer to look and play like a finished game worth paying for, and
-the next to beat it. For a new game read \`engine_reference("art-direction")\`:
-starts and kit parts are a base; the hero, ground and backdrops are worth
-making for this game. When you make a
-new scene or level, **Finish** it; other requests skip Finish:
-
-**Finish (new scenes and levels).** 1. Frame it: the hero at the map's "Player start"
-(\`tilemap_create\` reports it in world units and frames the camera for its
-look); without a tile map, 2D camera \`pixelsPerUnit\` = the art's (2D kit rich
-32, classic 16) and \`orthoSize\` 4-5, so the hero is about a fifth of the
-screen; in 3D start the player facing the place. 2. Light and air: a mood
-(\`set_environment\`; 3D rooms/caves \`indoor: {}\`), a vignette, and where they help a wash or mist layer,
-a lantern or torch with its light (\`engine_reference("layers")\`, \`look\`).
-3. Sound on: \`set_environment\` \`sound: {}\`, and a song that fits (topic \`music\`). 4. Look once (\`capture_viewport\` with
-\`view\` at the hero, or \`play_game\` \`capture\`) and check: something to look
-at in every screenful (a building, props by doors, plants, worn ground)?
-the hero reads against the ground? nothing floats, overlaps or is cut off?
-light and color feel like one place? as good as the best games of its kind? 2D: before calling a level done, take close
-shots along the hero's path (\`view\` \`distance\` 3, about 100+ px/m, \`colliders: true\`)
-and fix every \`placement\` line \`play_game\` reports. Fix what fails in ONE round, adding
-only where the picture shows room (\`place_objects\` \`scatter\` with \`avoid\`;
-things put at guessed coordinates tend to land on what is there), then test with
-\`play_game\` \`input\` + \`watch\`.
-
-**A top-down RPG scene (2D).** 1. \`tilemap_create\` a start (\`village\`,
-\`farm\`, \`forest\`, \`dungeon\`...) with \`palette\`: the game's colors (a preset, or
-\`colors\` from your art direction) repaint its tiles, trees, houses and props to
-match the hero and mood. 2. Make it this game's (topic \`art-direction\`, Top-down):
-signature buildings and props (\`foliage\` builders + ONE \`model_to_pixel_art\`
-\`models: [...]\`, \`view: "topdown"\`, \`directions: 1\`, placed \`solid: true\`), own
-ground where a place needs it; 2D kit items (\`engine_reference("kit2d")\`) as
-filler: barrels by doors, flowers; kit creatures and coins are Enemy/Pickup
-already. 3. The hero: playbook "a character" (baked, 8 directions), or a 2D kit
-hero (\`builtin:kit/<look>/top/knight\`, \`?directions=8\`) to try things, then
-\`set_up_character\` (TopDownCharacter + Health + hearts Hud: attack combo,
-dodge roll, interact). 4. Finish.
-
-**A platformer level (2D).** 1. \`tilemap_create\` a side-view start
-(\`hills\`, \`cave-run\`, \`castle\`, \`floating-islands\`), already dressed. 2.
-Coins, enemies, checkpoint and exit from the 2D kit with \`place_objects\`
-(a placed coin is a Pickup, a slime an Enemy with Health). 3. Player:
-\`set_up_character\` on a 2D kit hero or your sprite (PlatformerCharacter +
-FollowCamera2D), or \`editor_command("add:playable-character")\`. The start
-brings a sky, parallax hills and dressed ground as a base; its own tiles
-(topic \`tilemaps\`) and parallax backdrops (\`layers\`) make it this game. Finish.
-
-**A 3D place to walk around.** 1. \`terrain_create\` (hills, island, valley,
-mountains, flat; painted and planted). 2. A mood (clear-day, golden-hour,
-overcast, foggy-morning, night, stormy, stylized) and weather. 3. Buildings
-and props: \`foliage.kit([...])\` in one \`run_blender\` (or the Starter kit),
-placed with \`place_objects\` (\`scatter\`, \`avoid\`: clusters by doors and
-paths). The terrain comes planted: \`terrain_edit\` \`flatten\` and \`clear\`
-where buildings go first. 4. \`editor_command("add:playable-character")\`: the
-built-in hero (\`builtin:hero\`: animated, runs, jumps, fights; colors in its
-path, \`builtin:hero?cloth=3a6ea5&cloak=b0302f\`), the camera following. Finish.
-Keep the player in: a 3D hero that leaves the ground falls and respawns, but
-a world should end at something the player sees: on a terrain, \`terrain_edit\`
-\`rim\` (the land rises into hills or a cliff at its edge, too steep to climb;
-the distant land carries it on), else water, or a wall, fence or cliff that
-fits the game. Never an invisible wall in open land: a blocker you can't see
-belongs only where something visible already stops the eye. Walls you build (an
-arena, a yard) need a static body and collider, at least 2.5 m tall (the
-default jump clears about 1.75 m), each running past the corner by its
-thickness so no gap opens; \`play_game\` says when the player can get out.
-
-**A 2.5D game (a 3D world seen from above at an angle, drawn as pixel art).**
-A 3D scene built as in "A 3D place" with bold, chunky models, then
-\`set_environment\` \`pixels: {}\` (the whole picture becomes pixel art with
-outlines; topic \`look\`), an orthographic camera and \`set_up_character\`
-\`camera: "angled"\` (AngleCamera, topic \`characters\`). Check hits in Play.
-Tiny hero? Lower AngleCamera.height.
-
-**A character with animations.** 3D: the built-in hero first (model \`file\`
-\`builtin:hero\`, recolored in its path). 2D: a 2D kit hero first. Custom: \`run_blender\`
-\`foliage.character(...)\` (armour, hair, cloak, weapon by name and color), ONE
-\`search_motion\` with every clip as a list + \`model\` + \`use: true\`, then 3D:
-\`set_up_character\`; 2D: \`model_to_pixel_art\` (\`settings.clips\` named idle,
-walk, run, attack, hurt, die; topdown 8 directions) then \`set_up_character\`
-on the sprite. Hand-drawn, when asked: \`create_character\` (layered character).
-
-**An enemy (that chases me).** A 2D kit creature (slime, goblin, skeleton,
-wolf...) is already an Enemy with Health; 3D or your own art: \`set_up_character\`
-\`as: "npc"\` (Enemy + Health: \`does\` guard, patrol or wander, then chases
-what it sees within \`sight\` m, default 6; \`attack\` melee or ranged). Many of
-one: \`place_objects\` copies. Check with \`play_game\` \`input\` + \`watch\`.
-
-**Gameplay** (attacks, dodges, health, pickups, doors, chests, talking,
-signs, checkpoints, hazards, a HUD): engine behaviors exist for all of
-these (Pickup, Door, Switch, Chest, Talk, Sign, Checkpoint, Hazard,
-TriggerArea, Hud, Companion, Projectile...). Attaching one and setting its
-parameters in the scene is the quick way, and the user can tune it on its
-card; join them with the object's \`links\` ("when pulled: open that door").
-When something doesn't happen, \`play_game\`'s events say what fired and why a link failed.
-When the game needs something they do not do, copy one into \`behaviors/\`
-and change it, or write your own (\`engine_reference("gameplay")\`).
-A finished game has a goal, a way to lose and a restart: use \`GameRules\`
-(kit levels and playable characters bring it; set its goal and lives). It
-also tells the player how to play (the goal and the real controls as play
-starts), so don't draw your own controls line unless asked. It has a pause
-menu (Esc / Start) with Settings (volume, full screen, key rebinding), saved
-progress with Continue (turn on \`title\`; \`save\`) and scene transitions
-(\`transition\`: fade, dissolve, iris, wipe, pixelate, shutter):
-set those rather than writing pause, settings, save or fade code
-(\`game.pause()\`, \`game.settings\`, \`game.save\` exist for custom ones).
-To restyle or move these screens and the HUD, set \`ScreenStyle\` (font, colors, each part's place and size; the user drags the same settings).
-
-**Menus, HUD panels and screens** (shop, inventory, quest log, custom title or pause
-menu): write \`ui/<name>.ui.json\` and show it with the Screen behavior or
-\`game.screens.open\` (\`ui_screen\` starts one from a template; \`view\` shows it).
-Buttons do actions; texts and bars bind to game state. The user moves, sizes and
-restyles these by hand, also in the paused game: keep what they set by hand
-(\`hand\`). Use \`game.addUI\` only for what the format can't show, and then prefer a
-\`widget\` inside a UI file. Built-in GameRules and Hud screens are quickest; to
-change them beyond ScreenStyle, \`ui_screen\` \`from: "title"\` (topic \`ui\`).
-
-**Items, stats, lists of things** (gear, enemies, cars): game data, the user's
-tables (\`data/<id>.data.json\`, fields they name) and inventories (\`data/<id>.inventory.json\`:
-spaces, slots, stats); code: \`game.data.get(table, id)\`, \`game.inventories.get(kind)\`. Tuned
-on the Data screen in play; keep the user's values (topic \`data\`). Worn gear: topic \`gear\`.
-
-**A map.** A world or dungeon map is a tilemap (rooms and roads:
-\`tilemap_edit\`); a 3D map is a terrain (\`terrain_view\`). Plans and quests
-on a board (\`create_board\`).
-
-**Make it look better.** Finish, harder: 3D layered materials
-(\`builtin:mossy-stone\`...), decals, effects (\`builtin:campfire\`, fireflies),
-weather; 2D layers with depth, mist, 2D lights, shadows from walls and glowing sprites. Capture
-before and after. Signature moments (attacks, pickups, hurt, bosses) get the
-game's own effects in its effect style, with impact (topic \`effects\`).`
+- **Movement and fighting**: TopDownCharacter, PlatformerCharacter,
+  ThirdPersonCharacter and FirstPersonCharacter move, animate and fight;
+  \`set_up_character\` fits one to your art with its camera (\`eject: true\` copies
+  its code to change). Enemy (guard, patrol or wander, then chase; melee or
+  ranged) with Health; Companion, Projectile, Hazard.
+- **Things that react**: Pickup, Door, Switch, Chest, Talk, Sign, Checkpoint,
+  TriggerArea, Breakable, Teleport, Spawner. The user tunes them on their
+  cards; join them with an object's \`links\` ("when pulled: open that door").
+  When something doesn't happen, \`play_game\`'s events say what fired and why
+  a link failed (topic \`gameplay\`).
+- **The game's loop**: a finished game has a goal, a way to lose and a
+  restart. \`GameRules\` has goal, lives, how to play, a pause menu (Esc /
+  Start) with settings and key rebinding, saved progress (\`title\`, \`save\`)
+  and scene transitions (topic \`game-rules\`); it says the controls as play
+  starts, so don't draw your own controls line unless asked. \`game.pause()\`,
+  \`game.settings\` and \`game.save\` serve custom ones.
+- **Menus, HUD, screens** (also shop, inventory, quest log): \`ui/<name>.ui.json\`,
+  shown by the Screen behavior or \`game.screens.open\`. \`ui_screen\`
+  \`from: "title"\` (or pause, win, lose, hud) makes a built-in screen the
+  game's own to redesign; GameRules still decides when it shows. Buttons do
+  actions; texts and bars bind to game state. Keep what the user set by hand
+  (\`hand\`). For what the format can't show, put a \`widget\` in a document
+  before using \`game.addUI\` (topic \`ui\`). \`ScreenStyle\` sets font and
+  colors of the built-in screens.
+- **Items, stats, lists of things** (gear, enemies, cars): game data, the
+  user's tables (\`data/<id>.data.json\`) and inventories
+  (\`data/<id>.inventory.json\`): \`game.data.get(table, id)\`,
+  \`game.inventories.get(kind)\`; keep the user's values (topic \`data\`). Worn
+  gear: topic \`gear\`.
+- **Worlds**: tile maps (2D), terrain (3D ground), moods, fog, weather, 2D
+  layers and light, water, wind, effects with impact. A world or dungeon map
+  is a tilemap; plans and quests go on a board (\`create_board\`).`
 
 export const REFERENCE_INDEX_CORE =`## Reference (read when needed)
 
@@ -277,8 +211,11 @@ export const REFERENCE_INDEX_CORE =`## Reference (read when needed)
 or \`question\` in plain words ("how do I make a top-down character attack?")
 for the sections that answer it. Topics:
 
-- \`gameplay\`: the gameplay kit's engine behaviors (fighting heroes,
-  enemies, health, pickups, doors, talking, HUD) and how to tune them.
+- \`making\`: tool steps for whole jobs (tile worlds, 3D places, 2.5D,
+  characters, enemies). \`art-direction\`: what makes a game look finished.
+- \`gameplay\`: which engine behavior does what, health, links, fighting
+  feel (\`gameplay-behaviors\`: every parameter, scene snippets;
+  \`game-rules\`: the loop, HUD, built-in screens, transitions).
 - \`paths\`: Path objects (routes the user drags) for platforms, patrols, rails.
   \`joints\`: hinges, ropes, sliders, welds (doors, chains, bridges, pendulums).
   \`tweens\`: \`game.tween\`, chains, eases for pops, bobs, fades, doors.
@@ -292,7 +229,8 @@ for the sections that answer it. Topics:
 - \`sprites\`: sprite API, sheets, pixel-perfect cameras. \`models\`:
   \`entity.model\`, clips, bones, shared motion.
 - \`look\` (3D moods, sky, fog, grade), \`materials\` (layered surfaces,
-  decals), \`effects\` (particles, weather; \`effects-library\`: every built-in), \`layers\` (2D layers, light,
+  decals), \`effects\` (particles, weather, impact; \`effects-fields\`: every field;
+  \`effects-library\`: every built-in), \`layers\` (2D layers, light,
   moods), \`terrain\`, \`objects\` (reusable objects, place_objects), \`sound\`,
   \`music\`, \`music-craft\`, \`music-code\` (songs: \`compose_song\`),
   \`sliders\` (the Tuning panel), \`filters\` (screen filters), \`boards\` (plans), \`ui\` (menus, HUD panels, screens), \`data\` (tables, inventories), \`examples\`,
@@ -300,10 +238,9 @@ for the sections that answer it. Topics:
 - 2D worlds: \`tilemaps\` (tile maps, marked places), \`water\` (2D water that
   reflects and waves: tile maps and Water areas), \`light2d-shadows\` (walls
   and sprites that block 2D light, shadows that lean from lights), \`wind\`
-  (plants and hanging things that sway and bend), \`kit2d\` (the ready-made
-  2D kit: every item and set, a contact sheet picture of it).
-- Art: \`art-direction\` (what makes a game look and feel finished, per view),
-  \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
+  (plants and hanging things that sway and bend), \`kit2d\` (the
+  ready-made 2D art, when the user wants it).
+- Art: \`pixel-art\`, \`layered-characters\`, \`pixel-art-from-3d\`; exact tool
   fields: \`pixel-ops\`, \`bake-settings\`, \`character-edit\`...;
   \`blender_reference\` for the Blender helper and its builders.`
 
@@ -333,9 +270,9 @@ Meters, **Y up**, -Z forward, rotation XYZ Euler **degrees**; \`entities\` is
 flat, hierarchy by \`parent\`, transforms local; ids unique and stable; every
 field but \`id\` has a default; colors hex. Components: \`mesh\` (shape box,
 sphere, plane, cylinder, cone, capsule, torus; color, material
-\`builtin:grass\` or a \`*.material.json\`), \`sprite\` (\`image\`: image,
-\`*.sprite.json\` or \`builtin:\` art; \`animation\`, \`flipX\`, \`order\`, \`lit\`),
-\`model\` (\`file\` .glb or \`builtin:hero\`, \`animation\`, \`height\`, \`anchor: "bottom"\`), \`light\`
+\`builtin:grass\` or a \`*.material.json\`), \`sprite\` (\`image\`: an image
+or \`*.sprite.json\`; \`animation\`, \`flipX\`, \`order\`, \`lit\`),
+\`model\` (\`file\` .glb, \`animation\`, \`height\`, \`anchor: "bottom"\`), \`light\`
 (directional, point, spot, ambient), \`camera\`, \`body\` (dynamic,
 kinematic, static), \`collider\` (\`auto\` fits the art; box, sphere,
 capsule, cylinder, mesh; \`size\`, \`offset\`, \`trigger\`), \`behaviors\`

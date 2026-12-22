@@ -78,10 +78,11 @@ links | event; pauses; link actions open, close, toggle; events opened, closed) 
 override), \`data.get/set\` (data.<key> paths), \`on('buy', ({ node, payload }) => ...)\`,
 \`widget(name, (el, node, ctx) => cleanup)\`.
 
-GameRules' title, pause, win and game-over cards and the Hud's hearts and counters stay the
-quickest; to change them beyond ScreenStyle and GameRules' words, make one your own:
+GameRules' title, pause, win and game-over cards and the Hud's hearts and counters look the same in
+every game. A finished game has its own: painted lettering and frames as image nodes, a fontFile, its
+colors and layout. ScreenStyle and GameRules' words adjust the built-in ones; to design one yourself:
 \`ui_screen({ file: "ui/title.ui.json", from: "title" })\` (${OWN_SCREENS.join(', ')}) writes a document
-equal to the built-in card and sets GameRules' titleScreen (pauseScreen, winScreen, loseScreen; Hud:
+equal to the built-in card, as a start to redesign, and sets GameRules' titleScreen (pauseScreen, winScreen, loseScreen; Hud:
 layout). GameRules still decides when it shows; its buttons' actions do what the card's did, and
 rules.* paths read the loop (rules.saved, rules.checkpoint, rules.next, rules.text). Settings,
 prompts, messages, dialogs and the boss bar stay built in. Templates for from: ${UI_TEMPLATES.join(', ')}.`

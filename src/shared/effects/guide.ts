@@ -1,7 +1,7 @@
 /**
  * The `effects` reference topic (engine_reference("effects")): effect files,
- * the `effect` component, weather and wind, game code, with worked
- * examples; and the `effects-library` topic: every built-in by kind, with
+ * the `effect` component, weather and wind, game code; the `effects-fields`
+ * topic: every field of an effect file, with an example; and the `effects-library` topic: every built-in by kind, with
  * what it is for. Lists come from the schemas and the library so they never
  * drift.
  */
@@ -88,23 +88,9 @@ time) and \`capture_viewport\`.
 Built-ins (\`builtin:<id>\`, ${BUILTIN_EFFECTS.length} of them): engine_reference("effects-library")
 lists every one by kind with what it is for, whether it plays once and its sound.
 
-**Effect files** (\`effects/<name>.effect.json\`; every built-in is this
-format, so start from one: the inspector's "Make my own from this…" copies
-it into the project). An effect has \`name\`, \`description\` (one plain
-sentence: what it is and where it goes; the picker shows it), \`category\`
-(one of ${code(EFFECT_CATEGORIES)}: where the picker lists it), \`tags\`,
-\`duration\` (s of one cycle; bursts and delays count from its start),
-\`loop\`, \`prewarm\` (starts as if already burning), \`color\` (its main
-color, for recoloring), \`extent\` (m across, for framing), \`emitters\`
-(1-12), optional \`light\` { color, intensity, range, flicker 0-1, followBursts
-(flashes with bursts: explosions), fade, offset }, \`props\` (scenery it
-brings in 3D, up to 4 of ${code(EFFECT_PROPS)}; the component's \`props:
-false\` hides it), \`sound\` (the sound it carries in scenes with automatic
-sound, a built-in or a project sound: loops while it plays, a one-shot when
-it starts; a copy of a built-in keeps the built-in's), \`pixel\` { size,
-colors, fps, palette, pixelsPerUnit (art pixels per meter; omitted: the
-scene's camera, else 16) } for the 2D version, and \`impact\` { shake, flash,
-hitStop } for how it hits (both below).
+**Effect files** (\`effects/<name>.effect.json\`) are lists of emitters with
+shapes, forces, colors over life, light, sound, beams, trails, bends and your
+own pictures: \`engine_reference("effects-fields")\`.
 
 **Changing an effect**: \`view_effect({ effect or entity, set: {...} })\` merges
 the change into the file and shows the result in one call: \`set\` is a
@@ -158,6 +144,152 @@ it by: \`["hit", "coin", "pickup"]\`) and \`family\` (effects with the same
 family are versions of one effect, sizes or colors, shown as one card in the
 picker): give the game's own effects tags, and a family to versions you make
 of one effect.
+
+**Your own particle pictures**: for the signature moments above (coin pickups, a skull when
+an enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst),
+where the game's own pictures make it look like *this* game. Draw it with the pixel tools in the
+game's palette: \`pixel_create\` a small document next to the effect (8-24 px,
+about the particle's size in art pixels: size in m x the scene's pixels per
+unit; 2-8 frames for life or fps play), draw with \`pixel_draw\` or
+\`pixel_script\`, check it with \`pixel_view\` (frames mode), then point
+\`render.picture\` at it and check the motion with \`view_effect\` (\`pixel:
+true\` for 2D). Big readable shapes, few colors, an outline from the darkest
+color, shapes that break up instead of fading. \`pixel_generate\` kind effect
+(slash, impact, explosion, smoke, fire, sparkle, magic, splash) makes such a
+clip in the palette in one call: use it as a picture with play life. The
+person can also pick or draw pictures by hand (Particles › Picture › "Draw
+your own…" opens Pixel Studio).
+
+**Pixel art done right** (2D, \`pixel\`): particles always snap to the art's
+pixel grid and are redrawn in upright pixels (never a rotated grid); trails
+are drawn as whole pixels. \`pixel.fps\` (e.g. 12) moves and animates the
+effect in steps like hand-drawn effects (omitted: every frame).
+\`pixel.palette\` locks every drawn color to a palette: a built-in
+(${BUILTIN_PALETTE_NAMES.map((n) => `\`${n}\``).join(', ')}), a project
+\`*.pixel.json\` or \`*.pixelstyle.json\` (its palette), or a list of hex
+colors; glowing parts then cover instead of adding, so the screen shows
+exactly the palette. Use the game's own palette for every effect of a pixel
+game, and write the effect's colors in it too (the Particles section's
+Palette row moves a whole effect onto a palette in one step).
+
+**Impact** (optional \`impact\` on the effect: how a hit feels): \`{ "shake":
+0.3, "shakeTime": 0.25, "flash": { "color": "#ffffff", "strength": 0.4 },
+"hitStop": 60, "when": "start" }\`. \`shake\` 0-1 (0.1 a footstep thud, 0.3 a
+sword hit, 0.7+ a big explosion; seconds \`shakeTime\`), \`flash\` a color over
+the whole screen fading at once (0.2-0.5; white for hits, the effect's color
+for magic), \`hitStop\` ms game time holds (40-80 for hits, 100-150 for a
+heavy finisher; at most 250, repeated freezes are capped so they never
+stall; it is a clock of its own, \`game.time.scale\` is never touched, so your
+slow motion stays yours), \`when\` \`start\` (once as it plays) or \`bursts\` (every burst: each
+hit of a volley). It plays in Play and exported games, not in the editor's
+view, and only for effects on screen; shake goes through the follow camera
+(\`camera-shake\` event) or the view itself. Players can turn shaking and
+flashing down (Settings › Shaking and flashing: full, less, off; Play menu ›
+Less shaking and flashing in the editor), so never carry meaning by a flash
+alone. The engine's \`camera-shake\` events carry the strength after that
+setting, marked \`scaled: true\`: a camera of your own that listens uses
+\`strength\` as it is (\`const shake = new ScreenShake()\` from 'engine' is the
+built-in cameras' shake: \`shake.add(strength, seconds)\` on the event,
+\`shake.step(dt)\` each frame, then move the view by \`shake.x\`, \`shake.y\`
+along its right and up). For shakes and flashes your code makes, multiply by
+\`shakingAmount(game)\` (from 'engine': 1 full, 0.3 less, 0 off), or emit
+\`camera-shake\` without \`scaled\` and the follow camera applies it. Use it for the game's big moments only: the player's hits, getting
+hurt, explosions, a boss landing; never on ambient or looping effects. The
+user tunes it by hand in the Effect section (More › Impact: Shake, Flash,
+Freeze).
+
+**Checking an effect.** \`view_effect\` shows a contact sheet and reports
+numbers: peak particles against the project's budget, when a one-shot's last
+particle is gone, colors off the palette (the effect's own, else the effect
+style's), the smallest particle in art pixels (2D), and the scene's placed
+effects together. \`check: true\` lists findings instead, each with a fix and
+usually a \`set\` patch to pass back: \`budget\` (too many particles), \`linger\`
+(a one-shot's particles outlive its moment), \`invisible-tail\` (alive after
+fading out), \`off-palette\`, \`sub-pixel\` (pixel-art particles under one art
+pixel), \`style-look\`. Then see it in the game at its moment: \`play_game\`
+with the \`input\` that triggers it and \`frames: 6, every: 80\` returns a strip
+of pictures over time right after the input.
+
+**My effects** are the person's own effects, kept in the app's data (in no
+project) and offered in every project's effect picker. List them:
+\`editor_command({ find: "my effects" })\` (rows \`mine:<id>\`). Use one:
+\`editor_command({ id: "mine:<id>" })\` copies it into the project
+(\`effects/<name>.effect.json\`, its pictures in \`effects/<name>/\`; a name
+in use gets \`-2\`) and says its path, then it plays like any project effect
+(\`args: { add: true }\` also adds an object playing it). When they want an
+effect kept for other games: \`editor_command({ id: "effects.saveMine", args:
+{ effect: "effects/coin.effect.json" } })\` (its pictures and sound go too).
+If that name is saved already it stops: ask them, then pass \`replace: true\`
+or \`keepBoth: true\`. Never write into that folder yourself. An \`.effect\`
+file (format \`foliage.effect-package\`) is one effect with its files, for
+sharing: JSON { name, effect (naming its files \`files/<name>\`), files: [{
+path: "files/coin.png", data: base64 }] }. People export them (workbench,
+Assets, the picker) and import them (Assets › Import, or drop one in).
+
+**Weather** is a scene setting next to the mood: \`environment.weather\` {
+kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves
+effects, terrain grass and trees), windDirection (compass degrees it blows
+toward: 0 north -Z, 90 east +X), wet }. Weather follows the camera, stays
+out from under roofs (3D, medium and high quality), splashes on what is on
+top, and is a screen layer in 2D. Moods bring their own: \`stormy\` heavy
+rain and wind, \`foggy-morning\` mist (marked \`fromMood\`; weather set by
+hand stays when the mood changes). Set it with
+\`set_environment({ environment: { weather: { kind: "snow", amount: 0.7 } } })\`
+(fields merge; \`weather: null\` clears it).
+
+**Game code**: \`entity.effect?.play()\`, \`stop()\` (particles finish),
+\`clear()\`, \`burst(30)\`, \`amount\`, \`speed\`, \`playing\`, \`particles\`.
+\`game.effects.spawn('explosion', position)\` plays a one-shot that removes
+itself (a looping effect plays one cycle); options \`{ size, color, amount,
+rotation, duration (a looping effect plays that long), loop: true (keeps
+playing until stopped), attach: entity, bone: 'hand_r', light, seed, source:
+entity (whose picture its picture parts break) }\`
+(\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
+destroyed). Beams: \`spawn('lightning', { from: wizard, to: enemy })\` (\`from\` an
+entity it follows or a point, \`to\` an entity, its id or name, or a point);
+\`effect.target = enemy\` (or null) aims beams of a playing effect. \`game.effects.wind
+= { strength: 0.8, direction: 90 }\` changes the wind while playing;
+\`game.effects.builtins\` lists the built-ins. A behavior setting that
+chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card
+shows the effect picker; the value is what \`spawn\` takes, \`''\` for none). The engine's character
+controllers play \`footstep-dust\` under each step on dusty ground
+(parameter \`footstepDust\`); with its \`dust\` parameter the platformer plays
+\`jumpDust\` and \`landDust\` (\`jump-dust\`, \`land-dust\`). Behaviors' effect
+defaults: Pickup \`coin-pickup\` (\`heal\` for healing pickups), Health \`hurt\`
+and \`defeat-puff\`, attacks \`hitEffect\` \`hit\`. Games made before these
+defaults keep the ones they had (\`hit-spark\`, no hurt effect, \`dust-puff\`,
+\`magic-sparkle\`, \`footstep-dust\`): the editor wrote those into their
+behaviors when they were opened, so a setting you see written is a choice.`
+
+/** One line per built-in: id, what it is (its description's first sentence, kept short), once, its sound. */
+const libraryLine = (e: (typeof BUILTIN_EFFECTS)[number]): string => {
+  const what = String(e.description ?? '').split(/\.(?:\s|$)/)[0]!.trim()
+  const short = what.length > 130 ? `${what.slice(0, 128).replace(/[\s,:;]+\S*$/, '')}…` : what
+  const sound = EFFECT_SOUNDS[e.id]
+  return `- \`${e.id}\`${e.loop === false ? ' (once)' : ''}: ${short}${sound ? ` [${sound.slice(8)}]` : ''}`
+}
+
+export const EFFECTS_FIELDS_GUIDE = `## Effect files, field by field
+
+How to use, style and check effects: \`engine_reference("effects")\`.
+
+**Effect files** (\`effects/<name>.effect.json\`; every built-in is this
+format, so start from one: the inspector's "Make my own from this…" copies
+it into the project). An effect has \`name\`, \`description\` (one plain
+sentence: what it is and where it goes; the picker shows it), \`category\`
+(one of ${code(EFFECT_CATEGORIES)}: where the picker lists it), \`tags\`,
+\`duration\` (s of one cycle; bursts and delays count from its start),
+\`loop\`, \`prewarm\` (starts as if already burning), \`color\` (its main
+color, for recoloring), \`extent\` (m across, for framing), \`emitters\`
+(1-12), optional \`light\` { color, intensity, range, flicker 0-1, followBursts
+(flashes with bursts: explosions), fade, offset }, \`props\` (scenery it
+brings in 3D, up to 4 of ${code(EFFECT_PROPS)}; the component's \`props:
+false\` hides it), \`sound\` (the sound it carries in scenes with automatic
+sound, a built-in or a project sound: loops while it plays, a one-shot when
+it starts; a copy of a built-in keeps the built-in's), \`pixel\` { size,
+colors, fps, palette, pixelsPerUnit (art pixels per meter; omitted: the
+scene's camera, else 16) } for the 2D version, and \`impact\` { shake, flash,
+hitStop } for how it hits (topic \`effects\`).
 
 Each emitter: \`name\`; \`shape\` { type ${code(EMITTER_SHAPES)}, radius,
 size [x,y,z], angle (cone), surface (only the shell/rim), offset; picture:
@@ -337,131 +469,7 @@ A smaller effect (component or spawn \`size\` under 1) never shrinks a picture b
 **The engine's own pixel art** (\`"file": "builtin:<name>"\`, no file needed, drawn in grays
 to take the part's colors: use \`tint: true\`): ${BUILTIN_PICTURES.map((p) => `\`builtin:${p.name}\` (${p.frames[0]![0]!.length}x${p.frames[0]!.length}${p.frames.length > 1 ? `, ${p.frames.length} frames` : ''}: ${p.description.split(':')[0]!.replace(/[.\s]+$/, '').toLowerCase()})`).join(', ')}.
 The starter built-ins (coin-pickup, hit, defeat-puff...) use them with \`pixelOnly\`. The person
-copies one into the project to change it (the Picture row's "Edit a copy").
-
-When to draw one: for the signature moments above (coin pickups, a skull when
-an enemy dies, runes of a spell, hand-drawn hit puffs, a level-up burst),
-where the game's own pictures make it look like *this* game. Draw it with the pixel tools in the
-game's palette: \`pixel_create\` a small document next to the effect (8-24 px,
-about the particle's size in art pixels: size in m x the scene's pixels per
-unit; 2-8 frames for life or fps play), draw with \`pixel_draw\` or
-\`pixel_script\`, check it with \`pixel_view\` (frames mode), then point
-\`render.picture\` at it and check the motion with \`view_effect\` (\`pixel:
-true\` for 2D). Big readable shapes, few colors, an outline from the darkest
-color, shapes that break up instead of fading. \`pixel_generate\` kind effect
-(slash, impact, explosion, smoke, fire, sparkle, magic, splash) makes such a
-clip in the palette in one call: use it as a picture with play life. The
-person can also pick or draw pictures by hand (Particles › Picture › "Draw
-your own…" opens Pixel Studio).
-
-**Pixel art done right** (2D, \`pixel\`): particles always snap to the art's
-pixel grid and are redrawn in upright pixels (never a rotated grid); trails
-are drawn as whole pixels. \`pixel.fps\` (e.g. 12) moves and animates the
-effect in steps like hand-drawn effects (omitted: every frame).
-\`pixel.palette\` locks every drawn color to a palette: a built-in
-(${BUILTIN_PALETTE_NAMES.map((n) => `\`${n}\``).join(', ')}), a project
-\`*.pixel.json\` or \`*.pixelstyle.json\` (its palette), or a list of hex
-colors; glowing parts then cover instead of adding, so the screen shows
-exactly the palette. Use the game's own palette for every effect of a pixel
-game, and write the effect's colors in it too (the Particles section's
-Palette row moves a whole effect onto a palette in one step).
-
-**Impact** (optional \`impact\` on the effect: how a hit feels): \`{ "shake":
-0.3, "shakeTime": 0.25, "flash": { "color": "#ffffff", "strength": 0.4 },
-"hitStop": 60, "when": "start" }\`. \`shake\` 0-1 (0.1 a footstep thud, 0.3 a
-sword hit, 0.7+ a big explosion; seconds \`shakeTime\`), \`flash\` a color over
-the whole screen fading at once (0.2-0.5; white for hits, the effect's color
-for magic), \`hitStop\` ms game time holds (40-80 for hits, 100-150 for a
-heavy finisher; at most 250, repeated freezes are capped so they never
-stall; it is a clock of its own, \`game.time.scale\` is never touched, so your
-slow motion stays yours), \`when\` \`start\` (once as it plays) or \`bursts\` (every burst: each
-hit of a volley). It plays in Play and exported games, not in the editor's
-view, and only for effects on screen; shake goes through the follow camera
-(\`camera-shake\` event) or the view itself. Players can turn shaking and
-flashing down (Settings › Shaking and flashing: full, less, off; Play menu ›
-Less shaking and flashing in the editor), so never carry meaning by a flash
-alone. The engine's \`camera-shake\` events carry the strength after that
-setting, marked \`scaled: true\`: a camera of your own that listens uses
-\`strength\` as it is (\`const shake = new ScreenShake()\` from 'engine' is the
-built-in cameras' shake: \`shake.add(strength, seconds)\` on the event,
-\`shake.step(dt)\` each frame, then move the view by \`shake.x\`, \`shake.y\`
-along its right and up). For shakes and flashes your code makes, multiply by
-\`shakingAmount(game)\` (from 'engine': 1 full, 0.3 less, 0 off), or emit
-\`camera-shake\` without \`scaled\` and the follow camera applies it. Use it for the game's big moments only: the player's hits, getting
-hurt, explosions, a boss landing; never on ambient or looping effects. The
-user tunes it by hand in the Effect section (More › Impact: Shake, Flash,
-Freeze).
-
-**Checking an effect.** \`view_effect\` shows a contact sheet and reports
-numbers: peak particles against the project's budget, when a one-shot's last
-particle is gone, colors off the palette (the effect's own, else the effect
-style's), the smallest particle in art pixels (2D), and the scene's placed
-effects together. \`check: true\` lists findings instead, each with a fix and
-usually a \`set\` patch to pass back: \`budget\` (too many particles), \`linger\`
-(a one-shot's particles outlive its moment), \`invisible-tail\` (alive after
-fading out), \`off-palette\`, \`sub-pixel\` (pixel-art particles under one art
-pixel), \`style-look\`. Then see it in the game at its moment: \`play_game\`
-with the \`input\` that triggers it and \`frames: 6, every: 80\` returns a strip
-of pictures over time right after the input.
-
-**My effects** are the person's own effects, kept in the app's data (in no
-project) and offered in every project's effect picker. List them:
-\`editor_command({ find: "my effects" })\` (rows \`mine:<id>\`). Use one:
-\`editor_command({ id: "mine:<id>" })\` copies it into the project
-(\`effects/<name>.effect.json\`, its pictures in \`effects/<name>/\`; a name
-in use gets \`-2\`) and says its path, then it plays like any project effect
-(\`args: { add: true }\` also adds an object playing it). When they want an
-effect kept for other games: \`editor_command({ id: "effects.saveMine", args:
-{ effect: "effects/coin.effect.json" } })\` (its pictures and sound go too).
-If that name is saved already it stops: ask them, then pass \`replace: true\`
-or \`keepBoth: true\`. Never write into that folder yourself. An \`.effect\`
-file (format \`foliage.effect-package\`) is one effect with its files, for
-sharing: JSON { name, effect (naming its files \`files/<name>\`), files: [{
-path: "files/coin.png", data: base64 }] }. People export them (workbench,
-Assets, the picker) and import them (Assets › Import, or drop one in).
-
-**Weather** is a scene setting next to the mood: \`environment.weather\` {
-kind ${code(WEATHER_KINDS)}, amount 0-1, wind 0-1 (0 calm, 1 a gale; moves
-effects, terrain grass and trees), windDirection (compass degrees it blows
-toward: 0 north -Z, 90 east +X), wet }. Weather follows the camera, stays
-out from under roofs (3D, medium and high quality), splashes on what is on
-top, and is a screen layer in 2D. Moods bring their own: \`stormy\` heavy
-rain and wind, \`foggy-morning\` mist (marked \`fromMood\`; weather set by
-hand stays when the mood changes). Set it with
-\`set_environment({ environment: { weather: { kind: "snow", amount: 0.7 } } })\`
-(fields merge; \`weather: null\` clears it).
-
-**Game code**: \`entity.effect?.play()\`, \`stop()\` (particles finish),
-\`clear()\`, \`burst(30)\`, \`amount\`, \`speed\`, \`playing\`, \`particles\`.
-\`game.effects.spawn('explosion', position)\` plays a one-shot that removes
-itself (a looping effect plays one cycle); options \`{ size, color, amount,
-rotation, duration (a looping effect plays that long), loop: true (keeps
-playing until stopped), attach: entity, bone: 'hand_r', light, seed, source:
-entity (whose picture its picture parts break) }\`
-(\`spawn('torch', { attach: hero, bone: 'hand_r' })\` follows the hand until
-destroyed). Beams: \`spawn('lightning', { from: wizard, to: enemy })\` (\`from\` an
-entity it follows or a point, \`to\` an entity, its id or name, or a point);
-\`effect.target = enemy\` (or null) aims beams of a playing effect. \`game.effects.wind
-= { strength: 0.8, direction: 90 }\` changes the wind while playing;
-\`game.effects.builtins\` lists the built-ins. A behavior setting that
-chooses an effect is \`{ type: 'effect', default: 'dust-puff' }\` (the card
-shows the effect picker; the value is what \`spawn\` takes, \`''\` for none). The engine's character
-controllers play \`footstep-dust\` under each step on dusty ground
-(parameter \`footstepDust\`); with its \`dust\` parameter the platformer plays
-\`jumpDust\` and \`landDust\` (\`jump-dust\`, \`land-dust\`). Behaviors' effect
-defaults: Pickup \`coin-pickup\` (\`heal\` for healing pickups), Health \`hurt\`
-and \`defeat-puff\`, attacks \`hitEffect\` \`hit\`. Games made before these
-defaults keep the ones they had (\`hit-spark\`, no hurt effect, \`dust-puff\`,
-\`magic-sparkle\`, \`footstep-dust\`): the editor wrote those into their
-behaviors when they were opened, so a setting you see written is a choice.`
-
-/** One line per built-in: id, what it is (its description's first sentence, kept short), once, its sound. */
-const libraryLine = (e: (typeof BUILTIN_EFFECTS)[number]): string => {
-  const what = String(e.description ?? '').split(/\.(?:\s|$)/)[0]!.trim()
-  const short = what.length > 130 ? `${what.slice(0, 128).replace(/[\s,:;]+\S*$/, '')}…` : what
-  const sound = EFFECT_SOUNDS[e.id]
-  return `- \`${e.id}\`${e.loop === false ? ' (once)' : ''}: ${short}${sound ? ` [${sound.slice(8)}]` : ''}`
-}
+copies one into the project to change it (the Picture row's "Edit a copy").`
 
 export const EFFECTS_LIBRARY_GUIDE = `## Built-in effects
 

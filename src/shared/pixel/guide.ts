@@ -5,14 +5,14 @@
  */
 export const PIXEL_GUIDE = `## Pixel art
 
-Make 2D art as pixel documents (\`*.pixel.json\`, tools \`pixel_*\`), not by
-writing PNGs: they stay editable by the user (live, undoable), export the
+Pixel documents (\`*.pixel.json\`, tools \`pixel_*\`) beat bare PNGs for 2D
+art: they stay editable by the user (live, undoable), export the
 sprite sheet (\`<name>.sprite.json\` + PNG, optional normal map) on save and
 are checked for common mistakes. The working method:
 
-1. Size and palette first. Characters 24-32 px tall (16 in small games),
-   items 12-16, tiles 16 or 32, props as needed. One palette per game:
-   the first document takes a built-in palette (or the user's colors), later
+1. Size and palette first. Characters 24-48 px tall (16 in small games),
+   items 12-24, tiles 16 or 32, buildings to suit. One palette per game:
+   the first document takes the game's colors (or a built-in palette), later
    ones \`palette: "<first document>"\`.
 2. Block the silhouette in 2-3 flat colors: \`pixel_draw\` grid rows for
    small precise art, \`pixel_script\` for anything procedural or repeated.

@@ -330,6 +330,18 @@ describe('GameRules: what its cards say and hear', () => {
     expect(rules().state).toBe('playing')
   })
 
+  it('keeps the mouse for the title card: code behind it catches it once play starts', async () => {
+    t = await createTestGame(topDown({ goal: 'none', title: true }))
+    let asked = 0
+    ;(t.game.input as unknown as { requestLock: () => void }).requestLock = () => { asked++ }
+    t.game.input.lockPointer()
+    expect(asked).toBe(0)
+    press('Enter')
+    expect(asked).toBe(1)
+    t.game.input.lockPointer()
+    expect(asked).toBe(2)
+  })
+
   it('still waits a moment on the game-over card (a jump pressed as the player was caught)', async () => {
     t = await createTestGame(topDown({ goal: 'none', lives: 1, useLives: 'on' }))
     t.step(5)

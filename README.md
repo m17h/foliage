@@ -280,9 +280,10 @@ src/test-projects  Small projects only the tests open; never shipped
   Documents (a new folder each time; when a copy exists the user chooses
   between opening it and a fresh copy), after which it is an ordinary
   project. Inside the editor the agent's system prompt holds only the core of
-  the engine reference (how to work fast in the editor, playbooks with the
-  shortest path for common requests, project layout, scenes, game code: about
-  13,000 characters, `src/shared/agent-core.ts`); every engine tool is loaded
+  the engine reference (how to work in the editor, how to make a game that is its
+  own and finished, tool notes, what the engine already does, project layout,
+  scenes, game code: under 20,000 characters, `src/shared/agent-core.ts`; the tool
+  steps of whole jobs are the topic `making`); every engine tool is loaded
   from the first turn, and the session leaves out the user's own connectors,
   MCP servers and plugins (`src/main/agent/session-options.ts`); the
   complete reference is `.foliage/ENGINE_GUIDE.md` (rewritten on open when

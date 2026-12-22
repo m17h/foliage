@@ -12,7 +12,7 @@ import { BUILTIN_MODULES } from './builtin'
 import { createTestGame, type TestGame } from './testing'
 import { BUILTIN_ICONS, healthOf, inventoryOf, damage, iconFor, iconSvg, isBuiltinIcon } from './gameplay'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
-import { GAMEPLAY_REFERENCE } from '@shared/gameplay/reference'
+import { GAMEPLAY_BEHAVIORS_REFERENCE, GAME_RULES_REFERENCE } from '@shared/gameplay/reference'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -74,11 +74,11 @@ describe('gameplay kit: engine behaviors', () => {
     expect(registry.infos.find((i) => i.name === 'Enemy')!.needs.behaviors).toEqual(['Health'])
   })
 
-  it('the AI\'s reference ("gameplay") lists every parameter, event and action of every kit behavior', () => {
+  it('the AI\'s reference ("gameplay-behaviors", "game-rules") lists every parameter, event and action of every kit behavior', () => {
     const registry = buildRegistry(BUILTIN_MODULES)
     for (const name of [...KIT, 'TopDownCharacter', 'PlatformerCharacter', 'ThirdPersonCharacter']) {
       const info = registry.infos.find((i) => i.name === name)!
-      const section = GAMEPLAY_REFERENCE.split(`### ${name}`)[1]?.split('###')[0] ?? ''
+      const section = `${GAMEPLAY_BEHAVIORS_REFERENCE}\n${GAME_RULES_REFERENCE}`.split(`### ${name}`)[1]?.split('###')[0] ?? ''
       expect(section, name).not.toBe('')
       for (const key of Object.keys(info.params)) if (!key.startsWith('play')) expect(section, `${name}.${key}`).toContain(`${key}=`)
       for (const e of info.events ?? []) expect(section, `${name} event ${e.name}`).toContain(e.name)

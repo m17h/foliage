@@ -4261,3 +4261,5 @@ scenarios.push({
 })
 import { instrumentCodeScenario } from './instrument-code.mjs'
 scenarios.push(instrumentCodeScenario)
+import { realInstrumentsScenario } from './real-instruments.mjs'
+scenarios.push(realInstrumentsScenario)

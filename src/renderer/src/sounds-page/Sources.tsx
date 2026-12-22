@@ -22,9 +22,9 @@ export function CreditSwitch({ className }: { className?: string }) {
   return (
     <div className={cn('flex min-h-7 items-center gap-2', className)}>
       <Tooltip content="Hides instruments whose makers want to be named, for you and for the AI, in this whole project">
-        <span className="min-w-0 flex-1 text-xs text-fg-muted">No credit needed only</span>
+        <span className="min-w-0 flex-1 text-xs text-fg-muted">Only instruments that need no credit</span>
       </Tooltip>
-      <Switch checked={free} aria-label="No credit needed only" onCheckedChange={setCreditFree} />
+      <Switch checked={free} aria-label="Only instruments that need no credit" onCheckedChange={setCreditFree} />
     </div>
   )
 }

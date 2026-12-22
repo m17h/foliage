@@ -2,7 +2,7 @@
  * Where the recorded instruments come from: who made them, under which licence, and the credit a
  * game that uses them has to give. Every licence was read at its source on 2026-12-21
  * (scripts/music-samples/sources.mjs has the commits). From this list come the "Sources" of a song
- * on the Sounds page, the CREDITS.txt of an export, and the "No credit needed only" switch.
+ * on the Sounds page, the CREDITS.txt of an export, and the switch for instruments that need no credit.
  */
 import { codeSounds, songSoundFiles } from './code/sounds'
 import { getPreset, instrumentRecordings } from './engine/presets/index'

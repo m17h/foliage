@@ -177,6 +177,8 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
       </div>
       <Collapse open={open}>
         <div className="mb-2 ml-3 flex flex-col gap-1 border-l border-line pl-4">
+          <InstrumentKnobs path={path} song={song} track={track} />
+          <PresetKnobs path={path} song={song} track={track} at={at} />
           <Field label="Volume" hint="In decibels: 6 less is about half as strong">
             <SongSlider {...slider} at={`${at}/gain`} label={`${track.name}: volume`} value={gain} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit="dB" />
           </Field>
@@ -188,8 +190,6 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
               <Select value={String(track.transpose ?? 0)} options={octaves(track.transpose ?? 0)} aria-label={`${track.name}: octave`} className="flex-1" onValueChange={(v) => set('octave', 'transpose', Number(v))} />
             </Field>
           )}
-          <InstrumentKnobs path={path} song={song} track={track} />
-          <PresetKnobs path={path} song={song} track={track} at={at} />
           {buses.map(([bus, label]) => (
             <Field key={bus} label={label} hint="How much of it is heard around the instrument">
               <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${label.toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit="dB" />

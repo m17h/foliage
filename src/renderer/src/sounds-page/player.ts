@@ -10,6 +10,7 @@ import { songSound } from '@runtime/sound/assets'
 import type { Voice } from '@runtime/sound/engine'
 import { liveSongs } from '@/music/worker-client'
 import { useSongs } from '@/music/service'
+import { loadSongCode, songWithCode } from '@/music/song-code'
 import { playVoice, previewPlayer, stopPreview, usePreview } from '@/sound/preview'
 import { soundBook, soundDocument, soundFilesStore } from './store'
 
@@ -55,9 +56,10 @@ export function seekPlayer(position: number): void {
 
 /** Renders a song as it is on the page now. */
 async function songNow(path: string): Promise<{ sound: ReturnType<typeof songSound>; key: string }> {
-  const doc = soundDocument(path)
+  const written = soundDocument(path)
   const player = previewPlayer()
-  if (!doc || !player) throw new Error('There is no song to play.')
+  if (!written || !player) throw new Error('There is no song to play.')
+  const doc = await loadSongCode(written)
   const key = songAudioKey(doc)
   const { render, stems, sampleRate } = await liveSongs.run({ kind: 'listen', path, song: doc })
   const buffers = stems.map((stem) => {
@@ -80,7 +82,8 @@ export async function playSound(ref: string, options: { from?: number; original?
   void player.engine.context.resume().catch(() => {})
   try {
     const path = original ? ref : (swapFor(soundBook(), ref)?.to ?? ref)
-    const doc = isSongRef(path) ? soundDocument(path) : null
+    const written = isSongRef(path) ? soundDocument(path) : null
+    const doc = written && (await loadSongCode(written))
     // The game's own audio of a song, unless it has changed since or was never made.
     const fresh = doc && useSongs.getState().songs[path]?.render?.key !== songAudioKey(doc)
     const sound = fresh && path === ref ? (await songNow(path)).sound : await (original ? player.originals : player.assets).load(ref)
@@ -111,8 +114,9 @@ export function togglePlayer(ref: string, options: { original?: boolean } = {}):
 async function songChanged(): Promise<void> {
   const { files, gesture } = soundFilesStore.getState()
   if (!song || !voice || rendering || gesture === song.path) return
-  const doc = files[song.path]?.doc
-  if (!doc) return
+  const written = files[song.path]?.doc
+  if (!written) return
+  const doc = songWithCode(written)
   if (voice.sound.song) {
     const level = typeof doc.volume === 'number' ? doc.volume : 0.8
     if (usePlayer.getState().ref === song.path) voice.volume = Math.min(2, level / Math.max(0.01, voice.sound.doc.volume))
@@ -143,6 +147,10 @@ async function songChanged(): Promise<void> {
   // Changed again meanwhile: only the newest version counts.
   if (mine === token) void songChanged()
 }
+// Its instruments' code changed: the new audio of the file is ready when the service says so.
+useSongs.subscribe((state, before) => {
+  if (song && state.songs[song.path]?.render !== before.songs[song.path]?.render) void songChanged()
+})
 soundFilesStore.subscribe((state, before) => {
   if (song && (state.files[song.path] !== before.files[song.path] || state.gesture !== before.gesture)) void songChanged()
 })

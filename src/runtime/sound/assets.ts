@@ -273,7 +273,7 @@ export class SoundAssets {
         })
       }),
     )
-    if (render.loop) for (const buffer of buffers) smoothSeam(buffer, render.lead, render.seconds)
+    if (render.loop) for (const buffer of buffers) smoothSeam(buffer, render)
     return songSound(ref, written, { render, buffers })
   }
 

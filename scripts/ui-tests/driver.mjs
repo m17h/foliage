@@ -78,7 +78,7 @@ export class App {
       ...(this.options.env ?? {}),
     }
     delete env.ELECTRON_RUN_AS_NODE
-    this.child = spawn(require('electron'), [...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    this.child = spawn(require('electron'), ['--mute-audio', ...(this.options.args ?? []), mainScript], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     this.exited = new Promise((resolve) => this.child.once('exit', (code) => resolve(code)))
     void this.exited.then(() => this.server?.close())
     this.child.stdout.on('data', (chunk) => log.write(chunk))

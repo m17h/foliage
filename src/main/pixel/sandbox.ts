@@ -33,123 +33,139 @@ export { SCRIPT_LIMITS }
 import { getEnginePaths } from '../game/engine-paths'
 import { SANDBOX_CSP, SANDBOX_PAGE, SANDBOX_PAGE_SCRIPT, SANDBOX_PARTITION, allowSandboxRequest, decodeOutput, describeSandboxError, routeSandboxRequest, sandboxPageHtml, SCRIPT_LIMITS } from './policy'
 
-let runtimeCode: Promise<string> | null = null
-
-/** Bundles the paint runtime (src/shared/pixel/script-worker.ts) once per app run. */
-function paintRuntime(): Promise<string> {
-  runtimeCode ??= (async () => {
-    const paths = getEnginePaths()
-    if (!paths) throw new Error('The engine sources were not found; paint scripts cannot run.')
-    const esbuild = await import('esbuild')
-    const result = await esbuild.build({
-      entryPoints: [join(paths.sharedDir, 'pixel', 'script-worker.ts')],
-      bundle: true,
-      write: false,
-      format: 'iife',
-      platform: 'browser',
-      target: 'chrome120',
-      minify: true,
-      legalComments: 'none',
-      logLevel: 'silent',
-    })
-    return result.outputFiles[0]!.text
-  })().catch((err) => {
-    runtimeCode = null
-    throw err
-  })
-  return runtimeCode
+export interface Sandbox {
+  /** The sandbox page, started when it is not running. */
+  contents(): Promise<WebContents>
+  /** Ends its process at once. */
+  destroy(): void
 }
 
-let ses: Session | null = null
+/** An isolated page with its own process and session; `runtime` is the file under src/shared its workers load. */
+export function createSandbox(options: { partition: string; pageScript: string; runtime: string[] }): Sandbox {
+  let runtimeCode: Promise<string> | null = null
 
-function sandboxSession(): Session {
-  if (ses) return ses
-  const s = session.fromPartition(SANDBOX_PARTITION, { cache: false })
-  const headers = { 'Content-Security-Policy': SANDBOX_CSP, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Opener-Policy': 'same-origin' }
-  s.protocol.handle('https', async (request) => {
-    const route = routeSandboxRequest(request.method, request.url)
-    if (route === 'page') return new Response(sandboxPageHtml(), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
-    if (route === 'page-script') return new Response(SANDBOX_PAGE_SCRIPT, { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
-    if (route === 'runtime') return new Response(await paintRuntime(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
-    return new Response('Not available in the paint sandbox.', { status: 403, headers })
-  })
-  for (const scheme of ['http', 'ws', 'wss', 'file']) {
+  /** Bundles the runtime once per app run. */
+  function runtime(): Promise<string> {
+    runtimeCode ??= (async () => {
+      const paths = getEnginePaths()
+      if (!paths) throw new Error('The engine sources were not found; scripts cannot run.')
+      const esbuild = await import('esbuild')
+      const result = await esbuild.build({
+        entryPoints: [join(paths.sharedDir, ...options.runtime)],
+        bundle: true,
+        write: false,
+        format: 'iife',
+        platform: 'browser',
+        target: 'chrome120',
+        minify: true,
+        legalComments: 'none',
+        logLevel: 'silent',
+      })
+      return result.outputFiles[0]!.text
+    })().catch((err) => {
+      runtimeCode = null
+      throw err
+    })
+    return runtimeCode
+  }
+
+  let ses: Session | null = null
+
+  function sandboxSession(): Session {
+    if (ses) return ses
+    const s = session.fromPartition(options.partition, { cache: false })
+    const headers = { 'Content-Security-Policy': SANDBOX_CSP, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Opener-Policy': 'same-origin' }
+    s.protocol.handle('https', async (request) => {
+      const route = routeSandboxRequest(request.method, request.url)
+      if (route === 'page') return new Response(sandboxPageHtml(), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
+      if (route === 'page-script') return new Response(options.pageScript, { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
+      if (route === 'runtime') return new Response(await runtime(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
+      return new Response('Not available in the sandbox.', { status: 403, headers })
+    })
+    for (const scheme of ['http', 'ws', 'wss', 'file']) {
+      try {
+        s.protocol.handle(scheme, () => new Response('Not available in the sandbox.', { status: 403 }))
+      } catch {
+        // Some schemes cannot be handled; the request filter below still cancels them.
+      }
+    }
+    s.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowSandboxRequest(details.url) }))
+    s.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    s.setPermissionCheckHandler(() => false)
+    s.setDevicePermissionHandler(() => false)
+    s.on('will-download', (event) => event.preventDefault())
+    ses = s
+    return s
+  }
+
+  let view: WebContentsView | null = null
+  let ready: Promise<WebContents> | null = null
+
+  function destroy(): void {
+    const current = view
+    view = null
+    ready = null
     try {
-      s.protocol.handle(scheme, () => new Response('Not available in the paint sandbox.', { status: 403 }))
+      if (current && !current.webContents.isDestroyed()) current.webContents.close({ waitForBeforeUnload: false })
     } catch {
-      // Some schemes cannot be handled; the request filter below still cancels them.
+      // Already gone.
+    }
+    try {
+      const pid = current?.webContents.getOSProcessId()
+      if (pid && pid > 0) process.kill(pid)
+    } catch {
+      // The process ended with the page.
     }
   }
-  s.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowSandboxRequest(details.url) }))
-  s.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  s.setPermissionCheckHandler(() => false)
-  s.setDevicePermissionHandler(() => false)
-  s.on('will-download', (event) => event.preventDefault())
-  ses = s
-  return s
-}
 
-let view: WebContentsView | null = null
-let ready: Promise<WebContents> | null = null
-
-function destroySandbox(): void {
-  const current = view
-  view = null
-  ready = null
-  try {
-    if (current && !current.webContents.isDestroyed()) current.webContents.close({ waitForBeforeUnload: false })
-  } catch {
-    // Already gone.
-  }
-  try {
-    const pid = current?.webContents.getOSProcessId()
-    if (pid && pid > 0) process.kill(pid)
-  } catch {
-    // The process ended with the page.
-  }
-}
-
-function sandboxContents(): Promise<WebContents> {
-  ready ??= (async () => {
-    const v = new WebContentsView({
-      webPreferences: {
-        session: sandboxSession(),
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        nodeIntegrationInWorker: false,
-        nodeIntegrationInSubFrames: false,
-        webviewTag: false,
-        spellcheck: false,
-        images: false,
-        webgl: false,
-        backgroundThrottling: false,
-        disableDialogs: true,
-        navigateOnDragDrop: false,
-        devTools: false,
-        safeDialogs: true,
-      },
+  function contents(): Promise<WebContents> {
+    ready ??= (async () => {
+      const v = new WebContentsView({
+        webPreferences: {
+          session: sandboxSession(),
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          nodeIntegrationInWorker: false,
+          nodeIntegrationInSubFrames: false,
+          webviewTag: false,
+          spellcheck: false,
+          images: false,
+          webgl: false,
+          backgroundThrottling: false,
+          disableDialogs: true,
+          navigateOnDragDrop: false,
+          devTools: false,
+          safeDialogs: true,
+        },
+      })
+      view = v
+      const page = v.webContents
+      page.setWindowOpenHandler(() => ({ action: 'deny' }))
+      page.on('will-navigate', (event) => event.preventDefault())
+      page.on('will-redirect', (event) => event.preventDefault())
+      page.on('will-attach-webview', (event) => event.preventDefault())
+      page.on('render-process-gone', () => {
+        if (view === v) {
+          view = null
+          ready = null
+        }
+      })
+      await page.loadURL(SANDBOX_PAGE)
+      return page
+    })().catch((err) => {
+      destroy()
+      throw err
     })
-    view = v
-    const contents = v.webContents
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    contents.on('will-navigate', (event) => event.preventDefault())
-    contents.on('will-redirect', (event) => event.preventDefault())
-    contents.on('will-attach-webview', (event) => event.preventDefault())
-    contents.on('render-process-gone', () => {
-      if (view === v) {
-        view = null
-        ready = null
-      }
-    })
-    await contents.loadURL(SANDBOX_PAGE)
-    return contents
-  })().catch((err) => {
-    destroySandbox()
-    throw err
-  })
-  return ready
+    return ready
+  }
+
+  return { contents, destroy }
 }
+
+const paint = createSandbox({ partition: SANDBOX_PARTITION, pageScript: SANDBOX_PAGE_SCRIPT, runtime: ['pixel', 'script-worker.ts'] })
+const sandboxContents = paint.contents
+const destroySandbox = paint.destroy
 
 let queue: Promise<unknown> = Promise.resolve()
 

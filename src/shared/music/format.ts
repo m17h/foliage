@@ -294,26 +294,5 @@ export function kitPieces(doc: Pick<SongDoc, 'instruments'>, instrument: string)
   return kit?.type === 'kit' ? Object.keys(kit.pieces ?? {}) : null
 }
 
-/** The code files a song's instruments are in. Works on a song as written, valid or not. */
-export function songCodeFiles(song: unknown): string[] {
-  const list = (song as { instruments?: unknown } | null)?.instruments
-  if (!list || typeof list !== 'object') return []
-  return [...new Set(Object.values(list).flatMap((i) => {
-    const { type, file } = (i ?? {}) as { type?: unknown; file?: unknown }
-    return type === 'code' && typeof file === 'string' ? [file.replaceAll('\\', '/')] : []
-  }))]
-}
+export { songCodeFiles, withSongCode } from './rendered'
 
-/** The song with the text of its code files in it (`read` gives null for a missing file), so it is complete without the project. */
-export function withSongCode<T>(song: T, read: (file: string) => string | null): T {
-  if (!songCodeFiles(song).length) return song
-  const { instruments } = song as { instruments: Record<string, unknown> }
-  return {
-    ...song,
-    instruments: Object.fromEntries(Object.entries(instruments).map(([name, i]) => {
-      const { type, file } = (i ?? {}) as { type?: unknown; file?: unknown }
-      if (type !== 'code' || typeof file !== 'string') return [name, i]
-      return [name, { ...(i as object), code: read(file.replaceAll('\\', '/')) ?? '' }]
-    })),
-  }
-}

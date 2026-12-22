@@ -4,7 +4,7 @@
  * next bar line and stay there (`game.music.section`). It feeds a Voice (./engine), which does
  * everything a song shares with other sounds: volume, fades, groups, pausing.
  */
-import type { SongRender } from '@shared/music/rendered'
+import { loopSpan, type SongRender } from '@shared/music/rendered'
 
 export interface SongAudio {
   render: SongRender
@@ -43,11 +43,12 @@ interface Pass {
  * starts, so the sample after the end is the first one of the loop. Lossy audio alone does not
  * guarantee that.
  */
-export function smoothSeam(buffer: AudioBuffer, lead: number, seconds: number, fade = 0.012): void {
-  if (lead <= 0) return
+export function smoothSeam(buffer: AudioBuffer, render: Pick<SongRender, 'lead' | 'seconds' | 'intro' | 'again'>, fade = 0.012): void {
+  if (render.lead <= 0) return
+  const span = loopSpan(render)
   const rate = buffer.sampleRate
-  const start = Math.round(lead * rate)
-  const end = Math.round((lead + seconds) * rate)
+  const start = Math.round(span.start * rate)
+  const end = Math.round(span.end * rate)
   const n = Math.min(start, Math.round(fade * rate))
   if (end > buffer.length || n < 2) return
   for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -84,13 +85,17 @@ export class SongSource {
   }
 
   private wrap(position: number): number {
-    const { seconds } = this.song.render
-    return this.loop ? ((position % seconds) + seconds) % seconds : Math.max(0, position)
+    const { seconds, intro = 0 } = this.song.render
+    if (!this.loop || (intro && position < seconds)) return Math.max(0, position)
+    // An intro is heard once.
+    const round = seconds - intro
+    return intro + ((((position - intro) % round) + round) % round)
   }
 
   private begin(at: number, from: number, section: Span | null, fade: number): Pass {
     const { context, song, rate } = this
-    const { lead, seconds } = song.render
+    const { lead, seconds, intro } = song.render
+    const loop = loopSpan(song.render)
     // The fade ends where the music lands, so the first note there is heard whole.
     const early = Math.max(0, Math.min(fade, (lead + from) / rate, at - context.currentTime))
     const pass: Pass = { sources: [], fades: [], at, until: section ? at + (section.end - from) / rate : Infinity, from, section }
@@ -100,8 +105,8 @@ export class SongSource {
       source.playbackRate.value = rate
       if (this.loop && !section) {
         source.loop = true
-        source.loopStart = lead
-        source.loopEnd = lead + seconds
+        source.loopStart = loop.start
+        source.loopEnd = loop.end
       }
       const gain = context.createGain()
       if (early > 0) {
@@ -110,7 +115,10 @@ export class SongSource {
       }
       source.connect(gain)
       gain.connect(this.layerNodes.get(song.render.stems[i]!.layer)!)
-      source.start(at - early, lead + from - early * rate)
+      const offset = lead + from - early * rate
+      // Played once, a song with an intro ends before the loop's start comes again.
+      if (!this.loop && intro) source.start(at - early, offset, lead + seconds - offset)
+      else source.start(at - early, offset)
       pass.sources.push(source)
       pass.fades.push(gain)
     })

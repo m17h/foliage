@@ -4259,3 +4259,5 @@ scenarios.push({
     await app.eval(`${S}.play.getState().status !== 'stopped' && document.querySelector('[role=group][aria-label="Play controls"] button[aria-label^="Stop"]')?.click()`)
   },
 })
+import { instrumentCodeScenario } from './instrument-code.mjs'
+scenarios.push(instrumentCodeScenario)

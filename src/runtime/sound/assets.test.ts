@@ -1,7 +1,7 @@
 /** Replaced sounds: the other file is heard, playing the way the original did; and a song going from section to section. No audio device: buffers and sources are stand-ins. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { builtinSound } from '@shared/sound/library'
-import type { SongRender } from '@shared/music/rendered'
+import { loopSpan, type SongRender } from '@shared/music/rendered'
 import { SoundAssets } from './assets'
 import { SongSource } from './song'
 
@@ -45,7 +45,7 @@ describe('a song that plays', () => {
   const render: SongRender = { version: 1, song: 'a.song.json', key: 'k', seconds: 8, lead: 0.25, loop: true, barSeconds: 2, sections: [{ name: 'calm', start: 0, end: 4 }, { name: 'storm', start: 4, end: 8 }], stems: [{ layer: '', file: 'a' }, { layer: 'drums', file: 'b' }], peaks: [], loudness: -16 }
 
   /** A clock and sources that remember what they were told. */
-  function player() {
+  function player(more: Partial<SongRender> = {}) {
     const started: { at: number; offset: number; stopped: number }[] = []
     const param = () => ({ value: 1, setValueAtTime() {}, linearRampToValueAtTime(v: number) { this.value = v }, cancelScheduledValues() {}, setTargetAtTime() {} })
     const ctx = {
@@ -56,7 +56,7 @@ describe('a song that plays', () => {
         return { playbackRate: param(), connect() {}, disconnect() {}, start(at: number, offset: number) { Object.assign(entry, { at, offset }); started.push(entry) }, stop(at = ctx.currentTime) { entry.stopped = Math.min(entry.stopped, at) } }
       },
     }
-    const song = new SongSource(ctx as unknown as BaseAudioContext, { render, buffers: [buffer, buffer], layers: { drums: 0 } }, {} as AudioNode, true)
+    const song = new SongSource(ctx as unknown as BaseAudioContext, { render: { ...render, ...more }, buffers: [buffer, buffer], layers: { drums: 0 } }, {} as AudioNode, true)
     return { ctx, song, started }
   }
 
@@ -81,6 +81,19 @@ describe('a song that plays', () => {
     ctx.currentTime = 9
     song.update()
     expect(song.section).toBeNull()
+  })
+
+  it('plays an intro once and goes round after it', () => {
+    const { ctx, song } = player({ intro: 4, again: 1 })
+    song.start(0, 0, 1)
+    ctx.currentTime = 3
+    expect(song.position).toBe(3)
+    ctx.currentTime = 9
+    expect(song.position).toBe(5)
+    ctx.currentTime = 13
+    expect(song.position).toBe(5)
+    // In its audio the loop starts a little later, where the end no longer rings.
+    expect(loopSpan({ ...render, intro: 4, again: 1 })).toEqual({ start: 5.25, end: 9.25 })
   })
 
   it('raises a layer by name, in any case', () => {

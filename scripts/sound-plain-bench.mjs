@@ -10,10 +10,13 @@
  *   node scripts/sound-plain-bench.mjs                    the briefs and what is done (spends nothing)
  *   node scripts/sound-plain-bench.mjs check [--prototype <folder>]      every step without a model
  *   FOLIAGE_LIVE_AGENT=1 node scripts/sound-plain-bench.mjs run --yes [--only s1] [--prototype <folder>]
+ *   ... --test as-code   the second test (sound as code): Foliage only, the same four briefs and two more,
+ *                        named by brief and as often as it takes, 12 runs at most: run --yes --only train,diner
  *
  * The briefs were written before the first run and hold no word about technique. Runs that are done
  * are never made again. Everything (records, transcripts, projects, sounds as WAV, the key to the
- * blind letters) is in %LOCALAPPDATA%\Foliage\benchmarks\2026-12-22-sound-plain\private.
+ * blind letters) is in %LOCALAPPDATA%\Foliage\benchmarks\2026-12-22-sound-plain\private (the second
+ * test: 2026-12-22-sound-as-code\private).
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
@@ -26,7 +29,10 @@ import { App } from './ui-tests/driver.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const local = process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share')
-export const out = join(local, 'Foliage', 'benchmarks', '2026-12-22-sound-plain')
+/** The second test: agents whose guide starts with sound as code. */
+const AS_CODE = process.argv.includes('as-code')
+const MOST_RUNS = 12
+export const out = join(local, 'Foliage', 'benchmarks', AS_CODE ? '2026-12-22-sound-as-code' : '2026-12-22-sound-plain')
 export const priv = join(out, 'private')
 /** A plain name, the same for every arm: an agent sees its folder. Holds one run at a time. */
 const work = join(local, 'sound-briefs')
@@ -66,6 +72,22 @@ export const BRIEFS = [
 - relic: you pick up the old holy relic you came for.
 - menu: you choose something in the menu.
 They should sound great and belong together.` },
+  ...(AS_CODE ? [
+    { id: 'courier', kind: 'music', template: '3d', title: 'The food courier',
+      text: `Please make the music for the title screen of my game. You ride an old cargo bike through a huge, hot city and bring people their dinner before it gets cold. It is the first thing people hear, so it should make them want to move and stay in their head for the rest of the day. ${LOOP}` },
+    { id: 'diner', kind: 'effects', template: '2d', title: 'The robot diner',
+      text: `Please make the sounds for my cooking game. You run a tiny diner on a space station and all your guests are little robots. I need these sounds, please use these names:
+- diner: the diner around you. It keeps going round, without anyone noticing where it starts again.
+- chop: one cut through a vegetable. You do this many times in a row.
+- fry: something fries in the pan. It keeps going round for as long as the pan is on the stove.
+- scooter: the little space scooter you bring orders with. It goes faster and slower while you drive.
+- happy: a robot guest likes the food.
+- angry: a robot guest has waited too long and leaves.
+- served: you put a finished plate on the counter.
+- paid: a guest pays.
+- button: you press a button on the order screen.
+They should be charming and belong together.` },
+  ] : []),
 ]
 const ARMS = { music: ['plain', 'foliage'], effects: ['plain', 'foliage', 'prototype'] }
 export const promptOf = (run) => { const b = BRIEFS.find((x) => x.id === run.brief); return `${b.text}\n\n${ALONE} ${DELIVER[b.kind][run.arm === 'plain' ? 'plain' : 'foliage']}` }
@@ -73,14 +95,25 @@ export const promptOf = (run) => { const b = BRIEFS.find((x) => x.id === run.bri
 const shuffled = (list) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]] } return a }
 /** The nine runs with their blind letters: made once, then always read back. */
 export function plan() {
-  const file = join(priv, 'key.json')
+  const file = join(priv, AS_CODE ? 'plan.json' : 'key.json')
   if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'))
+  if (AS_CODE) return []
   const runs = BRIEFS.flatMap((b) => { const letters = shuffled(ARMS[b.kind].map((_, i) => 'ABC'[i])); return ARMS[b.kind].map((arm, i) => ({ brief: b.id, arm, letter: letters[i] })) })
   const ids = shuffled(runs.map((_, i) => `s${i + 1}`))
   runs.forEach((r, i) => { r.id = ids[i] })
   mkdirSync(priv, { recursive: true })
   writeFileSync(file, JSON.stringify(runs, null, 1))
   return runs
+}
+/** Second test: one more run of a brief. Its letter is drawn when the page is made. */
+function another(brief) {
+  if (!BRIEFS.some((b) => b.id === brief)) throw Error(`There is no brief "${brief}".`)
+  const runs = plan()
+  if (runs.length >= MOST_RUNS) throw Error(`${MOST_RUNS} runs is the most.`)
+  const run = { id: `s${runs.length + 1}`, brief, arm: 'foliage' }
+  mkdirSync(priv, { recursive: true })
+  writeFileSync(join(priv, 'plan.json'), JSON.stringify([...runs, run], null, 1))
+  return run
 }
 export const recordDir = (r) => join(priv, 'runs', r.id)
 const recordFile = (r) => join(recordDir(r), 'record.json')
@@ -178,6 +211,8 @@ async function captureEffects(app, project, to) {
     try {
       const doc = JSON.parse(text)
       entry.doc = doc
+      // What a program made is in the project as audio (.foliage/music).
+      if (doc.code) continue
       if (doc.live) { const { live: _live, ...still } = doc; writeFileSync(file, JSON.stringify(still)); await sleep(1500) }
       if (doc.files) { entry.files = doc.files; continue }
       await app.eval('window.__caught.length = 0')
@@ -211,7 +246,7 @@ async function runApp(r, checkout, home, prompt) {
     await app.eval(`${S}.agent.getState().setEffort(${JSON.stringify(EFFORT)})`)
     const turn = await app.call('dev:chat', { text: prompt, timeoutMs: MINUTES * 60_000, model: MODEL }, (MINUTES + 5) * 60_000)
     turn.effort = await app.eval(`(() => { const s = ${S}.agent.getState(); return s.threads.find((t) => t.id === s.activeThreadId)?.settings?.effort })()`)
-    if (brief.kind === 'music') await rendered(project)
+    if (brief.kind === 'music' || AS_CODE) await rendered(project)
     await app.shot('end').catch(() => undefined)
     cpSync(project, join(recordDir(r), 'project'), { recursive: true, filter: (f) => !/[\\/](node_modules|\.git)$/.test(f) })
     if (brief.kind === 'effects') await captureEffects(app, project, join(recordDir(r), 'effects'))
@@ -243,8 +278,9 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   if (command === 'plan') {
     // Says nothing about letters or which run is which arm.
     for (const b of BRIEFS) console.log(`\n${b.id} (${ARMS[b.kind].join(', ')})\n${b.text}`)
-    const done = existsSync(join(priv, 'key.json')) ? plan().filter((r) => readRecord(r)).length : 0
-    console.log(`\n${MODEL}, effort ${EFFORT}, up to ${MINUTES} min each. ${done} of 9 runs done. Results: ${out}`)
+    const done = AS_CODE || existsSync(join(priv, 'key.json')) ? plan().filter((r) => readRecord(r)).length : 0
+    if (AS_CODE) for (const r of plan()) { const t = readRecord(r)?.turn; console.log(`${r.id} ${r.brief}: ${t ? `${t.outcome}, ${(t.wallMs / 60_000).toFixed(1)} min, ${t.toolCalls} tool calls, ${t.toolErrors} failed, $${t.costUsd?.toFixed(2)}` : 'not done'}`) }
+    console.log(`\n${MODEL}, effort ${EFFORT}, up to ${MINUTES} min each. ${done} of ${AS_CODE ? `at most ${MOST_RUNS}` : 9} runs done. Results: ${out}`)
   } else if (command === 'check') {
     cleanProcessEnv()
     for (const checkout of [root, ...(prototype ? [resolve(prototype)] : [])]) {
@@ -266,8 +302,10 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     if (!args.includes('--yes') || process.env.FOLIAGE_LIVE_AGENT !== '1') { console.log('Real runs need FOLIAGE_LIVE_AGENT=1 and --yes. Nothing was run.'); process.exit(0) }
     cleanProcessEnv()
     const only = option('only', '').split(',').filter(Boolean)
-    for (const r of plan().toSorted((a, b) => BRIEFS.findIndex((x) => x.id === a.brief) - BRIEFS.findIndex((x) => x.id === b.brief))) {
-      if (readRecord(r) || (only.length && !only.includes(r.id))) continue
+    if (AS_CODE && !only.length) throw Error('Say which briefs: --only train,home')
+    const runs = AS_CODE ? only.map(another) : plan()
+    for (const r of runs.toSorted((a, b) => BRIEFS.findIndex((x) => x.id === a.brief) - BRIEFS.findIndex((x) => x.id === b.brief))) {
+      if (readRecord(r) || (!AS_CODE && only.length && !only.includes(r.id))) continue
       if (r.arm === 'prototype' && !prototype) { console.log(`${r.id} needs --prototype <folder>`); continue }
       console.log(`[${new Date().toLocaleTimeString()}] ${r.id} (${r.brief}) starts`)
       const d = await one(r, r.arm === 'prototype' ? resolve(prototype) : root)

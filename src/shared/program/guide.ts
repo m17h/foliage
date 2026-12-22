@@ -46,12 +46,12 @@ export const EXAMPLE_SONG = {
     dsp.add(bass, dsp.fade(pluck, 0.004, 0.3), { at: n.time, gain: -13 + 4 * n.velocity })
     // The hull answers late, never twice the same.
     const knock = dsp.hit(0.8, { material: 'wood', shape: 'box', pitch: 90 + 40 * audio.random(), hardness: 0.2 })
-    dsp.add(hull, knock, { at: n.time + song.beat * 1.5 + 0.03 * audio.random(), gain: -26 })
+    dsp.add(hull, knock, { at: n.time + song.beat * 1.5 + 0.03 * audio.random(), gain: -3 })
   }
   // Water that swells every two bars, so it ends where it began.
   const water = dsp.filter(dsp.loop(dsp.noise(12, 'pink'), seconds, 2), { cutoff: 900 })
     .map((v, i) => v * (0.55 - 0.45 * Math.cos(Math.PI * i / audio.sampleRate / song.bar)))
-  return { reed: player, bass, hull, water: dsp.gain(water, -22) }
+  return { reed: player, bass, hull, water: dsp.gain(water, -6) }
 }
 // If you want: the whole, after the person's levels.
 export const master = (mix, audio, dsp) => dsp.compress(mix, { threshold: -20, ratio: 2 })
@@ -68,7 +68,7 @@ export const EXAMPLE_SOUND = {
   const rattle = dsp.samples(0.9)
   for (let at = 0.05, level = -10; level > -34; at += 0.03 + 0.07 * random(), level -= 3 + 4 * random())
     dsp.add(rattle, dsp.hit(0.12, { material: 'plywood', size: 0.15, hardness: 0.6 }), { at, gain: level })
-  return { thud: dsp.gain(thud, -4), crack: dsp.fade(dsp.gain(crack, -14), 0.001, 0.1), rattle: dsp.gain(rattle, -6) }
+  return { thud, crack: dsp.fade(dsp.gain(crack, -14), 0.001, 0.1), rattle }
 }
 `,
 }

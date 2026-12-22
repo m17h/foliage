@@ -10,6 +10,7 @@
  *   npm run test:ui -- --only 6,21,36     run several scenarios with one build
  *   npm run test:ui -- --no-build         reuse the newest build as it is (.shots/build/app-*)
  *   npm run test:ui -- --keep             keep each scenario's temp folder (projects, app log)
+ *   npm run test:ui -- --list             the scenarios and their numbers, nothing is run
  *
  * Scenarios are in scenarios.mjs; the app side is FOLIAGE_AUTOMATION in
  * src/main/dev-automation.ts. Failure pictures and logs: .shots/ui-tests/.
@@ -32,6 +33,13 @@ const flag = (name) => args.includes(`--${name}`)
 const option = (name) => {
   const index = args.indexOf(`--${name}`)
   return index >= 0 ? args[index + 1] : undefined
+}
+// An option nobody knows must not start an hour of tests.
+const unknown = args.find((arg, i) => !['--only', '--no-build', '--keep'].includes(arg) && args[i - 1] !== '--only')
+if (unknown) {
+  if (unknown === '--list') scenarios.forEach((s, i) => console.log(`${i + 1}  ${s.name}`))
+  else console.log('npm run test:ui -- [--only <number, numbers or part of a name>] [--no-build] [--keep] [--list]')
+  process.exit(['--list', '--help', '-h'].includes(unknown) ? 0 : 1)
 }
 const outDir = join(root, '.shots', 'ui-tests')
 const color = process.stdout.isTTY && !process.env.NO_COLOR

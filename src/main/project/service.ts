@@ -549,12 +549,13 @@ export async function listFiles(maxEntries = MAX_TREE_ENTRIES): Promise<FileNode
 }
 
 /**
- * Text of one of the engine's own JSON files in the project's data folder (`.foliage/<name>`, e.g. the
+ * Text of one of the engine's own JSON files in the project's data folder (`.foliage/<name>`, or in a
+ * folder of its own there, e.g. the
  * remembered choices for dropped art), or null when there is none. The game protocol does not serve
  * dot folders, so the editor reads them here.
  */
 export async function readProjectDataFile(name: string): Promise<string | null> {
-  if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}\.json$/.test(name)) return null
+  if (typeof name !== 'string' || !/^(?:[a-z0-9][a-z0-9-]{0,40}\/)?[a-z0-9][a-z0-9-]{0,40}\.json$/.test(name)) return null
   const target = resolveInProject(`${PROJECT_DATA_DIR}/${name}`)
   if (!target) return null
   try {

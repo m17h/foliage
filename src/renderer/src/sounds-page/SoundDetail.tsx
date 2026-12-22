@@ -1,6 +1,6 @@
 /** One sound of the Sounds page: hear it, rename it, replace it everywhere, see where it plays; a song's hand controls (SongControls). */
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, ChevronDown, CircleAlert, FolderOpen, Library, Music2, Play, Replace, Sparkles, Square, Undo2, Upload } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, CircleAlert, FolderOpen, Library, Music2, Replace, Sparkles, Undo2, Upload } from 'lucide-react'
 import { Button, Collapse, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Field, ICON_STROKE, IconButton, InlineText, Slider, Spinner, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -11,10 +11,11 @@ import { openSoundPicker } from '@/sound/SoundPicker'
 import { useSceneStore } from '@/store/scene'
 import { isSongRef } from '@shared/music/rendered'
 import { askAboutSound, canShowUse, pickReplacement, putBack, renameSound, replaceSound, setSwapVolume, showUse } from './actions'
+import { Compare } from './Compare'
 import { lengthText, useSoundFacts } from './facts'
 import { KIND_LABELS, textOfUse, type SoundItem } from './list'
 import { Part } from './Part'
-import { playerPosition, playSound, seekPlayer, togglePlayer, usePlayer } from './player'
+import { playerPosition, playSound, seekPlayer, usePlayer } from './player'
 import { RoundPlay } from './RoundPlay'
 import { SongControls } from './SongControls'
 import { undoSounds } from './store'
@@ -47,7 +48,6 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
                 <p className="min-w-0 flex-1 truncate text-sm text-fg" title={item.swap.to}>
                   Plays {item.swapName}
                 </p>
-                <OriginalButton item={item} />
                 <Button size="sm" icon={Undo2} onClick={() => putBack(item.ref)}>
                   Put back
                 </Button>
@@ -56,6 +56,8 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
             </div>
           ) : null}
         </Collapse>
+
+        <Compare item={item} />
 
         <div className="flex flex-wrap items-center gap-2">
           <DropdownMenu>
@@ -96,19 +98,21 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
 
 function Player({ item, heard }: { item: SoundItem; heard: string }) {
   const facts = useSoundFacts(heard)
-  const playing = usePlayer((s) => s.ref === item.ref && !s.original && !s.loading)
+  const playing = usePlayer((s) => s.ref === item.ref && !s.loading)
   const updating = usePlayer((s) => s.updating && s.ref === item.ref)
   const playError = usePlayer((s) => (s.ref === null || s.ref === item.ref ? s.error : null))
   const song = useSongs((s) => (isSongRef(heard) ? s.songs[heard] : undefined))
   const problem = item.error ?? song?.error ?? playError
-  const sections = song?.render?.sections ?? []
-  const seconds = facts?.seconds ?? 0
+  // While versions are compared, the one heard is drawn.
+  const shape = usePlayer((s) => (s.ref === item.ref ? s.shape : null))
+  const sections = (shape ?? song?.render)?.sections ?? []
+  const { seconds, peaks } = shape ?? facts ?? { seconds: 0, peaks: null }
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3">
       <div className="flex items-center gap-3">
         <RoundPlay sound={item.ref} name={item.name} large />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Wave peaks={facts?.peaks ?? null} seconds={seconds} position={playerPosition} playing={playing} onSeek={(at) => (playing ? seekPlayer(at) : void playSound(item.ref, { from: at }))} className="h-12" />
+          <Wave peaks={peaks} seconds={seconds} position={playerPosition} playing={playing} onSeek={(at) => (playing ? seekPlayer(at) : void playSound(item.ref, { from: at }))} className="h-12" />
           {sections.length > 1 ? (
             <div className="flex gap-px" role="group" aria-label="Play from a section">
               {sections.map((s) => (
@@ -154,15 +158,6 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
         </div>
       ) : null}
     </div>
-  )
-}
-
-function OriginalButton({ item }: { item: SoundItem }) {
-  const on = usePlayer((s) => s.ref === item.ref && s.original)
-  return (
-    <Button size="sm" variant="ghost" icon={on ? Square : Play} title={on ? 'Stop' : `Hear ${item.name} as it was`} onClick={() => togglePlayer(item.ref, { original: true })}>
-      Original
-    </Button>
   )
 }
 

@@ -27,6 +27,7 @@ import { slidersStore } from '@/sliders/store'
 import { gameDataStore } from '@/game-data/store'
 import { soundLines } from '@/sounds-page/hand-lines'
 import { followsSoundFile, soundFilesStore } from '@/sounds-page/store'
+import { takeAnswers } from '@/sounds-page/versions'
 import { isGameDataPath, rowTitle, type DataTable } from '@shared/game-data/format'
 import { isLiveStep, liveChangesSince } from '@/live-numbers/store'
 import { pauseEditStore } from '@/play/edit/store'
@@ -455,11 +456,15 @@ export function takeHandEdits(threadId: string): HandEditsTaken {
   const old = windows.get(threadId) ?? null
   let lines: string[] = []
   try { if (old) lines = summarize(old) } catch { lines = [] }
+  // Which version of a song the user chose by ear, also when that was before a restart.
+  const answers = takeAnswers(old?.since ?? null)
+  lines = [...answers.lines, ...lines]
   const fresh: Window = { scenes: new Map(), seen: seenNow(), since: Date.now() }
   windows.set(threadId, fresh)
   return {
     lines,
     giveBack() {
+      answers.giveBack()
       if (windows.get(threadId) !== fresh) return
       if (!old) {
         windows.delete(threadId)

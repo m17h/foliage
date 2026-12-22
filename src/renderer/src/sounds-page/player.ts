@@ -1,12 +1,14 @@
 /**
  * Plays one sound of the Sounds page from start to end (loops until stopped), with its place in it
  * for a moving line, and any place to go to. A song that is being changed is rendered again and
- * takes over from the same bar, so a change is heard while the music goes on.
+ * takes over from the same bar, so a change is heard while the music goes on. Versions to compare
+ * (Compare.tsx) take over from each other in the same place.
  */
 import { create } from 'zustand'
-import { songAudioKey, isSongRef } from '@shared/music/rendered'
+import { songAudioKey, isSongRef, type SongRender } from '@shared/music/rendered'
 import { swapFor } from '@shared/sound/book'
 import { songSound } from '@runtime/sound/assets'
+import type { LoadedSound } from '@runtime/sound/assets'
 import type { Voice } from '@runtime/sound/engine'
 import { songWorker } from '@/music/worker-client'
 import { useSongs } from '@/music/service'
@@ -17,14 +19,16 @@ import { soundBook, soundDocument, soundFilesStore } from './store'
 interface PlayerState {
   /** What plays now, as asked for (null: nothing). */
   ref: string | null
-  /** The sound as it was before it was replaced. */
-  original: boolean
+  /** The version of it that plays while versions are compared. */
+  side: string | null
+  /** That version as a song, to draw it instead of the one there is now (null: do not). */
+  shape: SongRender | null
   loading: boolean
   /** A changed song is being made again; the old version goes on until it is ready. */
   updating: boolean
   error: string | null
 }
-const SILENT: PlayerState = { ref: null, original: false, loading: false, updating: false, error: null }
+const SILENT: PlayerState = { ref: null, side: null, shape: null, loading: false, updating: false, error: null }
 export const usePlayer = create<PlayerState>(() => SILENT)
 
 let voice: Voice | null = null
@@ -42,7 +46,10 @@ function silence(fade: number): void {
   song = null
 }
 
-export function stopPlayer(fade = 0.08): void {
+/** `versionsOf`: only when it is playing versions of this sound to compare. */
+export function stopPlayer(fade = 0.08, versionsOf?: string): void {
+  const now = usePlayer.getState()
+  if (versionsOf !== undefined && (now.ref !== versionsOf || now.side === null)) return
   silence(fade)
   usePlayer.setState(SILENT)
 }
@@ -54,12 +61,12 @@ export function seekPlayer(position: number): void {
   voice?.seek(position)
 }
 
-/** Renders a song as it is on the page now. */
-async function songNow(path: string): Promise<{ sound: ReturnType<typeof songSound>; key: string }> {
-  const written = soundDocument(path)
+/** Renders a song as it is on the page now, or a version of it with the code it had. */
+export async function renderSong(path: string, version: { song: Record<string, unknown>; code: Record<string, string> } | null = null): Promise<{ sound: LoadedSound; key: string }> {
+  const written = version?.song ?? soundDocument(path)
   const player = previewPlayer()
   if (!written || !player) throw new Error('There is no song to play.')
-  const doc = await loadSongCode(written)
+  const doc = await loadSongCode(written, version?.code)
   const key = songAudioKey(doc)
   const { render, stems, sampleRate } = await songWorker.run({ kind: 'listen', path, song: doc })
   const buffers = stems.map((stem) => {
@@ -71,32 +78,59 @@ async function songNow(path: string): Promise<{ sound: ReturnType<typeof songSou
   return { sound: songSound(path, doc, { render, buffers }), key }
 }
 
-export async function playSound(ref: string, options: { from?: number; original?: boolean } = {}): Promise<void> {
+/** Says so when the sound has come to its end. */
+function watchEnd(): void {
+  const mine = token
+  const started = voice
+  watcher = setInterval(() => {
+    if (mine === token && !started?.playing) stopPlayer(0)
+  }, 60)
+}
+
+/** The same place in another version: the same bar of a song, else the same second. */
+function samePlace(from: LoadedSound, at: number, to: LoadedSound): number {
+  const place = from.song && to.song ? (at / Math.max(0.001, from.song.render.barSeconds)) * to.song.render.barSeconds : at
+  if (!to.duration || place < to.duration) return place
+  return to.doc.loop ? place % to.duration : 0
+}
+
+/** Plays one of the versions being compared, going on from the place the sound is at. */
+export function playSide(ref: string, side: string, sound: LoadedSound, volume: number, shape: SongRender | null = null): void {
+  const player = previewPlayer()
+  if (!player) return
+  const at = usePlayer.getState().ref === ref ? voice?.position : null
+  const from = at && voice ? samePlace(voice.sound, at, sound) : 0
+  stopPreview()
+  silence(0.06)
+  void player.engine.context.resume().catch(() => {})
+  voice = playVoice(player.engine, sound, { volume, fadeIn: from ? 0.06 : 0 })
+  if (from) voice?.seek(from)
+  usePlayer.setState({ ...SILENT, ref, side, shape })
+  watchEnd()
+}
+
+export async function playSound(ref: string, options: { from?: number } = {}): Promise<void> {
   const player = previewPlayer()
   if (!player) return
   stopPreview()
   silence(0.05)
   const mine = token
-  const original = !!options.original
-  usePlayer.setState({ ...SILENT, ref, original, loading: true })
+  usePlayer.setState({ ...SILENT, ref, loading: true })
   void player.engine.context.resume().catch(() => {})
   try {
-    const path = original ? ref : (swapFor(soundBook(), ref)?.to ?? ref)
+    const path = swapFor(soundBook(), ref)?.to ?? ref
     const written = isSongRef(path) ? soundDocument(path) : null
     const doc = written && (await loadSongCode(written))
     // The game's own audio of a song, unless it has changed since or was never made.
     const fresh = doc && useSongs.getState().songs[path]?.render?.key !== songAudioKey(doc)
-    const sound = fresh && path === ref ? (await songNow(path)).sound : await (original ? player.originals : player.assets).load(ref)
+    const sound = fresh && path === ref ? (await renderSong(path)).sound : await player.assets.load(ref)
     if (mine !== token) return
     if (!sound) throw new Error('This sound cannot be played.')
     song = doc ? { path, key: songAudioKey(doc) } : null
     voice = playVoice(player.engine, sound, { fadeIn: 0 })
     if (options.from) voice?.seek(options.from)
     usePlayer.setState({ loading: false })
-    const started = voice
-    watcher = setInterval(() => {
-      if (mine === token && !started?.playing) stopPlayer(0)
-    }, 60)
+    watchEnd()
   } catch (error) {
     if (mine !== token) return
     silence(0)
@@ -104,10 +138,9 @@ export async function playSound(ref: string, options: { from?: number; original?
   }
 }
 
-export function togglePlayer(ref: string, options: { original?: boolean } = {}): void {
-  const now = usePlayer.getState()
-  if (now.ref === ref && now.original === !!options.original) stopPlayer()
-  else void playSound(ref, options)
+export function togglePlayer(ref: string): void {
+  if (usePlayer.getState().ref === ref) stopPlayer()
+  else void playSound(ref)
 }
 
 /** The playing song changed: what only sets its volume and layers is heard at once, the rest is rendered. */
@@ -128,7 +161,7 @@ async function songChanged(): Promise<void> {
   const { path } = song
   usePlayer.setState({ updating: true })
   try {
-    const next = await songNow(path)
+    const next = await renderSong(path)
     if (mine === token && voice && song) {
       // Loudness and looping stay as the voice was started with.
       voice.replaceSong({ ...next.sound, ref: voice.sound.ref, doc: voice.sound.doc })

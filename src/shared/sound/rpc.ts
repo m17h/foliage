@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import type { EngineCapture } from '../engine-rpc'
+import { MOST_CHOICES } from '../music/versions'
 
 export const soundRpcSchemas = {
   'sound.describe': z.strictObject({
@@ -16,6 +17,12 @@ export const soundRpcSchemas = {
     path: z.string().min(1).max(300).optional().describe('music/<name>.song.json (new songs: default from the name)'),
     song: z.record(z.string(), z.unknown()).optional().describe('The whole song'),
     changes: z.array(z.strictObject({ at: z.string().min(1).max(200), to: z.unknown().optional() })).min(1).max(200).optional().describe('Or parts of it'),
+    versions: z.array(z.strictObject({
+      name: z.string().min(1).max(60), about: z.string().max(200).optional(),
+      song: z.record(z.string(), z.unknown()).optional(), changes: z.array(z.strictObject({ at: z.string().min(1).max(200), to: z.unknown().optional() })).min(1).max(200).optional(),
+    })).min(1).max(MOST_CHOICES).optional().describe('Or versions the user hears side by side and picks from'),
+    ask: z.string().min(1).max(200).optional().describe('With versions: the question'),
+    keep: z.string().min(1).max(60).optional().describe('Version the user chose in words: its name, "before" (the last changes) or "now"'),
     scene: z.boolean().optional().describe('true: make it the open scene\'s music'),
     force: z.boolean().optional().describe('Also change what the user set by hand; only when asked to'),
   }),
@@ -23,5 +30,5 @@ export const soundRpcSchemas = {
 
 export interface SoundRpcMethods {
   'sound.describe': { params: z.infer<(typeof soundRpcSchemas)['sound.describe']>; result: { summary: string; picture: EngineCapture } }
-  'song.compose': { params: z.infer<(typeof soundRpcSchemas)['song.compose']>; result: { path: string; summary: string; picture: EngineCapture } }
+  'song.compose': { params: z.infer<(typeof soundRpcSchemas)['song.compose']>; result: { path: string; summary: string; picture: EngineCapture; more?: EngineCapture[] } }
 }

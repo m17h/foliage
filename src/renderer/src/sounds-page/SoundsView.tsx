@@ -25,6 +25,7 @@ import { SoundDetail } from './SoundDetail'
 import { soundBook, useSoundFiles } from './store'
 import { useSoundsUi } from './ui-store'
 import { useSoundUses, watchSoundUses } from './uses'
+import { useVersions } from './versions'
 import { Wave } from './Wave'
 
 const FILTERS: { value: SoundFilter; label: string }[] = [
@@ -176,6 +177,7 @@ function Rows({ items, selected, mayPlay }: { items: SoundItem[]; selected: stri
 function Row({ item, selected, mayPlay }: { item: SoundItem; selected: boolean; mayPlay: boolean }) {
   const facts = useSoundFacts(item.swap?.to ?? item.ref)
   const [over, setOver] = useState(false)
+  const offered = useVersions((s) => s.entries[item.ref]?.offer?.choices.length ?? 0)
   const line = item.unused ? (mayPlay ? 'No use found' : 'Not used') : usesLine(item)
   return (
     <div
@@ -222,6 +224,8 @@ function Row({ item, selected, mayPlay }: { item: SoundItem; selected: boolean; 
                 <Replace size={11} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-accent" />
                 <span className="truncate">Plays {item.swapName}</span>
               </span>
+            ) : offered ? (
+              <span className="truncate text-accent">{offered === 1 ? 'A new version to listen to' : `${offered} versions to choose from`}</span>
             ) : (
               <span className="truncate">{line}</span>
             )}

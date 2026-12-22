@@ -14,6 +14,7 @@ the game only plays that audio.
 | `heard.ts` | The song read back from its notes: what each section has, what happens at each change, where the tune returns |
 | `measure.ts` | What `mix.ts` needs to know of a track, measured in short pieces |
 | `kept.ts` | A made track as it is kept on disk |
+| `versions.ts` | Versions to compare by ear: the song before the last changes, and those the AI offers (`.foliage/earlier/`, at most 1.5 MB, not in git or exports) |
 | `edit.ts` | Changes by place ("tracks/Piano/gain"), for the agent's tool and the hand controls |
 | `tone.ts` | A last touch to the whole mix: air for a dull one, less 250 Hz for a thick one |
 | `recorded.ts`, `recorded.json` | The recorded instruments: which note is where in which file |

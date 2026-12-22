@@ -5,7 +5,7 @@ import { cn } from '@/lib/cn'
 import { togglePlayer, usePlayer } from './player'
 
 export function RoundPlay({ sound, name, large = false }: { sound: string; name: string; large?: boolean }) {
-  const on = usePlayer((s) => s.ref === sound && !s.original)
+  const on = usePlayer((s) => s.ref === sound)
   const loading = usePlayer((s) => on && s.loading)
   const label = on ? 'Stop' : `Play ${name}`
   const Icon = on ? Square : Play

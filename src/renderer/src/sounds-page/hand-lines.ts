@@ -30,7 +30,8 @@ function songChanges(before: SoundDocument, after: SoundDocument): string[] {
 /** One line per file, from before the first of these steps to after the last. */
 export function soundLines(steps: readonly SoundStep[]): string[] {
   const files = new Map<string, { before: SoundDocument | null; after: SoundDocument | null }>()
-  for (const { changes } of steps) for (const c of changes) files.set(c.path, { before: files.get(c.path)?.before ?? c.before, after: c.after })
+  // What the person chose by ear is told in its own words (versions.ts).
+  for (const { changes, chosen } of steps) for (const c of chosen ? [] : changes) files.set(c.path, { before: files.get(c.path)?.before ?? c.before, after: c.after })
   return [...files].flatMap(([path, { before, after }]) => {
     if (path === SOUND_BOOK_FILE) {
       const changes = bookChanges(before as unknown as SoundBook | null, after as unknown as SoundBook | null)

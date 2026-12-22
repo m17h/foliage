@@ -38,6 +38,10 @@ notes and sounds more than volumes. Quality comes before speed. Adapt or skip st
 2. **Hooks.** Before writing the song, sketch at least three ideas of 2 to 4 bars as notes, in your own words, not only as
    descriptions. They differ in rhythm, shape and harmony, and one is not your first instinct. Tune or riff
    with its bass is enough. Take the one that fits the brief and is hardest to mistake for another song; say why.
+   When the choice is the user's (they asked for ideas, or like to decide), offer two to five as \`versions\` instead:
+   \`{ "ask": "Which tune fits the harbour?", "versions": [{ "name": "Rising line", "about": "starts low, opens up", "song": {...} }] }\`,
+   each a whole short song with a name that says what differs. They hear them side by side and you are told which they kept,
+   with their note. \`versions\` with \`changes\` does the same for one part of a song there is.
 3. **Sounds.** The two or three sounds that carry the genre are made for this song: code, a synth of layers, or a
    listed one changed by effects. The rest come from the lists. What each one does over time (a late vibrato, a
    filter that opens, a scoop into the note) matters more than which wave it starts from.
@@ -49,7 +53,8 @@ notes and sounds more than volumes. Quality comes before speed. Adapt or skip st
    with your map: plans often don't make it into the notes. Write in what is missing.
 7. **Mix**, a question at a time (below).
 8. **Revise.** Name the weakest thing: the tune, a sound, an accompaniment, a change. Rewrite that, and
-   keep the earlier version if the new one isn't clearly better. Stop when you can't name one, not when the checks are quiet.
+   keep the earlier version if the new one isn't clearly better (\`keep: "before"\` puts back the song from before this reply's
+   changes; the user can compare the two by ear on the Sounds page). Stop when you can't name one, not when the checks are quiet.
 9. Say plainly that no one has listened yet, and ask the user one specific question about it ("does the river part
    lift enough?"). Their ear decides over every rule here.
 

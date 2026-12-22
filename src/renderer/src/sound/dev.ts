@@ -12,7 +12,7 @@ import { AudioEngine, type Ears } from '@runtime/sound/engine'
 import { SoundAssets } from '@runtime/sound/assets'
 import { projectFileUrl } from '@/lib/project-files'
 import { playStore } from '@/store/play'
-import { previewSound, stopPreview, useSoundSettings } from './preview'
+import { previewPlayer, previewSound, stopPreview, useSoundSettings } from './preview'
 import { openSoundPicker } from './SoundPicker'
 import { addSoundObject, attachSound, makeOwnSound, turnSceneSoundOn } from './actions'
 import { soundHandlers } from './sound-handlers'
@@ -85,6 +85,8 @@ export function installSoundDevHooks(): void {
     settings: useSoundSettings,
     /** Every song's render: what Play uses, how long it took, why it failed. */
     songs: useSongs,
+    /** What the editor plays now, newest last. */
+    heard: () => [...(previewPlayer()?.engine.voices ?? [])].at(-1) ?? null,
     /** The running game's audio (voices, rms/peak dBFS at the output, state, music, ambience). */
     playAudio: () => playStore.getState().stats?.audio ?? null,
     describe: (sound: string) => soundHandlers['sound.describe']({ sound }),

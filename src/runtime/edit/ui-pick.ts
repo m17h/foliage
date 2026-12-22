@@ -176,6 +176,8 @@ function saidAt(tagged: UiElementLike, element: UiElementLike): string[] {
 const areaOf = (r: { width: number; height: number }) => Math.max(0, r.width) * Math.max(0, r.height)
 /** A piece covering this much of the view is a layer, not a thing on the screen. */
 const LAYER_COVER = 0.6
+/** A gradient that fades out is a shade from this much of the view up; a smaller one is a bar or a glow someone may want. */
+const SHADE_COVER = 0.12
 
 /** In a layer that covers the view: the box of the thing clicked in it (the largest around the click that is not such a layer). */
 function spotOf(env: UiPickEnv, tagged: UiElementLike, element: UiElementLike): UiRect | null {
@@ -197,9 +199,10 @@ function isVeil(env: UiPickEnv, element: UiElementLike): boolean {
   const image = s.backgroundImage && s.backgroundImage !== 'none' ? s.backgroundImage : ''
   if (image && !/gradient\(/.test(image)) return false
   if (/url\(/.test(image)) return false
-  if (/transparent|rgba\([^)]*,\s*0(?:\.0+)?\)|rgb\([^)]*\/\s*0%?\)/.test(image)) return true
   const view = areaOf(env.root.getBoundingClientRect())
-  return view > 0 && areaOf(element.getBoundingClientRect()) >= view * LAYER_COVER && (!image || /rgba\(/.test(image))
+  const cover = view > 0 ? areaOf(element.getBoundingClientRect()) / view : 0
+  if (cover >= SHADE_COVER && /transparent|rgba\([^)]*,\s*0(?:\.0+)?\)|rgb\([^)]*\/\s*0%?\)/.test(image)) return true
+  return cover >= LAYER_COVER && (!image || /rgba\(/.test(image))
 }
 
 /** The nearest tagged element at or above `element` (below the root), or null. */

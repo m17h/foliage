@@ -127,6 +127,9 @@ describe('pause and change messages', () => {
   it('accepts what the paused game sends', () => {
     expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 4, ui, hits: [hit] }))).toMatchObject({ type: 'pick', requestId: 4, ui: { part: 'card', param: 'startText' }, hits: [{ id: 'crate', pose: { parentWorld: I } }] })
     const spawned = { ...hit, id: 'arrow-3', inScene: false, madeBy: { by: { entityId: 'player', entityName: 'Player', behavior: 'Bow', source: 'behaviors/Bow.ts' }, template: 'assets/objects/arrow.object.json', param: 'arrow', stack: 'at Bow (game.js:1:2)' } }
+    // What the paused game says about a click in its UI reaches the editor whole.
+    const told = { said: ['Steer with WASD.'], spot: { x: 1, y: 2, width: 3, height: 4 }, veil: true }
+    expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 4, ui: { ...ui, ...told }, hits: [] }))).toMatchObject({ ui: told })
     expect(parseGameEnvelope(wrap({ type: 'pick', requestId: 5, ui: null, hits: [spawned] }))).toMatchObject({ hits: [{ madeBy: { by: { behavior: 'Bow' }, param: 'arrow' } }] })
     // Particles: the effect they belong to comes through (an effect the game spawned, or an object's own).
     const sparkle = { ...hit, id: 'effect-2', kind: 'Effect', inScene: false, effect: 'builtin:magic-sparkle', madeBy: { by: null } }

@@ -277,7 +277,7 @@ function spriteApply(doc: SceneDoc, ids: readonly string[], patch: (sprite: Spri
 }
 
 function spriteGesture<V>(ids: readonly string[], patch: (sprite: SpriteComponent, value: V) => Partial<SpriteComponent>): Gesture<V> {
-  return makeGesture<V>({ label: () => 'Edit sprite layering', apply: (doc, value) => spriteApply(doc, ids, (s) => patch(s, value)) })
+  return makeGesture<V>({ ids, label: () => 'Edit sprite layering', apply: (doc, value) => spriteApply(doc, ids, (s) => patch(s, value)) })
 }
 
 const MIX_LABELS: Record<SpriteMixMode, string> = { normal: 'Normal', add: 'Add (glows)', multiply: 'Multiply (darkens)', screen: 'Screen (lightens)' }
@@ -531,6 +531,7 @@ export function Light2DFields({ ids }: { ids: readonly string[] }) {
 
 function lightField(ids: readonly string[], field: 'softness' | 'flicker'): Gesture<number> {
   return makeGesture<number>({
+    ids,
     label: () => 'Edit light',
     apply: (doc, value) =>
       applyToEntities(doc, ids, (e) => {

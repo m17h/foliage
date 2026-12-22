@@ -69,6 +69,7 @@ import { waterMovers } from './water/movers'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
+import { followOriginal } from './follow-original'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
@@ -1282,7 +1283,17 @@ export class GameRuntime implements Game {
             this.materials.invalidate(path)
             this.effectAssets.invalidate(path)
             this.soundSystem.assets.invalidate(path)
-            if (isObjectPath(path)) void this.objects.invalidate(path)
+            if (isObjectPath(path)) {
+              // Copies already made take the change too; the next ones are made from the new version.
+              const were = this.objects.spawnedFrom(path)
+              void this.objects.invalidate(path).then(() => {
+                for (const [file, before] of were) {
+                  const after = this.objects.partsOf(file)
+                  if (after) followOriginal(this.world, file, before, after)
+                }
+                this.needsRender = true
+              })
+            }
           }
         }
         break

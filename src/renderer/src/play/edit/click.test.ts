@@ -47,6 +47,29 @@ describe('what a click on the paused game selects', () => {
     expect(clickTarget({ ui: null, hits: [door] }, { doc, selection: ['house'], spawned: null, behind: false })).toMatchObject({ kind: 'scene', id: 'house/door' })
   })
 
+  it('a part of a thing game code or physics moves as one selects that thing first, then the part', () => {
+    const sub: SceneDoc = {
+      ...createEmptyScene(),
+      entities: [
+        entity('harbour', { components: { behaviors: { Tide: {} } } }),
+        entity('sub', { parent: 'harbour', components: { body: { kind: 'dynamic' }, behaviors: { Drive: {} } } as never }),
+        entity('look', { parent: 'sub' }),
+        entity('hull', { parent: 'look' }),
+        entity('arm', { parent: 'sub', components: { behaviors: { Arm: {} } } }),
+        entity('finger', { parent: 'arm' }),
+        entity('quay', { parent: 'harbour' }),
+      ],
+    }
+    const click = (id: string, selection: string[]) => clickTarget({ ui: null, hits: [hit(id)] }, { doc: sub, selection, spawned: null, behind: false })
+    expect(click('hull', [])).toMatchObject({ id: 'sub' })
+    expect(click('hull', ['quay'])).toMatchObject({ id: 'sub' })
+    expect(click('hull', ['sub'])).toMatchObject({ id: 'hull' })
+    expect(click('hull', ['finger'])).toMatchObject({ id: 'hull' })
+    // The nearest thing with a life of its own; a group that holds such things is not one.
+    expect(click('finger', [])).toMatchObject({ id: 'arm' })
+    expect(click('quay', [])).toMatchObject({ id: 'quay' })
+  })
+
   it('Alt goes to what is behind the current pick, and around', () => {
     const hits = [hit('crate'), hit('wall')]
     expect(clickTarget({ ui: null, hits }, { doc, selection: ['crate'], spawned: null, behind: true })).toMatchObject({ id: 'wall' })
@@ -58,6 +81,14 @@ describe('what a click on the paused game selects', () => {
     const ui: UiHit = { kind: 'part', part: 'card', screen: 'title', label: 'the title screen', rect: { x: 0, y: 0, width: 10, height: 10 } }
     expect(clickTarget({ ui, hits: [hit('crate')] }, { doc, selection: [], spawned: null, behind: false })).toEqual({ kind: 'ui', ui })
     expect(clickTarget({ ui, hits: [hit('crate')] }, { doc, selection: [], spawned: null, behind: true })).toMatchObject({ kind: 'scene', id: 'crate' })
+  })
+
+  it('a shade over the world is looked through when an object is behind it, never a piece that shows something', () => {
+    const ui: UiHit = { kind: 'node', doc: 'ui/hud.ui.json', node: 'weapon', label: 'Weapon', rect: { x: 0, y: 0, width: 10, height: 10 }, veil: true }
+    const click = (ui: UiHit, hits: PickHit[]) => clickTarget({ ui, hits }, { doc, selection: [], spawned: null, behind: false })
+    expect(click(ui, [hit('crate')])).toMatchObject({ kind: 'scene', id: 'crate' })
+    expect(click(ui, [hit('wall', { backdrop: true })])).toMatchObject({ kind: 'ui' })
+    expect(click({ ...ui, veil: undefined }, [hit('crate')])).toMatchObject({ kind: 'ui' })
   })
 
   it('objects the game made, and objects of another scene, are shown, not selected in the scene', () => {

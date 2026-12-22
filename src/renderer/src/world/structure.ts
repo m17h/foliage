@@ -9,7 +9,7 @@
 import { COPY_KEY, copyOfEntity } from '@shared/objects/format'
 import { ownersOf } from '@shared/objects/link'
 import type { Entity, SceneDoc } from '@shared/scene'
-import { findEntity, updateEntity } from '@shared/scene-ops'
+import { descendantsOf, findEntity, isDescendantOf, updateEntity } from '@shared/scene-ops'
 import { toast } from '@/components/ui'
 import { sceneStore } from '@/store/scene'
 
@@ -18,11 +18,35 @@ export function isPaintedSet(e: Entity): boolean {
   return e.parent === null && (e.components as Record<string, unknown>).paintedGroup === true
 }
 
+/** More things inside than this: a place that holds things, not a thing made of parts. */
+const MOST_PARTS = 60
+
+/** Whether something with behaviors or a moving body is one thing made of parts (a submarine, a robot arm), not a group that holds others. */
+function isThing(doc: SceneDoc, e: Entity): boolean {
+  const { behaviors, body, ...rest } = e.components
+  const alive = (x: Entity) => Object.keys(x.components.behaviors ?? {}).length > 0 || !!x.components.body
+  if (!Object.keys(behaviors ?? {}).length && !body) return false
+  if ((rest as Record<string, unknown>).backdrop === true) return false
+  // Moved as one by physics or code, whatever hangs from it; a set of things with lives of their own is not.
+  const moves = !!body && body.kind !== 'static'
+  const parts = descendantsOf(doc, e.id)
+  return parts.length <= MOST_PARTS && (moves || !parts.some((id) => alive(findEntity(doc, id)!)))
+}
+
 /**
- * What a click on an object selects (the viewport and the paused game share it): a part of a
- * copy selects the whole copy, unless that copy (or one of its parts) is selected already; then
- * the part itself. Inside a brushed set the set comes first, then the item. `whole`: always the
- * copy (marquee). Pure.
+ * The thing `id` is a part of: the nearest object, itself included, that game code or physics
+ * treats as one (its settings live there). Null when it is no part of anything. Pure.
+ */
+export function wholeOf(doc: SceneDoc, id: string): string | null {
+  for (let e = findEntity(doc, id); e; e = e.parent ? findEntity(doc, e.parent) : undefined) if (isThing(doc, e)) return e.id === id ? null : e.id
+  return null
+}
+
+/**
+ * What a click on an object selects (the viewport and the paused game share it): the whole thing
+ * first, the part itself on the next click. A whole is a copy of a reusable object, a brushed
+ * set, or an object that game code or physics treats as one (`wholeOf`: clicking the hull picks
+ * the submarine). `whole`: always the copy (marquee). Pure.
  */
 export function selectTargetFor(doc: SceneDoc, selection: readonly string[], id: string, whole = false): string {
   let root: string | null = null
@@ -45,6 +69,8 @@ export function selectTargetFor(doc: SceneDoc, selection: readonly string[], id:
     return false
   }
   if (set && !selection.some(inSet)) return set
+  const thing = wholeOf(doc, item)
+  if (thing && !selection.some((s) => s === thing || isDescendantOf(doc, s, thing))) return thing
   if (!root) return id
   const inside = selection.some((s) => s === root || s.startsWith(`${root}/`))
   return inside ? id : root

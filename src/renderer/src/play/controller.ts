@@ -48,6 +48,7 @@ import { pauseEditStore } from './edit/store'
 import { noteSnapBack } from './edit/snap-backs'
 import { clearPlaySave, MAX_PLAY_SAVE, playSaveOwner, setPlaySaveOwner, type PlaySaveOwner, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 import { playSettingChanged } from './shaking'
+import { isObjectPath } from '@shared/objects/format'
 
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
@@ -1435,8 +1436,10 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     // UI documents too (Claude rewrote a menu): the game's screens reload them (runtime/ui-doc/screens.ts).
     const uiFile = event.path.toLowerCase().endsWith('.ui.json')
     // The game palette too (its colors changed by hand or by Claude): the game draws its built-in art again.
+    // Reusable objects too: copies the game made follow (runtime/follow-original.ts), new ones are made from the new version.
+    const objectFile = isObjectPath(event.path)
     const paletteFile = event.path.replaceAll('\\', '/') === PALETTE_FILE
-    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || uiFile || paletteFile)) return
+    if (!session || event.isDirectory || !(isImagePath(event.path) || isSpriteSheetPath(event.path) || terrainFile || materialFile || effectFile || soundFile || uiFile || objectFile || paletteFile)) return
     changedArt.push(event.path.replaceAll('\\', '/'))
     artTimer ??= setTimeout(() => {
       artTimer = null

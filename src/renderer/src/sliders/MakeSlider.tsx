@@ -19,6 +19,7 @@ import {
   Tooltip,
 } from '@/components/ui'
 import { cn } from '@/lib/cn'
+import { isOriginalId } from '@/world/originals'
 import { revealSliders, useSlidersStore } from './store'
 import { useDrivenBy } from './driven'
 import { useSlidersPanel } from './describe'
@@ -104,7 +105,8 @@ export function SliderSource({
   const connected = useSlidersStore((s) => s.connected && !s.loading)
   const sliders = useSlidersStore((s) => s.doc.sliders)
   const driven = useDrivenBy(address)
-  if (!address || !connected) return <div className={cn('flex min-w-0 flex-1', className)}>{children}</div>
+  // Sliders drive objects of the scene, not a reusable object's file (world/originals.ts).
+  if (!address || !connected || address.on.some((on) => isOriginalId(on.slice('object:'.length)))) return <div className={cn('flex min-w-0 flex-1', className)}>{children}</div>
   // A color: the plain slider turns its hue, and the menu says so; a color control and brightness are beside it.
   const made = choices ?? [{ label: menuLabel ?? (color ? 'Make a hue slider for this' : 'Make a slider for this'), address }]
   // A color: the color control first (what fits it), then a hue and a brightness slider.

@@ -211,6 +211,8 @@ export interface SpawnOrigin {
   by: { entityId: string; entityName: string; behavior: string; source?: string } | null
   /** The reusable object (`.object.json` path) it is a copy of. */
   template?: string
+  /** Which part of that reusable object it is: the id in its file (what was picked, in the paused game). */
+  part?: string
   /** The maker's parameter whose value is that reusable object ("arrow"). */
   param?: string
   /** The object it is a clone of (`entity.clone()`, `game.spawn(entity)`). */

@@ -191,6 +191,24 @@ describe('picking the game\x27s UI', () => {
     }
   })
 
+  it('says the words at the point, the thing clicked inside a layer that covers the view, and which shades only veil the world', () => {
+    const root = new FakeElement('div', { left: 0, top: 0, width: 800, height: 450 })
+    const layer = el(root, { uiOwner: 'cat', uiBehavior: 'DeskCat', uiIndex: '0' }, { left: 0, top: 0, width: 800, height: 450 })
+    const bubble = el(layer, {}, { left: 200, top: 100, width: 160, height: 60 })
+    const words = el(bubble, {}, { left: 210, top: 110, width: 140, height: 20 }, 'Not my sofa.')
+    const shade = el(root, { uiDoc: 'ui/hud.ui.json', uiNode: 'weapon' }, { left: 400, top: 200, width: 400, height: 250 })
+    const bar = el(root, { uiDoc: 'ui/hud.ui.json', uiNode: 'streak' }, { left: 10, top: 400, width: 100, height: 10 })
+    const fades = 'radial-gradient(at 72% 68%, rgba(8, 9, 10, 0.72), rgba(8, 9, 10, 0) 70%)'
+    const styles = new Map<FakeElement, UiStyleLike>([[bubble, { backgroundColor: '#fff' }], [shade, { backgroundImage: fades }], [bar, { backgroundImage: fades }]])
+
+    const said = pickUi(env(root, [words, bubble, layer, root], styles), 220, 120)!
+    expect(said).toMatchObject({ kind: 'code', behavior: 'DeskCat', said: ['Not my sofa.'], spot: { x: 200, y: 100, width: 160, height: 60 } })
+    expect(said.veil).toBeUndefined()
+    expect(pickUi(env(root, [shade, root], styles), 600, 300)).toMatchObject({ node: 'weapon', veil: true })
+    // A small bar that fades at its ends is a thing on the screen.
+    expect(pickUi(env(root, [bar, root], styles), 50, 405)!.veil).toBeUndefined()
+  })
+
   it('names a card\x27s button by its setting, code-made UI by its maker, a UI document\x27s node, and skips faded or untagged things', () => {
     const root = new FakeElement('div', { left: 100, top: 50, width: 800, height: 450 })
     const backdrop = el(root)

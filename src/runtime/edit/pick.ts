@@ -341,7 +341,7 @@ export function pickHitOf(hit: WorldHit, world: SceneWorld, sceneParent?: string
     normal: hit.normal ? vec(hit.normal.normalize()) : null,
     pose: poseOf(entity, world, sceneParent),
   }
-  if (entity.origin) out.madeBy = originOf(entity.origin)
+  if (entity.origin) out.madeBy = { ...originOf(entity.origin), ...(entity.originalId !== null ? { part: entity.originalId } : {}) }
   if (hit.effect) out.effect = hit.effect.ref
   if (hit.backdrop) out.backdrop = true
   if (hit.backdropWhy) out.backdropWhy = hit.backdropWhy

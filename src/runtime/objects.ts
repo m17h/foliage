@@ -20,6 +20,8 @@ export class RuntimeObjects implements ObjectSource {
   private readonly byId = new Map<string, string>()
   private context = new LinkContext(this)
   private readonly specs = new Map<string, EntitySpec>()
+  /** Files the game made copies of while playing. */
+  private readonly spawned = new Set<string>()
 
   constructor(
     private readonly url: (path: string) => string,
@@ -74,6 +76,23 @@ export class RuntimeObjects implements ObjectSource {
     this.changed()
   }
 
+  /** The reusable objects made of `path` that copies were spawned from, with their parts as they are now. */
+  spawnedFrom(path: string): Map<string, Map<string, SceneEntity>> {
+    const changed = normalizeObjectPath(path)
+    const out = new Map<string, Map<string, SceneEntity>>()
+    for (const file of this.spawned) {
+      const template = this.context.template({ file })
+      if (!('error' in template) && template.uses.has(changed)) out.set(file, this.partsOf(file)!)
+    }
+    return out
+  }
+
+  /** The parts of a reusable object by the id each has in its file (null: it can't be read). */
+  partsOf(file: string): Map<string, SceneEntity> | null {
+    const template = this.context.template({ file })
+    return 'error' in template ? null : new Map(template.parts.map((p) => [p.entity.id, p.entity]))
+  }
+
   /** A scene with every copy expanded into its root and parts (objects it names are read first). */
   async expandScene(doc: SceneDoc): Promise<SceneDoc> {
     // Short 2D kit paths ("2D kit/oak") take this scene's view and look.
@@ -116,6 +135,7 @@ export class RuntimeObjects implements ObjectSource {
     }
     const spec = specOf(template)
     this.specs.set(file, spec)
+    this.spawned.add(file)
     return spec
   }
 

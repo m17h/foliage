@@ -1,8 +1,8 @@
 /**
  * What a click on the paused game selects (design §1.3), pure so it is
  * tested without a game: the game's UI on top first; then the frontmost
- * object, with the editor's own rule for copies (a part selects the whole
- * copy first, a second click goes inside: `selectTargetFor`); Alt cycles to
+ * object, with the editor's own rule for things made of parts (a part selects
+ * the whole first, a second click goes inside: `selectTargetFor`); Alt cycles to
  * what is behind the current pick. Objects the game made while running are
  * not in the scene: they are shown, not selected in it.
  *
@@ -76,7 +76,7 @@ export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[]
   }
   const id = sceneId(ctx.doc, hit)
   if (!id || !ctx.doc) return { kind: 'game', hit }
-  // Alt picks exactly what is behind; a plain click follows the copy rule (whole copy, then inside).
+  // Alt picks exactly what is behind; a plain click picks the whole thing first, then inside.
   const target = ctx.behind ? id : selectTargetFor(ctx.doc, ctx.selection, id)
   return { kind: 'scene', id: target, hit }
 }

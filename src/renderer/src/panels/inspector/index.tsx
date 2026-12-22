@@ -18,6 +18,7 @@ import { BuiltinSection } from './BuiltinSection'
 import { CustomSection } from './CustomSection'
 import { entityById } from './edit'
 import { EntityHeader } from './EntityHeader'
+import { ObjectPath } from './ObjectPath'
 import { SceneSettings } from './SceneSettings'
 import { TransformSection } from './TransformSection'
 import { TagsSection } from './TagsSection'
@@ -135,6 +136,8 @@ export function InspectorPanel() {
       {header}
       <PausedNote />
       <EntityHeader ids={selection} />
+      {/* What it is a part of and what is inside it: one click up or down. */}
+      <ObjectPath ids={selection} />
       {/* Destroyed by the game while playing (the paused game knows). */}
       <NotInGame ids={selection} />
       {/* The asset it is linked to and who else uses it (world/ui/AssetBar); marks where a copy differs from its original (world/ui/CopyMarks). */}

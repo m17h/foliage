@@ -84,6 +84,7 @@ const count = (max: number) => z.number().int().min(0).max(max)
 const SpawnOriginSchema = z.object({
   by: z.object({ entityId: capped(MAX_ID), entityName: capped(200), behavior: capped(80), source: capped(500).optional() }).nullable(),
   template: capped(500).optional(),
+  part: capped(MAX_ID).optional(),
   param: capped(80).optional(),
   clonedFrom: capped(MAX_ID).optional(),
   tilemap: capped(MAX_ID).optional(),
@@ -138,6 +139,9 @@ const UiHitSchema = UiRefSchema.extend({
   rect: UiRectSchema,
   text: capped(200).optional(),
   outer: z.object({ node: capped(200).optional(), part: capped(40).optional(), label: capped(200), rect: UiRectSchema }).optional(),
+  said: z.array(capped(700)).max(8).optional(),
+  spot: UiRectSchema.optional(),
+  veil: z.boolean().optional(),
 })
 
 const EditCameraSchema = z.object({

@@ -1521,9 +1521,11 @@ Codex, with far more control.
   evidence: remove what protects nobody, and add what they had to do without (a mouse in play tests first).
 - [ ] **M10 Deep in the weeds** (owner, same day: developers must be able to make real manual changes and go deep). Take the new games and
   try the changes a developer would want to make by hand; fix what can't be done, is hidden or is clumsy. After M6.
-- [ ] **M6 Better demos.** Honeybell Farm is gone (2026-12-22, at the owner's word); copies people already have keep opening.
-  Its tests run on `src/test-projects/top-down-map` now. Next: demos made with the M2 instructions. Ring Runner (a capsule
-  and cubes) and Lantern Hollow (plain) go too, once better ones replace them (owner, 2026-12-22).
+- [x] **M6 Better demos** (2026-12-22, 5fb999e4). Honeybell Farm, Ring Runner and Lantern Hollow are gone, at the owner's word; copies people
+  already have keep opening, and tests use small projects in `src/test-projects`. New, made by agents with the M2 instructions: What the Water
+  Kept (2D, painted, a submarine in a drowned town) and A Slight Chance of Me (3D, a tiny storm over a town in a dish).
+- [ ] M6 follow-ups: a demo's song takes 6 to 12 s to prepare the first time, so an early Play is silent (ship the rendered songs); the storm
+  game is short; nobody but agents has played either one yet.
 
 ---
 

@@ -170,7 +170,7 @@ describe('export game', () => {
       expect(info.strings.CompanyName).toBeUndefined()
       expect(info.iconSizes).toEqual([16, 32, 48, 256])
       // A song is rendered when the project opens in the editor; here it never was.
-      expect(s.notes.filter((note) => !note.startsWith('A song was not ready'))).toEqual([])
+      expect(s.notes.filter((note) => !note.startsWith('A song or sound was not ready'))).toEqual([])
     }
     const appRoot = join(s.folder, project.name)
     // Electron without its default app and with English only; the README goes along.
@@ -295,7 +295,7 @@ describe('export game', () => {
     const code = 'export default (audio) => audio.recording("thunder")'
     const song = { format: 'foliage.song', version: 1, name: 'Storm', code: 'music/storm.js', length: 4 }
     const sound = { format: 'foliage.sound', version: 1, name: 'Bang', code: 'sounds/bang.js', takes: 2 }
-    const project = demoProject('ring-runner', {
+    const project = testProject('capsule-rings', {
       'music/storm.song.json': JSON.stringify(song), 'music/storm.js': code, 'music/storm.py': 'print()',
       'sounds/bang.sound.json': JSON.stringify(sound), 'sounds/bang.js': code,
       'sounds/blip.sound.json': JSON.stringify({ format: 'foliage.sound', version: 1, name: 'Blip', layers: [{ source: { type: 'tone' } }] }),

@@ -39,8 +39,10 @@ A name for the style ("pixel art", "low poly", "realistic") is not yet a look.
   on the ground. The player steps into it.
 - **Values first.** The hero and what they act on have the strongest contrast,
   the ground under them is calm and mid-toned, the far background paler (or
-  darker, at night) and lower in contrast. Check in grayscale at game size. An
-  enemy needs one broad light or colored shape that survives shadow; tiny
+  darker, at night) and lower in contrast. Check it small: a \`play_game\` \`capture\`
+  with \`maxSize: 400\`, in a fight or mid-action, still shows the hero, the
+  danger and the goal at once. If not, calm the ground or split them by light
+  and color. An enemy needs one broad light or colored shape that survives shadow; tiny
   bright eyes alone disappear.
 - **Dark places are moody, not murky**: surfaces you walk on are lit, pools of
   light in every screen, the background dark and cool but never black. Keep

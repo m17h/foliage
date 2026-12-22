@@ -143,4 +143,6 @@ blocks of 128.
 - Build noise, rooms and amps once, outside the note function. Stop every source.
 - Shared by all notes of one track. Two tracks with the same instrument each get their own.
 - A mistake is reported with its line and bar.
+- What you build has no standard loudness, and basses and drums of your own usually come out far too loud: read the
+  first table before judging the mix.
 `

@@ -104,7 +104,7 @@ effects, parts. Part: in (section or list; left out: every section), bar (from 1
 repeat (number or "fill"), velocity (multiplier; [0.6, 1] swells from one to the other over the part), transpose, mute, and its kind:
 - melody: \`notes\` "D5:1 F5:0.5 A5:0.5:0.9 r:1" (pitch:beats:velocity:how, r rests; how is a word for instruments written as code, like mute; C4+E4+G4 together, | is only for the eye).
 - chords: \`progression\` "Dm7 Bbmaj7 F:2 C/E:2" (a bar each, or :beats; m 7 maj7 m7 dim aug sus2 sus4 add9 9 11 13 m7b5), style block|pad|stab|arp|strum|broken|bass|root, octave, voicing close|open|drop2|spread, rhythm "x..x..x." (stab, strum, bass), arp {pattern, rate "1/16", octaves, gate}.
-- steps: \`rows\` {piece or note: "x...X..o"} (x hit, X accent, o ghost, 1-9 level, _ holds, . rest; 16 a bar; stepsPerBeat 3 for triplets).
+- steps: \`rows\` {piece or note: "x...X..o"} (x hit, X accent, o ghost, 1-9 level, _ holds, . rest; 16 a bar; stepsPerBeat 3 for triplets). A row repeats until the bar is full: \`"X"\` hits 16 times, one hit is \`"X..............."\`.
 - notes: \`notes\` [{t beat, n pitch, d beats, v 0..1}].
 A part is cut where its section ends.
 

@@ -227,6 +227,12 @@ describe('swapping a drum kit', () => {
 })
 
 describe('what the agent is told', () => {
+  it('notices a row of one step, which hits on every step', () => {
+    const slip = (crash: string) => checkNotes(doc({ tracks: [{ name: 'Beat', instrument: 'standard-kit', parts: [{ kind: 'steps', rows: { kick: crash } }] }] })).filter((f) => f.code === 'every-step')
+    expect(slip('X')[0]?.message).toContain('"Beat" part 1 kick "X"')
+    expect(slip('X...............')).toEqual([])
+  })
+
   it('shows an example song that is valid, has no faults and is read back as written', () => {
     const { path, song: example } = JSON.parse(musicReference().split('```json')[1]!.split('```')[0]!) as { path: string; song: Record<string, unknown> }
     const checked = validateSong({ format: 'foliage.song', version: 1, ...example })

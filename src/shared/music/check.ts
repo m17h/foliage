@@ -183,6 +183,13 @@ export function checkNotes(doc: SongDoc, plan = planSong(doc), unpitched: Readon
     if (strange.length) out.push({ level: 'info', code: 'out-of-key', message: `Long notes outside ${doc.key ?? 'the key'}: ${strange.slice(0, 6).join('; ')}.`, fix: 'Borrowed on purpose, or is "key" not the real one?' })
   }
 
+  // A row is repeated until its bar is full, so a single "X" is not one hit.
+  const everywhere = doc.tracks.flatMap((track) => track.mute ? [] : track.parts.flatMap((part, i) => part.kind !== 'steps' || part.mute ? [] : Object.entries(part.rows).flatMap(([row, steps]) => {
+    const one = steps.replace(/[|\s]/g, '')
+    return one.length === 1 && /[xXoO1-9]/.test(one) ? [`"${track.name}" part ${i + 1} ${row} "${one}"`] : []
+  })))
+  if (everywhere.length) out.push({ level: 'info', code: 'every-step', message: `Rows of one step hit on every step, 16 times in a bar of 4/4: ${everywhere.slice(0, 6).join(', ')}${everywhere.length > 6 ? ` and ${everywhere.length - 6} more` : ''}.`, fix: 'Meant as one hit? Write the rests: "X...............".' })
+
   // Repetition: bars whose notes are all the same as an earlier bar's.
   if (bars >= 4) {
     const prints: string[] = Array.from({ length: bars }, () => '')

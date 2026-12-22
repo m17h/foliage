@@ -87,8 +87,8 @@ function pitchedVoices(doc: SongDoc, plan: MusicPlan, unpitched: ReadonlySet<str
   })
 }
 
-/** What stands out in the written notes, found without audio: observations, not verdicts. */
-export function checkNotes(doc: SongDoc, plan = planSong(doc), unpitched: ReadonlySet<string> = new Set()): Finding[] {
+/** What stands out in the written notes, found without audio: observations, not verdicts. `heard`: whether a voice is loud enough at a time (seconds) to clash with anything. */
+export function checkNotes(doc: SongDoc, plan = planSong(doc), unpitched: ReadonlySet<string> = new Set(), heard: (voice: string, time: number) => boolean = () => true): Finding[] {
   const out: Finding[] = []
   const perBar = plan.beatsPerBar
   const bars = Math.round(plan.songBeats / perBar)
@@ -102,29 +102,35 @@ export function checkNotes(doc: SongDoc, plan = planSong(doc), unpitched: Readon
   const all = voices.flatMap((voice) => voice.notes.map((note) => ({ voice, note })))
   const inHarmony = (note: Voice['notes'][number], own: Voice, other: Voice, from: number, to: number): boolean =>
     own.thickness >= 1.8 || all.some(({ voice, note: n }) => voice !== own && n !== note && (n.midi - note.midi) % 12 === 0 && (voice === other || voice.thickness >= 1.4) && Math.min(n.end, to) - Math.max(n.start, from) > 0.4)
-  const clashes: { text: string; bars: number }[] = []
+  const clashes: { text: string; beats: number }[] = []
   for (let i = 0; i < voices.length; i++) {
     for (let j = i + 1; j < voices.length; j++) {
       const a = voices[i]!
       const b = voices[j]!
       const where = new Set<number>()
       let example = ''
+      let beats = 0
+      let longest = 0
       for (const x of a.notes) {
         for (const y of b.notes) {
           const gap = Math.abs(x.midi - y.midi)
           if (gap !== 1 && gap !== 13) continue
           const [from, to] = [Math.max(x.start, y.start), Math.min(x.end, y.end)]
           if (to - from < 0.75 || (inHarmony(x, a, b, from, to) && inHarmony(y, b, a, from, to))) continue
-          where.add(barOf(Math.max(x.start, y.start)))
-          example ||= `${midiToName(x.midi)} against ${midiToName(y.midi)}`
+          const middle = ((from + Math.min(to, from + 1)) / 2) * (60 / plan.tempo)
+          if (!heard(a.name, middle) || !heard(b.name, middle)) continue
+          where.add(barOf(from))
+          beats += to - from
+          // The one held longest says most.
+          if (to - from > longest) [example, longest] = [`${midiToName(x.midi)} against ${midiToName(y.midi)}`, to - from]
         }
       }
-      if (where.size) clashes.push({ text: `"${a.name}" and "${b.name}" (${example}, ${barList(where)})`, bars: where.size })
+      if (where.size) clashes.push({ text: `"${a.name}" and "${b.name}" (${example}, ${barList(where)})`, beats })
     }
   }
 
   if (clashes.length) {
-    clashes.sort((a, b) => b.bars - a.bars)
+    clashes.sort((a, b) => b.beats - a.beats)
     out.push({ level: 'info', code: 'clash', message: `Notes a semitone apart are held together: ${clashes.slice(0, 5).map((c) => c.text).join('; ')}${clashes.length > 5 ? ` and ${clashes.length - 5} more pairs` : ''}.`, fix: 'Tension you meant, or a slip?' })
   }
 

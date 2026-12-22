@@ -19,7 +19,8 @@ import { loudest } from './loudness'
 import type { Made, MadeRun } from './make'
 import { isMono } from './mix'
 import { printedLines } from './printed'
-import { asTracks, songTimes, type ProgramSong } from './song'
+import { driftRemarks, returnRemarks, type HeardIn, type ListenWork } from './listen'
+import { asTracks, songForProgram, songTimes, type ProgramSong } from './song'
 
 /** A part as it was mixed: measured once, whatever its level. */
 export interface PartMeasure {
@@ -317,6 +318,12 @@ function head(made: Made, path: string, facts: string[]): string {
   return `${frame.kind === 'song' ? 'Song' : 'Sound'} "${frame.name}" (${path}), ${by}: ${facts.filter(Boolean).join(', ')}.`
 }
 
+/** The score as the program plays it, to listen for in the parts. */
+export function linesOf(doc: ProgramSong): ListenWork {
+  const { score, song } = songForProgram(doc, 48000)
+  return { lines: Object.entries(score).map(([name, notes]) => ({ name, notes })), beat: song.beat }
+}
+
 export function* songReport(made: Made, measures: readonly PartMeasure[], levels: ProgramDrawing['parts']): Steps<ProgramReport> {
   const { frame } = made
   const run = made.runs[0]!
@@ -362,12 +369,24 @@ export function* songReport(made: Made, measures: readonly PartMeasure[], levels
     const copied = copiedBars(mix, times.bar, Math.round(seconds / times.bar))
     if (copied) noticed.push(copied)
   }
+  const heard = named.flatMap(({ name, gain, measure }): HeardIn[] => measure.heard ? [{
+    name,
+    listened: measure.heard,
+    under: (at) => {
+      const i = Math.round(at * 10)
+      return Math.max(0, (curve[Math.min(curve.length - 1, i)] ?? -90) - 10 * Math.log10((measure.blocks[Math.min(measure.blocks.length - 1, i)] ?? 0) * gain * gain + 1e-12) + 0.691)
+    },
+  }] : [])
+  const place = { bar: times.bar, seconds }
+  noticed.push(...driftRemarks(heard, place), ...returnRemarks(heard, place))
   let score: ProgramDrawing['score'] = []
   if (doc.score?.length && doc.tempo) {
     const tracks = asTracks(doc)
     const plan = planSong(tracks)
-    noticed.push(...checkNotes(tracks, plan).map(say))
-    score = plan.tracks.filter((t) => !t.track.mute).map((t) => ({ name: t.name, notes: t.notes.filter((n) => n.time < seconds).map((n) => ({ time: n.time, seconds: n.dur, midi: Number.isFinite(n.midi) ? n.midi : -1, velocity: n.velocity })) }))
+    // A line sounds in the part that plays it; where that is a shadow in the mix, nothing clashes.
+    const player = new Map(heard.flatMap((h) => (h.listened.line ? [[h.listened.line, h] as const] : [])))
+    noticed.push(...checkNotes(tracks, plan, new Set(), (line, at) => (player.get(line)?.under(at) ?? 0) < 20).map(say))
+    score = linesOf(doc).lines.filter((l) => l.notes.length).map(({ name, notes }) => ({ name, notes: notes.map((n) => ({ time: n.time, seconds: n.duration, midi: n.midi ?? -1, velocity: n.velocity })) }))
   }
   const bands = analysis.spectrum.bands.filter((b) => b.percent >= 0.5).map((b) => `${b.band} ${Math.round(b.percent)}%`).join(', ')
   const muted = frame.parts.filter((p) => p.mute && !made.unknown.includes(p.name)).map((p) => p.name)

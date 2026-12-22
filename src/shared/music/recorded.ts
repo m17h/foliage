@@ -9,6 +9,8 @@ import list from './recorded.json'
 export interface RecordedNote {
   /** MIDI note, with cents: 60.04. */
   note?: number
+  /** The pitch an ear hears, where that is not `note` (measured by scripts/music-samples/ear.mjs). Older songs play by `note`. */
+  ear?: number
   /** The drum it is, in a set of drums. */
   piece?: string
   /** How hard it was played, 0..1. */

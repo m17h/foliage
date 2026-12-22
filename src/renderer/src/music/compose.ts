@@ -7,7 +7,7 @@ import { isFault } from '@shared/music/check'
 import { changeSong, keepHand, songText, type SongChange } from '@shared/music/edit'
 import { isSongPath, SONG_FILE_SUFFIX, SONG_FOLDER, SONG_FORMAT, validateSong } from '@shared/music/format'
 import { anyAudioKey } from '@shared/program/any'
-import { isProgram } from '@shared/program/format'
+import { isProgram, TUNING } from '@shared/program/format'
 import { followedBy } from '@shared/program/notes'
 import { NOT_HEARD, type ProgramDrawing } from '@shared/program/report'
 import { programCreditProblems } from '@shared/program/sources'
@@ -48,6 +48,13 @@ function validate(path: string, doc: unknown): { ok: true; warnings: string[] } 
 
 /** A whole file as the AI gave it: what every file of its kind starts with goes first. */
 const started = (path: string, doc: Song): Song => ({ format: isSoundPath(path) ? SOUND_FORMAT : SONG_FORMAT, version: 1, ...doc })
+
+/** A new file made by a program has its recordings tuned by ear; one that was made before that keeps sounding as it does, however often it is written anew. */
+function tuned(song: Song, before: Song | null): Song {
+  if (!isProgram(song) || song.tuning !== undefined) return song
+  if (!before || !isProgram(before)) return { ...song, tuning: TUNING }
+  return before.tuning === undefined ? song : { ...song, tuning: before.tuning }
+}
 
 async function readSong(path: string): Promise<Song | null> {
   const text = await readProjectText(path)
@@ -154,7 +161,7 @@ async function offer(p: Compose['params']): Promise<Compose['result']> {
   const offered: { name: string; about?: string; song: Song }[] = []
   for (const v of versions) {
     try {
-      let song: Song = choiceSong(now, v)
+      let song: Song = tuned(choiceSong(now, v), now)
       if (now && !p.force) {
         const merged = keepHand(now, song)
         song = merged.song
@@ -232,7 +239,7 @@ export async function composeSong(p: Compose['params']): Promise<Compose['result
 
   const notes: string[] = []
   const kind = kindOf(path)
-  let song: Song = p.song ? started(path, p.song) : changeSong(draft ?? before!, (p.changes ?? []) as SongChange[])
+  let song: Song = tuned(p.song ? started(path, p.song) : changeSong(draft ?? before!, (p.changes ?? []) as SongChange[]), before)
   const writes = !!p.song || !!p.changes
   if (before && writes && !p.force) {
     const { song: merged, kept, lost } = keepHand(before, song)

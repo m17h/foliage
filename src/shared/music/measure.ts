@@ -6,6 +6,7 @@ import { framePower } from './engine/analysis/fft'
 import { BlockMeter, KMeter } from './engine/analysis/loudness'
 import { Leveled, type LevelSteps } from './engine/music/index'
 import type { TrackAudio } from './engine/types'
+import { listenTo, type Listened, type ListenWork } from '../program/listen'
 import { bandPowers, MOMENT, momentStarts, type MixSection } from './mix'
 
 export interface MeasureWork {
@@ -18,6 +19,8 @@ export interface MeasureWork {
   sections: MixSection[]
   /** Its notes, to find out whether its sound is at their pitch. */
   notes?: { time: number; dur: number; midi: number }[]
+  /** Of a song made by a program: its name and the score, to hear whether it is in tune and what comes back (../program/listen.ts). */
+  listen?: ListenWork & { name: string }
 }
 
 /** Powers are of the track as it is, before its volume. */
@@ -34,6 +37,7 @@ export interface TrackMeasure {
   sections: { power: number; moments: number[][] | null }[]
   /** Share of its sound that is at its written notes and their overtones beyond chance; null: not asked, or silent. */
   atNotes: number | null
+  heard?: Listened
 }
 
 /** Samples looked at together: nothing here needs a copy of the whole track. */
@@ -86,7 +90,7 @@ function shareAtNotes(track: Leveled, notes: NonNullable<MeasureWork['notes']>):
   return all > 0 ? (own / all - chance) / (1 - chance) : null
 }
 
-export function measureTrack({ audio, steps, loop, sections, notes }: MeasureWork): TrackMeasure {
+export function measureTrack({ audio, steps, loop, sections, notes, listen }: MeasureWork): TrackMeasure {
   const track = new Leveled(audio, 1, steps, loop)
   const { sampleRate } = audio
   const n = track.length
@@ -142,5 +146,6 @@ export function measureTrack({ audio, steps, loop, sections, notes }: MeasureWor
       return { power: mean, moments: mean > 0 ? momentStarts(from, to).map(moment) : null }
     }),
     atNotes: notes ? shareAtNotes(track, notes) : null,
+    ...(listen ? { heard: listenTo(audio, listen.name, listen) } : {}),
   }
 }

@@ -72,7 +72,7 @@ export class ProgramAudio extends SongAudio {
 
   constructor(private readonly program: ProgramJob, shelf: SoundShelf | null) {
     const song = program.song ?? { ...NO_SONG, seconds: (program.samples ?? 0) / program.sampleRate, loop: program.loops, intro: program.intro / program.sampleRate }
-    super({ file: program.file, code: '', play: '', track: '', params: {}, notes: [], song, sampleRate: program.sampleRate, sounds: program.sounds, seed: program.seed, samples: program.samples ?? 0, loops: program.loops, ring: 0 }, 0, [], shelf)
+    super({ file: program.file, code: '', play: '', track: '', params: {}, notes: [], song, sampleRate: program.sampleRate, sounds: program.sounds, tuning: program.tuning, seed: program.seed, samples: program.samples ?? 0, loops: program.loops, ring: 0 }, 0, [], shelf)
     this.take = program.take
     this.takes = program.takes
     this.loop = program.loops

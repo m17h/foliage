@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import { addEars, listText } from './ear.mjs'
 import { prepareSet, RATE } from './prepare.mjs'
 import { SETS } from './sources.mjs'
 
@@ -52,6 +53,11 @@ fs.writeFileSync(job, JSON.stringify({ page: path.join(work, 'encode.html'), fil
 const done = spawnSync(createRequire(import.meta.url)('electron'), [path.join(here, 'encode-main.cjs'), job], { stdio: 'inherit' })
 if (done.status !== 0) throw new Error('Encoding failed.')
 const ordered = Object.fromEntries(Object.keys(SETS).filter((n) => sets[n]).map((n) => [n, sets[n]]))
-fs.writeFileSync(list, `{\n${Object.entries(ordered).map(([n, s]) => `"${n}": {"held": ${s.held}, "zones": [\n${s.zones.map((z) => JSON.stringify(z)).join(',\n')}]}`).join(',\n')}\n}\n`)
+await addEars(Object.fromEntries(files.map(({ name }) => [name, ordered[name]])), (name) => {
+  const strip = new Float32Array(new Uint8Array(fs.readFileSync(path.join(strips, `${name}.f32`))).buffer)
+  const half = strip.length / 2
+  return Float32Array.from({ length: half }, (_, i) => (strip[i] + strip[half + i]) / 2)
+})
+fs.writeFileSync(list, listText(ordered))
 const total = fs.readdirSync(audio).reduce((sum, f) => sum + fs.statSync(path.join(audio, f)).size, 0)
 console.log(`${(total / 1e6).toFixed(1)} MB in all`)

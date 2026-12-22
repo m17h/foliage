@@ -16,7 +16,7 @@ import { makeFrame, type Made, type MakeTools } from '@shared/program/make'
 import { isMono } from '@shared/program/mix'
 import type { AnyRender, SoundRender } from '@shared/program/rendered'
 import { loudest } from '@shared/program/loudness'
-import { partLevels, sectionsOf, songReport, soundReport, type PartMeasure, type ProgramDrawing, type ProgramReport } from '@shared/program/report'
+import { linesOf, partLevels, sectionsOf, songReport, soundReport, type PartMeasure, type ProgramDrawing, type ProgramReport } from '@shared/program/report'
 import { songTimes, type ProgramSong } from '@shared/program/song'
 import { measureLoudness } from '@shared/music/engine/analysis/loudness'
 import type { SongAsks } from './protocol'
@@ -87,13 +87,14 @@ export class Programs {
     const frame = readFrame(path, doc)
     this.last = null
     const measures: Promise<PartMeasure>[] = []
+    const listen = measured && frame.kind === 'song' ? linesOf(frame.doc as ProgramSong) : null
     const levels: ProgramDrawing['parts'] = []
     const made = await makeFrame(frame, this.tools, measured ? async (planned, part, { samples, again }) => {
       // The first take stands for the others.
       if (planned && (planned.take || planned.step)) return
       const { name, gain, audio } = part
       const sections = sectionsOf({ frame }, samples / audio.sampleRate)
-      const work: SongWork = { kind: 'measure', key: longHash(JSON.stringify([part.key, samples, again, sections])), audio, loop: false, sections }
+      const work: SongWork = { kind: 'measure', key: longHash(JSON.stringify([part.key, samples, again, sections, ...(listen ? [listen] : [])])), audio, loop: false, sections, ...(listen ? { listen: { name, ...listen } } : {}) }
       levels.push({ name, levels: partLevels(audio, samples, gain) })
       measures.push(this.study((function* (): Steps<PartMeasure> {
         const [measure] = yield [work]

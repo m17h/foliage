@@ -78,7 +78,9 @@ embers, spray). Night and interiors: dark fill, a few lamps with real reach.
 The title, HUD, dialogs and endings are the first and last things people see.
 Design them as part of this world: lettering, frames and icons made of its
 materials and colors, words in its voice, only the numbers the player needs,
-large enough to read, at the edges of a wide screen. The title shows the game's
+at the edges of a wide screen, and no larger than reading them takes: most HUD
+text is 2-3% of the screen's height, the one number that matters about 5%, a
+map a fifth. The world is the picture; the HUD is its margin. The title shows the game's
 name as a piece of art over the game's own scene.
 
 ### By camera
@@ -89,7 +91,7 @@ name as a piece of art over the game's own scene.
 - **From above**: one consistent angle (fronts visible, tops lit). Tall things
   the hero walks behind (\`sort2d\` feet), paths worn where people walk, edges
   where terrains meet.
-- **A 3D world drawn as pixels**: bold shapes and flat or lightly textured
+- **A 3D world drawn as pixels**: broad calm surfaces, bold shapes and flat or lightly textured
   colors (details under one art pixel vanish), a strong key light with long
   shadows. A hero of 24-48 art pixels in the Play camera, with a bright head
   shape. \`shades: 3-5\` steps the light like a ramp; \`texture\` 0.5-0.7 where

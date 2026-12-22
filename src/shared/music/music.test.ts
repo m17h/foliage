@@ -3,10 +3,11 @@
  * seamless, stems add up to the mix, and the checks find what is audibly wrong.
  */
 import { describe, expect, it } from 'vitest'
-import { checkNotes, checkSong, describeSong } from './check'
+import { checkNotes, checkSong, describeSong, isFault } from './check'
 import { compileSong, songLength, transposeKey } from './compile'
 import { changeSong, changeSongByHand, keepHand, songText, songValue } from './edit'
 import { instrumentList, parseSong, validateSong, type SongDoc, type SongDocInput } from './format'
+import { musicReference } from './guide'
 import { oggOpus, opusHead } from './ogg'
 import { RecentTracks, renderSong } from './render'
 import { isSongRender, songAudioKey, songRenderId, SONG_CACHE_FILE } from './rendered'
@@ -222,5 +223,28 @@ describe('swapping a drum kit', () => {
     const parts = compileSong(swapped).spec.tracks[2]!.parts as { rows: Record<string, string> }[]
     expect(parts.map((p) => p.rows)).toEqual([{ kick: 'X...', rim: '.x.x' }, { kick: '..x.' }])
     expect(() => renderSong(swapped)).not.toThrow()
+  })
+})
+
+describe('what the agent is told', () => {
+  it('notices a row of one step, which hits on every step', () => {
+    const slip = (crash: string) => checkNotes(doc({ tracks: [{ name: 'Beat', instrument: 'standard-kit', parts: [{ kind: 'steps', rows: { kick: crash } }] }] })).filter((f) => f.code === 'every-step')
+    expect(slip('X')[0]?.message).toContain('"Beat" part 1 kick "X"')
+    expect(slip('X...............')).toEqual([])
+  })
+
+  it('shows an example song that is valid, has no faults and is read back as written', () => {
+    const { path, song: example } = JSON.parse(musicReference().split('```json')[1]!.split('```')[0]!) as { path: string; song: Record<string, unknown> }
+    const checked = validateSong({ format: 'foliage.song', version: 1, ...example })
+    if (!checked.ok) throw new Error(checked.error)
+    expect(checked.warnings).toEqual([])
+    const { report, rendered } = checkSong(checked.doc)
+    expect(report.findings.filter(isFault)).toEqual([])
+    const told = describeSong(checked.doc, rendered, report, path)
+    for (const line of ['- street, bars 3 to 6', '- depot to street:', '- river to street (going round):', 'Brushes breaks the pattern']) expect(told).toContain(line)
+    // A layer that is off is not part of how the song sounds when it starts.
+    expect(report.waiting).toEqual(['late'])
+    // Quiet checks are not praise.
+    expect(told).toContain('says nothing about whether it is good')
   })
 })

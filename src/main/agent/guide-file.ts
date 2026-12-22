@@ -9,8 +9,9 @@ import { terrainReference } from './terrain-tools'
 import { tilemapReference } from './tilemap-tools'
 import { materialsReference } from './surface-tools'
 import { musicCodeReference } from '../../shared/music/code/guide'
+import { musicCraftReference } from '../../shared/music/craft'
 import { musicReference } from '../../shared/music/guide'
 
 export function engineGuideFileText(): string {
-  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), musicReference(), musicCodeReference()])
+  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), musicReference(), musicCraftReference(), musicCodeReference()])
 }

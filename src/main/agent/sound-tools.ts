@@ -29,7 +29,7 @@ export function soundTools(invoke: EngineInvoker) {
     ),
     compactTool(
       'compose_song',
-      'Write music for the game as notes, chords and drum patterns (*.song.json), or change part of a song; saves it and answers with levels, clashes, repetition, what to improve and a picture of the notes. Only path: measure it again. Read engine_reference("music") first. The song needs a real, descriptive name.',
+      'Write music for the game as notes, chords and drum patterns (*.song.json), or change part of a song; saves it and answers with what is heard in each section, levels, faults and a picture of the notes. Only path: measure it again. First read engine_reference "music", "music-craft" and "music-code" (own sounds). Give it a real name.',
       soundRpcSchemas['song.compose'].shape,
       {
         loose: {

@@ -43,6 +43,12 @@ export async function describeSongFile(path: string): Promise<{ summary: string;
   return measure(path, song)
 }
 
+/** Whole songs that were refused, by path: a slip in one field is corrected with `changes`, not by writing everything again. */
+const drafts = new Map<string, Song>()
+
+/** Places that say how loud, where or how wet, not what is played or on what. */
+const MIX_ONLY = /^(tracks\/[^/]+\/(gain|levels|pan|sends|effects|mute|out)|buses|master|volume)(\/|$)/
+
 const clean = (path: string): string => path.replaceAll('\\', '/').replace(/^\.\//, '')
 
 export async function composeSong(p: SoundRpcMethods['song.compose']['params']): Promise<SoundRpcMethods['song.compose']['result']> {
@@ -59,11 +65,13 @@ export async function composeSong(p: SoundRpcMethods['song.compose']['params']):
     if (p.song) return null
     throw error
   })
-  if (!before && !p.song) throw new Error(`There is no ${path}. Write it with song.`)
+  const draft = p.changes ? drafts.get(path) : undefined
+  if (!p.changes) drafts.delete(path)
+  if (!before && !p.song && !draft) throw new Error(`There is no ${path}. Write it with song.`)
   if (before && p.song && !p.path) throw new Error(`Nothing was saved: ${path} exists already ("${String(before.name)}"). Give path to write over it, or another name.`)
 
   const notes: string[] = []
-  let song: Song = p.song ? { format: SONG_FORMAT, version: 1, ...p.song } : changeSong(before!, (p.changes ?? []) as SongChange[])
+  let song: Song = p.song ? { format: SONG_FORMAT, version: 1, ...p.song } : changeSong(draft ?? before!, (p.changes ?? []) as SongChange[])
   const writes = !!p.song || !!p.changes
   if (before && writes && !p.force) {
     const { song: merged, kept, lost } = keepHand(before, song)
@@ -75,8 +83,13 @@ export async function composeSong(p: SoundRpcMethods['song.compose']['params']):
     const problem = soundNameProblem(song.name, 'song')
     if (problem) throw new Error(`Nothing was saved. ${problem}`)
   }
+  const whole = !!p.song || !!draft
   const checked = validateSong(song)
-  if (!checked.ok) throw new Error(`${writes ? 'Nothing was saved. ' : ''}${path} has mistakes:\n${checked.error}\nFields: engine_reference("music").`)
+  if (!checked.ok) {
+    if (whole) drafts.set(path, song)
+    throw new Error(`${writes ? 'Nothing was saved. ' : ''}${path} has mistakes:\n${checked.error}\n${whole ? `Your song is kept as a draft: send only path "${path}" and changes that correct these places, not the whole song again.` : 'Fields: engine_reference("music").'}`)
+  }
+  drafts.delete(path)
   notes.push(...checked.warnings)
   if (writes && JSON.stringify(song) !== JSON.stringify(before)) {
     const wrote = await bridge.invoke('project:writeFile', path, songText(song))
@@ -85,7 +98,14 @@ export async function composeSong(p: SoundRpcMethods['song.compose']['params']):
   }
   if (p.scene) notes.push(playInScene(path))
   const { summary, picture } = await measure(path, song)
-  return { path, summary: [...notes, summary, 'Picture: loudness per bar, the notes of every track (time across, pitch up), sections above.', 'Nobody has listened to it yet: say so, and what to listen for.'].join('\n'), picture }
+  const mixOnly = !!p.changes?.length && (p.changes as SongChange[]).every((c) => MIX_ONLY.test(c.at))
+  const next = [
+    'Picture: loudness per bar, the notes of every track (time across, pitch up), sections above.',
+    'Read the lines above as if someone else wrote this song. Which part of your brief is not in them? What is the weakest thing in it: the tune, a sound, an accompaniment, a change between sections? Change that next, not only volumes.',
+    ...(mixOnly ? ['This call changed only the mix. The notes and sounds are what they were.'] : []),
+    'Nobody has listened to it yet: when you are done, say so, and what to listen for.',
+  ]
+  return { path, summary: [...notes, summary, ...(writes ? next : next.slice(0, 1))].join('\n'), picture }
 }
 
 /** Makes a song the open scene's music (one undo step). */

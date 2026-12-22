@@ -1483,10 +1483,11 @@ Codex, with far more control.
     instruments and whole scores written as code in a sandbox, `loopFrom`, levels per section, a mix table, a new guide.
   - [x] b. (2026-12-21) Research: `docs/research/2026-12-21-sound-sources.md` and `docs/research/2026-12-21-music-craft.md`.
     Effects were prototyped on `t3/sound-effects-research-prototype`, not merged until the owner has listened.
-  - [ ] c. One system for music and effects: `docs/design/2026-12-21-sound-system.md` has the decisions and the order. Next: fresh
-    agents write songs with only the guide; recordings, guitar and drums inside code; then effects.
+  - [ ] c. One system for music and effects: `docs/design/2026-12-21-sound-system.md` has the decisions and the order. Done
+    2026-12-21: fresh agents wrote songs with only the guide, which was rewritten from what they did
+    (`docs/research/2026-12-21-music-fresh-agents.md`). Next: recordings, guitar and drums inside code; then effects.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
-    `2-effects\Listen here.html` (effects).
+    `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide).
 - [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
 
 ---

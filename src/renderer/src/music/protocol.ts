@@ -6,6 +6,7 @@ import type { KeptTrack } from '@shared/music/kept'
 import type { SongRender } from '@shared/music/rendered'
 import type { SongWork } from '@shared/music/work'
 import type { ProgramJob, RunInfo } from '@shared/program/job'
+import type { Levels } from '@shared/program/moment'
 import type { AnyRender } from '@shared/program/rendered'
 import type { ProgramDrawing } from '@shared/program/report'
 
@@ -19,6 +20,8 @@ export type SongJob =
   | { kind: 'check'; path: string; song: unknown }
   /** The same for a song or sound made by a program. */
   | { kind: 'report'; path: string; song: unknown }
+  /** How loud every part or track is over time, to say which ones are heard at a moment. */
+  | { kind: 'levels'; path: string; song: unknown }
 
 export interface StemSamples {
   layer: string
@@ -38,6 +41,7 @@ export type SongResult =
   | { kind: 'listen'; render: AnyRender; stems: StemSamples[]; sampleRate: number; ms: { render: number } }
   | { kind: 'check'; summary: string; report: SongReport; lanes: SongLanes }
   | { kind: 'report'; summary: string; drawing: ProgramDrawing; loudness: number; faults: string[] }
+  | { kind: 'levels'; levels: Levels }
 
 /** What only the editor can do for the worker, with the answer to each. */
 export interface SongAsks {

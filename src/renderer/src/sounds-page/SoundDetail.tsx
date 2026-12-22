@@ -1,6 +1,6 @@
 /** One sound of the Sounds page: hear it, rename it, replace it everywhere, see where it plays; a song's hand controls (SongControls). */
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, ChevronDown, CircleAlert, FolderOpen, Library, Music2, Replace, Sparkles, Undo2, Upload } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, CircleAlert, FolderOpen, Library, MapPin, Music2, Replace, Sparkles, Undo2, Upload } from 'lucide-react'
 import { Button, Collapse, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Field, ICON_STROKE, IconButton, InlineText, Slider, Spinner, toast } from '@/components/ui'
 import { bridge } from '@/lib/bridge'
 import { cn } from '@/lib/cn'
@@ -10,16 +10,21 @@ import { fileManagerName, useAppInfo } from '@/shell/platform'
 import { openSoundPicker } from '@/sound/SoundPicker'
 import { useSceneStore } from '@/store/scene'
 import { isSongRef } from '@shared/music/rendered'
+import { justHeard, snapped, type Moment } from '@shared/program/moment'
 import { askAboutSound, canShowUse, pickReplacement, putBack, renameSound, replaceSound, setSwapVolume, showUse } from './actions'
 import { Compare } from './Compare'
 import { lengthText, useSoundFacts } from './facts'
 import { KIND_LABELS, textOfUse, type SoundItem } from './list'
+import { MomentCard } from './MomentCard'
+import { placeOf } from './moment-facts'
+import { markMoment, momentOf, useMoments } from './moments'
 import { Part } from './Part'
 import { playerPosition, playSound, seekPlayer, usePlayer } from './player'
 import { RoundPlay } from './RoundPlay'
 import { ProgramControls } from './ProgramControls'
+import { SoloNote } from './SoloButton'
 import { SongControls } from './SongControls'
-import { undoSounds } from './store'
+import { soundDocument, undoSounds } from './store'
 import { Wave } from './Wave'
 
 export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boolean }) {
@@ -110,12 +115,21 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
   const drawn = shape ?? song?.render
   const sections = drawn && 'sections' in drawn ? drawn.sections : []
   const { seconds, peaks } = shape ?? facts ?? { seconds: 0, peaks: null }
+  // A moment is one of the sound itself, not of what plays instead or of a version of it.
+  const own = heard === item.ref && !shape
+  const moment = useMoments((s) => (own ? momentOf(item.ref, s) : null))
+  const mark = (a: number, b: number, { free, done }: { free: boolean; done: boolean }): Moment => {
+    const next = snapped(a, b, placeOf(item.ref, soundDocument(item.ref)), seconds, free)
+    if (done) markMoment(item.ref, next)
+    return next
+  }
   return (
+    <>
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-3">
       <div className="flex items-center gap-3">
         <RoundPlay sound={item.ref} name={item.name} large />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Wave peaks={peaks} seconds={seconds} position={playerPosition} playing={playing} onSeek={(at) => (playing ? seekPlayer(at) : void playSound(item.ref, { from: at }))} className="h-12" />
+          <Wave peaks={peaks} seconds={seconds} position={playerPosition} playing={playing} onSeek={(at) => (playing ? seekPlayer(at) : void playSound(item.ref, { from: at }))} stretch={moment} {...(own ? { onStretch: mark } : {})} className="h-12" />
           {sections.length > 1 ? (
             <div className="flex gap-px" role="group" aria-label="Play from a section">
               {sections.map((s) => (
@@ -139,6 +153,14 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
                 <Spinner size={11} label={updating ? 'Making your change' : `Preparing the ${isSongRef(heard) ? 'music' : 'sound'}`} />
                 {updating ? 'Making your change' : 'Preparing'}
               </span>
+            ) : own && !moment && seconds > 0 ? (
+              playing ? (
+                <Button size="sm" variant="ghost" icon={MapPin} className="-my-1" title="Marks what you just heard, to listen to it closely and change it" onClick={() => markMoment(item.ref, justHeard(playerPosition() ?? 0, placeOf(item.ref, soundDocument(item.ref)), seconds))}>
+                  Mark this moment
+                </Button>
+              ) : (
+                <span className="text-fg-faint">Drag to mark a moment</span>
+              )
             ) : null}
             <span>{facts ? lengthText(facts.seconds) : facts === null ? 'Length unknown' : ''}</span>
           </div>
@@ -160,7 +182,10 @@ function Player({ item, heard }: { item: SoundItem; heard: string }) {
           </Button>
         </div>
       ) : null}
+      <SoloNote path={item.ref} />
     </div>
+    {own ? <MomentCard item={item} seconds={seconds} /> : null}
+    </>
   )
 }
 

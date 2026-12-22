@@ -13,6 +13,7 @@ import { PROGRAM_RENDER_VERSION, programAudioKey, readFrame } from '@shared/prog
 import { liveValues } from '@shared/program/format'
 import type { ProgramJob, RunInfo } from '@shared/program/job'
 import { makeFrame, type Made, type MakeTools } from '@shared/program/make'
+import { levelStep, levelsOver, type Levels } from '@shared/program/moment'
 import { isMono } from '@shared/program/mix'
 import type { AnyRender, SoundRender } from '@shared/program/rendered'
 import { loudest } from '@shared/program/loudness'
@@ -107,6 +108,19 @@ export class Programs {
     // A song made in the background does not take the place of the one someone works on.
     if (urgent) this.last = file
     return file
+  }
+
+  /** How loud each part that is heard is over time, of a sound's first take. */
+  async levels(path: string, doc: unknown): Promise<Levels> {
+    const parts: Levels['parts'] = []
+    let seconds = 0
+    await makeFrame(readFrame(path, doc), this.tools, async (planned, { name, gain, audio }, { samples }) => {
+      if (planned && (planned.take || planned.step)) return
+      seconds = Math.min(samples, audio.L.length) / audio.sampleRate
+      parts.push({ name, db: levelsOver(audio, gain, seconds) })
+    })
+    this.mixes.clear()
+    return { seconds, step: levelStep(seconds), parts }
   }
 
   async report({ made, measures, levels }: MadeFile, urgent: boolean): Promise<ProgramReport> {

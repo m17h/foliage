@@ -129,6 +129,104 @@ export const programSongScenario = {
   },
 }
 
+const pickUp = (value) => JSON.stringify(value)
+export const momentScenario = {
+  name: 'A moment of a song marked on its wave: goes round, parts heard alone, softer just there, a note changed, a line that comes less often, tagged for the AI',
+  env: { FOLIAGE_SCRIPTED_ONLY: '1' },
+  timeoutMs: 420_000,
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '2d')
+    const read = () => JSON.parse(readFileSync(join(folder, PATH), 'utf8'))
+    const file = (check, what) => untilFile(join(folder, PATH), (text) => check(JSON.parse(text)), what)
+    mkdirSync(join(folder, 'music/lib'), { recursive: true })
+    writeFileSync(join(folder, 'music/lib/bell.js'), BELL)
+    writeFileSync(join(folder, SONG.code), SONG_CODE)
+    const made = await useTool(app, 'compose_song', { song: SONG })
+    expect(!made.failed, made.text)
+    expect(read().tuning === 2, 'A new song does not have its recordings tuned by ear.')
+    const status = `window.__foliageSound.songs.getState().songs['${PATH}']`
+    await app.waitFor(`${status}?.render && !${status}.rendering`, 'the render', 60_000)
+    await openSound(app, PATH)
+    const heard = 'window.__foliageSound.heard()'
+    const wave = '[data-testid=sound-detail] [aria-label="Place in the sound"]'
+
+    // Dragged over the wave: on the beat, and named by its bar (the song has 4 bars of 2.5 s).
+    const box = await app.eval(`(() => { const r = document.querySelector('${wave}').getBoundingClientRect(); return { x: r.x, y: r.y + r.height / 2, width: r.width } })()`)
+    const at = (seconds) => [box.x + (seconds / 10) * box.width, box.y]
+    await app.drag(at(5.05), at(7.45))
+    await app.waitFor("document.querySelector('[data-testid=moment]')?.innerText.includes('Bar 3')", 'the marked moment')
+    await app.waitFor("document.querySelectorAll('[data-moment-part]').length >= 3", 'the parts heard there', 60_000)
+    expect(await app.eval(`!${heard}`), 'Marking a moment plays it.')
+    expect((await app.eval("document.querySelectorAll('[data-testid=close-up] [data-lit]').length")) === 8, 'The notes there are not lit: ' + (await app.eval("[...document.querySelectorAll('[data-testid=close-up] [data-lit]')].map((n) => n.title).join('; ')")))
+    await settledShot(app, 'moment')
+
+    // It goes round.
+    await app.click('[data-testid=sound-detail] [data-play-sound]')
+    await app.waitFor(`${heard}?.sound.buffers[0] && Math.abs(${heard}.sound.buffers[0].duration - 2.5) < 0.01 && ${heard}.settings.loop`, 'the moment to go round')
+    // One part alone, and another beside it.
+    const loud = `(() => { const d = ${heard}?.sound.buffers[0]?.getChannelData(0); let s = 0; if (d) for (let i = 0; i < d.length; i += 7) s += d[i] * d[i]; return d ? Math.sqrt(s / (d.length / 7)) : 0 })()`
+    const everything = await app.eval(loud)
+    await press(app, '[data-moment-part="bells"] [aria-label="Hear only bells"]')
+    await app.waitFor("document.querySelector('[data-testid=solo-note]')?.innerText.includes('Only bells plays')", 'what is heard to be said')
+    await app.waitFor(`${loud} > 0.0005 && ${loud} < ${everything * 0.8}`, 'the bells alone', 30_000)
+    await settledShot(app, 'solo')
+    expect(JSON.stringify(read().parts ?? []) === '[]', 'Hearing a part alone changed the file.')
+    await app.click({ text: 'Hear all', selector: 'button' })
+    await app.waitFor(`Math.abs(${loud} - ${everything}) < ${everything * 0.05}`, 'everything again', 30_000)
+
+    // Softer just there: kept as bars, heard in the round.
+    await press(app, '[data-moment-part="bass"] button[aria-expanded]')
+    await app.fill('[data-moment-part="bass"] [data-control="volume"] input', '-20')
+    await app.key('Enter')
+    await file((song) => pickUp(song.parts?.find((p) => p.name === 'bass')?.moments) === pickUp([{ from: 3, to: 4, gain: -20 }]), 'the softer moment')
+    await app.waitFor(`${loud} < ${everything * 0.8}`, 'the softer moment to be heard', 30_000)
+    await settledShot(app, 'softer')
+
+    // One note of the bells: chosen where it is drawn, a step lower, and another left out.
+    await press(app, '[data-testid=close-up] [title^="D5 of bells"]')
+    await press(app, '[data-testid=moment-note] [aria-label="Lower"]')
+    await file((song) => pickUp(song.score[1].fixes) === pickUp([{ bar: 3, beat: 1, n: 74, to: 72 }]), 'the lower note')
+    await settledShot(app, 'note')
+    await press(app, '[data-testid=close-up] [title^="G4 of bells"]')
+    await press(app, '[aria-label="Leave this note out"]')
+    await file((song) => song.score[1].fixes?.length === 2 && song.score[1].fixes[1].to === null, 'the note left out')
+    expect(read().score[1].parts[1].notes === SONG.score[1].parts[1].notes, 'What the AI wrote was changed: ' + read().score[1].parts[1].notes)
+    // Comes less often.
+    await app.fill('[data-moment-part="bells"] [data-control="often"] input', '2')
+    await app.key('Enter')
+    await file((song) => song.score[1].often > 0 && song.score[1].often < 1, 'the bells to come less often')
+    await settledShot(app, 'less-often')
+
+    // The agent writes the song anew: all of it stays. Undo takes back what the person did, one by one.
+    const again = await useTool(app, 'compose_song', { path: PATH, song: { ...SONG, sliders: { shimmer: { value: 0.7, label: 'Shimmer' } } } })
+    expect(!again.failed && /Kept as the user set them by hand: .*moments/.test(again.text), again.text)
+    const now = read()
+    expect(now.score[1].fixes.length === 2 && now.score[1].often < 1 && now.parts.find((p) => p.name === 'bass').moments.length === 1, JSON.stringify(now))
+    await app.eval("document.activeElement?.blur?.()")
+    await app.eval('window.__foliage.sounds.undoSounds()')
+    await file((song) => song.score[1].often === undefined && song.score[1].fixes?.length === 2, 'undo of how often')
+
+    // Tagged: the chip carries where it is and what is heard there.
+    await press(app, '[data-testid=moment] [data-moment-part="bass"] button[aria-expanded]')
+    await app.click({ text: 'Ask AI', selector: '[data-testid=moment] button' })
+    const tag = "(window.__foliage.agentUi.getState().tags[window.__foliage.agent.getState().activeThreadId] ?? []).find((x) => x.kind === 'moment')"
+    await app.waitFor(`${tag}?.facts.partsHeardThere?.length >= 3`, 'the tag to know its parts', 30_000)
+    const facts = JSON.parse(await app.eval(`JSON.stringify(${tag}.facts)`))
+    console.log(JSON.stringify(facts, null, 1))
+    expect(facts.file === PATH && facts.when === 'Bar 3' && facts.section === 'boats' && facts.partTheyMean === 'bass' && facts.notesThere.bass && facts.turnedByTheUserThere[0] === 'bass: -20 dB', 'The tag misses something.')
+    await settledShot(app, 'tagged')
+
+    // The marked bar while it plays, and closed again with Escape.
+    await press(app, '[data-testid=moment] [aria-label="Close"]')
+    await app.waitFor(`${heard}?.songPosition > 0`, 'the whole song again', 30_000)
+    await app.waitFor("!document.querySelector('[data-testid=moment]')", 'the moment to close')
+    await app.click({ text: 'Mark this moment', selector: 'button' })
+    await app.waitFor("document.querySelector('[data-testid=moment]')?.innerText.includes('Bar ')", 'the bar just heard')
+    await press(app, '[data-testid=sound-detail] [data-play-sound]')
+  },
+}
+
 /** A few seconds of quiet chords as a WAV file, as a script outside Foliage would leave it. */
 function wav(seconds) {
   const rate = 48000
@@ -247,6 +345,19 @@ export const programSoundScenario = {
     await app.waitFor(`!${status}.rendering && ${status}.render.key !== '${first}'`, 'the changed effect', 60_000)
     const kept = await useTool(app, 'compose_song', { path: HATCH, changes: [{ at: 'sliders/damping/value', to: 0.1 }, { at: 'takes', to: 3 }] })
     expect(kept.text.includes('Kept as the user set them by hand: sliders/damping/value') && JSON.parse(readFileSync(join(folder, HATCH), 'utf8')).takes === 3, kept.text)
+
+    // A moment of an effect is in seconds; a part of it can be silent just there.
+    await app.waitFor(`!${status}.rendering`, 'the effect', 60_000)
+    const wide = await app.eval(`(() => { const r = document.querySelector('[data-testid=sound-detail] [aria-label="Place in the sound"]').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width] })()`)
+    await app.drag([wide[0] + wide[2] * 0.3, wide[1]], [wide[0] + wide[2] * 0.6, wide[1]])
+    await app.waitFor("/ to .* s/.test(document.querySelector('[data-testid=moment]')?.innerText) && !!document.querySelector('[data-moment-part=\"shell\"]')", 'the moment of the effect', 60_000)
+    await press(app, '[data-moment-part="shell"] button[aria-expanded]')
+    await app.fill('[data-moment-part="shell"] [data-control="volume"] input', '-40')
+    await app.key('Enter')
+    await untilFile(join(folder, HATCH), (file) => JSON.parse(file).parts.find((p) => p.name === 'shell')?.moments?.[0]?.gain === -60, 'the silent moment')
+    await app.waitFor(`document.querySelector('[data-moment-part="shell"]').innerText.includes('silent here')`, 'it to say so')
+    await settledShot(app, 'effect-moment')
+    await press(app, '[data-testid=moment] [aria-label="Close"]')
 
     // The live slider moves while it plays, without another run.
     await openSound(app, MOTOR_PATH)

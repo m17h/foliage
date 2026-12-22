@@ -1,6 +1,6 @@
 /** A line that comes less often, single notes changed at one moment, and a moment someone points at. */
 import { expect, it } from 'vitest'
-import { gainThere, justHeard, momentName, partsAt, snapped, soundsIn, withFix, withGain } from './moment'
+import { beatsIn, gainThere, justHeard, momentName, partsAt, snapped, soundsIn, withFix, withGain } from './moment'
 import { comings, kept, type HeardNote, type NoteFix } from './score'
 import { songForProgram, tracedScore, validateProgramSong, type ProgramSong } from './song'
 
@@ -53,11 +53,22 @@ it('names a moment as a person would and puts it on the beat', () => {
   const times = { bar: 2, beatsPerBar: 4, sections: [] }
   const name = (from: number, to: number): string => momentName({ from, to }, times)
   expect([name(22, 24), name(22, 28), name(23, 23.5), name(23, 24), name(22.5, 23.5), name(23, 25)]).toEqual(['Bar 12', 'Bars 12 to 14', 'Bar 12, beat 3', 'Bar 12, beats 3 to 5', 'Bar 12, beats 2 to 4', 'Bar 12, beat 3 to bar 13, beat 3'])
+  // At 168 a minute a bar is no round number.
+  expect(momentName({ from: 27.143, to: 28.571 }, { ...times, bar: 240 / 168 })).toBe('Bar 20')
+  expect(snapped(20.4, 39.2, times, 60)).toEqual({ from: 20, to: 40 })
   expect(momentName({ from: 1, to: 2.5 }, { ...times, bar: 0 })).toBe('1.0 to 2.5 s')
   expect(snapped(3.1, 2.2, times, 60)).toEqual({ from: 2.25, to: 3 })
   expect(snapped(59.99, 60, times, 60)).toEqual({ from: 59.75, to: 60 })
   expect(snapped(3.1, 2.2, times, 60, true)).toEqual({ from: 2.2, to: 3.1 })
   expect([justHeard(23, times, 60), justHeard(22.3, times, 60)]).toEqual([{ from: 22, to: 24 }, { from: 20, to: 22 }])
+})
+
+it('finds a moment in a part that comes round in several sections', () => {
+  const times = { bar: 2, beatsPerBar: 4, sections: [{ name: 'a', start: 0, end: 8 }, { name: 'b', start: 8, end: 12 }, { name: 'a', start: 12, end: 20 }] }
+  // Two bars long, so bar 9 is its first bar, played for the second time in the second "a".
+  expect(beatsIn({ from: 16, to: 18 }, times, ['a'], 8)).toEqual([{ from: 0, to: 4 }])
+  expect(beatsIn({ from: 9, to: 10 }, times, ['a'], 8)).toEqual([])
+  expect(beatsIn({ from: 7, to: 9 }, times, null, 8)).toEqual([{ from: 6, to: 8 }, { from: 0, to: 2 }])
 })
 
 it('says which parts and notes sound there, and turns one down just there', () => {

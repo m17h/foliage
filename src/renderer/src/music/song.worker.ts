@@ -10,7 +10,9 @@ import { validateSong, type SongDoc } from '@shared/music/format'
 import { fromKept, toKeep } from '@shared/music/kept'
 import { renderSteps, SONG_SAMPLE_RATE, type RenderedSong, type Stereo } from '@shared/music/render'
 import { longHash, SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { Leveled } from '@shared/music/engine/music'
 import { isProgram } from '@shared/program/format'
+import { levelStep, levelsOver, type Levels } from '@shared/program/moment'
 import { encodeOpus } from './encode'
 import { beHelper, HELPER_NAME, helperCount, Helpers } from './helpers'
 import { decodeRecording } from './recordings'
@@ -76,6 +78,7 @@ let programs: Programs | null = null
 async function runProgram(job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
   const shop = (workshop ??= openWorkshop())
   programs ??= new Programs(ask, (steps, urgent) => shop.run(steps, urgent), 256 * 2 ** 20)
+  if (job.kind === 'levels') return { result: { kind: 'levels', levels: await programs.levels(job.path, job.song) }, transfer: [] }
   const urgent = job.kind !== 'files'
   const started = performance.now()
   const file = await programs.make(job.path, job.song, urgent, job.kind === 'report')
@@ -170,6 +173,13 @@ async function run(job: SongJob): Promise<{ result: SongResult; transfer: ArrayB
   const urgent = job.kind !== 'files'
   const shop = (workshop ??= openWorkshop())
   const started = performance.now()
+  if (job.kind === 'levels') {
+    const { played } = await shop.play(codeJobs(doc, SONG_SAMPLE_RATE))
+    const { value: { rendered: { compiled, mix }, tracks } } = await shop.run(renderSteps(doc, { played }), true)
+    const seconds = compiled.intro ? compiled.seconds : mix.L.length / mix.sampleRate
+    const levels: Levels = { seconds, step: levelStep(seconds), parts: tracks.map((t) => ({ name: t.name, db: levelsOver(new Leveled(t.audio, t.gain, t.steps, doc.loop && !compiled.intro).whole(), 1, seconds) })) }
+    return { result: { kind: 'levels', levels }, transfer: [] }
+  }
   if (job.kind === 'check') {
     const { played, warnings } = await shop.play(codeJobs(doc, SONG_SAMPLE_RATE))
     const { value: { report, rendered }, sure } = await shop.run(checkSteps(doc, { played }), urgent)

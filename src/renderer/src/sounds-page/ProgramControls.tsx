@@ -21,6 +21,7 @@ import type { SoundItem } from './list'
 import { Part } from './Part'
 import { playSound } from './player'
 import { ScoreEditor } from './ScoreEditor'
+import { SoloButton } from './SoloButton'
 import { decimalsFor, SongSlider } from './SongSlider'
 import { ProgramSourcesPart } from './Sources'
 import { useSoundFiles } from './store'
@@ -165,11 +166,12 @@ function Parts({ item, sections, set, made, onDone, noSliders }: { item: SoundIt
                   onDone?.()
                 }}
               />
+              <SoloButton path={path} name={name} />
               <span className={cn('flex min-w-0 flex-1 flex-col leading-tight', muted && 'opacity-50')} title={part?.file ?? name}>
                 <span className="truncate text-sm text-fg">{name}</span>
                 {part?.layer ? <span className="truncate text-2xs text-fg-subtle">{part.layer}</span> : null}
               </span>
-              <div className="w-48 shrink-0">
+              <div className="w-40 shrink-0">
                 <SongSlider path={path} at={`${at}/gain`} label={`${name}: volume`} value={Math.max(FLOOR, Math.min(12, part?.gain ?? 0))} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit=" dB" withInput dimmed={muted} {...andThen(onDone)} />
               </div>
               {sections.length ? <IconButton label={`${name}: volume in each section`} icon={ChevronDown} aria-expanded={open === name} className={cn('transition-transform duration-100', open === name && 'rotate-180', Object.values(part?.levels ?? {}).some(Boolean) && 'text-accent')} onClick={() => setOpen(open === name ? null : name)} /> : null}

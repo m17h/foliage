@@ -12,11 +12,12 @@
  *   FOLIAGE_LIVE_AGENT=1 node scripts/sound-plain-bench.mjs run --yes [--only s1] [--prototype <folder>]
  *   ... --test as-code   the second test (sound as code): Foliage only, the same four briefs and two more,
  *                        named by brief and as often as it takes, 12 runs at most: run --yes --only train,diner
+ *   ... --test in-tune   the same with the agents of the next version (M7 e), in a folder of its own
  *
  * The briefs were written before the first run and hold no word about technique. Runs that are done
  * are never made again. Everything (records, transcripts, projects, sounds as WAV, the key to the
- * blind letters) is in %LOCALAPPDATA%\Foliage\benchmarks\2026-12-22-sound-plain\private (the second
- * test: 2026-12-22-sound-as-code\private).
+ * blind letters) is in %LOCALAPPDATA%\Foliage\benchmarks\2026-12-22-sound-plain\private (the
+ * later tests: 2026-12-22-sound-as-code\private and 2026-12-22-in-tune\private).
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
@@ -29,10 +30,11 @@ import { App } from './ui-tests/driver.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const local = process.env.LOCALAPPDATA ?? join(homedir(), '.local', 'share')
-/** The second test: agents whose guide starts with sound as code. */
-const AS_CODE = process.argv.includes('as-code')
+/** The later tests: agents whose guide starts with sound as code, and where each keeps its runs. */
+const LATER = Object.entries({ 'as-code': '2026-12-22-sound-as-code', 'in-tune': '2026-12-22-in-tune' }).find(([test]) => process.argv.includes(test))?.[1]
+const AS_CODE = !!LATER
 const MOST_RUNS = 12
-export const out = join(local, 'Foliage', 'benchmarks', AS_CODE ? '2026-12-22-sound-as-code' : '2026-12-22-sound-plain')
+export const out = join(local, 'Foliage', 'benchmarks', LATER ?? '2026-12-22-sound-plain')
 export const priv = join(out, 'private')
 /** A plain name, the same for every arm: an agent sees its folder. Holds one run at a time. */
 const work = join(local, 'sound-briefs')

@@ -26,7 +26,7 @@ import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { canSize, canWiden, editTarget, nodeLabel, sceneInputs, sizeSides, uiNodeType, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner } from '@/ui-docs/box-math'
 import type { InsertLine } from '@/ui-docs/reorder'
-import { commitLive, useLiveNumbers } from '@/live-numbers/store'
+import { commitWords, wordsById } from '@/live-numbers/words'
 import { noteSaved, pauseEditStore, usePauseEdit, type UiOffer } from './store'
 import { beginPausedUiDrag } from './ui-drag'
 import { makeOwnInGame } from './own-in-game'
@@ -277,7 +277,7 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
   const sceneDoc = useSceneStore((s) => s.doc)
   const target = useMemo(() => editTarget(ui), [ui, docs]) // eslint-disable-line react-hooks/exhaustive-deps
   const wordsId = usePauseEdit((s) => s.uiWords)
-  const code = useLiveNumbers((s) => (wordsId ? (s.scans[wordsId.slice(0, wordsId.indexOf('#'))]?.numbers.find((n) => n.id === wordsId) ?? null) : null))
+  const code = useMemo(() => (wordsId ? wordsById(wordsId) : null), [wordsId])
   const value = useMemo(() => {
     if (code) return String(code.value)
     if (target.kind === 'node') return findNode(target.doc, target.node)?.text ?? ''
@@ -296,7 +296,7 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
     document.querySelector<HTMLElement>('[data-pause-edit=canvas]')?.focus({ preventScroll: true })
   }
   const commit = (text: string) => {
-    if (code) void commitLive(code, text)
+    if (code) commitWords(code, text)
     else if (target.kind === 'node') {
       const node = findNode(target.doc, target.node)
       const label = `Retype ${node ? nodeLabel(node) : target.node}`
@@ -324,7 +324,7 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
           if (!editing) close()
         }} />
       <p className="px-1 pt-1 pb-0.5 text-2xs leading-3 text-fg-subtle">
-        Enter keeps it · Esc goes back{code?.holes ? ' · the game fills in {names}' : target.kind === 'node' && !code ? ' · {name} shows a value' : ''}
+        Enter keeps it · Esc goes back{code && 'holes' in code && code.holes ? ' · the game fills in {names}' : target.kind === 'node' && !code ? ' · {name} shows a value' : ''}
       </p>
     </div>
   )

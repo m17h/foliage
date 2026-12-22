@@ -11,7 +11,11 @@ import type { LiveNumber } from '@shared/live-numbers/format'
 import { matchWords } from '@shared/live-numbers/words'
 import { findNode } from '@shared/ui-doc/format'
 import { useUiDocs } from '@/ui-docs/store'
-import { loadLiveScan, useLiveNumbers, type LiveNumbersState } from './store'
+import { usePlayStore } from '@/store/play'
+import { useSceneStore } from '@/store/scene'
+import { useOriginals } from '@/world/originals'
+import { commitSettingWords, inOriginal, isSettingWords, settingNow, settingWords, type SettingWords } from './setting-words'
+import { commitLive, loadLiveScan, useLiveNumbers, type LiveNumbersState } from './store'
 
 /** The code files the running game is made of. */
 function gameFiles(state: Pick<LiveNumbersState, 'session'>): string[] {
@@ -29,9 +33,13 @@ export function gameWords(state: Pick<LiveNumbersState, 'session' | 'scans'> = u
   return gameFiles(state).flatMap((f) => state.scans[f]?.numbers.filter((n) => n.words) ?? [])
 }
 
+/** Words shown on the screen, wherever they are written: in the code, or in a setting of an object. */
+export type ScreenWords = LiveNumber | SettingWords
+
 /** The words a UI document itself has for a piece (what the person changes there), or null when code or data writes them. */
 function ownWords(hit: UiHit): boolean {
-  if (hit.kind === 'part') return true
+  // The built-in cards' words are on their own card; what is said in the dialog box is set on who says it.
+  if (hit.kind === 'part') return hit.part !== 'dialog'
   if (hit.kind !== 'node' || !hit.doc || !hit.node) return false
   const doc = useUiDocs.getState().docs[hit.doc]?.doc
   const text = doc ? findNode(doc, hit.node)?.text : undefined
@@ -41,24 +49,49 @@ function ownWords(hit: UiHit): boolean {
   return fixed.length > 0 && fixed.every((p) => said.includes(p))
 }
 
-/** The words of the game's code that a piece of the screen shows, best first (empty: the piece has words of its own, or code draws them another way). */
-export function wordsOnScreen(hit: UiHit, items: readonly LiveNumber[] = gameWords()): LiveNumber[] {
+const plain = (text: string) => text.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/**
+ * The words of the game's code and of its objects' settings that a piece of the screen shows, best
+ * first (empty: the piece has words of its own, or code draws them another way).
+ */
+export function wordsOnScreen(hit: UiHit, items: readonly LiveNumber[] = gameWords(), settings: readonly SettingWords[] = settingWords(useSceneStore.getState().doc, usePlayStore.getState().behaviors)): ScreenWords[] {
   if (ownWords(hit)) return []
   const levels = hit.said?.length ? hit.said : hit.text ? [hit.text] : []
   for (const said of levels) {
-    const found = matchWords(said, items)
-    if (found.length) return found
+    // A setting of one word ("Bean") is what is said only when nothing else is.
+    const set = settings.filter((s) => /\s/.test(s.value.trim()) || plain(s.value) === plain(said))
+    const found = matchWords<ScreenWords>(said, [...set, ...items])
+    // On an object of the scene, and in the original it is a copy of: the one in the scene.
+    const here = found.filter((w) => !isSettingWords(w) || !inOriginal(w) || !found.some((o) => isSettingWords(o) && !inOriginal(o) && o.value === w.value))
+    // The object that drew it first.
+    if (here.length) return here.sort((a, b) => Number(isSettingWords(b) && b.entity === hit.owner) - Number(isSettingWords(a) && a.entity === hit.owner))
   }
   return []
+}
+
+/** One of them as it is now, by id (null: it is gone). */
+export function wordsById(id: string): ScreenWords | null {
+  if (id.startsWith('setting:')) return settingNow(id, usePlayStore.getState().behaviors)
+  const file = id.slice(0, id.indexOf('#'))
+  return useLiveNumbers.getState().scans[file]?.numbers.find((x) => x.id === id) ?? null
+}
+
+/** Retypes them where they are written (one undo step). */
+export function commitWords(words: ScreenWords, text: string): void {
+  if (isSettingWords(words)) commitSettingWords(words, text, usePlayStore.getState().behaviors)
+  else void commitLive(words, text)
 }
 
 /**
  * The words behind the selected piece of UI. Found once per pick: they stay the same lines of code
  * while the person changes what they say.
  */
-export function useWordsOnScreen(hit: UiHit): LiveNumber[] {
+export function useWordsOnScreen(hit: UiHit): ScreenWords[] {
   const [ids, setIds] = useState<{ hit: UiHit; ids: string[] }>({ hit, ids: [] })
-  const scans = useLiveNumbers((s) => s.scans)
+  useLiveNumbers((s) => s.scans)
+  useSceneStore((s) => s.doc)
+  useOriginals((s) => s.version)
   useEffect(() => {
     let alive = true
     void loadGameWords().then(() => {
@@ -69,11 +102,7 @@ export function useWordsOnScreen(hit: UiHit): LiveNumber[] {
     }
   }, [hit])
   if (ids.hit !== hit) return []
-  return ids.ids.flatMap((id) => {
-    const file = id.slice(0, id.indexOf('#'))
-    const n = scans[file]?.numbers.find((x) => x.id === id)
-    return n ? [n] : []
-  })
+  return ids.ids.flatMap((id) => wordsById(id) ?? [])
 }
 
 /** Lines that belong with this one (the same list in the code), in the code's order, without it. */

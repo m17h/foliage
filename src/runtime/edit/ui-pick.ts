@@ -162,11 +162,27 @@ function inside(root: UiElementLike, element: UiElementLike): boolean {
   return false
 }
 
+/** The words in an element as they read, without the styles and scripts code put in it. */
+function wordsIn(element: UiElementLike): string {
+  let text = ''
+  const visit = (node: UiElementLike): void => {
+    if (/^(?:STYLE|SCRIPT)$/i.test(node.tagName ?? '')) return
+    const list = node.childNodes as ArrayLike<UiElementLike & { nodeType: number }> | undefined
+    if (!list) text += node.textContent ?? ''
+    else for (let i = 0; i < list.length; i++) {
+      if (list[i]!.nodeType === 3) text += list[i]!.textContent ?? ''
+      else if (list[i]!.nodeType === 1) visit(list[i]!)
+    }
+  }
+  visit(element)
+  return text.replace(/\s+/g, ' ').trim()
+}
+
 /** The words at a point, nearest first: the element's own, then those of what it is in, up to the tagged piece. */
 function saidAt(tagged: UiElementLike, element: UiElementLike): string[] {
   const out: string[] = []
   for (let e: UiElementLike | null = element; e && out.length < 4; e = e === tagged ? null : parentOf(e)) {
-    const words = (e.textContent ?? '').replace(/\s+/g, ' ').trim()
+    const words = wordsIn(e)
     if (words.length > 600) break
     if (words && out.at(-1) !== words) out.push(words)
   }
@@ -277,7 +293,7 @@ function hitOf(env: UiPickEnv, element: UiElementLike): UiHit {
   const ref = refOf(env.root, element)
   const kind: UiHit['kind'] = ref.doc !== undefined || ref.node !== undefined ? 'node' : ref.owner !== undefined ? 'code' : 'part'
   // Words only for small pieces (a button, a title), not whole panels.
-  const words = ref.param !== undefined || ref.choice !== undefined || ref.node !== undefined ? capped((element.textContent ?? '').replace(/\s+/g, ' ').trim(), 200) : ''
+  const words = ref.param !== undefined || ref.choice !== undefined || ref.node !== undefined ? capped(wordsIn(element), 200) : ''
   const hit: UiHit = { kind, ...ref, label: '', rect: uiRectOf(env.root, element) ?? { x: 0, y: 0, width: 0, height: 0 } }
   if (words) hit.text = words
   hit.label = capped(labelOf(env, hit), 200)

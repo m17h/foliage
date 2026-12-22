@@ -34,6 +34,7 @@ import { isBuiltinEffect } from '@shared/effects/format'
 import { openOwnCopy } from '@/effects/actions'
 import { openEffectWorkbench } from '@/effects/workbench/store'
 import { CodeWordsCard } from '@/live-numbers/WordsControls'
+import { inOriginal, isSettingWords } from '@/live-numbers/setting-words'
 import { useWordsOnScreen } from '@/live-numbers/words'
 import { getPauseEditHandle } from './handle'
 import { OriginalSettings } from './OriginalSettings'
@@ -333,20 +334,25 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
     const owner = ui.owner && doc ? findEntity(doc, ui.owner) : undefined
     const source = ui.behavior ? findBehavior(infos, ui.behavior)?.source : undefined
     const file = source && !source.startsWith('engine:') ? source : null
+    // A bubble in a layer everyone shares: the object whose words it shows is the one meant, not the one that made the layer.
+    const said = ui.spot ? words.find((w) => isSettingWords(w) && !inOriginal(w)) : undefined
+    const teller = said && isSettingWords(said) && doc ? findEntity(doc, said.entity) : undefined
+    const meant = teller ?? owner
     return (
       <div className="flex flex-col" data-testid="pause-ui-code">
         <Card title={ui.spot && ui.said?.[0] ? `“${ui.said[0]}”` : label} kind="Drawn by the game’s code" testId="pause-ui-code-head">
           <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
             <span className="text-fg">
-              {ui.spot ? 'In a layer made by' : 'Made by'} <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
+              {teller ? <>Said by <span className="font-medium">{teller.name}</span>, in a layer made by </> : ui.spot ? 'In a layer made by ' : 'Made by '}
+              <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
               {owner ? <> on <span className="font-medium">{owner.name}</span></> : null}
             </span>
             {file ? <span className="truncate font-mono text-[11px] text-fg-muted">{file}</span> : null}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {owner ? (
-              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(owner.id, 'replace')}>
-                Select {owner.name}
+            {meant ? (
+              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(meant.id, 'replace')}>
+                Select {meant.name}
               </Button>
             ) : null}
             {file ? (
@@ -405,6 +411,7 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
           {ask}
         </div>
       </Card>
+      <CodeWordsCard found={words} />
       <div className="flex flex-col gap-1 border-b border-line px-3 py-2 [--field-label-width:104px]">
         <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ''))} focusParam={inner ? ui.param : undefined} makeOwn={(kind) => madeOwnNote(kind, ui)} />
       </div>

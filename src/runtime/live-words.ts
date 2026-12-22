@@ -11,6 +11,7 @@ interface TextNodeLike {
   nodeType: number
   data?: string
   childNodes?: ArrayLike<TextNodeLike>
+  nodeName?: string
 }
 
 /** Every text under `root` that says `from` says `to`; returns how many changed. */
@@ -25,6 +26,7 @@ export function swapShownWords(root: TextNodeLike, from: string, to: string): nu
       }
       return
     }
+    if (node.nodeName === 'STYLE' || node.nodeName === 'SCRIPT') return
     const list = node.childNodes
     if (list) for (let i = 0; i < list.length; i++) visit(list[i]!)
   }

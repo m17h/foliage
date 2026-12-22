@@ -1241,6 +1241,12 @@ export class GameRuntime implements Game {
         }
         break
       }
+      case 'swap-words':
+        if (typeof message.from !== 'string' || typeof message.to !== 'string') break
+        swapShownWords(this.ui, message.from, message.to)
+        this.screens.swapWords(message.from, message.to)
+        this.needsRender = true
+        break
       case 'restart-behaviors': {
         if (!Array.isArray(message.names) || !this.running) break
         const names = message.names.filter((n): n is string => typeof n === 'string').slice(0, 40)

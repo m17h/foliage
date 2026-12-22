@@ -149,6 +149,22 @@ describe('backdrops: why a plain click goes through', () => {
     const hits = pickWorld(t.world, camera, 0, 0, { max: 8, backdrops: true })
     expect(pickHitOf(hits[0]!, t.world)).toMatchObject({ id: 'ground', backdrop: true, backdropWhy: 'marked' })
   })
+
+  it('what the camera holds counts by what is seen of it: a gun is clicked, a screen across the view is not', async () => {
+    const eye = { id: 'eye', name: 'Eye', transform: { position: [0, 0, 10] }, components: { camera: {} } }
+    const held = (id: string, transform: object) => ({ id, name: id, parent: 'eye', transform, components: { mesh: { shape: 'box' } } })
+    const { t, camera } = await scene([
+      eye,
+      // Long and slanted: the box around it holds the camera, the thing itself fills a corner.
+      held('gun', { position: [0.25, -0.4, -0.75], rotation: [35, 45, 0], scale: [0.08, 0.08, 2.2] }),
+      held('visor', { position: [0, 0, -0.5], scale: [4, 4, 0.01] }),
+      box('gun-on-floor', 0, { transform: { position: [0.25, -0.4, 9.25], rotation: [35, 45, 0], scale: [0.08, 0.08, 2.2] } }),
+    ])
+    const why = (id: string) => backdropWhy(t.world.getEntity(id)!, camera)
+    expect(why('gun-on-floor')).toBe('cover')
+    expect(why('gun')).toBeNull()
+    expect(why('visor')).toBe('cover')
+  })
 })
 
 // --- the game's UI ---------------------------------------------------------------------------------

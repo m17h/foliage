@@ -21,7 +21,7 @@ const SEARCH_FROM = 12
 /** Search results shown at once. */
 const MOST_FOUND = 40
 /** The longer names code values have get more room than a setting's. */
-const ROWS = 'flex flex-col gap-1 [--field-label-width:112px]'
+const ROWS = 'flex flex-col gap-1 [--field-label-width:112px] @max-[300px]:[--field-label-width:144px]'
 
 /** The values of a behavior's code (project behaviors only; the engine's have settings). */
 export function useCodeNumbers(source: string | undefined, behavior: string): CodeValues {

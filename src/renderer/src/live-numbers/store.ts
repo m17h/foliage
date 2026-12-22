@@ -171,6 +171,11 @@ function sendToGame(n: LiveNumber, value: LiveValue, report: boolean): GameState
   return 'running'
 }
 
+/** Words set on an object changed: what the running game shows of them now says the new ones. False: no game runs. */
+export function swapWordsOnScreen(from: string, to: string): boolean {
+  return link?.post({ type: 'swap-words', from, to }) ?? false
+}
+
 /** The game said how it reads a value. */
 export function noteLiveReads(id: string, reads: LiveReadsKind, behaviors: string[]): void {
   useLiveNumbers.setState((s) => ({ notes: { ...s.notes, [id]: { reads, behaviors } } }))

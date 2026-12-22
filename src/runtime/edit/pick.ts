@@ -183,7 +183,10 @@ export function backdropWhy(entity: EntityImpl, camera: AnyCamera, layers?: read
     if (isSceneryLayer(layers.find((l) => l.id === id))) return 'layer'
     if (playerLayer && playerLayer !== id && layers.some((l) => l.id === playerLayer) && layers.some((l) => l.id === id)) return 'behind'
   }
-  return coverOf(entity, camera) >= BACKDROP_COVER ? 'cover' : null
+  if (coverOf(entity, camera) < BACKDROP_COVER) return null
+  // Held in front of the eye (a first-person gun, a cockpit): its box is all around the camera, so what is really seen of it counts.
+  if (heldByCamera(entity) && seenCover(entity, camera) < BACKDROP_COVER) return null
+  return 'cover'
 }
 
 /** Whether an object is a backdrop (`backdropWhy`). */
@@ -205,6 +208,35 @@ export function coverOf(entity: EntityImpl, camera: AnyCamera): number {
   const bounds = boundsOf(entity.object3D)
   if (!bounds) return 0
   return coverOfBox(new Box3(new Vector3(...bounds.min), new Vector3(...bounds.max)), camera)
+}
+
+/** Whether it hangs from a camera (and is not one). */
+function heldByCamera(entity: EntityImpl): boolean {
+  for (let e = entity.parentEntity; e; e = e.parentEntity) if (e.camera) return true
+  return false
+}
+
+/** `seenCover` of what the camera holds, for a moment: the paused game does not move while the pointer goes over it. */
+const seen = new WeakMap<EntityImpl, { at: number; cover: number }>()
+const SEEN_FOR_MS = 1500
+
+/** The share of the view (0..1) its visible meshes themselves cover. */
+function seenCover(entity: EntityImpl, camera: AnyCamera): number {
+  const known = seen.get(entity)
+  const now = performance.now()
+  if (known && now - known.at < SEEN_FOR_MS) return known.cover
+  const meshes = visibleMeshes(entity.object3D, new Set(), null)
+  let hits = 0
+  coverRay.camera = camera
+  for (let i = 0; i < COVER_SAMPLES; i++) {
+    for (let j = 0; j < COVER_SAMPLES; j++) {
+      coverRay.setFromCamera(_ndc.set(((i + 0.5) / COVER_SAMPLES) * 2 - 1, ((j + 0.5) / COVER_SAMPLES) * 2 - 1), camera)
+      if (coverRay.intersectObjects(meshes, false).some(visibleHit)) hits++
+    }
+  }
+  const cover = hits / (COVER_SAMPLES * COVER_SAMPLES)
+  seen.set(entity, { at: now, cover })
+  return cover
 }
 
 /** The share of the view (0..1) a world box covers. */

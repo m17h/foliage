@@ -41,6 +41,8 @@ export interface RunInfo {
   samples: number
   /** With an intro: samples of the loop's start that follow the end once more, with the end ringing over them. */
   again: number
+  /** Samples of ringing from the end that were laid over the loop's start. */
+  tail: number
   /** The program has a `master`. */
   master: boolean
   /** Something is wrong. */

@@ -6,8 +6,8 @@ vi.mock('@/lib/bridge', () => ({ bridge: { invoke: async (_: string, path: strin
 vi.mock('@/lib/project-files', () => ({ readProjectText: async (path: string) => files.get(path) ?? null }))
 vi.mock('@/store/scene', () => ({ sceneStore: { getState: () => ({ doc: null }) } }))
 vi.mock('./picture', () => ({ drawSong: () => ({ base64: '', mimeType: 'image/png' }) }))
-vi.mock('./song-code', () => ({ loadSongCode: async (song: unknown) => song, songWithCode: (song: unknown) => song, songVersion: (song: unknown) => song, knownCode: () => null }))
-vi.mock('./worker-client', () => ({ songWorker: { run: async () => ({ summary: 'measured', report: {}, lanes: [] }) } }))
+vi.mock('./song-code', () => ({ loadSongCode: async (song: unknown) => song, songWithCode: (song: unknown) => song, songVersion: (song: unknown) => song, knownCode: () => null, codeFilesOf: () => [], codeIsRead: () => true }))
+vi.mock('./worker-client', () => ({ songWorker: { run: async () => ({ summary: 'measured', report: { analysis: { loudness: { integrated: -16 } }, seconds: 3, findings: [] }, lanes: [] }) } }))
 
 const { composeSong } = await import('./compose')
 const { useVersions } = await import('@/sounds-page/versions')

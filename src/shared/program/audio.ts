@@ -87,13 +87,13 @@ export class ProgramAudio extends SongAudio {
       return []
     })
     const play = this.sample
-    this.sample = (name, options = {}) => {
+    this.sample = (name, options) => {
       if (typeof name !== 'string' || !Object.hasOwn(RECORDINGS, name)) return play(name, options)
-      return this.sourceOf(this.takeOf(name, options.take))
+      return this.sourceOf(this.takeOf(name, options?.take))
     }
-    this.at = (bar, beat = 1) => {
+    this.at = (bar: number, beat?: number) => {
       if (!song.tempo) throw new Error('audio.at(bar, beat) needs a tempo in the file.')
-      return ((bar - 1) * song.beatsPerBar + beat - 1) * song.beat
+      return ((bar - 1) * song.beatsPerBar + (beat ?? 1) - 1) * song.beat
     }
     // Everything is asked for before it is rendered, so there is nothing to wait for.
     this.each = (beats, fn) => {

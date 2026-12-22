@@ -29,12 +29,18 @@ export function importCandidates(from: string, name: string): string[] {
 
 export const importedNames = (code: string): string[] => [...code.matchAll(IMPORTS)].map((m) => m[1]!)
 
-/** The program and everything it imports, by path. `read` gives null for a file that is not there. */
-export async function readProgram(entry: string, read: (file: string) => Promise<string | null> | string | null): Promise<Record<string, string>> {
+/**
+ * The program and everything it imports, by path, as far as it is known. `read` gives null for a
+ * file that is not there and undefined for one nobody has looked at (it is in `unread` then).
+ * `missing`: files that were looked for and are not there.
+ */
+export function gatherProgram(entry: string, read: (file: string) => string | null | undefined): { files: Record<string, string>; unread: string[]; missing: string[] } {
   const files: Record<string, string> = {}
+  const unread: string[] = []
+  const missing: string[] = []
   const main = cleanPath(entry)
-  const text = await read(main)
-  if (text === null) return files
+  const text = read(main)
+  if (typeof text !== 'string') return { files, unread: text === undefined ? [main] : [], missing: text === null ? [main] : [] }
   files[main] = text
   const look = [main]
   while (look.length && Object.keys(files).length < MOST_FILES) {
@@ -44,15 +50,33 @@ export async function readProgram(entry: string, read: (file: string) => Promise
       const candidates = importCandidates(from, name).filter(insideProject)
       if (candidates.some((c) => Object.hasOwn(files, c))) continue
       for (const file of candidates) {
-        const found = /\.(?:js|mjs|ts|json)$/i.test(file) ? await read(file) : null
-        if (found === null) continue
+        if (!/\.(?:js|mjs|ts|json)$/i.test(file)) continue
+        const found = read(file)
+        if (found === undefined) {
+          unread.push(file)
+          break
+        }
+        if (found === null) {
+          missing.push(file)
+          continue
+        }
         files[file] = found
         look.push(file)
         break
       }
     }
   }
-  return files
+  return { files, unread, missing }
+}
+
+/** The same, reading what it needs. */
+export async function readProgram(entry: string, read: (file: string) => Promise<string | null> | string | null): Promise<Record<string, string>> {
+  const known = new Map<string, string | null>()
+  for (;;) {
+    const { files, unread } = gatherProgram(entry, (file) => known.get(file))
+    if (!unread.length) return files
+    for (const file of unread) known.set(file, await read(file))
+  }
 }
 
 /** What a program needs from outside its frame, put into the frame under names no file has: complete without the project. */

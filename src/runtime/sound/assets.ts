@@ -1,7 +1,8 @@
 /**
  * Sound assets: what a sound reference becomes before it can play.
  *   builtin:<id>          a recipe of the built-in library, rendered by the synthesizer
- *   <path>.sound.json     a project recipe (rendered) or a list of audio files (decoded)
+ *   <path>.sound.json     a project recipe (rendered), a list of audio files (decoded), or a sound
+ *                         made by a program: its takes, rendered by the editor (shared/program)
  *   <path>.song.json      a song: the audio the editor rendered from it (shared/music/rendered)
  *   <path>.wav/.mp3/...   an audio file: decoded when short, streamed when long (music)
  * Renders happen once per sound and sample rate and are kept; a project file
@@ -13,8 +14,11 @@ import { builtinSound, BUILTIN_SOUND_IDS } from '@shared/sound/library'
 import { isAudioPath, isBuiltinSound, isSoundPath, parseSound, SoundDocSchema, type SoundDoc } from '@shared/sound/format'
 import { EMPTY_SOUND_BOOK, parseSoundBook, SOUND_BOOK_FILE, swapFor, type SoundBook, type SoundSwap } from '@shared/sound/book'
 import { isSongRef as isSong, isSongRender, songRenderId } from '@shared/music/rendered'
+import { isProgram } from '@shared/program/format'
+import { isSoundRender, type SoundRender } from '@shared/program/rendered'
 import { variantSeeds } from '@shared/sound/synth'
 import { soundRenderer } from './render-worker'
+import { liveSteps, type LiveSteps } from './live'
 import { smoothSeam, type SongAudio } from './song'
 
 export interface LoadedSound {
@@ -28,6 +32,8 @@ export interface LoadedSound {
   playsFrom?: string
   /** A song's stems and what they hold (its `buffers` are empty). */
   song?: SongAudio
+  /** A slider the game may move while it plays (`buffers` then has one step of each take). */
+  live?: LiveSteps
   /** Seconds (of the first version). */
   duration: number
   warnings: string[]
@@ -87,12 +93,35 @@ export function songSound(ref: string, song: Record<string, unknown>, audio: Omi
 /** The replacement plays where, how far and as loud as the original did. */
 function playsLike(original: SoundDoc | null, replacement: SoundDoc, swap: SoundSwap): SoundDoc {
   if (!original) return replacement
-  const { group, loop, radius, priority, duck, maxInstances, cooldown, variation } = original
+  const { group, loop, radius, near, priority, duck, maxInstances, cooldown, variation } = original
   const volume = Math.min(4, original.volume * 10 ** (swap.gain / 20) * swap.volume)
-  return { ...replacement, group, loop, radius, priority, duck, maxInstances, cooldown, variation: { ...replacement.variation, pitch: variation.pitch, volume: variation.volume }, volume }
+  return { ...replacement, group, loop, radius, near, priority, duck, maxInstances, cooldown, variation: { ...replacement.variation, pitch: variation.pitch, volume: variation.volume }, volume }
+}
+
+/** A decoded sound without what lies before and after its loop. */
+export function onlyLoop(context: BaseAudioContext, buffer: AudioBuffer, { loop, lead, seconds }: Pick<SoundRender, 'loop' | 'lead' | 'seconds'>): AudioBuffer {
+  if (!loop || lead <= 0) return buffer
+  smoothSeam(buffer, { lead, seconds })
+  const rate = buffer.sampleRate
+  const from = Math.round(lead * rate)
+  const length = Math.min(buffer.length - from, Math.round(seconds * rate))
+  if (length < 1) return buffer
+  const out = context.createBuffer(buffer.numberOfChannels, length, rate)
+  for (let c = 0; c < buffer.numberOfChannels; c++) out.copyToChannel(buffer.getChannelData(c).subarray(from, from + length), c)
+  return out
+}
+
+/** A sound made by a program, ready to play. `buffers`: one per file its render names, in order. */
+export function programSound(ref: string, doc: SoundDoc, render: SoundRender, buffers: AudioBuffer[], warnings: string[] = []): LoadedSound {
+  let at = 0
+  const takes = render.takes.map((steps) => steps.map(() => buffers[at++]!))
+  const live = render.live && liveSteps(render.live, takes, doc.sliders?.[render.live.slider]?.value)
+  return { ref, doc, buffers: takes.map((steps) => steps[steps.length >> 1]!), streamUrl: null, duration: takes[0]![0]!.duration, warnings, ...(live ? { live } : {}) }
 }
 
 export class SoundAssets {
+  /** Sounds the editor has not rendered yet. */
+  private readonly waiting = new Set<string>()
   private readonly loading = new Map<string, Promise<LoadedSound | null>>()
   private readonly ready = new Map<string, LoadedSound | null>()
   private readonly listeners = new Map<string, Set<(sound: LoadedSound | null) => void>>()
@@ -124,6 +153,11 @@ export class SoundAssets {
       })
     this.loading.set(ref, promise)
     return promise
+  }
+
+  /** It could not be loaded because the editor still makes its audio; it loads by itself when that is there. */
+  preparing(ref: string): boolean {
+    return this.waiting.has(ref)
   }
 
   /** Waits for every one of `refs` (failures included). */
@@ -194,6 +228,7 @@ export class SoundAssets {
     this.book = null
     this.loading.clear()
     this.ready.clear()
+    this.waiting.clear()
   }
 
   private async fetchSound(ref: string): Promise<LoadedSound | null> {
@@ -232,16 +267,7 @@ export class SoundAssets {
     if (isSoundPath(ref)) {
       const response = await fetch(this.options.url(ref))
       if (!response.ok) throw new Error(`the file was not found (HTTP ${response.status}). Check the path, relative to the project folder.`)
-      const parsed = parseSound(await response.text())
-      if (!parsed.ok) throw new Error(`the file is not valid:\n${parsed.error}`)
-      if (parsed.doc.layers) return this.render(ref, parsed.doc, parsed.warnings)
-      const buffers: AudioBuffer[] = []
-      for (const file of parsed.doc.files ?? []) {
-        const buffer = await this.decodeFile(file)
-        if (buffer) buffers.push(buffer)
-      }
-      if (!buffers.length) throw new Error('none of its files could be played.')
-      return { ref, doc: parsed.doc, buffers, streamUrl: null, duration: buffers[0]!.duration, warnings: parsed.warnings }
+      return this.fromText(ref, await response.text())
     }
     if (isSong(ref)) return this.fetchSong(ref)
     if (isAudioPath(ref)) {
@@ -256,6 +282,21 @@ export class SoundAssets {
     throw new Error('a sound is a built-in ("builtin:coin"), a .sound.json file, a .song.json song or an audio file (wav, mp3, ogg, flac, m4a).')
   }
 
+  /** What a sound file says, ready to play: also a version of it that is not on disk. */
+  async fromText(ref: string, text: string): Promise<LoadedSound | null> {
+    const parsed = parseSound(text)
+    if (!parsed.ok) throw new Error(`the file is not valid:\n${parsed.error}`)
+    if (isProgram(parsed.doc)) return this.fetchProgram(ref, parsed.doc, parsed.warnings)
+    if (parsed.doc.layers) return this.render(ref, parsed.doc, parsed.warnings)
+    const buffers: AudioBuffer[] = []
+    for (const file of parsed.doc.files ?? []) {
+      const buffer = await this.decodeFile(file)
+      if (buffer) buffers.push(buffer)
+    }
+    if (!buffers.length) throw new Error('none of its files could be played.')
+    return { ref, doc: parsed.doc, buffers, streamUrl: null, duration: buffers[0]!.duration, warnings: parsed.warnings }
+  }
+
   private async fetchSong(ref: string): Promise<LoadedSound | null> {
     const { songUrl } = this.options
     if (!songUrl) throw new Error('songs cannot play here.')
@@ -263,18 +304,36 @@ export class SoundAssets {
     if (!file.ok) throw new Error(`the file was not found (HTTP ${file.status}). Check the path, relative to the project folder.`)
     const written = JSON.parse(await file.text()) as Record<string, unknown>
     const render: unknown = description.ok ? await description.json() : null
+    this.waiting.add(ref)
     if (!isSongRender(render)) throw new Error('the song is still being prepared; it starts as soon as it is ready.')
-    const buffers = await Promise.all(
-      render.stems.map(async (stem) => {
-        const response = await fetch(songUrl(stem.file))
+    this.waiting.delete(ref)
+    const buffers = await this.fetchRendered(render.stems.map((stem) => stem.file))
+    if (render.loop) for (const buffer of buffers) smoothSeam(buffer, render)
+    return songSound(ref, written, { render, buffers })
+  }
+
+  private fetchRendered(files: readonly string[]): Promise<AudioBuffer[]> {
+    return Promise.all(
+      files.map(async (file) => {
+        const response = await fetch(this.options.songUrl!(file))
         if (!response.ok) throw new Error(`its audio was not found (HTTP ${response.status}).`)
         return this.options.context().decodeAudioData(await response.arrayBuffer()).catch(() => {
           throw new Error('its audio could not be decoded: this browser cannot play Ogg Opus.')
         })
       }),
     )
-    if (render.loop) for (const buffer of buffers) smoothSeam(buffer, render)
-    return songSound(ref, written, { render, buffers })
+  }
+
+  private async fetchProgram(ref: string, doc: SoundDoc, warnings: string[]): Promise<LoadedSound> {
+    const { songUrl } = this.options
+    if (!songUrl) throw new Error('sounds made by a program cannot play here.')
+    const description = await fetch(songUrl(`${songRenderId(ref)}.json`), { cache: 'no-store' })
+    const render: unknown = description.ok ? await description.json() : null
+    this.waiting.add(ref)
+    if (!isSoundRender(render)) throw new Error('the sound is still being prepared; it can be heard as soon as it is ready.')
+    this.waiting.delete(ref)
+    const buffers = await this.fetchRendered(render.takes.flat())
+    return programSound(ref, doc, render, buffers.map((b) => onlyLoop(this.options.context(), b, render)), warnings)
   }
 
   private async fileSize(url: string): Promise<number | null> {

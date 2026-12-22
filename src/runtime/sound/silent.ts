@@ -12,6 +12,7 @@ export const SILENT_PLAYER: SoundPlayer = {
   playing: false,
   sound: null,
   volume: 1,
+  set: () => {},
 }
 
 export function silentSounds(): Sounds {

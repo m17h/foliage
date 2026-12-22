@@ -164,7 +164,7 @@ export async function runProgram(job: ProgramJob, load: (globals: { audio: Progr
       const channels = 'node' in given! ? render(audio, [given], job.samples!, `${file}, master`)[0]!.channels : given!.channels
       const part = { name: '', channels: job.loops ? channels.map((c) => fit(c, job.samples!)) : channels }
       cleanPart(part, sampleRate, faults)
-      return { parts: [part], samples: part.channels[0]!.length, again: 0, master, faults, notes: [...audio.remarks] }
+      return { parts: [part], samples: part.channels[0]!.length, again: 0, tail: 0, master, faults, notes: [...audio.remarks] }
     }
     if (typeof program.default !== 'function') throw new Error(`${file} exports no function to run. Write: export default function (audio, dsp) { … return sound }`)
     const given = givenParts(await (program.default as (audio: unknown, dsp: unknown) => unknown)(audio, dsp), audio, file)

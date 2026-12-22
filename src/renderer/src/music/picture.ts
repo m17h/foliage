@@ -5,7 +5,7 @@ import type { SongLanes } from './protocol'
 
 const WIDTH = 900
 const LEFT = 118
-const COLORS = ['#7fb0ff', '#ffb86b', '#8fdc9a', '#ff8fa3', '#c9a2ff', '#6fd6d6', '#ffe07a', '#e59bdc']
+export const COLORS = ['#7fb0ff', '#ffb86b', '#8fdc9a', '#ff8fa3', '#c9a2ff', '#6fd6d6', '#ffe07a', '#e59bdc']
 
 export function drawSong({ report, lanes }: { report: SongReport; lanes: SongLanes }): EngineCapture {
   const tracks = lanes.tracks.filter((t) => t.notes.length)

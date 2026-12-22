@@ -115,7 +115,7 @@ export function planRuns(frame: ProgramFrame): PlannedRun[] {
 }
 
 /** Fields of a file that change how the game plays its audio, or only what is said about it. */
-const NOT_IN_AUDIO = ['name', 'description', 'volume', 'hand', 'script', 'format', 'version', 'category', 'group', 'radius', 'near', 'variation', 'priority', 'duck', 'maxInstances', 'cooldown']
+export const NOT_IN_AUDIO = ['name', 'description', 'volume', 'hand', 'script', 'format', 'version', 'category', 'group', 'radius', 'near', 'variation', 'priority', 'duck', 'maxInstances', 'cooldown']
 
 /** What the audio of a frame depends on. `doc` as written, with its supplies. */
 export function programAudioKey(doc: unknown): string {

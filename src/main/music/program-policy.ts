@@ -39,6 +39,7 @@ export function readRun(raw: unknown, job: ProgramJob, { where }: BundledProgram
       parts,
       samples: Math.max(1, Number(answer.samples) || parts[0]!.samples),
       again: Math.max(0, Number(answer.again) || 0),
+      tail: Math.max(0, Number(answer.tail) || 0),
       master: answer.master === true,
       faults: words(answer.faults, 20),
       notes: words(answer.notes, 20),

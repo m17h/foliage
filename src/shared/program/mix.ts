@@ -103,7 +103,7 @@ export async function mixParts(parts: readonly MadePart[], length: number, sampl
     const layer = settingsOf(settings, name)?.layer
     return layer && layers.includes(layer) ? layer : ''
   }
-  const used = ['', ...layers.filter((l) => parts.some((p) => layerOf(p.name) === l))]
+  const used = ['', ...layers].filter((l) => parts.some((p) => layerOf(p.name) === l))
   const raw = used.map(() => silence(length, sampleRate))
   for (const part of parts) {
     const gain = gainOf(settingsOf(settings, part.name))

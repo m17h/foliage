@@ -1,5 +1,5 @@
 /**
- * What a song needs besides its own file: the code of its instruments, and the project's sound files
+ * What a song (or a sound made by a program) needs besides its own file: the code of its instruments, and the project's sound files
  * that code plays. A song names its code (`"file": "music/x.js"`); what renders or compares a song
  * needs the text in it, and a hash of those sounds, so its audio is made again when only they
  * changed. Files are read once and again when they change.
@@ -7,6 +7,8 @@
 import { SOUND_HASH, songSoundFiles, withSongSounds, type HandedSound } from '@shared/music/code/sounds'
 import { songCodeFiles, withSongCode } from '@shared/music/rendered'
 import { inSixteenBits } from '@shared/music/code/rpc'
+import { gatherProgram, programCode, programSoundFiles, supply } from '@shared/program/code'
+import { isProgram } from '@shared/program/format'
 import { projectFileUrl, readProjectText } from '@/lib/project-files'
 
 const files = new Map<string, string | null>()
@@ -27,13 +29,32 @@ export function forgetSongCode(file: string | null): void {
 export const knownCode = (file: string): string | null | undefined => files.get(file)
 
 /** A version of a song with the code it had then; what `code` leaves out, and its sounds, are the project's. */
-export const songVersion = <T>(song: T, code: Record<string, string>): T => withSongSounds(withSongCode(song, (file) => code[file] ?? files.get(file) ?? null), (file) => hashes.get(file) ?? null)
+export function songVersion<T>(song: T, code: Record<string, string>): T {
+  if (isProgram(song)) return supply(song as T & object, programFiles(song, code).files, (file) => hashes.get(file) ?? null)
+  return withSongSounds(withSongCode(song, (file) => code[file] ?? files.get(file) ?? null), (file) => hashes.get(file) ?? null)
+}
+
+/** The files of a program with everything it imports. */
+function programFiles(doc: unknown, code: Record<string, string> = {}): ReturnType<typeof gatherProgram> {
+  const entry = programCode(doc)
+  return entry ? gatherProgram(entry, (file) => code[file] ?? files.get(file)) : { files: {}, unread: [], missing: [] }
+}
+
+/** The code files a song or sound is made with, as far as they are known. */
+export const codeFilesOf = (doc: unknown): string[] => (isProgram(doc) ? Object.keys(programFiles(doc).files) : songCodeFiles(doc))
+/** Whether all of its code has been read. */
+export const codeIsRead = (doc: unknown): boolean => (isProgram(doc) ? !programFiles(doc).unread.length : songCodeFiles(doc).every((file) => files.get(file) !== undefined))
 
 /** The song with its code and sounds as far as they have been read: for comparing versions. */
 export const songWithCode = <T>(song: T): T => songVersion(song, {})
 
 /** The code and sound files a song needs; its code must have been read. */
-export const songNeeds = (song: unknown): string[] => [...songCodeFiles(song), ...songSoundFiles(songWithCode(song))]
+export function songNeeds(song: unknown): string[] {
+  if (!isProgram(song)) return [...songCodeFiles(song), ...songSoundFiles(songWithCode(song))]
+  // An import that is missing may be written next.
+  const { files: code, missing } = programFiles(song)
+  return [...Object.keys(code), ...missing, ...programSoundFiles(songWithCode(song))]
+}
 
 async function readBytes(file: string): Promise<ArrayBuffer | null> {
   try {
@@ -51,8 +72,10 @@ const hashOf = async (bytes: ArrayBuffer): Promise<string> =>
 
 /** The song with the code and sounds of its instruments, read when they have not been yet. `code`: files as they were in that version. */
 export async function loadSongCode<T>(song: T, code: Record<string, string> = {}): Promise<T> {
-  for (const file of songCodeFiles(song)) if (!files.has(file)) files.set(file, await readProjectText(file))
-  for (const file of songSoundFiles(songVersion(song, code))) {
+  if (isProgram(song)) {
+    for (let more = programFiles(song, code).unread; more.length; more = programFiles(song, code).unread) for (const file of more) files.set(file, await readProjectText(file))
+  } else for (const file of songCodeFiles(song)) if (!files.has(file)) files.set(file, await readProjectText(file))
+  for (const file of isProgram(song) ? programSoundFiles(songVersion(song, code)) : songSoundFiles(songVersion(song, code))) {
     if (hashes.has(file)) continue
     const bytes = await readBytes(file)
     hashes.set(file, bytes ? await hashOf(bytes) : null)

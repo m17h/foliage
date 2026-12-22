@@ -19,7 +19,14 @@ export interface SoundRender {
   lead: number
   /** Files by take, then by step of the live slider (one without it). */
   takes: string[][]
-  live?: { slider: string; min: number; max: number; pitch?: LiveSlider['pitch'] }
+  live?: {
+    slider: string
+    min: number
+    max: number
+    pitch?: LiveSlider['pitch']
+    /** Two steps next to each other are nearly the same wave, so they fade into each other evenly. */
+    alike?: boolean
+  }
   /** The parts it has, as the program named them. */
   parts: string[]
   peaks: number[]

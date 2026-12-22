@@ -73,9 +73,10 @@ function watch(): void {
 
 /** undefined: not known yet; null: it cannot be read. */
 export function useSoundFacts(ref: string): SoundFacts | null | undefined {
-  const song = isSongRef(ref)
   const known = useFacts((s) => s.facts[ref])
-  const render = useSongs((s) => (song ? s.songs[ref]?.render : undefined))
+  const render = useSongs((s) => s.songs[ref]?.render)
+  // A sound made by a program is rendered like a song.
+  const song = isSongRef(ref) || render !== undefined
   useEffect(() => {
     if (song || known !== undefined || wanted.includes(ref)) return
     watch()

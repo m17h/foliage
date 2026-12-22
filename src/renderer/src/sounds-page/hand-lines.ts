@@ -40,7 +40,7 @@ export function soundLines(steps: readonly SoundStep[]): string[] {
     const name = text((after ?? before)?.name)
     if (!before || !after) return [`${path} (${name}): ${after ? 'made' : 'deleted'} by hand`]
     if (same(before, after)) return []
-    const changes = isSongRef(path) ? songChanges(before, after) : before.name !== after.name ? [`name ${text(before.name)} → ${name}`] : []
+    const changes = isSongRef(path) || before.hand || after.hand ? songChanges(before, after) : before.name !== after.name ? [`name ${text(before.name)} → ${name}`] : []
     return [`${path} (${name}, set by hand; keep it): ${changes.join('; ') || 'changed'}`]
   })
 }

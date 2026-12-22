@@ -41,6 +41,8 @@ export interface SongRender {
   barSeconds: number
   sections: { name: string; start: number; end: number }[]
   stems: SongStemFile[]
+  /** The parts of a song made by a program, as it named them. */
+  parts?: string[]
   /** Lowest and highest sample of 240 slices of the song, -1..1, for a waveform. */
   peaks: number[]
   /** Integrated loudness, LUFS. */

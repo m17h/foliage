@@ -41,11 +41,36 @@ async function play({ key: _ours, ...job }: TrackJob, decode: Decode): Promise<S
   }
 }
 
+async function program({ job, fresh, mix }: SongAsks['program']['with'], decode: Decode): Promise<SongAsks['program']['answer']> {
+  for (let round = 0; ; round++) {
+    const answer = await bridge.invoke('song:runProgram', job, fresh)
+    if (answer.ok) {
+      const { ok: _ok, ...run } = answer
+      return run
+    }
+    if (!answer.wants || round >= 4) throw new Error(answer.error)
+    await Promise.all(answer.wants.map(async (id) => {
+      if (id !== job.mix) return hand(id, decode)
+      const taken = mix ? await bridge.invoke('song:handSound', id, mix) : { ok: false as const, error: 'The mix for the master is missing.' }
+      if (!taken.ok) throw new Error(taken.error)
+    }))
+  }
+}
+
 /** Does what the worker asked for. `transfer`: memory that goes along with the answer. */
 async function answerTo(ask: SongAsk, decode: Decode): Promise<{ answer: SongAskAnswer; transfer: Transferable[] }> {
   if (ask.what === 'play') {
     const answer = await play(ask.with, decode)
     return { answer, transfer: [...new Set([answer.L.buffer, answer.R.buffer])] }
+  }
+  if (ask.what === 'program') return { answer: await program(ask.with, decode), transfer: [] }
+  if (ask.what === 'part') {
+    const answer = await bridge.invoke('song:programPart', ask.with.key, ask.with.index)
+    return { answer, transfer: answer ? [...new Set([answer.L.buffer, answer.R.buffer])] : [] }
+  }
+  if (ask.what === 'file') {
+    const answer = await decodeProjectSound(ask.with)
+    return { answer, transfer: [...new Set([answer.left.buffer, ...(answer.right ? [answer.right.buffer] : [])])] as Transferable[] }
   }
   if (ask.what === 'keep') return { answer: await bridge.invoke('song:keepTrack', ask.with.key, ask.with.track), transfer: [] }
   const answer = await bridge.invoke('song:readTrack', ask.with)
@@ -73,7 +98,7 @@ class SongWorker {
       this.waiting.set(id, { resolve: resolve as (result: SongResult) => void, reject })
       worker.postMessage({ type: 'job', id, job } satisfies ToSongWorker)
     })
-    if (job.kind === 'check') {
+    if (job.kind === 'check' || job.kind === 'report') {
       this.checks.add(answer)
       const over = (): boolean => this.checks.delete(answer)
       answer.then(over, over)

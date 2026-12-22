@@ -34,6 +34,8 @@ export interface PlaySoundOptions {
   delay?: number
   /** Dull and quieter behind walls and hills (default true for sounds with a place). */
   muffle?: boolean
+  /** Where the sound's live slider starts: `{ force: 0.8 }`. */
+  sliders?: Record<string, number>
 }
 
 /** One playing sound. */
@@ -45,6 +47,8 @@ export interface SoundInstance {
   volume: number
   /** Playback rate. */
   pitch: number
+  /** Moves the sound's live slider while it plays: `engine.set('speed', 0.4)`. */
+  set(slider: string, value: number): void
   /** Stops, fading out over `fade` seconds (default 0.05). */
   stop(fade?: number): void
   /** Changes the volume over `seconds`. */
@@ -59,6 +63,8 @@ export interface SoundPlayer {
   stop(fade?: number): void
   /** Something plays from this object. */
   readonly playing: boolean
+  /** Moves the live slider of every sound this object plays: `car.sound.set('speed', 0.4)`. Kept for sounds it plays later. */
+  set(slider: string, value: number): void
   /** The component's sound (null without a sound component). */
   readonly sound: string | null
   /** The component's volume multiplier (0..2). */

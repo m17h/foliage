@@ -47,8 +47,10 @@ export function makeDsp(sampleRate: number, random: () => number) {
   const gain = (x: SoundLike, decibels: number): Sound => give(read(x, 'gain').map((c) => c.map((v) => v * db(decibels))))
 
   return {
-    /** Silence to write into. */
-    samples: (s: number): Float32Array => new Float32Array(seconds(s, 'samples')),
+    /** Silence to write into, or `fill(t, i)` for every sample (t in seconds). */
+    samples: (s: number, fill?: (t: number, i: number) => number): Float32Array => made(s, 'samples', (buf) => {
+      if (fill) for (let i = 0; i < buf.length; i++) buf[i] = fill(i / sampleRate, i)
+    }),
     noise: (s: number, color: (typeof NOISES)[number] = 'white'): Float32Array => {
       if (!NOISES.includes(color)) throw new TypeError(`dsp.noise: there is no "${String(color)}" noise. There is: ${NOISES.join(', ')}.`)
       return made(s, 'noise', (buf) => noiseInto(buf, color, random))

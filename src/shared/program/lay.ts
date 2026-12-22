@@ -77,6 +77,8 @@ export interface Laid {
   /** One round of a loop; of a sound that plays once, its longest part. */
   samples: number
   again: number
+  /** Samples of ringing that were laid over the loop's start. */
+  tail: number
   faults: string[]
   notes: string[]
 }
@@ -92,11 +94,13 @@ export function layParts(raw: readonly Rendered[], how: { samples: number | null
   if (total > PROGRAM_LIMITS.partMinutes) throw new Error(`${file} made ${Math.round(total)} minutes of sound in its ${raw.length} parts together. The most there is: ${LIMITS_TEXT}.`)
   const ends = raw.map(heard)
   let again = 0
+  let tail = 0
   let parts: PartSound[]
   if (loops) {
     const round = samples - intro
     const blend = Math.min(sampleRate, round >> 2)
     const tails = raw.map((r, i) => (r.endless ? blend : Math.max(0, ends[i]! - samples)))
+    tail = Math.max(0, ...tails.filter((_, i) => !raw[i]!.endless))
     if (intro > 0) again = Math.min(round, Math.max(how.least, ...tails))
     parts = raw.map((r) => ({ name: r.name, channels: goRound(r.channels, samples, intro, again, r.endless ? blend : 0) }))
     const goesOn = raw.filter((r) => r.endless).map((r) => r.name)
@@ -118,5 +122,5 @@ export function layParts(raw: readonly Rendered[], how: { samples: number | null
   for (const part of parts) cleanPart(part, sampleRate, faults)
   const mute = parts.filter((p) => p.channels.every((c) => c.every((v) => Math.abs(v) < 1e-4))).map((p) => p.name)
   if (mute.length) faults.push(`${listed(mute)} ${mute.length > 1 ? 'are' : 'is'} silent.`)
-  return { parts, samples: loops ? samples : Math.max(...parts.map((p) => p.channels[0]!.length)), again, faults, notes }
+  return { parts, samples: loops ? samples : Math.max(...parts.map((p) => p.channels[0]!.length)), again, tail, faults, notes }
 }

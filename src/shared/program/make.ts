@@ -28,6 +28,8 @@ export interface MadeRun {
   /** Samples of one round, and behind an intro the start that comes again. */
   samples: number
   again: number
+  /** Samples of ringing laid over the loop's start. */
+  tail: number
   mixed: Mixed
 }
 
@@ -61,7 +63,7 @@ const same = (runs: readonly { info: RunInfo }[], what: 'faults' | 'notes' | 'lo
 }
 
 /** The parts that are audio files, laid out like the others. */
-async function fileParts(frame: ProgramFrame, tools: MakeTools, samples: number | null, least: number): Promise<{ parts: MadePart[]; samples: number; again: number; faults: string[]; notes: string[] } | null> {
+async function fileParts(frame: ProgramFrame, tools: MakeTools, samples: number | null, least: number): Promise<{ parts: MadePart[]; samples: number; again: number; tail: number; faults: string[]; notes: string[] } | null> {
   const files = frame.parts.filter((p) => p.file)
   if (!files.length) return null
   const raw = []
@@ -133,7 +135,7 @@ export async function makeFrame(frame: ProgramFrame, tools: MakeTools, onPart?: 
       return widen(await tools.part(job, mastered.key, 0))
     } : null
     const mixed = await mixParts(parts, length, rate, frame.parts, layers, place, runMaster, onPart && ((part) => onPart(run?.planned ?? null, { ...part, key: `${run?.key ?? levels} ${part.name}` }, { samples, again })))
-    runs.push({ take: run?.planned.take ?? 0, step: run?.planned.step ?? 0, samples: frame.loop ? samples : mixed.mix.L.length, again, mixed })
+    runs.push({ take: run?.planned.take ?? 0, step: run?.planned.step ?? 0, samples: frame.loop ? samples : mixed.mix.L.length, again, tail: Math.max(run?.info.tail ?? 0, files?.tail ?? 0), mixed })
   }
   const mixes = keepUnder(runs.map((r) => r.mixed))
   runs.forEach((r, i) => (r.mixed = mixes[i]!))

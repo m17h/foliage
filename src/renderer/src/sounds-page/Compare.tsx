@@ -1,6 +1,6 @@
 /**
  * Comparing versions of a sound by ear: the song before and after the last changes, versions the AI
- * offers, or a sound and what replaced it. Switching goes on from the same place, all are equally
+ * offers (of any sound file), or a sound and what replaced it. Switching goes on from the same place, all are equally
  * loud, and one is kept. One quiet line until it is opened; nothing at all when there is nothing to compare.
  */
 import { useEffect, useState } from 'react'
@@ -172,6 +172,7 @@ function keepSide(item: SoundItem, side: VersionSide, sides: readonly VersionSid
   }
   const offered = !sides.some((s) => s.id === BEFORE)
   const { lost, undo: takeBack } = keepVersion(item.ref, side, sides, { note })
-  const title = side.id === NOW ? 'The song stays as it is now' : offered ? `“${side.name}” is the song now` : 'The song is back to how it was before'
+  const what = item.source === 'song' ? 'song' : 'sound'
+  const title = side.id === NOW ? `The ${what} stays as it is now` : offered ? `“${side.name}” is the ${what} now` : `The ${what} is back to how it was before`
   toast.success(title, { description: [lost.length ? `Gone with it, set by you since: ${lost.join(', ')}.` : '', hears].filter(Boolean).join(' '), action: undo(takeBack) })
 }

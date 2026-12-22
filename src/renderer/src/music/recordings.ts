@@ -8,6 +8,8 @@ import { provideRecording, recordedSamples, recording } from '@shared/music/reco
 import { readOggOpus } from '@shared/music/ogg'
 
 const FILES = import.meta.glob<string>('./recorded/*.ogg', { query: '?url', import: 'default', eager: true })
+/** Single sounds for programs (@shared/program/recordings, made by scripts/sound-recordings). */
+const EFFECTS = import.meta.glob<string>('./recorded-effects/*.ogg', { query: '?url', import: 'default', eager: true })
 
 /** The samples of an Ogg Opus file; the second channel is null when it has one. */
 export async function decodeOpus(file: Uint8Array): Promise<{ left: Float32Array; right: Float32Array | null }> {
@@ -45,7 +47,7 @@ export async function decodeOpus(file: Uint8Array): Promise<{ left: Float32Array
 const loading = new Map<string, Promise<void>>()
 
 async function fetchRecording(name: string): Promise<{ left: Float32Array; right: Float32Array | null }> {
-  const url = FILES[`./recorded/${name}.ogg`]
+  const url = FILES[`./recorded/${name}.ogg`] ?? EFFECTS[`./recorded-effects/${name}.ogg`]
   if (!url) throw new Error(`The recording "${name}" is missing.`)
   const response = await fetch(new URL(url, self.location.href))
   if (!response.ok) throw new Error(`The recording "${name}" could not be read.`)

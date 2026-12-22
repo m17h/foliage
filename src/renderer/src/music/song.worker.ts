@@ -10,9 +10,11 @@ import { validateSong, type SongDoc } from '@shared/music/format'
 import { fromKept, toKeep } from '@shared/music/kept'
 import { renderSteps, SONG_SAMPLE_RATE, type RenderedSong, type Stereo } from '@shared/music/render'
 import { longHash, SONG_RENDER_VERSION, songAudioKey, songRenderId, type SongRender } from '@shared/music/rendered'
+import { isProgram } from '@shared/program/format'
 import { encodeOpus } from './encode'
 import { beHelper, HELPER_NAME, helperCount, Helpers } from './helpers'
 import { decodeRecording } from './recordings'
+import { describeMade, madeAudio, Programs } from './program-work'
 import type { FromSongWorker, SongAsk, SongAsks, SongJob, SongResult, StemSamples, ToSongWorker } from './protocol'
 import { Workshop } from './workshop'
 
@@ -68,6 +70,40 @@ function openWorkshop(): Workshop {
   )
 }
 let workshop: Workshop | null = null
+let programs: Programs | null = null
+
+/** A song or sound made by a program. */
+async function runProgram(job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
+  const shop = (workshop ??= openWorkshop())
+  programs ??= new Programs(ask, (steps, urgent) => shop.run(steps, urgent), 256 * 2 ** 20)
+  const urgent = job.kind !== 'files'
+  const started = performance.now()
+  const file = await programs.make(job.path, job.song, urgent, job.kind === 'report')
+  if (job.kind === 'report') {
+    const { lines, drawing, loudness, faults } = await programs.report(file, urgent)
+    return { result: { kind: 'report', summary: lines.join('\n'), drawing, loudness, faults }, transfer: [] }
+  }
+  const { made } = file
+  const rate = made.sampleRate
+  const lead = made.frame.loop ? Math.round(LEAD * rate) : 0
+  const start = made.intro ? made.intro + made.runs[0]!.again : 0
+  const render = describeMade(job.path, job.song, made, lead)
+  const ms = Math.round(performance.now() - started)
+  const audio = madeAudio(made)
+  if (job.kind === 'listen') {
+    const names = 'song' in render ? render.stems.map((s) => s.layer) : audio.map(() => '')
+    const stems = audio.map(({ audio: { L, R }, mono }, i): StemSamples => {
+      const left = around(L, lead, start)
+      return { layer: names[i]!, left, right: mono ? left : around(R, lead, start) }
+    })
+    return { result: { kind: 'listen', render, stems, sampleRate: rate, ms: { render: ms } }, transfer: [...new Set(stems.flatMap((s) => [s.left.buffer, s.right.buffer]))] }
+  }
+  const names = 'song' in render ? render.stems.map((s) => s.file) : render.takes.flat()
+  const encoding = performance.now()
+  const files: { name: string; data: Uint8Array<ArrayBuffer> }[] = []
+  for (const [i, { audio: { L, R }, mono }] of audio.entries()) files.push({ name: names[i]!, data: await encodeOpus(around(L, lead, start), mono ? null : around(R, lead, start)) })
+  return { result: { kind: 'files', render, files, ms: { render: ms, encode: Math.round(performance.now() - encoding) } }, transfer: files.map((f) => f.data.buffer) }
+}
 
 function read(song: unknown): SongDoc {
   const parsed = validateSong(song)
@@ -128,6 +164,7 @@ const samples = (layer: string, audio: Stereo, lead: number, start: number): Ste
 let last: { key: string; rendered: RenderedSong } | null = null
 
 async function run(job: SongJob): Promise<{ result: SongResult; transfer: ArrayBuffer[] }> {
+  if (job.kind === 'report' || isProgram(job.song)) return runProgram(job)
   const doc = read(job.song)
   const key = songAudioKey(job.song)
   const urgent = job.kind !== 'files'

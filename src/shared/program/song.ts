@@ -77,7 +77,9 @@ export function asTracks(doc: ProgramSong): SongDoc {
   const lines = doc.score ?? []
   return {
     format: SONG_FORMAT, version: SONG_VERSION, name: doc.name, tempo: doc.tempo!, loop: doc.loop, volume: doc.volume,
-    key: doc.key, transpose: doc.transpose, timeSignature: doc.timeSignature, swing: doc.swing, humanize: doc.humanize, bars: doc.bars,
+    key: doc.key, transpose: doc.transpose, timeSignature: doc.timeSignature, swing: doc.swing,
+    // The program gets the notes exactly as written unless the file asks for looser ones.
+    humanize: { timing: 0, velocity: 0, ...doc.humanize }, bars: doc.bars,
     sections: doc.sections?.map(({ name, bars, on }) => ({ name, bars: bars!, ...(on === undefined ? {} : { on }) })),
     order: doc.order, loopFrom: doc.loopFrom, seed: doc.seed,
     instruments: Object.fromEntries(lines.map((line) => {

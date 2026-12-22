@@ -134,6 +134,15 @@ export function makeDsp(sampleRate: number, random: () => number) {
     },
     gain,
     peak,
+    /** Seconds until a sound (or what a source plays) is as loud as `share` of its peak: where a bow or a horn is heard to start. */
+    speaks: (x: SoundLike | { buffer: AudioBuffer | null }, share = 0.4): number => {
+      const sound = x && typeof x === 'object' && 'buffer' in x && !ArrayBuffer.isView(x) ? x.buffer : x
+      if (!sound) throw new TypeError('dsp.speaks: this source has nothing to play.')
+      const channels = read(sound as SoundLike, 'speaks')
+      const least = peak(channels) * Math.min(1, share)
+      const first = least > 0 ? Math.min(...channels.map((c) => c.findIndex((v) => Math.abs(v) >= least)).filter((i) => i >= 0)) : 0
+      return first / sampleRate
+    },
     /** So that the highest sample is at `peakDb` (dBFS). */
     normalize: (x: SoundLike, peakDb = -3): Sound => gain(x, peakDb - 20 * Math.log10(Math.max(1e-9, peak(x)))),
     /** One channel placed between the ears; of a pair, the balance. */

@@ -178,7 +178,7 @@ function Parts({ item, sections, set, made, onDone, noSliders }: { item: SoundIt
               <Collapse open={open === name}>
                 <div className="mb-2 ml-3 flex flex-col gap-1 border-l border-line pl-4">
                   {sections.map((section) => (
-                    <Field key={section} label={section} hint="Louder or softer in this section only">
+                    <Field key={section} label={section} hint="Louder or softer in this section only" data-section={section}>
                       <SongSlider path={path} at={`${at}/levels/${section}`} label={`${name} in ${section}`} value={part?.levels?.[section] ?? 0} min={-24} max={12} step={0.5} precision={1} reset={0} unit=" dB" withInput dimmed={muted} />
                     </Field>
                   ))}

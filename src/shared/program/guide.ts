@@ -128,7 +128,7 @@ over full scale is turned down, and the answer says so.
   bar, beat, section, piece }, \`song\` { beat, bar (both in seconds), sections [{ name, start, end }] }, \`at(bar, beat)\` seconds, \`each(beats, fn)\`,
   \`hz("E2")\`, \`play(samples, { at })\` a node, \`room(seconds)\`, \`recording(name)\` samples, \`sample(name, { note })\` a node.
 - \`dsp\`, on samples: samples, noise, hit, blast, engine, voice; filter, saturate, transient, compress, crush, ring, flange, echo,
-  space, pitch, reverse, cut, fade, envelope, gain, peak, normalize, pan, add, mix, loop. Options: \`sound-helpers\`. Your own DSP is as welcome.
+  space, pitch, reverse, cut, fade, envelope, gain, peak, speaks, normalize, pan, add, mix, loop. Options: \`sound-helpers\`. Your own DSP is as welcome.
 - Real recordings (metal, wood, steps, weather, creatures, instruments): \`sound-recordings\`.
 
 **Loops** (songs; sounds with \`"loop": true\`): one round is \`audio.length\`. Let sounds ring on past it: what is longer is laid over the
@@ -168,6 +168,7 @@ ${recordingTable()}
 (bed: steady; make it as long as you need with \`dsp.loop(audio.recording("fire"), audio.seconds, 1)\`)
 
 **Instruments**, note by note: \`audio.sample("cello", { note: n.midi, velocity: n.velocity })\`, tuned, at an even loudness; stop it yourself.
+Bows and horns speak 50 to 200 ms late. For notes that must be on the beat, start inside: \`source.start(n.time, dsp.speaks(source))\`, faded in over 5 ms.
 Options and \`audio.amp\` for guitars: \`music-code\`. ${instruments()}.
 
 **Sound files of the project**: \`audio.recording("sounds/clank.wav")\`, \`audio.sample("sounds/clank.wav", { note, root: "C3" })\`.
@@ -199,7 +200,7 @@ Times are seconds, levels dB, pitches Hz unless it says semitones. Every option 
 - \`transient(x, { attack, sustain })\` dB more or less of each; \`compress(x, { threshold, ratio, attack, release, makeup, mix })\`.
 - \`flange(x, { rate, depth, delay, feedback, mix })\`, \`echo(x, { time, feedback, damp, mix })\`, \`space(x, { place, size, damp, mix })\`: ${list(PLACE_NAMES)}.
 - \`pitch(x, semitones)\` like a tape; \`reverse(x)\`; \`cut(x, from, to)\`; \`fade(x, in, out)\`; \`envelope(x, [[seconds, 0..1], ...])\`.
-- \`gain(x, dB)\`, \`peak(x)\`, \`normalize(x, dB)\`, \`pan(x, -1..1)\`.
+- \`gain(x, dB)\`, \`peak(x)\`, \`speaks(x)\` seconds until it is heard, \`normalize(x, dB)\`, \`pan(x, -1..1)\`.
 - \`add(target, x, { at, gain, pan })\` lays a sound into another; \`mix([[x, { at, gain, pan }], y])\` a new stereo one as long as needed.
 - \`loop(x, seconds, blend)\`: steady sound of any length going round without a seam.
 

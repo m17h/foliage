@@ -90,6 +90,14 @@ describe('a program', () => {
     expect(by.pitch!.channels[0]!.length).toBeLessThan(0.16 * RATE)
   })
 
+  it('finds where a sound is heard to start, of samples and of what a source plays', async () => {
+    const run = await runHere(job(`export default (audio, dsp) => {
+      const slow = dsp.samples(1, (t) => Math.min(1, t / 0.2) * Math.sin(2 * Math.PI * 400 * t))
+      const [a, b, c] = [dsp.speaks(slow), dsp.speaks(audio.play(slow), 0.8), dsp.speaks(dsp.samples(0.1))]
+      return dsp.samples(0.1, (t, i) => ([a, b, c][i] ?? 0) + 0.5) }`, { samples: null }))
+    expect(Array.from(run.parts[0]!.channels[0]!.slice(0, 3), (v) => v.toFixed(2)).join(' ')).toBe('0.58 0.66 0.50')
+  })
+
   it('makes steady sound go round for as long as asked, also when there is less of it', async () => {
     const run = await runHere(job('export default (audio, dsp) => ({ long: dsp.loop(dsp.noise(3), 1, 0.2), short: dsp.loop(dsp.noise(0.4), 1, 0.1), tiny: dsp.loop(dsp.noise(0.4), 0.05, 0.1) })', { loops: false, samples: null }))
     for (const { name, channels: [x] } of run.parts) {

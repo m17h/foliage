@@ -88,6 +88,12 @@ export const programSongScenario = {
     await untilFile(join(folder, PATH), (file) => JSON.parse(file).sliders.shimmer.value === 0.2 && JSON.parse(file).hand.includes('sliders/shimmer/value'), 'the slider in the file')
     await app.click('[data-part="brushes"] [aria-label="Mute brushes"]')
     await untilFile(join(folder, PATH), (file) => JSON.parse(file).parts.find((p) => p.name === 'brushes')?.mute === true, 'the muted part')
+    await press(app, '[aria-label="bass: volume in each section"]')
+    await app.waitFor("!!document.querySelector('[aria-label=\"bass in boats\"]')", 'a level for each section')
+    await app.fill('[data-part="bass"] [data-section="boats"] input', '-8')
+    await app.key('Enter')
+    await untilFile(join(folder, PATH), (file) => JSON.parse(file).parts.find((p) => p.name === 'bass')?.levels?.boats === -8, 'the level in one section')
+    await settledShot(app, 'section-levels')
     await press(app, '[data-score="bells"] button[aria-expanded]')
     await press(app, '[data-score="bells"] [aria-label="D5, beat 3"]')
     await app.key('Up')
@@ -120,6 +126,50 @@ export const programSongScenario = {
     await app.waitForGame("[...window.__game.soundSystem.engine.voices].some((v) => v.songPosition > 0.5) && window.__game.soundSystem.stats().rms > -50", 'the song in the game', 30_000)
     await app.call('tool:play_game', { mode: 'stop' })
     await exportCarries(t, 'music/harbour-at-four')
+  },
+}
+
+/** A few seconds of quiet chords as a WAV file, as a script outside Foliage would leave it. */
+function wav(seconds) {
+  const rate = 48000
+  const n = rate * seconds
+  const out = Buffer.alloc(44 + n * 2)
+  out.write('RIFF', 0)
+  out.writeUInt32LE(36 + n * 2, 4)
+  out.write('WAVEfmt ', 8)
+  for (const [at, value, size] of [[16, 16, 4], [20, 1, 2], [22, 1, 2], [24, rate, 4], [28, rate * 2, 4], [32, 2, 2], [34, 16, 2]]) size === 4 ? out.writeUInt32LE(value, at) : out.writeUInt16LE(value, at)
+  out.write('data', 36)
+  out.writeUInt32LE(n * 2, 40)
+  for (let i = 0; i < n; i++) out.writeInt16LE(Math.round(4000 * [220, 275, 330].reduce((sum, hz) => sum + Math.sin((2 * Math.PI * hz * i) / rate), 0) / 1.5), 44 + i * 2)
+  return out
+}
+
+export const outsideSoundScenario = {
+  name: 'A song made outside Foliage keeps its script, and one without a score says what can be changed by hand',
+  timeoutMs: 300_000,
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '2d')
+    mkdirSync(join(folder, 'music'), { recursive: true })
+    writeFileSync(join(folder, 'music/tide.wav'), wav(8))
+    writeFileSync(join(folder, 'music/tide.py'), '# Writes music/tide.wav\nimport numpy as np\n')
+    const outside = await useTool(app, 'compose_song', { song: { name: 'Tide', script: 'music/tide.py', parts: [{ name: 'chords', file: 'music/tide.wav' }] } })
+    console.log(outside.text)
+    expect(!outside.failed && outside.text.includes('chords'), outside.text)
+    await openSound(app, 'music/tide.song.json')
+    await app.waitFor(`${inner}.includes('a script made outside Foliage') && ${inner}.includes('chords')`, 'where it is from')
+    await settledShot(app, 'outside')
+    await press(app, '[title="music/tide.py"]')
+    await app.waitFor("document.body.innerText.includes('tide.py')", 'the script')
+    await settledShot(app, 'script')
+
+    writeFileSync(join(folder, 'music/hum.js'), 'export default (audio, dsp) => dsp.gain(dsp.samples(audio.seconds, (t) => Math.sin(2 * Math.PI * 110 * t)), -14)\n')
+    const bare = await useTool(app, 'compose_song', { song: { name: 'Hum', code: 'music/hum.js', length: 6 } })
+    expect(!bare.failed, bare.text)
+    await openSound(app, 'music/hum.song.json')
+    await app.waitFor(`${inner}.includes('without a score')`, 'what can be changed')
+    await settledShot(app, 'no-score')
+    await exportCarries(t, 'music/tide', 'music/hum')
   },
 }
 

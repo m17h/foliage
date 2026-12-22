@@ -1503,8 +1503,12 @@ Codex, with far more control.
     recordings (Red Library) again.
   - [x] The owner listened (2026-12-22): "the music I heard and especially from new 5 courier is so good"; other tracks "really great too",
     but at moments a weird sound or instrument plays too often, or notes feel out of tune.
-  - [ ] e. Out-of-tune notes and odd sounds that come too often: find the causes in those songs, catch them, and let the person point at a
-    moment of a song and say what is wrong with it.
+  - [x] e. Songs in tune, and point at a moment (2026-12-22, 987d9787; `docs/research/2026-12-22-in-tune.md`). Our muted guitar, several recorded
+    instruments and `dsp.hit` were off by up to 38 cents; new songs use corrected tuning (`"tuning": 2`), old ones stay bit for bit the same.
+    `compose_song` says which part drifts and which odd sound keeps coming back. On the Sounds page a person marks a moment, hears parts alone,
+    turns one down just there, changes a note, makes a line come less often, or asks the AI about it.
+  - [ ] e follow-ups: the owner listens (`2026-12-22-in-tune`); no agent has met the new remarks yet; two-voice parts and very fast muted riffs
+    can't be judged for pitch.
   - [ ] M7 follow-ups: compare recipe effects too; one changed volume under 3 s; memory of plain songs rose to 2.3 GB while they are
     made; a live agent has not offered versions yet.
   - [x] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same

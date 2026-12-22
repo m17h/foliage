@@ -19,6 +19,7 @@ export interface TileInfo {
   blocks: boolean
   oneWay: boolean
   ladder: boolean
+  /** Water at this very point (seen from above, a shore tile of the project's own may be wet in a corner only). */
   water: boolean
   hazard: boolean
   /** Side view ramps: which way it rises, or null. */

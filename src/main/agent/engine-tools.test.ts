@@ -286,6 +286,17 @@ describe('engine MCP tools', () => {
     expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input', 'game.reach'])
   })
 
+  it('play_game view without capture is a picture from there: that is all view can mean', async () => {
+    const calls: string[] = []
+    const invoke = (async (method: string) => {
+      calls.push(method)
+      return method === 'game.capture' ? { mimeType: 'image/png', data: 'AA' } : { wasLookingAround: false }
+    }) as unknown as EngineInvoker
+    const result = await playGame(invoke, { view: { at: [0, 1, 0] } })
+    expect(result.isError).toBeFalsy()
+    expect(calls).toEqual(['game.view', 'game.capture', 'game.view'])
+  })
+
   it('size reaches every picture and the pick that belongs to it: a phone, or the panel as the user sees it', async () => {
     const sizes: unknown[] = []
     const invoke = (async (method: string, params: { size?: unknown }) => {
@@ -305,7 +316,6 @@ describe('engine MCP tools', () => {
     const invoke = vi.fn() as unknown as EngineInvoker
     expect(await playGame(invoke, { mode: 'start', pause: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('running game') }] })
     expect(await playGame(invoke, { mode: 'stop', pick: { x: 0, y: 0 } })).toMatchObject({ isError: true })
-    expect(await playGame(invoke, { view: { at: [0, 0, 0] } })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('capture') }] })
     expect(await playGame(invoke, { capture: true, size: 'wide' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('1280x720') }] })
     expect(await playGame(invoke, { pause: true, input: [{ ms: 10 }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: false') }] })
     expect(await playGame(invoke, { pause: false, view: { at: [0, 0, 0] }, capture: true })).toMatchObject({ isError: true })

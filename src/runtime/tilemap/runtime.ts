@@ -19,6 +19,7 @@ import { decodeChunk, loadTilemapData } from '@shared/tilemap/chunks'
 import { decodePack, PACK_NAME } from '@shared/tilemap/pack'
 import { cellInfo, chunkShapes, findPath, WalkGrid } from '@shared/tilemap/query'
 import { layerIndex, terrainValue } from '@shared/tilemap/ops'
+import { WetTiles } from '@shared/water/wet'
 import type { Entity, EntitySpec } from '../api'
 import type { TilemapChunkCells } from '@shared/play'
 import type { BodyImpl, PhysicsEntity, PhysicsWorld } from '../physics/world'
@@ -368,6 +369,7 @@ export class TilemapImpl implements Tilemap {
   private physics: TilemapPhysics | null = null
   private walk: WalkGrid | null = null
   private walkStale = new Set<ChunkKey>()
+  private wet: WetTiles | null = null
   private readonly taken = new Set<number>()
   private readonly changeListeners = new Set<(cells: { x: number; y: number; w: number; h: number }) => void>()
   private unsubscribe: (() => void) | null = null
@@ -502,7 +504,14 @@ export class TilemapImpl implements Tilemap {
     const r = this.view.resolver
     if (!m || !r) return { terrain: '', layers: [], blocks: false, oneWay: false, ladder: false, water: false, hazard: false, slope: null, surface: '', cost: 1 }
     const c = this.cellAt(x, y)
-    return cellInfo(m.doc, m.data, r, c.x, c.y, false) as TileInfo
+    const info = cellInfo(m.doc, m.data, r, c.x, c.y, false) as TileInfo
+    if (info.water && m.doc.view !== 'side') {
+      // A project's own shore tiles may be wet in one corner only: this very point counts.
+      if (this.wet?.resolver !== r || this.wet.data !== m.data || this.wet.doc !== m.doc) this.wet = new WetTiles(m.doc, m.data, r)
+      const o = this.origin()
+      info.water = this.wet.wetAt(c.x, c.y, x - o.x - c.x, o.y - y - c.y)
+    }
+    return info
   }
 
   terrainAt(x: number, y: number, layer?: string): string {

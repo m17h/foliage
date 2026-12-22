@@ -15,8 +15,18 @@ import { blenderGuide } from './guide'
 import { BLENDER_REFERENCE } from './reference'
 import { disposeRun, RUN_LIMITS, type BlenderRunRequest, type BlenderRunResult } from './run'
 
+/** Longest purpose shown to the user; a longer one is shortened at a word, never refused. */
+export const MAX_PURPOSE = 120
+export function shortPurpose(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  if (line.length <= MAX_PURPOSE) return line
+  const cut = line.slice(0, MAX_PURPOSE - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > MAX_PURPOSE / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, '')}…`
+}
+
 export const blenderSchema = {
-  purpose: z.string().min(1).max(120).describe('What this run makes or changes, in a few words, shown to the user: "Make sword.glb", "Longer blade", "Add walk cycle".'),
+  purpose: z.string().min(1).describe('What this run makes or changes, in a few words, shown to the user: "Make sword.glb", "Longer blade", "Add walk cycle".'),
   script_path: z.string().min(1).max(300).describe('Project-relative script file. Convention: "assets/models/<name>.blender.py"; foliage.export_glb() then writes "assets/models/<name>.glb" next to it.'),
   script: z.string().min(1).max(RUN_LIMITS.maxScriptBytes).optional().describe('The full Python script, saved to script_path (replacing the previous version of that script). Omit to run the saved file as it is, e.g. after editing it.'),
   open: z.string().max(300).optional().describe('Project-relative .blend file to start from instead of an empty scene.'),
@@ -28,7 +38,7 @@ export const blenderSchema = {
 export const BLENDER_TOOL_DESCRIPTION = `Make 3D models with Foliage's 3D tools (Blender, headless): runs a Python script (empty scene, no network); returns files, facts per model (size, triangles, materials, bones, clips), warnings, a readable error with the script line, and previews (4 sides, 4 frames per clip). The foliage helper (mcp__engine__blender_reference) has ready-made builders, one line each: foliage.character, building, tree, bush, rocks, fence, well, barrel, crate, furniture, sign, lamp, and foliage.kit([...]) for many models in one run; plus shapes, a humanoid rig and clips. Meters, faces -Y, base on z = 0. Saved at script_path next to its models; re-run it edited to replace them. Never overwrites files it didn't make. If the tools aren't downloaded yet, the call asks the user first and waits.`
 
 export function toRequest(p: z.infer<z.ZodObject<typeof blenderSchema>>): BlenderRunRequest {
-  return { purpose: p.purpose, scriptPath: p.script_path, script: p.script, open: p.open || undefined, imports: p.imports, timeoutSeconds: p.timeout_seconds, previews: p.previews }
+  return { purpose: shortPurpose(p.purpose), scriptPath: p.script_path, script: p.script, open: p.open || undefined, imports: p.imports, timeoutSeconds: p.timeout_seconds, previews: p.previews }
 }
 
 const seconds = (ms: number | null) => (ms === null ? '?' : `${(ms / 1000).toFixed(1)} s`)

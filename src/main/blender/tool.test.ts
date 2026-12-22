@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import type { AgentEvent } from '../../shared/agent'
 import { blenderToolTitle } from '../../shared/blender'
 import type { ProgramStatus } from '../../shared/connections'
@@ -8,7 +9,7 @@ import { toolLabel } from '../agent/mapping'
 import { blenderGuide } from './guide'
 import { BLENDER_REFERENCE } from './reference'
 import type { BlenderRunResult } from './run'
-import { blenderTurn, blenderVerdict, describeRun } from './tool'
+import { blenderSchema, blenderTurn, blenderVerdict, describeRun, MAX_PURPOSE, toRequest } from './tool'
 
 const found: ProgramStatus = {
   id: 'blender', state: 'found', install: { path: 'C:\\B\\blender.exe', version: '4.5.3 LTS', parts: [4, 5, 3], source: 'registry' },
@@ -17,6 +18,18 @@ const found: ProgramStatus = {
 const missing: ProgramStatus = { ...found, state: 'not-found', install: null, problem: 'Blender isn’t installed (or not where the engine looks). Install Blender 4.2 or newer from blender.org; the engine finds it by itself.' }
 const runner = { run: async () => { throw new Error('not in this test') } }
 const input = { purpose: 'Make sword.glb', script_path: 'assets/models/sword.blender.py', script: 'foliage.box()\nfoliage.export_glb()' }
+
+describe('a long purpose', () => {
+  it('is shortened at a word, never refused', () => {
+    const purpose = 'Make the ruined watchtower with a collapsed roof, ivy on its north wall, loose stones around the base and a banner pole that still stands'
+    const parsed = z.object(blenderSchema).parse({ ...input, purpose })
+    const shown = toRequest(parsed).purpose
+    expect(shown.length).toBeLessThanOrEqual(MAX_PURPOSE)
+    expect(shown.endsWith('…')).toBe(true)
+    expect(purpose.startsWith(shown.slice(0, -1) + ' ') || purpose.startsWith(shown.slice(0, -1) + ',')).toBe(true)
+    expect(toRequest(z.object(blenderSchema).parse(input)).purpose).toBe('Make sword.glb')
+  })
+})
 
 describe('consent', () => {
   it('never asks in Edit automatically or Full auto by default; Ask first always asks; the setting turns asking back on in Edit automatically', () => {

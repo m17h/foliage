@@ -266,7 +266,6 @@ async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> 
   const named = ['pause', 'pick', 'view'].filter((k) => p[k as keyof PlayInput] !== undefined).join(', ')
   if (mode !== 'running') return fail(`${named} act on the running game: use mode "running" (or leave mode out).`)
   if (pause && rest.input) return fail('input plays the game: give pause: false to continue first, or leave pause out.')
-  if (view && !rest.capture) return fail('view is where the picture is taken from: give capture with it.')
   if (view && pause === false) return fail('view works on the paused game: leave out pause: false (continue after the picture).')
   const out: Content[] = []
   const step = async (result: Promise<Result>) => {

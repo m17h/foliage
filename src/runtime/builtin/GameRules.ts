@@ -439,8 +439,11 @@ export default defineBehavior({
       helpLeft = 0
       ui().showHelp(null)
     }
-    /** A moment before a card's keys count, so a jump pressed as the player was caught doesn't restart at once. */
-    const guard = (kind: CardKind) => (kind === 'win' || kind === 'lose' ? 0.7 : kind === 'title' ? 0.2 : 0.1)
+    /**
+     * A moment before a card's keys count, so a jump pressed as the player was caught doesn't restart at once.
+     * The title interrupts nothing: a press as it appears is meant for it.
+     */
+    const guard = (kind: CardKind) => (kind === 'win' || kind === 'lose' ? 0.7 : kind === 'title' ? 0 : 0.1)
     const pick_ = (i: number) => {
       const c = choices[i]
       if (!c || leaving || !screen || screenFor < guard(screen.kind)) return
@@ -599,7 +602,8 @@ export default defineBehavior({
       // A defeat already played its sad phrase (Health's defeat sound).
       if (params.loseSound && why !== 'defeated') game.sound.play(params.loseSound)
       fire(game, entity, 'lost', { why, time: played })
-      const text = why === 'time' ? 'Time’s up' : why === 'fell' && !counted() ? 'You fell' : counted() ? 'Out of lives' : ''
+      // The game said so (a castle fell, a friend was lost) with lives to spare: the title says it, not the lives.
+      const text = why === 'time' ? 'Time’s up' : why === 'fell' && !counted() ? 'You fell' : counted() && lives <= 0 ? 'Out of lives' : ''
       const list: Choice[] = []
       const back = checkpointOf(game)
       if (back) list.push({ id: 'continue', label: params.continueText || 'Continue', run: () => carryOn(back), param: 'continueText' })

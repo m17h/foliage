@@ -26,6 +26,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { LightComponent, LightKind, MeshComponent } from '@shared/scene'
 import { makeTransparentSort } from './sprites/stand-sort'
+import { ProgramGate } from './warmup'
 // World fog replaces three's fog chunks before any material compiles (no effect without scene fog).
 import './world/fog'
 
@@ -51,6 +52,19 @@ export function configureRenderer(renderer: WebGLRenderer): void {
 export function createEnvironment(renderer: WebGLRenderer): WebGLRenderTarget {
   const pmrem = new PMREMGenerator(renderer)
   const room = new RoomEnvironment()
+  const target = pmrem.fromScene(room, 0.04)
+  room.dispose()
+  pmrem.dispose()
+  return target
+}
+
+/** `createEnvironment` with its shaders made in the background first (render/warmup.ts). */
+export async function prepareEnvironment(renderer: WebGLRenderer, timeoutMs = 30_000): Promise<WebGLRenderTarget> {
+  const pmrem = new PMREMGenerator(renderer)
+  const room = new RoomEnvironment()
+  const gate = ProgramGate.of(renderer)
+  gate.dryRun(() => pmrem.fromScene(room, 0.04).dispose())
+  await gate.whenReady(timeoutMs)
   const target = pmrem.fromScene(room, 0.04)
   room.dispose()
   pmrem.dispose()

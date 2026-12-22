@@ -124,6 +124,14 @@ export function playFrameRect(): DOMRect | null {
   return playFrame.getBoundingClientRect()
 }
 
+/** The play frame and how big the game is shown (its panel, or the parking spot while no view shows it); null without a game. */
+export function playFrameHome(): { frame: HTMLIFrameElement; host: HTMLElement; shown: boolean; width: number; height: number } | null {
+  const parent = playFrame?.parentElement
+  if (!playFrame || !parent) return null
+  const rect = parent.getBoundingClientRect()
+  return { frame: playFrame, host: parent, shown: parent === host, width: rect.width, height: rect.height }
+}
+
 export function focusPlayFrame(): void {
   if (!playFrame) return
   playFrame.focus({ preventScroll: true })

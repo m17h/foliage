@@ -37,6 +37,8 @@ import { getViewportHandle } from '@/viewport/handle'
 import { reachForAgent } from '@/play/reach'
 import { gameCanvasCapture, gameState, gameViewRect, listBehaviors, pauseGame, pickInGame, playGame, playGameTransition, sendGameInput, startsFromGame, stopGame, viewPausedGame } from '@/play/agent'
 import { setGameNavmesh, setGameOutlines } from '@/play/controller'
+import { PLAYER_VIEW } from '@shared/player-view'
+import { beginGamePicture, endGamePicture, gamePictureReady } from '@/play/picture'
 import { findBehavior, playStore } from '@/store/play'
 import { behaviorListProblem } from '@shared/param-list'
 import { boardHandlers, boardSchemas } from './board-handlers'
@@ -333,10 +335,11 @@ export const handlers: Handlers = {
     return { selection: sceneStore.getState().selection }
   },
 
-  async 'viewport.capture'({ maxSize, view, colliders }) {
+  async 'viewport.capture'({ maxSize, view, colliders, size }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
-    const options = colliders ? { colliders } : {}
+    // Judged as a player sees it, whatever the shape of the panel, unless asked for the panel or another size.
+    const options = { ...(colliders ? { colliders } : {}), ...(size === 'panel' ? {} : { size: size ?? PLAYER_VIEW }) }
     // Screen filters are left out of the editing view unless "Show screen filters" is on (filters/view.ts): say so.
     const hidden = hiddenFilterLabels()
     const withNote = (shot: EngineCapture): EngineCapture => {
@@ -345,7 +348,8 @@ export const handlers: Handlers = {
       return { ...shot, note: shot.note ? `${shot.note}\n${note}` : note }
     }
     if (!view) return withNote(await viewport.capture(maxSize ?? 1280, options))
-    // A picture from elsewhere: the user's camera is put back afterwards.
+    // A picture from elsewhere: the user's camera is put back afterwards (and not borrowed while its shaders are made).
+    await viewport.prepareCapture?.({ view, ...(options.size ? { size: options.size } : {}) })
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {
@@ -373,10 +377,13 @@ export const handlers: Handlers = {
   'game.input': (params) => sendGameInput(params),
   'game.viewRect': () => gameViewRect(),
   'game.canvasCapture': (params) => gameCanvasCapture(params),
+  'game.pictureBegin': (params) => beginGamePicture(params),
+  'game.pictureReady': (params) => gamePictureReady(params),
+  'game.pictureEnd': (params) => endGamePicture(params),
   'game.outlines': (params) => ({ ok: setGameOutlines(params.on, params.tiles !== false) }),
   'game.navmesh': (params) => ({ ok: setGameNavmesh(params.on, 'capture') }),
   'game.pause': (params) => pauseGame(params),
-  'game.pick': (params) => pickInGame(params),
+  'game.pickHere': (params) => pickInGame(params),
   'game.transition': (params) => playGameTransition(params),
   'game.view': (params) => viewPausedGame(params),
   ...boardHandlers,
@@ -414,6 +421,8 @@ const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).ref
   (steps) => steps.reduce((total, step) => total + step.ms, 0) <= GAME_INPUT_LIMITS.maxTotalMs,
   `The steps may last at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total.`,
 )
+
+const viewSize = z.strictObject({ width: z.number().min(16).max(4096), height: z.number().min(16).max(4096) })
 
 const id = z.string().min(1)
 const ids = z.array(id).max(10_000)
@@ -457,7 +466,7 @@ export const schemas = {
     artDirection: GuidePatchSchema.optional(),
   }) }),
   'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
-  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional() }),
+  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional(), size: z.union([z.literal('panel'), viewSize]).optional() }),
   'game.listBehaviors': z.strictObject({}),
   'game.reach': z.strictObject({}),
   'game.play': z.strictObject({
@@ -477,11 +486,14 @@ export const schemas = {
   }),
   'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional(), watch }),
   'game.viewRect': z.strictObject({}),
-  'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional() }),
+  'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional(), size: viewSize.optional() }),
+  'game.pictureBegin': z.strictObject({ size: viewSize.optional(), still: z.string().startsWith('data:image/').optional() }),
+  'game.pictureReady': z.strictObject({ again: z.boolean().optional() }),
+  'game.pictureEnd': z.strictObject({ drawn: z.boolean().optional() }),
   'game.outlines': z.strictObject({ on: z.boolean(), tiles: z.boolean().optional() }),
   'game.navmesh': z.strictObject({ on: z.boolean() }),
   'game.pause': z.strictObject({ pause: z.boolean() }),
-  'game.pick': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
+  'game.pickHere': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
   'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(40)]) }),
   'game.view': z.union([z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional() }), z.strictObject({ off: z.literal(true) })]),
   ...boardSchemas,

@@ -8,6 +8,7 @@ import { compareAdvice, QUALITY_METHOD } from '../../shared/performance-help'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
 import { ACTION_ID_PATTERN, GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import { parsePictureSize } from '../../shared/player-view'
 import type { PlayStatus } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { boardTools } from './board-tools'
@@ -31,8 +32,9 @@ import { editorTools } from './editor-tools'
 import { uiTools } from './ui-tools'
 import { playTypeNote } from '../game/type-report'
 
-const id = z.string().min(1).describe('Stable entity id, not its display name')
-const ids = z.array(id).describe('Entity ids; an empty list means no entities')
+const id = z.string().min(1).describe('Entity id, not its display name')
+const pictureSize = z.string().max(20)
+const ids = z.array(id).describe('Entity ids; empty means none')
 const parent = id.nullable().optional().describe('Parent id; null moves to scene root; omitted keeps the current parent')
 const transform = z.object({
   position: Vec3Schema.optional().describe('Local, meters; Y-up, -Z forward'),
@@ -98,9 +100,10 @@ export const engineSchemas = {
   }).strict() },
   select_entities: { ids, focus: z.boolean().optional().describe('Frame selection in the viewport'), ui: z.string().max(300).optional().describe('Paused game: select a piece of its UI instead ("ui/shop.ui.json#buy", "hud", "card:title", "card:title#startText")') },
   capture_viewport: {
-    maxSize: z.number().int().positive().max(4096).optional().describe('Maximum screenshot dimension in pixels'),
+    maxSize: z.number().int().positive().max(4096).optional().describe('Longest side, px'),
+    size: pictureSize.optional().describe('"1280x720" (default, as players see it), "390x844"..., "panel" (as the user sees it)'),
     view: z.object({ at: point, from: point.optional(), distance: z.number().positive().optional() }).strict().optional()
-      .describe('Picture from here (the user\'s view is put back after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
+      .describe('Picture from here (user\'s view returns after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
     colliders: z.union([z.boolean(), z.literal('objects')]).optional().describe('Outline physics over the art: magenta solid, yellow triggers, cyan one-way; tile collision too ("objects": without it)'),
   },
   check_game_code: {
@@ -123,7 +126,8 @@ export const engineSchemas = {
     consoleLimit: z.number().int().min(0).max(200).optional().describe('Console lines returned, newest last (default 30)'),
     sinceConsoleId: z.number().int().min(0).optional().describe('running report: only console lines after this id'),
     entities: z.boolean().optional().describe('running report: include the entity snapshot (default true)'),
-    maxSize: z.number().int().positive().max(4096).optional().describe('Screenshot size limit, px (default 1280)'),
+    maxSize: z.number().int().positive().max(4096).optional().describe('Longest side, px (default 1280)'),
+    size: pictureSize.optional().describe('Picture shape, as in capture_viewport'),
     pause: z.boolean().optional().describe('true pauses (then pick, view, fromGame), false continues'),
     transition: z.union([z.literal(true), z.enum(TRANSITION_KINDS)]).optional().describe('Plays a scene transition: true (the scene’s own) or a kind'),
     pick: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict().optional(),
@@ -168,6 +172,13 @@ async function batchCall(invoke: EngineInvoker, create: Record<string, unknown>[
   })
 }
 
+const badSize = (size: string) => `size is WIDTHxHEIGHT like "1280x720" or "390x844", or "panel" (got ${JSON.stringify(size)}).`
+/** A picture's `size` for the engine: nothing when none was asked for. */
+const sized = (size: string | undefined) => {
+  const parsed = size === undefined ? null : parsePictureSize(size)
+  return parsed ? { size: parsed } : {}
+}
+
 type PlayInput = z.infer<z.ZodObject<typeof engineSchemas.play_game>>
 const fail = (text: string) => Promise.resolve({ isError: true, content: [{ type: 'text' as const, text }] })
 
@@ -187,6 +198,7 @@ async function noted<T extends { content: unknown[] }>(result: Promise<T>, note:
  * refused, naming only the fields actually given.
  */
 export function playGame(invoke: EngineInvoker, p: PlayInput) {
+  if (p.size !== undefined && !parsePictureSize(p.size)) return fail(badSize(p.size))
   if (p.replayFrame !== undefined) {
     if (Object.entries(p).some(([key, value]) => key !== 'replayFrame' && value !== undefined)) return fail('Use replayFrame alone.')
     return invoke('game.state', { replayFrame: p.replayFrame, entities: false, consoleLimit: 0 }).then(({ sharedMoment }) => (
@@ -254,7 +266,6 @@ async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> 
   const named = ['pause', 'pick', 'view'].filter((k) => p[k as keyof PlayInput] !== undefined).join(', ')
   if (mode !== 'running') return fail(`${named} act on the running game: use mode "running" (or leave mode out).`)
   if (pause && rest.input) return fail('input plays the game: give pause: false to continue first, or leave pause out.')
-  if (view && !rest.capture) return fail('view is where the picture is taken from: give capture with it.')
   if (view && pause === false) return fail('view works on the paused game: leave out pause: false (continue after the picture).')
   const out: Content[] = []
   const step = async (result: Promise<Result>) => {
@@ -263,10 +274,10 @@ async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> 
     return !r.isError
   }
   if (pause !== undefined && !(await step(engineToolCall(invoke, 'game.pause', { pause })))) return { isError: true, content: out }
-  if (pick && !(await step(engineToolCall(invoke, 'game.pick', pick)))) return { isError: true, content: out }
+  if (pick && !(await step(engineToolCall(invoke, 'game.pick', { ...pick, ...sized(rest.size) })))) return { isError: true, content: out }
   if (view) {
     const colliders = rest.capture === 'colliders' ? { colliders: true as const } : rest.capture === 'navmesh' ? { navmesh: true } : {}
-    if (!(await step(viewCapture(invoke, toView(view), { maxSize: rest.maxSize, ...colliders })))) return { isError: true, content: out }
+    if (!(await step(viewCapture(invoke, toView(view), { maxSize: rest.maxSize, ...sized(rest.size), ...colliders })))) return { isError: true, content: out }
   }
   const more = { ...rest, mode: 'running' as const, capture: view ? undefined : rest.capture }
   if (more.input || more.watch || more.capture || more.stop) {
@@ -320,7 +331,8 @@ async function playGameAs(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'p
 }
 
 function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' | 'view'>, mode: (typeof PLAY_MODES)[number]): Promise<Result> {
-  const { scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize } = p
+  const { scene, restart, waitMs, input, watch, capture, stop, consoleLimit, sinceConsoleId, entities, maxSize, size: _size } = p
+  const size = sized(_size)
   const frames = p.frames ? { count: p.frames, every: p.every ?? 100 } : undefined
   const colliders = capture === 'colliders' ? { colliders: true as const } : capture === 'navmesh' ? { navmesh: true } : {}
   const given = (fields: Record<string, unknown>) => Object.entries(fields).filter(([, v]) => v !== undefined).map(([k]) => k)
@@ -334,22 +346,22 @@ function playGameIn(invoke: EngineInvoker, p: Omit<PlayInput, 'pause' | 'pick' |
     // Type errors in the game code, checked while the game starts: one line when there are any.
     const types = playTypeNote()
     if (!(input || watch || capture || stop || frames)) return withTypeNote(noted(playStarted(invoke, { scene, restart, waitMs }), note), types)
-    return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note), types)
+    return withTypeNote(noted(playTest(invoke, { scene, restart, waitMs }, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize, ...size }), note), types)
   }
   const extra = given({ scene, restart, waitMs })
   if (extra.length) return fail(`${extra.join(', ')}: these start a game; leave them out with mode "running" (or use mode "start").`)
   if (input) {
     const note = ignoredNote(given({ sinceConsoleId, entities }), 'they shape the report without input; with input, watch picks what is reported')
-    if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize }), note)
+    if (watch || capture || stop || frames) return noted(playTest(invoke, null, { steps: input, watch, capture, frames, stop, consoleLimit, maxSize, ...size }), note)
     return noted(withReach(invoke, engineToolCall(invoke, 'game.input', { steps: input, consoleLimit })), note)
   }
   if (watch) return fail('watch reports after input steps. To check objects in the running game, use input: [{ms: 0}] with watch.')
   if (capture || stop || frames) {
     const note = ignoredNote(given({ sinceConsoleId, entities, consoleLimit }), 'they shape the report, which capture and stop do not give')
-    if (frames) return noted(playTest(invoke, null, { capture, frames, stop, maxSize }), note)
-    if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize, ...colliders }), note)
+    if (frames) return noted(playTest(invoke, null, { capture, frames, stop, maxSize, ...size }), note)
+    if (capture && !stop) return noted(engineToolCall(invoke, 'game.capture', { maxSize, ...size, ...colliders }), note)
     if (stop && !capture) return noted(engineToolCall(invoke, 'game.stop', {}), note)
-    return noted(playTest(invoke, null, { capture, stop, maxSize }), note)
+    return noted(playTest(invoke, null, { capture, stop, maxSize, ...size }), note)
   }
   return engineToolCall(invoke, 'game.state', { consoleLimit, sinceConsoleId, entities })
 }
@@ -390,15 +402,15 @@ export function engineTools(invoke: EngineInvoker): SdkMcpToolDefinition<any>[] 
     }),
     tool('delete_entities', 'Delete entities AND all descendants from the live scene. Undoable; locked objects refuse.', engineSchemas.delete_entities, (p) => engineToolCall(invoke, 'scene.deleteEntities', p)),
     tool('set_environment', 'Scene mood then sky/fog/look fields (null removes, topic look), timeOfDay and sound. Colors hex. Omitted fields unchanged.', engineSchemas.set_environment, (p) => engineToolCall(invoke, 'scene.setEnvironment', p as never)),
-    tool('select_entities', 'Set editor selection by id; [] clears selection. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
-    tool('capture_viewport', 'Capture the current live viewport as an image. Use after visual changes to check the result.', engineSchemas.capture_viewport, ({ view, ...p }) => engineToolCall(invoke, 'viewport.capture', { ...p, ...(view ? { view: toView(view) } : {}) })),
+    tool('select_entities', 'Set editor selection by id; [] clears it. Optionally focus the viewport on it.', engineSchemas.select_entities, (p) => engineToolCall(invoke, 'editor.select', p)),
+    tool('capture_viewport', 'Picture of the scene from the user\'s camera, to check visual changes.', engineSchemas.capture_viewport, ({ view, size, ...p }) => size !== undefined && !parsePictureSize(size) ? fail(badSize(size)) : engineToolCall(invoke, 'viewport.capture', { ...p, ...sized(size), ...(view ? { view: toView(view) } : {}) })),
     tool('check_game_code', "Build the project's game code (behaviors/ and game.ts) now and report syntax and import errors with file, line and column, and type errors against the engine's API (types: wrong names or arguments; they don't stop Play but are usually bugs). behaviors: true also lists the behaviors it defines with their parameters (attached in scene files under components.behaviors.<Name>). Call after editing code, before play_game.", engineSchemas.check_game_code, async (p) => {
       const check = await engineToolCall(invoke, 'game.check', {})
       if (!p.behaviors || check.isError) return check
       const list = await engineToolCall(invoke, 'game.listBehaviors', {})
       return { ...(list.isError ? { isError: true } : {}), content: [...check.content, ...list.content] }
     }),
-    compactTool('play_game', 'Run checks or combine input, watch, capture, frames and stop. Reports errors, placement, events, pose and console. Mode running alone: console ids, file:line, performance advice and entities. Capture includes HUD.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the view): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
+    compactTool('play_game', 'Run checks or combine input, watch, capture, frames and stop. Reports errors, placement, events, pose and console. Mode running alone: console ids, file:line, performance advice and entities. Pictures show what a player sees, HUD included.', engineSchemas.play_game, { loose: { input: `Steps held like a player, in order, at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total: {actions?: actions from controls.json (PREFERRED): true (button), [x, y] (direction, x right, y forward/up, -1..1) or -1..1 (amount); keys?: KeyboardEvent.code ("KeyW") or Mouse0/1/2, only to test a key; look?: {dx, dy} mouse px; ms: step length (nothing held: waits)}. E.g. [{"actions":{"move":[0,1]},"ms":1000},{"actions":{"jump":true},"ms":100},{"ms":500}]`, pick: 'What is here (0..1 of the last picture): UI, objects', view: 'Paused: picture from here' } }, (p) => playGame(invoke, p)),
     referenceTool(),
     ...boardTools(invoke),
     ...pixelTools(invoke),

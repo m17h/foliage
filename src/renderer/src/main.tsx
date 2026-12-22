@@ -1,5 +1,7 @@
 // First: brings localStorage keys saved under the product's old name over before any store reads them.
 import './lib/storage-migration'
+// Before anything listens for resizes.
+import './play/picture-quiet'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './styles/theme.css'

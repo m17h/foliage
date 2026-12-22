@@ -19,8 +19,8 @@ the game made while running, with what made it; or \`ui\`, a piece of the game's
 ### Tools
 - \`play_game({pause: true})\` pauses (mode "running" is implied); \`pause: false\` continues and can
   go with \`input\` in the same call (continue, then the steps). Input is refused while paused.
-- \`play_game({pick: {x, y}})\`: what is at that point of the game view (fractions 0..1 from the
-  top-left, as in a capture): \`ui\`, the piece on top (label, kind, part, screen, param, doc,
+- \`play_game({pick: {x, y}})\`: what is at that point of the last picture you took (fractions 0..1
+  from its top-left; none yet: a player's 1280x720 view, or give \`size\`): \`ui\`, the piece on top (label, kind, part, screen, param, doc,
   node, owner, behavior), and up to 8 \`objects\` front to back with id, name, kind, \`inScene\`,
   \`at\` (world position in the game) and, for objects the game made, \`madeBy\` (\`by\`: behavior on
   object; \`code\`: file:line; \`template\`, \`param\`, \`clonedFrom\`). It works while the game runs

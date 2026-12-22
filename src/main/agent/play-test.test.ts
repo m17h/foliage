@@ -143,7 +143,8 @@ describe('testing a game in one call', () => {
     const r = await pending
     expect(calls.map(([m]) => m)).toEqual(['game.play', 'game.input', 'game.capture', 'game.capture', 'game.capture', 'game.stop'])
     // Small pictures: several go back at once.
-    expect(calls.find(([m]) => m === 'game.capture')![1]).toEqual({ maxSize: FRAME_SIZE })
+    // All but the last say more follow, so the game keeps one layout for the whole strip.
+    expect(calls.filter(([m]) => m === 'game.capture').map(([, p]) => p)).toEqual([{ maxSize: FRAME_SIZE, more: true }, { maxSize: FRAME_SIZE, more: true }, { maxSize: FRAME_SIZE }])
     const text = (r.content[0] as { text: string }).text
     expect(text).toContain('frames: 3 pictures at 0, 20, 40 ms after the last input')
     expect(r.content.filter((c) => c.type === 'image')).toHaveLength(3)

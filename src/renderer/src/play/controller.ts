@@ -17,7 +17,8 @@ import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
 import type { QualityComparison } from '@shared/performance-help'
-import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput } from '@shared/play'
+import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput, type UiBox } from '@shared/play'
+import type { ViewSize } from '@shared/player-view'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
 import { looksLikeJoint } from '@shared/joint/format'
@@ -563,6 +564,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'picture': {
+      const waiting = pictures.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        pictures.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve({ size: message.size, boxes: message.boxes })
+      }
+      break
+    }
     case 'reach': {
       const waiting = reaches.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -703,6 +713,12 @@ function teardown(target: PlaySession): void {
     waiting.resolve(null)
   }
   if (comparing?.session === target) finishComparison(null)
+  for (const [id, waiting] of pictures) {
+    if (waiting.session !== target) continue
+    clearTimeout(waiting.timer)
+    pictures.delete(id)
+    waiting.resolve(null)
+  }
   for (const [id, waiting] of captures) {
     if (waiting.session !== target) continue
     captures.delete(id)
@@ -1020,7 +1036,7 @@ const captures = new Map<number, { session: PlaySession; resolve: (image: Canvas
  * The running game's canvas as the game draws it (no HTML over it). Used when a picture of the window
  * comes out empty: a covered or minimized window is not composited, but the game still renders.
  */
-export function captureGameCanvas(maxSize: number): Promise<CanvasImage> {
+export function captureGameCanvas(maxSize: number, size?: ViewSize): Promise<CanvasImage> {
   const current = running()
   if (!current) return Promise.resolve(null)
   const requestId = ++snapshotId
@@ -1030,7 +1046,25 @@ export function captureGameCanvas(maxSize: number): Promise<CanvasImage> {
       resolve(null)
     }, CANVAS_CAPTURE_TIMEOUT_MS)
     captures.set(requestId, { session: current, resolve, timer })
-    post(current, { type: 'capture', requestId, maxSize })
+    post(current, { type: 'capture', requestId, maxSize, ...(size ? { size } : {}) })
+  })
+}
+
+type PictureAnswer = { size: ViewSize; boxes: UiBox[] }
+const pictures = new Map<number, { session: PlaySession; resolve: (answer: PictureAnswer | null) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** Tells the game its page is about to get another size for a picture (null: the panel's again). Resolves once it is drawn like that; null when it does not answer. */
+export function layOutGame(size: ViewSize | null, home: ViewSize): Promise<PictureAnswer | null> {
+  const current = running()
+  if (!current) return Promise.resolve(null)
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pictures.delete(requestId)
+      resolve(null)
+    }, CANVAS_CAPTURE_TIMEOUT_MS)
+    pictures.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'picture', requestId, size, home })
   })
 }
 

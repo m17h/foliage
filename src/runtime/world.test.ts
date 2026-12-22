@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { Vector3 } from 'three'
+import { OrthographicCamera, Vector3 } from 'three'
 import { SNAPSHOT_ENTITY_LIMIT } from '@shared/play'
 import { defineBehavior } from './behaviors'
 import { createTestGame, type TestGame } from './testing'
 import type { Entity } from './api'
+import { fitCameraToAspect } from './world'
 
 const ground = {
   id: 'ground',
@@ -408,5 +409,21 @@ describe('behaviors in the world', () => {
     expect(watched.truncated).toBe(true)
     expect(new Set(watched.entities.map((e) => e.id)).size).toBe(SNAPSHOT_ENTITY_LIMIT)
     expect(watched.entities.map((e) => e.id)).toEqual(expect.arrayContaining([last, 'late', 'prop0']))
+  })
+})
+
+describe('fitting a camera to the view', () => {
+  it('a zoomed camera made in code shows the same height however often the window changes', () => {
+    const camera = new OrthographicCamera(-8, 8, 8, -8)
+    camera.zoom = 2
+    fitCameraToAspect(camera, 1)
+    const height = camera.top
+    for (const aspect of [16 / 9, 0.5, 1]) fitCameraToAspect(camera, aspect)
+    expect(camera.top).toBe(height)
+    // Another size given to it by the game counts from there.
+    camera.top = 10
+    camera.bottom = -10
+    fitCameraToAspect(camera, 1)
+    expect(camera.top).toBe(5)
   })
 })

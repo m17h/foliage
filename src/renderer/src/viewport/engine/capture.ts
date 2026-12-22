@@ -21,11 +21,12 @@ export interface CaptureHooks {
 const FALLBACK_WIDTH = 1280
 const FALLBACK_HEIGHT = 720
 
-export function captureView(backend: RenderBackend, maxSize: number, hooks: CaptureHooks): ViewportCapture {
+/** `size`: the view's size in the picture (CSS pixels), instead of the panel's; the hooks fit the camera to it. */
+export function captureView(backend: RenderBackend, maxSize: number, hooks: CaptureHooks, size?: { width: number; height: number }): ViewportCapture {
   const renderer = backend.renderer
   const limit = Math.max(16, Math.floor(maxSize))
-  const cssW = backend.width > 1 ? backend.width : FALLBACK_WIDTH
-  const cssH = backend.height > 1 ? backend.height : FALLBACK_HEIGHT
+  const cssW = size ? size.width : backend.width > 1 ? backend.width : FALLBACK_WIDTH
+  const cssH = size ? size.height : backend.height > 1 ? backend.height : FALLBACK_HEIGHT
   const dpr = backend.pixelRatio
   const scale = Math.min(1, limit / Math.max(cssW * dpr, cssH * dpr))
   const width = Math.max(1, Math.round(cssW * dpr * scale))

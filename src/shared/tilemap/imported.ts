@@ -101,6 +101,7 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     pics.push({ frames: [i], fps: 0, w: 1, h: 1, below: 1 })
   }
   const terrains = new Map<string, TerrainPics>()
+  const corners = new Map<number, readonly number[]>()
   if (file?.type === 'autotile' && file.rule && file.tiles.length) {
     const id = tilesetTerrainId(path, file)
     const spec: TerrainSpec = {
@@ -127,6 +128,7 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     } else {
       // Corner sets: a cell's corner belongs to the terrain when the three neighbours around it do too.
       const byCorners = new Map<string, number>()
+      for (const t of file.tiles) if (t.corners && t.id < count) corners.set(t.id, t.corners)
       for (const t of file.tiles) if (t.corners && t.variantOf === undefined && t.id < count) byCorners.set(t.corners.join(''), t.id)
       for (const m of BLOB_MASKS) {
         const corner = (side1: number, diag: number, side2: number) => (m & side1 && m & diag && m & side2 ? 1 : 0)
@@ -142,7 +144,7 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     const pattern = file.pattern && file.pattern.tiles.length === file.pattern.size ** 2 && file.pattern.tiles.every((v) => v < count) ? file.pattern : null
     terrains.set(spec.id, { id: spec.id, spec, period: pattern ? pattern.size : 1, full: pattern ? [...pattern.tiles] : variants, blob, blobs: [blob], face: [], links: [], variants: [], single: full })
   }
-  return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0, ...(file?.cycles?.length ? { cycles: file.cycles } : {}) }
+  return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0, ...(corners.size ? { corners } : {}), ...(file?.cycles?.length ? { cycles: file.cycles } : {}) }
 }
 
 function flatNormals(width: number, height: number): Uint8ClampedArray {

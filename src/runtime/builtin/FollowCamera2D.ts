@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { defineBehavior, ScreenShake, shakingAmount } from 'engine'
+import { defineBehavior, homeViewOf, ScreenShake, shakingAmount } from 'engine'
 
 /**
  * A 2D camera that follows the player smoothly: it looks ahead the way they
@@ -170,20 +170,29 @@ export default defineBehavior({
       return (camera.top - camera.bottom) / camera.zoom / size.y
     }
 
+    /** Inside the level's edges (when asked) and the camera zone (when in one), for a view reaching `h` to each side. */
+    const insideX = (x: number, h: number) => {
+      if (params.useBounds) x = clampView(x, h, params.minX, params.maxX)
+      return zone ? clampView(x, h, zone.minX, zone.maxX) : x
+    }
+    const insideY = (y: number, h: number) => {
+      if (params.useBounds) y = clampView(y, h, params.minY, params.maxY)
+      return zone ? clampView(y, h, zone.minY, zone.maxY) : y
+    }
+
     /** Moves the camera to (x, y): inside the level edges when asked, shaken, in whole pixels. */
     const place = (x: number, y: number, dt: number) => {
-      if (params.useBounds) {
-        // Measured every frame: the window (and with pixel-perfect cameras the zoom) can change any time.
-        viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
-        x = clampView(x, half.x, params.minX, params.maxX)
-        y = clampView(y, half.y, params.minY, params.maxY)
-      }
-      if (zone) {
-        viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
-        x = clampView(x, half.x, zone.minX, zone.maxX)
-        y = clampView(y, half.y, zone.minY, zone.maxY)
-      }
+      // Measured every frame: the window (and with pixel-perfect cameras the zoom) can change any time.
+      if (params.useBounds || zone) viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
+      // Drawn at another size for a picture: the camera keeps its own place for the game's panel, so nothing moves there after.
+      const home = homeViewOf(entity.camera ?? game.camera)
+      x = insideX(x, half.x * (home?.[0] ?? 1))
+      y = insideY(y, half.y * (home?.[1] ?? 1))
       smooth.set(x, y)
+      if (home) {
+        x = insideX(x, half.x)
+        y = insideY(y, half.y)
+      }
       shaking.step(dt)
       x += shaking.x
       y += shaking.y
@@ -217,6 +226,13 @@ export default defineBehavior({
       shake,
       /** Moved by hand: it keeps nothing of where it was placed (it follows its target), so it goes on as it is. */
       edited() {},
+      /** The world stands still and the view has another size for a picture: stands inside the edges for that one. */
+      reframe() {
+        if (!params.useBounds && !zone) return
+        viewHalfSize(entity.camera ?? game.camera, entity.getWorldPosition(eye).z, half)
+        entity.position.x = insideX(entity.position.x, half.x)
+        entity.position.y = insideY(entity.position.y, half.y)
+      },
       /** Keeps the view inside a rectangle (a CameraZone), or not (null). */
       setZone(rect: { minX: number; maxX: number; minY: number; maxY: number } | null) {
         zone = rect

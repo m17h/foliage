@@ -4,7 +4,9 @@
  * stop keeps it (no swing back and forth at every wall or ledge).
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import type { OrthographicCamera } from 'three'
 import { createTestGame, type TestGame } from './testing'
+import type { EntityImpl } from './world'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
 
 let t: TestGame | null = null
@@ -83,5 +85,31 @@ describe('FollowCamera2D (side view)', () => {
     key('KeyD', false)
     seconds(2)
     expect(Math.abs(lead())).toBeLessThan(0.1)
+  })
+
+  it('drawn wider for a picture it stays inside the level there, and keeps its own place for the panel', async () => {
+    t = await createTestGame(scene({ lookAhead: 0, useBounds: true, minX: -8, maxX: 60, minY: -20, maxY: 40 }))
+    const entity = t.world.getEntity('cam')!
+    const camera = entity.camera as OrthographicCamera
+    const wide = (aspect: number) => Object.assign(camera, { left: -camera.top * aspect, right: camera.top * aspect })
+    wide(0.5)
+    seconds(3)
+    const panel = entity.position.x
+    // The player at 0: the narrow panel (3 m to each side) shows them in the middle.
+    expect(panel).toBeCloseTo(0, 1)
+    wide(16 / 9)
+    camera.userData.homeView = [0.5 / (16 / 9), 1]
+    seconds(1)
+    expect(entity.position.x).toBeCloseTo(-8 + camera.right, 2)
+    // Back: where it was at once, no easing back from the picture's place.
+    delete camera.userData.homeView
+    wide(0.5)
+    t.step(1)
+    expect(entity.position.x).toBeCloseTo(panel, 2)
+    // A world that stands still (paused): asked for once.
+    wide(16 / 9)
+    const hooks = [...(entity as EntityImpl).instances].map((i) => i.hooks as { reframe?(): void }).find((h) => h.reframe)!
+    hooks.reframe!()
+    expect(entity.position.x).toBeCloseTo(-8 + camera.right, 2)
   })
 })

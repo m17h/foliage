@@ -67,19 +67,22 @@ varying vec3 vSurfAxX;
 varying vec3 vSurfAxY;
 varying vec3 vSurfAxZ;
 
-float surfHash3( vec3 p ) {
-  p = fract( p * 0.3183099 + 0.1 );
-  p *= 17.0;
-  return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) );
-}
+/**
+ * Smooth noise between hashed corners. The eight corners share their coordinates, so they are hashed four at
+ * a time: the same numbers as one by one, in far fewer instructions (this is inlined dozens of times in a
+ * layered material, and building its program is what a game's first start waits for).
+ */
 float surfNoise3( vec3 x ) {
   vec3 i = floor( x );
   vec3 f = fract( x );
   f = f * f * ( 3.0 - 2.0 * f );
-  return mix( mix( mix( surfHash3( i + vec3( 0, 0, 0 ) ), surfHash3( i + vec3( 1, 0, 0 ) ), f.x ),
-                   mix( surfHash3( i + vec3( 0, 1, 0 ) ), surfHash3( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
-              mix( mix( surfHash3( i + vec3( 0, 0, 1 ) ), surfHash3( i + vec3( 1, 0, 1 ) ), f.x ),
-                   mix( surfHash3( i + vec3( 0, 1, 1 ) ), surfHash3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+  vec3 a = fract( i * 0.3183099 + 0.1 ) * 17.0;
+  vec3 b = fract( ( i + 1.0 ) * 0.3183099 + 0.1 ) * 17.0;
+  vec4 y = vec4( a.y, b.y, a.y, b.y );
+  vec4 z = vec4( a.z, a.z, b.z, b.z );
+  vec4 n = mix( fract( a.x * y * z * ( a.x + y + z ) ), fract( b.x * y * z * ( b.x + y + z ) ), f.x );
+  vec2 m = mix( n.xz, n.yw, f.y );
+  return mix( m.x, m.y, f.z );
 }
 float surfFbm3( vec3 p ) {
   return surfNoise3( p ) * 0.55 + surfNoise3( p * 2.03 + 11.7 ) * 0.3 + surfNoise3( p * 4.11 + 23.1 ) * 0.15;

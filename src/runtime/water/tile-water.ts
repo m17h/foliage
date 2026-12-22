@@ -11,6 +11,7 @@ import { tilePixels } from '@shared/tilemap/format'
 import type { TilemapData } from '@shared/tilemap/data'
 import type { MapResolver } from '@shared/tilemap/autotile'
 import { tileWaterShape, type TileWaterShape } from '@shared/water/tiles'
+import { WetTiles } from '@shared/water/wet'
 import { WaterBody, type WaterShapeInput } from './body'
 
 /** Least time between two rebuilds while cells keep changing (ms). */
@@ -63,7 +64,8 @@ export class TileWater {
     }
     this.stale = false
     this.built = now
-    body.setShape(shapeInput(tileWaterShape(doc, data, (v) => resolver.meaningOfValue(v))))
+    const wet = new WetTiles(doc, data, resolver)
+    body.setShape(shapeInput(tileWaterShape(doc, data, (v) => resolver.meaningOfValue(v), (layer, x, y) => wet.at(layer, x, y))))
   }
 
   dispose(): void {

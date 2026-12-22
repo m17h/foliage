@@ -28,6 +28,7 @@ import { repeatStore } from '@/world/repeat-store'
 import { saveAsReusable, editOriginal } from '@/world/actions'
 import { sceneStore } from '@/store/scene'
 import { playStore } from '@/store/play'
+import { clearSavedProgress } from '@/play/controller'
 import { projectStore } from '@/store/project'
 import { worldUndoTarget } from '@/terrain/store'
 import { isAiStamp } from '@/store/history-stamp'
@@ -277,6 +278,12 @@ export const editorHandlers: Handlers = {
     if (id === 'edit.undo' || id === 'edit.redo') checkAiUndo(id === 'edit.undo')
     const before = new Set(toastTexts())
     if (id.startsWith('mine:')) await loadMyEffectRows()
+    // The menu item follows the person's own progress. Claude's tests keep progress of their own, and asking for a
+    // fresh start is clear also when there is nothing to forget.
+    if (id === 'play.clearSave' && !canRun(id) && projectStore.getState().project) {
+      clearSavedProgress()
+      return { ...stateSummary(), ran: id, said: ['Saved progress cleared: play_game starts a new game now.'] }
+    }
     const ran = await runWithArgs(id, args)
     if (!ran) {
       const row = rows().find((r) => r.id === id)

@@ -263,6 +263,7 @@ export class EditHost implements EditHostApi {
 
   /** Sends `edit-view` when the camera or the view's size changed since the last one. */
   private reportView(camera: AnyCamera): void {
+    if (this.ctx.picturing?.()) return
     const state = editCameraOf(camera)
     const size = { width: Math.round(this.ctx.view.width), height: Math.round(this.ctx.view.height) }
     const flat = this.ctx.sceneMode() === '2d'
@@ -280,7 +281,7 @@ export class EditHost implements EditHostApi {
   /** Sends `edit-ui-rect` when the selected UI piece's box changed (it moved, resized, appeared or went). */
   private reportUiRect(): void {
     const ref = this.uiRef
-    if (!ref || !this.editing) return
+    if (!ref || !this.editing || this.ctx.picturing?.()) return
     const root = this.ctx.ui as unknown as UiElementLike & { querySelectorAll?(selector: string): ArrayLike<unknown> }
     const element = findUi(root, ref)
     const rect = element ? uiRectOf(root, element) : null

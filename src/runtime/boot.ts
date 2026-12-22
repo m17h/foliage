@@ -175,6 +175,8 @@ export async function boot(options: GameBootOptions): Promise<void> {
     if (openingAtlas) forgetPlayAtlasHint(openingAtlas)
   }
   mark('start')
+  // Keys pressed at the loading screen were not meant for the title behind it.
+  if (loading) runtime.input.endFrame()
   runtime.start()
   loading?.remove()
 }

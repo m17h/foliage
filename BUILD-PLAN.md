@@ -1492,6 +1492,11 @@ Codex, with far more control.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
     `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
     `4-real-instruments\Listen here.html` (real guitar and drums).
+- [x] **M8 Engine problems found while testing** (2026-12-21). The AI's pictures show the game in a player's wide view, whatever the
+  panel's shape. 3D games build their shaders once, in the background: the longest freeze of one exported shooter went from 72 s to 1 to
+  3 s (its loading screen from 8 to 13 s). Fire, smoke and mist show in the pixel look and on Low quality.
+- [ ] M8 follow-ups: a tile that is wet only at a corner still blocks walking and starts "Tiles: water" as a whole; a cold editor stalls
+  1.4 to 3 s when a project opens; other graphics cards and macOS not tried; shorten the loading screen.
 - [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
 
 ---

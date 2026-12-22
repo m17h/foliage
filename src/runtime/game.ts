@@ -44,7 +44,8 @@ import type { Tween, TweenGroupOptions, TweenOptions, TweenStep, TweenTo } from 
 import { SlidersImpl } from './sliders'
 import { FilterRegistry } from './filters'
 import { BehaviorInstance, EntityImpl, fitCameraToView, SceneWorld } from './world'
-import { HudBoxReporter } from './hud-boxes'
+import { collectHudBoxes, HudBoxReporter, type HudElement, type HudStyle } from './hud-boxes'
+import { PictureLayout } from './picture'
 import { ReachWatch } from './reach'
 import type { ReachFacts } from '@shared/reach'
 import { projectSubjects } from './capture-subjects'
@@ -275,6 +276,9 @@ export class GameRuntime implements Game {
   private editLoading: Promise<void> | null = null
   /** Play in the editor: tells the editor where the game's own UI draws (the Tuning panel keeps clear of it). */
   private hudBoxes: HudBoxReporter | null = null
+  /** Play in the editor: laid out at another size for a picture (picture.ts). */
+  private picture: PictureLayout | null = null
+  private drawnFrames = 0
   /** What a person can't reach by hand (Play in the editor only; runtime/reach.ts). */
   private reach: ReachWatch | null = null
   /** Edit messages that came while the edit host was loading, in order. */
@@ -341,6 +345,8 @@ export class GameRuntime implements Game {
       warn: (message) => this.warn(message),
     })
     if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
+
+    if (options.editor) this.picture = this.pictureLayout()
 
     this.physics = new PhysicsWorld({
       warn: (entity, message) => this.warn(`Entity "${entity.name}": ${message}`),
@@ -647,7 +653,8 @@ export class GameRuntime implements Game {
 
   get scene() {
     // Custom code can inspect the studio map or render directly, before a frame runs.
-    this.view.ensureStudioEnvironment()
+    // A scene with a sky, fog or look has light of its own.
+    if (!this.view.look?.active3d) this.view.ensureStudioEnvironment()
     return this.view.scene
   }
   get renderer() {
@@ -771,9 +778,9 @@ export class GameRuntime implements Game {
   }
 
   /** Fits the active camera to the view (pixel-perfect cameras work in device pixels). */
-  private fitActiveCamera(): void {
+  private fitActiveCamera(size: { width: number; height: number } = this.view): void {
     const ratio = this.view.renderer.getPixelRatio()
-    fitCameraToView(this.active, Math.floor(this.view.width * ratio), Math.floor(this.view.height * ratio), this.activeComponent)
+    fitCameraToView(this.active, Math.floor(size.width * ratio), Math.floor(size.height * ratio), this.activeComponent)
   }
 
   pointerToWorld(target = new Vector3(), planeZ = 0): Vector3 {
@@ -964,6 +971,7 @@ export class GameRuntime implements Game {
         await Promise.all([loading, atlas])
       } else await loading
       const t2 = performance.now()
+      await this.view.prepareStudio?.(doc.environment, doc.mode)
       this.startScene(path, doc)
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
@@ -973,7 +981,7 @@ export class GameRuntime implements Game {
       void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)
       const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
-      const compiled = await this.view.precompile?.(this.active, this.prepareRender).catch(() => undefined)
+      const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms)).catch(() => undefined)
       if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
       this.effects.endWarm()
       this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds: warm.sounds.length + carried.length }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
@@ -1087,9 +1095,39 @@ export class GameRuntime implements Game {
       const owner = this.world.getEntity(element.dataset.uiOwner ?? '')
       if (owner) placeCodeUi(this.ui, owner, this.view)
     }
+    this.picture?.resized()
     this.editHost?.resized()
     this.hudBoxes?.refresh()
     if (this.running && !this.loading) this.render()
+  }
+
+  private pictureLayout(): PictureLayout {
+    return new PictureLayout({
+      size: () => ({ width: this.view.width, height: this.view.height }),
+      camera: () => this.active,
+      cameraObject: () => {
+        const entity = this.activeEntity
+        if (!entity || entity.destroyed) return null
+        return { position: entity.position, quaternion: entity.quaternion, behaviors: entity.instances.filter((i) => i.live).map((i) => i.hooks) }
+      },
+      fit: (size) => this.fitActiveCamera(size),
+      still: () => this.clock.paused || this.clock.held || this.clock.scale === 0,
+      loading: () => this.loading,
+      frames: () => this.drawnFrames,
+      draw: () => (this.needsRender = true),
+      boxes: () => {
+        try {
+          return collectHudBoxes(this.ui as unknown as HudElement, (e) => getComputedStyle(e as unknown as Element) as unknown as HudStyle)
+        } catch {
+          return []
+        }
+      },
+      answer: (requestId, size, boxes) => this.host.post({ type: 'picture', requestId, size, boxes }),
+      ended: () => {
+        this.hudBoxes?.refresh()
+        this.needsRender = true
+      },
+    })
   }
 
   // --- host -------------------------------------------------------------------------------
@@ -1253,7 +1291,11 @@ export class GameRuntime implements Game {
         // Continue and other scene changes suspend drawing. Reading the WebGL buffer
         // now gives a cleared frame. Wait for the new scene's first animated frame.
         if (this.running && this.loading) this.loadingCaptures.push(message)
-        else this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureCanvas(message.maxSize) })
+        else this.host.post({ type: 'capture', requestId: message.requestId, image: this.captureAt(message.size ?? null, message.maxSize) })
+        break
+      case 'picture':
+        if (this.picture) this.picture.request(message.requestId, message.size, message.home)
+        else this.host.post({ type: 'picture', requestId: message.requestId, size: { width: this.view.width, height: this.view.height }, boxes: [] })
         break
       case 'reach': {
         const requestId = message.requestId
@@ -1400,6 +1442,7 @@ export class GameRuntime implements Game {
       scenePath: () => this.scenePath,
       sceneDoc: () => this.sceneDoc,
       paused: () => this.clock.paused,
+      picturing: () => this.picture?.active === true,
       placeUi: (entity) => placeCodeUi(this.ui, entity, this.view),
       warn: (message) => this.warn(message),
     }
@@ -1487,6 +1530,7 @@ ${error}`)
       // Engine bug or an error outside any behavior: report once, keep going.
       this.report(error, { hook: 'frame' })
     }
+    this.picture?.frame()
     const ended = performance.now()
     frameProfile.endFrame(ended)
     if (this.totalFrames === 0) this.firstFrameAt = performance.timeOrigin + ended
@@ -1543,7 +1587,7 @@ ${error}`)
     const clock = this.clock
     let plan = clock.advance(now, this.checkSpeed)
     this.editHost?.frame()
-    this.hudBoxes?.frame(now)
+    if (!this.picture?.active) this.hudBoxes?.frame(now)
     this.reach?.frame()
     let stepped = false
     if (clock.paused) {
@@ -1641,6 +1685,7 @@ ${error}`)
 
   private render(): void {
     this.needsRender = false
+    this.drawnFrames++
     // The active camera's entity may be gone or disabled: fall back to another camera.
     if (this.activeEntity && (this.activeEntity.destroyed || !this.activeEntity.active)) this.pickCamera()
     try {
@@ -1689,6 +1734,12 @@ ${error}`)
     const clock = this.clock
     return !!this.replayClock || clock.paused || clock.held || !clock.scale ||
       (clock.elapsed > 0 && (!this.transitions.player.covering || clock.elapsed >= 0.25))
+  }
+
+  /** The canvas drawn at a size of its own (a window that is not shown keeps its panel's size), or as it is. */
+  private captureAt(size: { width: number; height: number } | null, maxSize: number) {
+    if (!size || !this.picture || !this.running) return this.captureCanvas(maxSize)
+    return this.picture.instant(size, { width: this.view.width, height: this.view.height }, (s) => this.view.forceSize(s), () => this.captureCanvas(maxSize))
   }
 
   /** Renders a frame and reads the canvas in the same task (the drawing buffer is intact until it is shown), scaled to maxSize, as JPEG. */

@@ -88,6 +88,8 @@ export interface TileAtlas {
   palette?: string
   /** Color cycles that come with the art (an outside tileset's `cycles`). */
   cycles?: ColorCycle[]
+  /** Corner sets (an outside tileset's `corner16`): which corners [NW, NE, SW, SE] of each picture are its terrain. */
+  corners?: ReadonlyMap<number, readonly number[]>
 }
 
 const GUTTER = 1

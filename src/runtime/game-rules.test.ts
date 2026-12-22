@@ -17,6 +17,7 @@ import { Vector3 } from 'three'
 import { createTestGame, type TestGame } from './testing'
 import { healthOf, inventoryOf, stillInScene, takeCarriedLives, takeRestarted } from './gameplay'
 import { PLACEHOLDER_COLLIDER } from '@shared/character2d/placeholder'
+import { screensOf } from './ui-doc/screens'
 
 let t: TestGame | null = null
 afterEach(() => {
@@ -293,6 +294,50 @@ describe('starting over without game rules', () => {
     t.step(50)
     expect(loads.length).toBe(1)
     expect(inventoryOf(t.game).count('coins')).toBe(0)
+  })
+})
+
+describe('GameRules: what its cards say and hear', () => {
+  const line = () => screensOf(t!.game)!.rules!.read('text')
+  const press = (code: string) => {
+    t!.input.applySynthetic([{ kind: 'key', code, down: true }])
+    t!.step(1)
+    t!.input.applySynthetic([{ kind: 'key', code, down: false }])
+    t!.step(1)
+  }
+
+  it('says "Out of lives" only when they ran out, not when the game itself is lost (what you defend falls)', async () => {
+    t = await createTestGame(topDown({ goal: 'none', lives: 3, useLives: 'on' }))
+    t.step(5)
+    ;(rules() as unknown as { lose(): void }).lose()
+    t.step(90)
+    expect(rules().state).toBe('lost')
+    expect(rules().lives).toBe(3)
+    expect(line()).toBe('')
+    t.dispose()
+    t = await createTestGame(topDown({ goal: 'none', lives: 1, useLives: 'on' }))
+    t.step(5)
+    healthOf(hero())!.damage(99)
+    t.step(150)
+    expect(rules().state).toBe('lost')
+    expect(line()).toBe('Out of lives')
+  })
+
+  it('takes Enter on the title card from its first frame', async () => {
+    t = await createTestGame(topDown({ goal: 'none', title: true }))
+    expect(rules().state).toBe('title')
+    press('Enter')
+    expect(rules().state).toBe('playing')
+  })
+
+  it('still waits a moment on the game-over card (a jump pressed as the player was caught)', async () => {
+    t = await createTestGame(topDown({ goal: 'none', lives: 1, useLives: 'on' }))
+    t.step(5)
+    ;(rules() as unknown as { lose(): void }).lose()
+    t.step(32)
+    press('Space')
+    t.step(5)
+    expect(rules().state).toBe('lost')
   })
 })
 

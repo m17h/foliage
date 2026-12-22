@@ -68,6 +68,7 @@ import { setScatterQuality } from '../../terrain/quality'
 import { sharedSurfaceUniforms } from '../surfaces/features'
 import { Flat2DRenderer, type Flat2DScene } from '../layers2d'
 import { frameProfile, GPU } from '../../perf/profile'
+import { compileObjects } from '../warmup'
 
 export interface WorldLookOptions {
   /** URL of a project file (sky images). */
@@ -165,7 +166,7 @@ export class WorldLook {
    */
   /** Lightning in storms (runtime/sound): extra exposure for a moment, 0 none. */
   flash = 0
-  effects: { lights(look: WorldLook): void; pass: { before(): void; after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality): void } | null } | null = null
+  effects: { lights(look: WorldLook): void; pass: { compile?(renderer: WebGLRenderer, objects: readonly Object3D[], camera: Camera, scene: Scene): void; before(): void; after(renderer: WebGLRenderer, scene: Scene, camera: Camera, target: WebGLRenderTarget, depth: DepthTexture, quality: Quality, artPixels?: boolean): void } | null } | null = null
   /** Light from the sky this frame (linear; null without a sky): lit smoke takes it. */
   readonly skyLight = new Color()
   hasSkyLight = false
@@ -203,6 +204,18 @@ export class WorldLook {
       this.captureKey = ''
       options.onChange()
     }, options.onError)
+  }
+
+  /** The sky's picture is still on its way (the sky's shader depends on it). */
+  get imagesLoading(): boolean {
+    return this.active3d && !!this.environment?.sky && this.skySettings.kind === 'image' && this.images.get(this.skySettings.image)?.state === 'loading'
+  }
+
+  /** What is drawn once and kept (the sky's light, the indoor cover) is drawn again on the next frame. */
+  forgetCaptures(): void {
+    this.captureKey = ''
+    this.lastCapture = -Infinity
+    this.indoor.invalidate()
   }
 
   /** The studio environment used by scenes without a sky. */
@@ -620,7 +633,7 @@ export class WorldLook {
     if (this.usesPost) {
       const pass = this.effects?.pass
       const quality = this.quality
-      const withEffects: PostRenderOptions = pass && !options.output ? { ...options, beforeScene: () => pass.before(), afterScene: (target, depth) => pass.after(renderer, this.scene, camera, target, depth, quality) } : options
+      const withEffects: PostRenderOptions = pass && !options.output ? { ...options, beforeScene: () => pass.before(), afterScene: (target, depth) => pass.after(renderer, this.scene, camera, target, depth, quality, this.pixelSettings !== null) } : options
       this.post.flash = this.flash
       this.post.render(renderer, this.scene, camera, clearColor, withEffects)
       renderer.setRenderTarget(null)
@@ -635,6 +648,24 @@ export class WorldLook {
   }
 
   /**
+   * Asks for the shaders `objects` need to be drawn this frame, shown or not (between `beginFrame` and
+   * `endFrame`; warmup.ts): each into the target it is drawn into, with the lights it is drawn with.
+   */
+  compile(objects: readonly Object3D[], camera: Camera): void {
+    const { renderer, scene } = this
+    const target = this.frameTarget()
+    const pass = target && this.effects?.pass?.compile ? this.effects.pass : null
+    const isEffect = (o: Object3D) => 'effectHeavy' in o.userData
+    const size = renderer.getDrawingBufferSize(_size2)
+    for (const t of target === undefined ? this.flat2d.compileTargets(size.x, size.y) : [target]) {
+      renderer.setRenderTarget(t)
+      compileObjects(renderer, pass ? objects.filter((o) => !isEffect(o)) : objects, camera, scene)
+      // Effects are drawn after the scene, with none of its lights.
+      pass?.compile?.(renderer, objects.filter(isEffect), camera, scene)
+    }
+  }
+
+  /**
    * Where `draw` puts the scene this frame (for compiling its shaders ahead of time, which depend on
    * the target): the post stack's HDR target, null for the screen; undefined when the frame draws
    * another way (2D layers).
@@ -644,16 +675,6 @@ export class WorldLook {
     if (!this.usesPost) return null
     const size = this.renderer.getDrawingBufferSize(_size2)
     return this.post.sceneTargetFor(size.x, size.y)
-  }
-
-  /** The target `drawPreview` draws the scene into (compiling its shaders ahead of time). */
-  previewTarget(linear: WebGLRenderTarget, srgb: WebGLRenderTarget): WebGLRenderTarget {
-    if ((this.active3d && this.environment?.look) || this.pixelSettings) {
-      const post = (this.previewPost ??= new PostStack())
-      this.configurePost(post)
-      return post.sceneTargetFor(linear.width, linear.height)
-    }
-    return srgb
   }
 
   private previewPost: PostStack | null = null

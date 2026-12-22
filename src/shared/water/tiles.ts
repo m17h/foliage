@@ -11,7 +11,8 @@
  * segment, the stretch of surface one row of waves runs along. Runs under a
  * ceiling are water without a surface (no reflection, no waves).
  *
- * Top-down: the water cells merged into rectangles.
+ * Top-down: the water cells merged into rectangles; a cell only partly wet
+ * (./wet.ts) gives the rectangles of its wet parts.
  *
  * Cells: x right, y down (as in the map file); cell (x, y) covers map-local
  * x..x+1 and -(y+1)..-y.
@@ -19,6 +20,7 @@
 import { CHUNK, type TilemapDoc } from '../tilemap/format'
 import { chunkOf, type TilemapData } from '../tilemap/data'
 import { mergeRects, type CellRect } from '../tilemap/query'
+import type { WetGrid } from './wet'
 
 export interface WaterRun {
   x: number
@@ -43,7 +45,7 @@ export interface TileWaterShape {
   /** Side view: one run per column of water. */
   runs: WaterRun[]
   segments: WaterSegment[]
-  /** Top-down: water cells merged into rectangles. */
+  /** Top-down: water cells merged into rectangles (parts of a cell for one only partly wet). */
   rects: CellRect[]
   /** Water cells in all. */
   cells: number
@@ -55,8 +57,11 @@ export interface CellMeaning {
   blocks: boolean
 }
 
-/** Finds the water of a map. `meaning` reads a cell value's meaning (the map's resolver). */
-export function tileWaterShape(doc: Pick<TilemapDoc, 'view' | 'layers'>, data: TilemapData, meaning: (value: number) => CellMeaning | null): TileWaterShape {
+/**
+ * Finds the water of a map. `meaning` reads a cell value's meaning (the map's resolver); `wet`: the wet parts of
+ * a water cell of a layer, null when all of it is (top-down).
+ */
+export function tileWaterShape(doc: Pick<TilemapDoc, 'view' | 'layers'>, data: TilemapData, meaning: (value: number) => CellMeaning | null, wet?: (layer: number, x: number, y: number) => WetGrid | null): TileWaterShape {
   const W = data.width
   const H = data.height
   const out: TileWaterShape = { view: doc.view === 'side' ? 'side' : 'top', runs: [], segments: [], rects: [], cells: 0 }
@@ -72,6 +77,7 @@ export function tileWaterShape(doc: Pick<TilemapDoc, 'view' | 'layers'>, data: T
   }
   // Water cells, from the chunks that were painted.
   let mask: Uint8Array | null = null
+  const partly = new Map<number, WetGrid[]>()
   doc.layers.forEach((layer, li) => {
     if (!layer.visible) return
     const chunks = data.layers[li]
@@ -85,6 +91,13 @@ export function tileWaterShape(doc: Pick<TilemapDoc, 'view' | 'layers'>, data: T
         const y = cy * CHUNK + Math.floor(i / CHUNK)
         if (x >= W || y >= H) continue
         mask ??= new Uint8Array(W * H)
+        const grid = out.view === 'top' ? (wet?.(li, x, y) ?? null) : null
+        if (grid) {
+          const at = partly.get(y * W + x)
+          if (at) at.push(grid)
+          else partly.set(y * W + x, [grid])
+          continue
+        }
         if (!mask[y * W + x]) {
           mask[y * W + x] = 1
           out.cells++
@@ -96,6 +109,14 @@ export function tileWaterShape(doc: Pick<TilemapDoc, 'view' | 'layers'>, data: T
   const m: Uint8Array = mask
   if (out.view === 'top') {
     out.rects = mergeRects(m, W, H)
+    for (const [i, grids] of partly) {
+      // Another layer's water fills the cell.
+      if (m[i]) continue
+      out.cells++
+      for (const { n, wet: parts } of grids) {
+        for (const r of mergeRects(parts, n, n)) out.rects.push({ x: (i % W) + r.x / n, y: Math.floor(i / W) + r.y / n, w: r.w / n, h: r.h / n })
+      }
+    }
     return out
   }
   const solidAbove = (x: number, y: number): boolean => {

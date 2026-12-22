@@ -603,6 +603,8 @@ export class SceneWorld {
    * sprites show and `auto` colliders fit their frames from the first frame.
    */
   preload(doc: SceneDoc, preview?: AtlasMaker): Promise<void> {
+    // Materials start loading now, beside the rest: their shaders wait for them (GameRenderer.precompile).
+    for (const { components } of doc.entities) if (components.mesh?.material) this.services.materials?.get(components.mesh.material, components.mesh.shape === 'plane')
     const paths = new Set<string>()
     const models = new Set<string>()
     const terrainFiles = new Set<string>()
@@ -2116,7 +2118,10 @@ export function fitCameraToAspect(camera: PerspectiveCamera | OrthographicCamera
   if (camera instanceof PerspectiveCamera) {
     camera.aspect = aspect
   } else {
-    const half = component?.orthoSize ?? (camera.top - camera.bottom) / 2 / Math.max(camera.zoom, 1e-6)
+    // A camera made in code keeps the height its first fit gave it: fitted again (each resize), its zoom must not count twice.
+    const fitted = camera.userData.fittedHalf as number | undefined
+    const half = component?.orthoSize ?? (fitted !== undefined && camera.top === fitted && camera.bottom === -fitted ? fitted : (camera.top - camera.bottom) / 2 / Math.max(camera.zoom, 1e-6))
+    camera.userData.fittedHalf = half
     camera.left = -half * aspect
     camera.right = half * aspect
     camera.top = half

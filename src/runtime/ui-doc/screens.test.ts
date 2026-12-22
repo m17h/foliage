@@ -121,6 +121,15 @@ describe('GameRules with its cards as UI documents', () => {
     expect(t.game.screens.shown).toEqual([])
   })
 
+  it('the title card as a document starts the game as it appears', async () => {
+    const title = ownScreen('title', { rules: { title: true }, hud: null, style: null, projectName: 'Test' })
+    t = await createTestGame(scene({ GameRules: { goal: 'none', title: true, titleScreen: 'ui/title.ui.json' } }), [], { files: files({ 'ui/title.ui.json': title }) })
+    await settle()
+    t.step(1)
+    screensOf(t.game)!.press('ui/title.ui.json', 'start')
+    expect(rules().state).toBe('playing')
+  })
+
   it('a pause screen file: Esc opens it, its Resume (and its back) resume the game', async () => {
     const pause = ownScreen('pause', { rules: {}, hud: null, style: null, projectName: 'Test' })
     t = await createTestGame(scene({ GameRules: { goal: 'none', pauseMenu: 'on', pauseScreen: 'ui/pause.ui.json' } }), [], { files: files({ 'ui/pause.ui.json': pause }) })

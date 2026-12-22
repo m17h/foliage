@@ -76,3 +76,59 @@ describe('CrowdRenderer', () => {
     expect(fewer.version).toBeGreaterThan(moved.version)
   })
 })
+
+describe('one shader per layered material', () => {
+  const heavy = (key: string) => {
+    const material = new MeshStandardMaterial()
+    material.userData = { sharedMaterial: true, heavy: true, programKey: key }
+    return material
+  }
+  const add = (scene: Scene, count: number, material: MeshStandardMaterial) => {
+    const geometry = new BoxGeometry()
+    return Array.from({ length: count }, () => {
+      const mesh = new Mesh(geometry, material)
+      scene.add(mesh)
+      return mesh
+    })
+  }
+
+  it('draws a lone mesh instanced too when others already use that shader instanced, never a mirrored one', () => {
+    const scene = new Scene()
+    add(scene, 5, heavy('stone'))
+    const [lone] = add(scene, 1, heavy('stone'))
+    const [mirrored] = add(scene, 1, heavy('stone'))
+    mirrored!.scale.x = -1
+    const [other] = add(scene, 1, heavy('wood'))
+    scene.updateMatrixWorld()
+    const crowd = new CrowdRenderer(scene, scene)
+    crowd.begin(new PerspectiveCamera())
+    expect(lone!.visible).toBe(false)
+    expect(mirrored!.visible).toBe(true)
+    expect(other!.visible).toBe(true)
+    expect(crowd.stats.batches).toBe(2)
+    expect(crowd.wouldInstance(lone!)).toBe(true)
+    expect(crowd.wouldInstance(other!)).toBe(false)
+    crowd.end()
+    expect(lone!.visible).toBe(true)
+  })
+
+  it('keeps meshes on screen while the shader of their new instanced draw is made', () => {
+    const scene = new Scene()
+    const meshes = add(scene, 4, heavy('stone'))
+    scene.updateMatrixWorld()
+    const crowd = new CrowdRenderer(scene, scene)
+    crowd.gentle = true
+    ;(meshes[0] as Mesh & { __drawn?: boolean }).__drawn = true
+    for (let frame = 0; frame < 2; frame++) {
+      crowd.begin(new PerspectiveCamera())
+      expect(batchOf(crowd).visible).toBe(true)
+      expect(meshes.every((m) => m.visible)).toBe(true)
+      crowd.end()
+    }
+    // Drawn once (render/warmup.ts marks it): it takes over.
+    ;(crowd.group.children[0] as Mesh & { __drawn?: boolean }).__drawn = true
+    crowd.begin(new PerspectiveCamera())
+    expect(meshes.every((m) => !m.visible)).toBe(true)
+    crowd.end()
+  })
+})

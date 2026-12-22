@@ -15,6 +15,8 @@ export * from './character2d'
 export * from './gameplay'
 // Scene transitions from a behavior's "Scene change" settings (builtin/GameRules).
 export { sceneChangeTransition, type SceneChangeParams } from './transition/rules'
+// Cameras that keep their view inside something, while a picture of the game is taken at another size (builtin/FollowCamera2D).
+export { homeViewOf } from './picture'
 export type {
   ActionKind,
   AnimationBlendOptions,

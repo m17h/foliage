@@ -49,6 +49,7 @@ import { wayOutScene } from '../way-out/snapshot'
 import type { WayScene } from '../way-out/protocol'
 import { Box3, Color, Group, MathUtils, Plane, Quaternion, Ray, Scene, Sphere, SRGBColorSpace, Vector2, Vector3, WebGLRenderTarget, type Mesh, PerspectiveCamera } from 'three'
 import { isMaterialPath } from '@shared/material'
+import type { ViewSize } from '@shared/player-view'
 import { clearMood, findMood, moodEnvironment } from '@shared/look/moods'
 import { sunRotationForTime } from '@shared/look/sun'
 import { isModelPath, ModelComponentSchema, SpriteComponentSchema, type Entity, type SceneDoc, type SpriteComponent, type Transform } from '@shared/scene'
@@ -75,7 +76,7 @@ import { sceneStore, type SceneState } from '@/store/scene'
 import { placingStore } from '@/world/placing-store'
 import { isSharedMaterial } from '@runtime/render/materials/library'
 import { arrange, type ArrangeDirection, type ArrangeItem } from '../arrange'
-import type { ViewportCapture, ViewportHandle } from '../handle'
+import type { CaptureFrom, ViewportCapture, ViewportHandle } from '../handle'
 import { RenderBackend } from './backend'
 import { captureView } from './capture'
 import { editorColliderLines } from './collider-outlines'
@@ -88,7 +89,7 @@ import { findSunLight, sunAmong, WorldLook } from '@runtime/render/world/world-l
 import { filtersStore } from '@/filters/store'
 import { filtersView, noteHiddenFilterChange, viewportFilters } from '@/filters/view'
 import { SceneScan, useFastMatrices } from '@runtime/render/scan'
-import { compileInBackground, uncompiledMaterials } from '@runtime/render/warmup'
+import { ProgramGate, materialLoading, programSignature } from '@runtime/render/warmup'
 import { flatDropPosition, isSpriteAssetPath, spriteNameFromPath, surfaceDropPosition, type DropLayout } from './drop'
 import { FlatMove, offsetTransforms, type FlatConstraint } from './flatMove'
 import { GIZMO_SIZE_PX, TransformGizmo, type HandleId } from './gizmo'
@@ -154,6 +155,10 @@ interface PointerDrag {
   hitId: string | null
   additive: boolean
 }
+
+/** The longest a picture waits for its shaders, and of that for its materials' files (then it shows them as they are). */
+const CAPTURE_WAIT_MS = 90_000
+const CAPTURE_READ_MS = 15_000
 
 interface FlatMoveState {
   move: FlatMove
@@ -908,6 +913,30 @@ export class ViewportEngine implements ViewportHandle {
     return { avg, p95: times[Math.floor(times.length * 0.95)] ?? avg, max: times[times.length - 1] ?? avg }
   }
 
+  /** Asks for every program a frame needs, without drawing it or waiting (runtime/render/warmup.ts). */
+  private askForPrograms(gate: ProgramGate, camera: PerspectiveCamera | OrthographicCamera, draw: () => void): void {
+    const { renderer } = this.backend
+    const shadows = renderer.shadowMap.needsUpdate
+    renderer.shadowMap.needsUpdate = true
+    try {
+      gate.dryRun(() => {
+        this.look.beginFrame(camera, sunAmong(this.scan.directional, this.sync.doc?.environment.sky?.sun), this.sync.casterRadius)
+        this.crowd.begin(camera, this.scan)
+        try {
+          draw()
+        } finally {
+          this.crowd.end()
+          this.look.endFrame()
+        }
+      })
+    } catch {
+      // A frame that fails here fails (and is reported) when it is drawn.
+    } finally {
+      renderer.shadowMap.needsUpdate = shadows
+      this.look.forgetCaptures()
+    }
+  }
+
   private renderView(clean: boolean, pixelRatio = this.backend.pixelRatio): void {
     this.renderCount++
     const renderer = this.backend.renderer
@@ -963,43 +992,54 @@ export class ViewportEngine implements ViewportHandle {
     let u = performance.now()
     profile.add(STAGE.matrices, u - t)
     const sun = sunAmong(this.scan.directional, this.sync.doc?.environment.sky?.sun)
+    this.crowd.paused = this.flat || this.sync.doc?.mode === '2d'
+    // As in Play: lights that may shine at once follow the quality (Low: fewer).
+    this.crowd.lightBudget = look.qualitySettings.lightBudget
+    // New things or changed materials (a scene opening, a model arriving, a light added): their shaders are
+    // made in the background, several at once, and the last picture stays until they are ready, instead of
+    // freezing the window while the first frame makes them one by one (runtime/render/warmup.ts).
+    const gate = ProgramGate.of(renderer)
+    if (!clean && !this.compiling) {
+      const signature = programSignature(this.scan)
+      if (signature !== this.warmSignature) {
+        this.warmSignature = signature
+        this.askForPrograms(gate, camera, () => look.draw(camera, this.sync.background, { writeDepth: true }))
+        if (gate.pending > 0) {
+          this.compiling = gate.whenReady(120_000, () => this.disposed || this.backend.contextLost).then(() => {
+            this.compiling = null
+            this.requestRender()
+          })
+        }
+      }
+    }
+    if (this.compiling && !clean) {
+      camera.layers.mask = layers
+      this.needsRender = true
+      this.shadowsDirty ||= renderer.shadowMap.needsUpdate
+      endRendererFrame(renderer)
+      profile.endFrame(performance.now())
+      return
+    }
     look.beginFrame(camera, sun, this.sync.casterRadius)
     if (look.shadowsFollowCamera) renderer.shadowMap.needsUpdate = true
     const lite = this.cameraMoving && !clean
     this.liteFrame = lite && look.usesPost
-    this.crowd.paused = this.flat || this.sync.doc?.mode === '2d'
-    // As in Play: lights that may shine at once follow the quality (Low: fewer).
-    this.crowd.lightBudget = look.qualitySettings.lightBudget
     t = performance.now()
     profile.add(STAGE.look, t - u)
     this.crowd.begin(camera, this.scan)
     u = performance.now()
     profile.add(STAGE.instancing, u - t)
-    // New things whose shaders were never compiled (a scene opening, a model or terrain arriving): compile
-    // them in the background, several at once, and keep the last picture until they are ready, instead of
-    // freezing the window while the first frame compiles them one by one (runtime/render/warmup.ts).
-    if (!clean && !this.compiling && this.scan.signature !== this.warmSignature) {
-      this.warmSignature = this.scan.signature
-      const target = look.frameTarget()
-      if (target !== undefined && uncompiledMaterials(renderer, this.scan.meshes) > 0) {
-        this.compiling = compileInBackground(renderer, this.scene, camera, target).then(() => {
-          this.compiling = null
-          this.requestRender()
-        })
-      }
-    }
-    if (this.compiling && !clean) {
-      look.endFrame()
-      this.crowd.end()
-      camera.layers.mask = layers
-      this.needsRender = true
-      endRendererFrame(renderer)
-      profile.endFrame(performance.now())
-      return
-    }
+    // What still waits for its material's pictures shows once they are here, not gray first.
+    gate.held = 0
+    gate.holding = clean ? null : this.scene
     try {
       look.draw(camera, this.sync.background, { writeDepth: true, lite })
     } finally {
+      gate.holding = null
+      if (gate.held) {
+        this.shadowsDirty = true
+        this.requestRender()
+      }
       t = performance.now()
       profile.add(STAGE.draw, t - u)
       look.endFrame()
@@ -2425,11 +2465,9 @@ export class ViewportEngine implements ViewportHandle {
         applyMood()
         // Alike objects are drawn instanced, as in the view (the same programs, far fewer draws).
         this.scan.update(this.sync.root)
-        this.look.beginFrame(camera, sun, this.sync.casterRadius)
-        this.crowd.begin(camera, this.scan)
-        const compiled = compileInBackground(renderer, this.scene, camera, this.look.previewTarget(linear, srgb))
-        this.crowd.end()
-        this.look.endFrame()
+        const gate = ProgramGate.of(renderer)
+        this.askForPrograms(gate, camera, () => this.look.drawPreview(camera, _previewClear.set(env.background), linear, srgb))
+        const compiled = gate.whenReady(120_000, () => this.disposed || this.backend.contextLost)
         if (holder && sun && saved) {
           holder.quaternion.copy(saved.quaternion)
           holder.updateMatrixWorld(true)
@@ -3252,23 +3290,70 @@ export class ViewportEngine implements ViewportHandle {
     overlay.render(this.backend.renderer, camera)
   }
 
-  async capture(maxSize = 1280, options: { colliders?: CaptureColliders } = {}): Promise<ViewportCapture> {
+  /** The view reflects the latest document, even if no frame ran yet. */
+  private showLatest(): void {
     if (this.disposed || this.backend.contextLost) throw new Error('The viewport is not available.')
-    // Make sure the view reflects the latest document even if no frame ran yet.
     const state = sceneStore.getState()
     this.applyDoc(this.withPreview(state.doc), state.path, this.sync.doc)
     this.controller.apply()
+  }
+
+  /**
+   * Waits until a picture (from `view`, at `size`) can be drawn at once: its materials are read and its shaders
+   * made in the background (runtime/render/warmup.ts). A picture is drawn in one go, so asking for one of a scene
+   * that has just opened would otherwise freeze the window until every shader is made. The person's camera is
+   * only borrowed between two frames.
+   */
+  async prepareCapture({ view, size }: { view?: CaptureFrom; size?: ViewSize } = {}): Promise<void> {
+    const gate = ProgramGate.of(this.backend.renderer)
+    const stopped = () => this.disposed || this.backend.contextLost
+    const began = performance.now()
+    while (performance.now() - began < CAPTURE_WAIT_MS) {
+      this.showLatest()
+      const saved = view ? this.saveCamera() : null
+      try {
+        if (view) this.viewFrom(view.at, view.from, view.distance)
+        if (size) this.controller.setAspect(size.width, size.height)
+        this.controller.apply()
+        this.shadowsDirty = true
+        gate.dryRun(() => this.renderView(true))
+      } catch {
+        // A frame that fails here fails (and is reported) when it is drawn.
+        return
+      } finally {
+        if (saved) this.restoreCamera(saved)
+        if (size) this.controller.setAspect(this.backend.width, this.backend.height)
+        this.controller.apply()
+        this.shadowsDirty = true
+        this.look.forgetCaptures()
+      }
+      const reading = performance.now() - began < CAPTURE_READ_MS && this.scan.meshes.some((mesh) => materialLoading(mesh.material))
+      if (!reading && !gate.pending) return
+      await gate.whenReady(CAPTURE_WAIT_MS, stopped)
+      if (reading) await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+
+  async capture(maxSize = 1280, options: { colliders?: CaptureColliders; size?: ViewSize } = {}): Promise<ViewportCapture> {
+    this.showLatest()
+    const { size } = options
+    await this.prepareCapture({ size })
+    this.showLatest()
     return captureView(this.backend, maxSize, {
       render: (pixelRatio) => {
+        if (size) this.controller.setAspect(size.width, size.height)
         this.controller.setBufferSize(this.backend.renderer.domElement.width, this.backend.renderer.domElement.height)
+        if (size) this.controller.apply()
         this.renderView(true, pixelRatio)
         if (options.colliders) this.drawColliderOutlines(options.colliders !== 'objects')
       },
       restore: () => {
+        if (size) this.controller.setAspect(this.backend.width, this.backend.height)
         this.controller.setBufferSize(this.backend.bufferWidth, this.backend.bufferHeight)
+        if (size) this.controller.apply()
         this.renderNow()
       },
-    })
+    }, size)
   }
 }
 

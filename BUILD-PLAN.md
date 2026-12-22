@@ -1494,6 +1494,9 @@ Codex, with far more control.
     Next: effects, after the owner has listened.
   - [ ] M7 follow-ups: compare recipe effects too; one changed volume under 3 s; memory of plain songs rose to 2.3 GB while they are
     made; a live agent has not offered versions yet.
+  - [ ] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same
+    briefs, blind: an agent with plain code against an agent in Foliage. If plain wins, cut or change what gets in the way before
+    adding more. The effects prototype waits for this.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
     `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
     `4-real-instruments\Listen here.html` (real guitar and drums).
@@ -1504,7 +1507,7 @@ Codex, with far more control.
   1.4 to 3 s when a project opens; other graphics cards and macOS not tried; shorten the loading screen.
 - [ ] **M6 Better demos.** Honeybell Farm is gone (2026-12-22, at the owner's word); copies people already have keep opening.
   Its tests run on `src/test-projects/top-down-map` now. Next: demos made with the M2 instructions. Ring Runner (a capsule
-  and cubes) and Lantern Hollow (plain) should go too when there are better ones; the owner has been asked.
+  and cubes) and Lantern Hollow (plain) go too, once better ones replace them (owner, 2026-12-22).
 
 ---
 

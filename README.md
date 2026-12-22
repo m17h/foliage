@@ -496,6 +496,14 @@ src/test-projects  Small projects only the tests open; never shipped
   in Tuning (target `code:<file>`, field: the anchor). See
   `docs/design/2026-12-08-live-numbers.md`, `src/renderer/src/live-numbers`,
   `src/runtime/live.ts`.
+- **Deep edits: what an agent built, changed by hand.** In the paused game a
+  click selects the whole thing first (where its settings are) and the part
+  inside next. Words the game shows are retyped where they are written: a UI
+  file, game code (`src/main/live-numbers/words.ts`) or a setting of an object;
+  colors in the CSS of game code are fields (`styles.ts`). Something the game
+  made shows the settings of the reusable object it is made from, and those
+  already made follow. Compare (hold) shows the game as it was at Play. See
+  `docs/design/2026-12-22-deep-edits.md`.
 - **What can't be changed by hand yet.** Agents build however they like;
   Foliage notices what a person can't reach afterwards: a level in one model,
   moving things or a held gun built in code, texts painted on a canvas, places

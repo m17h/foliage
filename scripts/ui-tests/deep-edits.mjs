@@ -158,10 +158,16 @@ export const deepEditScenario = {
     // Something the game made: the settings of what it is made from, for every one of them.
     await clickAt(app, await spotOf(app, "window.__game.world.findByName('Lamp')"))
     await app.waitFor("document.querySelector('[data-testid=original-settings]')", 'the settings of the lamp')
+    await retype(app, '[data-testid=original-settings] input[aria-label$=" hex"]', '33AAFF')
+    await untilFile(join(folder, 'assets/objects/lamp.object.json'), (text) => !!text && /#33aaff/i.test(text), 'the color in the original')
+    const colors = "window.__game.world.findByName('Lamp') && JSON.stringify([...window.__game.scene.children].map((o) => { let c; o.traverse((m) => (c ??= m.material?.color?.getHexString?.())); return c }).filter((c) => c === '33aaff').length)"
+    await app.waitForGame(`${colors} === '3'`, 'every lamp in the game to change color')
     await settledShot(app, 'made')
 
-    // One Ctrl+Z after another: the setting, then the color.
+    // One Ctrl+Z after another: the lamp, the setting, then the color.
     const undo = () => app.eval(`${S}.live.worldUndo()`)
+    await undo()
+    await untilFile(join(folder, 'assets/objects/lamp.object.json'), (text) => !!text && /#ffcc33/i.test(text), 'undo in the original')
     await undo()
     await app.waitForGame("document.querySelector('.said').textContent === 'Mind the rocks tonight'", 'undo of the setting')
     await undo()

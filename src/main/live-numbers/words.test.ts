@@ -66,6 +66,10 @@ describe('finding words', () => {
     ).toEqual(['i brought a hat for the hat', 'no', 'mrrp?', "it's wet", 'not the hat!!', 'At the surface', '{n} m down', 'SALVAGE', 'Steer with {move}.', 'Seven things, left behind.'])
   })
 
+  it('finds a word with its count, also when code adds the count', () => {
+    expect(saidIn("data.set('stamps', 'Stamps   ' + got + ' / ' + all)\ndata.set('notes', song.length ? song.join() : 'Bells   0 / 3')\nel.style.border = 'Solid ' + w\nif (name === 'Door 2') open(find('Door 3'))")).toEqual(['Stamps   ', 'Bells   0 / 3'])
+  })
+
   it('leaves out ids, styles, paths, shaders, developer messages and things looked up by name', () => {
     expect(
       saidIn(`

@@ -105,6 +105,9 @@ function plainWords(t: string): boolean {
   return letters / t.length > 0.55
 }
 
+/** A word with its count ("Bells   0 / 3", "Wave 2"), or in front of one that code adds (`'Stamps ' + n`). */
+const counted = (value: string, stack: readonly Frame[]) => /^\p{Lu}\p{L}{2,}\s+\d[\d\s/.,:%-]*$/u.test(value) || (/^\p{Lu}\p{L}{2,}:?\s+$/u.test(value) && stack.at(-1)?.node.type === 'BinaryExpression')
+
 /** One word that could be read on the screen, when what is next to it is ("Continue", "Lantern", "ow"). */
 const oneWord = (t: string, lowerToo: boolean) => t.length <= 40 && plainWords(t) && (lowerToo ? /^\p{L}[\p{L}'’\-.,!?…]*$/u : /^\p{Lu}[\p{L}'’\-.,!?…]*$/u).test(t)
 
@@ -359,7 +362,7 @@ export function findWords(program: N, ctx: WordsContext): FoundWords[] {
       ...(live ? { live } : {}),
       ...(still ? { still: true as const } : {}),
     }
-    if (kept || (readsLikeWords(said.plain) && plainWords(said.value.replace(/[{}]/g, '').trim())) || (place.ok && place.sure && !/^\p{Ll}[\p{L}\d]*$/u.test(said.plain.trim()) && /\p{L}/u.test(said.plain) && plainWords(said.value.replace(/[{}]/g, '').trim()))) {
+    if (kept || (place.ok && !template && counted(said.value, stack)) || (readsLikeWords(said.plain) && plainWords(said.value.replace(/[{}]/g, '').trim())) || (place.ok && place.sure && !/^\p{Ll}[\p{L}\d]*$/u.test(said.plain.trim()) && /\p{L}/u.test(said.plain) && plainWords(said.value.replace(/[{}]/g, '').trim()))) {
       out.push(found)
       if (place.ok && place.group && !kept) groups.add(place.group)
       return

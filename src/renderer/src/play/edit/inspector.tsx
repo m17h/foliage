@@ -33,6 +33,8 @@ import { effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffec
 import { isBuiltinEffect } from '@shared/effects/format'
 import { openOwnCopy } from '@/effects/actions'
 import { openEffectWorkbench } from '@/effects/workbench/store'
+import { CodeWordsCard } from '@/live-numbers/WordsControls'
+import { useWordsOnScreen } from '@/live-numbers/words'
 import { getPauseEditHandle } from './handle'
 
 import { noteSaved, sceneName, usePauseEdit } from './store'
@@ -301,16 +303,17 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const label = ui.label.charAt(0).toUpperCase() + ui.label.slice(1)
+  const words = useWordsOnScreen(ui)
   if (ui.kind === 'code') {
     const owner = ui.owner && doc ? findEntity(doc, ui.owner) : undefined
     const source = ui.behavior ? findBehavior(infos, ui.behavior)?.source : undefined
     const file = source && !source.startsWith('engine:') ? source : null
     return (
       <div className="flex flex-col" data-testid="pause-ui-code">
-        <Card title={label} kind="UI made by game code" testId="pause-ui-code-head">
+        <Card title={ui.spot && ui.said?.[0] ? `“${ui.said[0]}”` : label} kind="Drawn by the game’s code" testId="pause-ui-code-head">
           <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
             <span className="text-fg">
-              Made by <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
+              {ui.spot ? 'In a layer made by' : 'Made by'} <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
               {owner ? <> on <span className="font-medium">{owner.name}</span></> : null}
             </span>
             {file ? <span className="truncate font-mono text-[11px] text-fg-muted">{file}</span> : null}
@@ -329,7 +332,8 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
             {ask}
           </div>
         </Card>
-        {owner && ui.behavior && ui.index !== undefined ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
+        <CodeWordsCard found={words} />
+        {owner && ui.behavior && ui.index !== undefined && !ui.spot ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
       </div>
     )
   }
@@ -400,6 +404,7 @@ function NodeCard({ ui, path, node, label }: { ui: UiHit; path: string; node: st
   })
   const error = useUiDocs((s) => s.docs[path]?.error ?? null)
   const loaded = useUiDocs((s) => !!s.docs[path]?.loaded)
+  const words = useWordsOnScreen(ui)
   return (
     <div className="flex flex-col" data-testid="pause-ui-node">
       <Card title={label} kind={`Part of ${name ?? 'a screen'} · ${path}`} testId="pause-ui-node-head">
@@ -410,10 +415,11 @@ function NodeCard({ ui, path, node, label }: { ui: UiHit; path: string; node: st
           {ask}
         </div>
       </Card>
+      <CodeWordsCard found={words} />
       {error ? <p className="border-b border-line px-3 py-2 text-xs text-danger">{path} can’t be read now: {error}</p> : null}
       {loaded ? (
         <Section title="Screen part" icon={LayoutTemplate} storageKey="inspector.ui-node">
-          <NodeSettings path={path} id={node} key={`${path}#${ui.node}`} />
+          <NodeSettings path={path} id={node} saidByCode={words.length > 0} key={`${path}#${ui.node}`} />
         </Section>
       ) : null}
     </div>

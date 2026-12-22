@@ -83,6 +83,8 @@ export interface PauseEditState {
   uiOffer: UiOffer | null
   /** Its words are being retyped in place (double-click). */
   uiTyping: boolean
+  /** The words being retyped are written in the game's code: which (a live value's id). */
+  uiWords: string | null
   /** A quiet note while the game runs on: a behavior ignored a hand move and was started again (snap-backs.ts). */
   runNote: SavedNote | null
   /** A plain click went through a backdrop: why, with "Make it clickable" (backdrop-note.ts). */
@@ -130,6 +132,7 @@ const initial = (): Omit<PauseEditState, never> => ({
   uiDrag: null,
   uiOffer: null,
   uiTyping: false,
+  uiWords: null,
   runNote: null,
   backdropNote: null,
 })

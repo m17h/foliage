@@ -59,8 +59,10 @@ export function backdropReason(hit: PickHit): BackdropWhy | 'scene' {
 }
 
 export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[] }, ctx: ClickContext): ClickTarget {
-  if (answer.ui && !ctx.behind) return { kind: 'ui', ui: answer.ui }
   const all = answer.hits.filter((h) => !ctx.locked?.(h.id))
+  // A soft shade or a see-through screen over the world: the object behind it is what was meant.
+  const behindVeil = answer.ui?.veil && all.some((h) => !isBackdropHit(h, ctx.doc))
+  if (answer.ui && !ctx.behind && !behindVeil) return { kind: 'ui', ui: answer.ui }
   // A plain click goes through backdrops (unless one is selected already: it stays in reach).
   const through = ctx.behind ? [] : all.filter((h) => isBackdropHit(h, ctx.doc) && !ctx.selection.some((id) => h.chain.includes(id)) && h.id !== ctx.spawned)
   const hits = through.length ? all.filter((h) => !through.includes(h)) : all

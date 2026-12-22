@@ -97,7 +97,15 @@ export function pickUi(env: UiPickEnv, x: number, y: number): UiHit | null {
     if (element === env.root || !inside(env.root, element)) continue
     if (!paints(env, element) || faded(env, element)) continue
     const tagged = taggedAt(env.root, element)
-    if (tagged) return hitOf(env, tagged)
+    if (tagged) {
+      const hit = hitOf(env, tagged)
+      const said = saidAt(tagged, element)
+      if (said.length) hit.said = said
+      const spot = spotOf(env, tagged, element)
+      if (spot) hit.spot = spot
+      if (isVeil(env, element)) hit.veil = true
+      return hit
+    }
     // Drawn but untagged (a fade, a backdrop): the world behind it is what was meant.
   }
   return null
@@ -152,6 +160,46 @@ export function sameRef(a: UiRef, b: UiRef): boolean {
 function inside(root: UiElementLike, element: UiElementLike): boolean {
   for (let e: UiElementLike | null = element; e; e = parentOf(e)) if (e === root) return true
   return false
+}
+
+/** The words at a point, nearest first: the element's own, then those of what it is in, up to the tagged piece. */
+function saidAt(tagged: UiElementLike, element: UiElementLike): string[] {
+  const out: string[] = []
+  for (let e: UiElementLike | null = element; e && out.length < 4; e = e === tagged ? null : parentOf(e)) {
+    const words = (e.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (words.length > 600) break
+    if (words && out.at(-1) !== words) out.push(words)
+  }
+  return out
+}
+
+const areaOf = (r: { width: number; height: number }) => Math.max(0, r.width) * Math.max(0, r.height)
+/** A piece covering this much of the view is a layer, not a thing on the screen. */
+const LAYER_COVER = 0.6
+
+/** In a layer that covers the view: the box of the thing clicked in it (the largest around the click that is not such a layer). */
+function spotOf(env: UiPickEnv, tagged: UiElementLike, element: UiElementLike): UiRect | null {
+  const view = areaOf(env.root.getBoundingClientRect())
+  if (!(view > 0) || element === tagged || areaOf(tagged.getBoundingClientRect()) < view * LAYER_COVER) return null
+  let thing: UiElementLike | null = null
+  for (let e: UiElementLike | null = element; e && e !== tagged; e = parentOf(e)) if (areaOf(e.getBoundingClientRect()) < view * LAYER_COVER) thing = e
+  return thing ? uiRectOf(env.root, thing) : null
+}
+
+/** It draws only a shade that fades to nothing, or a see-through color over most of the view: no words, border or picture. */
+function isVeil(env: UiPickEnv, element: UiElementLike): boolean {
+  if (SHOWS.has(element.tagName.toUpperCase()) || ownText(element)) return false
+  const s = env.style(element)
+  if (s.borderTopStyle && s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth ?? '0') > 0) return false
+  const color = s.backgroundColor ?? ''
+  const solid = !!color && !transparent(color) && !/^rgba\(/.test(color.replace(/\s+/g, ''))
+  if (solid) return false
+  const image = s.backgroundImage && s.backgroundImage !== 'none' ? s.backgroundImage : ''
+  if (image && !/gradient\(/.test(image)) return false
+  if (/url\(/.test(image)) return false
+  if (/transparent|rgba\([^)]*,\s*0(?:\.0+)?\)|rgb\([^)]*\/\s*0%?\)/.test(image)) return true
+  const view = areaOf(env.root.getBoundingClientRect())
+  return view > 0 && areaOf(element.getBoundingClientRect()) >= view * LAYER_COVER && (!image || /rgba\(/.test(image))
 }
 
 /** The nearest tagged element at or above `element` (below the root), or null. */
@@ -263,7 +311,7 @@ function outerOf(env: UiPickEnv, element: UiElementLike, hit: UiHit): UiHit['out
 
 function labelOf(env: UiPickEnv, hit: UiHit): string {
   const text = hit.text ? `“${hit.text}”` : ''
-  if (hit.kind === 'node') return `${text || hit.node || 'A part'} (${hit.doc ?? 'a UI file'})`
+  if (hit.kind === 'node') return hit.node === undefined && !text ? `The whole screen (${hit.doc ?? 'a UI file'})` : `${text || hit.node} (${hit.doc ?? 'a UI file'})`
   if (hit.kind === 'code') {
     const owner = hit.owner ? env.entityName(hit.owner) : null
     return hit.behavior ? `UI made by ${hit.behavior}${owner ? ` on “${owner}”` : ''}` : 'UI made by the game’s code'

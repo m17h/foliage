@@ -273,14 +273,15 @@ function siblingsOf(doc: UiDoc, id: string): { list: UiNode[]; index: number; pa
 }
 
 /** "Screen part": everything a person changes on one part of a UI document. */
-export function NodeSettings({ path, id }: { path: string; id: string }) {
+/** `saidByCode`: the game's code writes this part's words (they are changed there), so its own empty Text is left out. */
+export function NodeSettings({ path, id, saidByCode }: { path: string; id: string; saidByCode?: boolean }) {
   const doc = useUiDocs((s) => s.docs[path]?.doc ?? null)
   const node = doc ? findNode(doc, id) : null
   if (!doc || !node) return <p className="px-3 py-2 text-xs text-fg-subtle">This part is not in {path} anymore.</p>
-  return <NodeFields path={path} doc={doc} node={node} />
+  return <NodeFields path={path} doc={doc} node={node} saidByCode={saidByCode} />
 }
 
-function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNode }) {
+function NodeFields({ path, doc, node, saidByCode }: { path: string; doc: UiDoc; node: UiNode; saidByCode?: boolean }) {
   const totalsId = useId()
   const namesId = useId()
   const fields = new Set<string>(NODE_FIELDS[node.type])
@@ -306,7 +307,7 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
   const styleChanged = ['accentColor', 'panelColor', 'border', 'shadow', 'align', 'panelOpacity'].some((k) => (style as Record<string, unknown>)[k] !== undefined)
   return (
     <div className="flex flex-col gap-1 [--field-label-width:84px]" data-testid="node-settings">
-      {fields.has('text') ? (
+      {fields.has('text') && !(saidByCode && !node.text) ? (
         <Field label="Text">
           <DraftInput
             label="Text"

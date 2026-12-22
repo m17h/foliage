@@ -30,6 +30,7 @@ import {
   type LiveValue,
   type LiveWriteResult,
 } from '@shared/live-numbers/format'
+import { wordsPattern } from '@shared/live-numbers/words'
 import type { HostMessage, LiveReadsKind } from '@shared/play'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
 import { toast } from '@/components/ui'
@@ -109,6 +110,8 @@ interface GameLink {
 let link: GameLink | null = null
 /** Values given to the running game this run (as the game reads them), by id. */
 let sent = new Map<string, LiveValue>()
+/** What words changed this run say on the screen now, by id (else: what the file says). */
+let said = new Map<string, string>()
 
 /** The play controller connects the running game (null: none). */
 export function connectLiveGame(next: GameLink | null): void {
@@ -118,6 +121,7 @@ export function connectLiveGame(next: GameLink | null): void {
 /** A game started (its bundle's live numbers) or stopped (null). */
 export function setLiveSession(info: LiveBuildInfo | null): void {
   sent = new Map()
+  said = new Map()
   useLiveNumbers.setState({ session: info ? { files: { ...info.files }, compatible: {} } : null, notes: {} })
 }
 
@@ -159,8 +163,11 @@ function sendToGame(n: LiveNumber, value: LiveValue, report: boolean): GameState
   const game = gameStateOf(state.session, n.file, scan?.hash)
   if (game !== 'running') return game
   const v = runtimeValue(n, value)
-  if (!link?.post({ type: 'set-live-value', id: n.id, value: v, ...(report ? { report: true } : {}) })) return 'stopped'
+  const before = said.get(n.id) ?? n.value
+  const shown = n.words && before !== value ? { from: wordsPattern({ holes: n.holes }, String(before)), to: wordsPattern({ holes: n.holes }, String(value)) } : null
+  if (!link?.post({ type: 'set-live-value', id: n.id, value: v, ...(report ? { report: true } : {}), ...(shown ? { shown } : {}) })) return 'stopped'
   sent.set(n.id, v)
+  if (n.words) said.set(n.id, String(value))
   return 'running'
 }
 
@@ -305,6 +312,7 @@ export function resetLiveNumbers(): void {
   gesture = null
   changes = []
   sent = new Map()
+  said = new Map()
   useLiveNumbers.setState({ scans: {}, pending: {}, notes: {}, ranges: {}, session: null, past: [], future: [] })
 }
 

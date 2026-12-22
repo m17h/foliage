@@ -96,6 +96,7 @@ import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
 import type { LiveTable } from './live'
+import { swapShownWords } from './live-words'
 // UI documents (game.screens).
 import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
@@ -1226,6 +1227,11 @@ export class GameRuntime implements Game {
         if (!table || typeof id !== 'string' || id.length > 400) break
         if (typeof value !== 'boolean' && typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) break
         const reads = table.set(id, value)
+        const shown = message.shown
+        if (shown && typeof shown.from === 'string' && typeof shown.to === 'string') {
+          swapShownWords(this.ui, shown.from, shown.to)
+          this.screens.swapWords(shown.from, shown.to)
+        }
         this.needsRender = true
         if (message.report === true) {
           const file = id.slice(0, Math.max(0, id.indexOf('#')))

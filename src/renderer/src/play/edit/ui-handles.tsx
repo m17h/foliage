@@ -26,6 +26,7 @@ import { applyUiDoc, loadUiDoc, useUiDocs } from '@/ui-docs/store'
 import { canSize, canWiden, editTarget, nodeLabel, sceneInputs, sizeSides, uiNodeType, type UiEditMode } from '@/ui-docs/ui-edit'
 import { handleCorner } from '@/ui-docs/box-math'
 import type { InsertLine } from '@/ui-docs/reorder'
+import { commitLive, useLiveNumbers } from '@/live-numbers/store'
 import { noteSaved, pauseEditStore, usePauseEdit, type UiOffer } from './store'
 import { beginPausedUiDrag } from './ui-drag'
 import { makeOwnInGame } from './own-in-game'
@@ -127,9 +128,9 @@ function Selection({ ui, rect, view, anchorRect }: { ui: UiHit; rect: UiRect; vi
   const typing = usePauseEdit((s) => s.uiTyping)
   const startDrag = useHandleDrag()
   const corner = handleCorner(sides)
-  const sizable = canSize(target) || target.kind === 'inner'
-  const wide = canWiden(target)
-  const name = ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label
+  const sizable = !ui.spot && (canSize(target) || target.kind === 'inner')
+  const wide = !ui.spot && canWiden(target)
+  const name = ui.spot && ui.said?.[0] ? `“${ui.said[0]}”` : ui.text && ui.kind !== 'node' ? `“${ui.text}”` : ui.label
   const label = labelPlace(name, rect, ui.outer?.rect ?? null, view)
   return (
     <div
@@ -275,24 +276,28 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
   const docs = useUiDocs((s) => s.docs)
   const sceneDoc = useSceneStore((s) => s.doc)
   const target = useMemo(() => editTarget(ui), [ui, docs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const wordsId = usePauseEdit((s) => s.uiWords)
+  const code = useLiveNumbers((s) => (wordsId ? (s.scans[wordsId.slice(0, wordsId.indexOf('#'))]?.numbers.find((n) => n.id === wordsId) ?? null) : null))
   const value = useMemo(() => {
+    if (code) return String(code.value)
     if (target.kind === 'node') return findNode(target.doc, target.node)?.text ?? ''
     if (ui.param) {
       const words = sceneInputs(sceneDoc).rules?.[ui.param]
       return typeof words === 'string' ? words : (ui.text ?? '')
     }
     return ui.text ?? ''
-  }, [target, ui, sceneDoc])
+  }, [target, ui, sceneDoc, code])
   const view = usePauseEdit((s) => s.view?.size ?? null) ?? { width: 960, height: 540 }
   // Wide enough for the words as written (with their {values}), inside the view.
   const width = Math.min(view.width - 16, Math.max(180, rect.width + 24, value.length * 7.4 + 32))
   const left = Math.max(8, Math.min(view.width - width - 8, rect.x + rect.width / 2 - width / 2))
   const close = () => {
-    pauseEditStore.setState({ uiTyping: false })
+    pauseEditStore.setState({ uiTyping: false, uiWords: null })
     document.querySelector<HTMLElement>('[data-pause-edit=canvas]')?.focus({ preventScroll: true })
   }
   const commit = (text: string) => {
-    if (target.kind === 'node') {
+    if (code) void commitLive(code, text)
+    else if (target.kind === 'node') {
       const node = findNode(target.doc, target.node)
       const label = `Retype ${node ? nodeLabel(node) : target.node}`
       applyUiDoc(target.path, [{ node: target.node, text }], { label })
@@ -319,7 +324,7 @@ function Retype({ ui, rect }: { ui: UiHit; rect: UiRect }) {
           if (!editing) close()
         }} />
       <p className="px-1 pt-1 pb-0.5 text-2xs leading-3 text-fg-subtle">
-        Enter keeps it · Esc goes back{target.kind === 'node' ? ' · {name} shows a value' : ''}
+        Enter keeps it · Esc goes back{code?.holes ? ' · the game fills in {names}' : target.kind === 'node' && !code ? ' · {name} shows a value' : ''}
       </p>
     </div>
   )
@@ -343,7 +348,8 @@ export function UiHandles() {
   }, [hoverDoc, docsLoaded])
   // What a click there would select: the whole piece, or the part inside the one selected.
   const hoverPick = hover ? uiClickTarget(hover, ui, uiNodeType) : null
-  const hoverRect = hoverPick && !sameUi(hoverPick, ui) ? hoverPick.rect : null
+  const hoverBox = hoverPick ? (hoverPick.spot ?? hoverPick.rect) : null
+  const hoverRect = hoverBox && (!sameUi(hoverPick, ui) || (ui?.spot && JSON.stringify(ui.spot) !== JSON.stringify(hoverBox))) ? hoverBox : null
   const shown = drawn ?? rect
   return (
     <>

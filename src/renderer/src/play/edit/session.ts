@@ -411,7 +411,7 @@ export function editFromGame(message: EditAnswer): void {
       return
     }
     case 'edit-ui-rect':
-      if (state.ui) pauseEditStore.setState({ uiRect: message.rect })
+      if (state.ui) pauseEditStore.setState({ uiRect: state.ui.spot ? (message.rect ? state.ui.spot : null) : message.rect })
       return
     case 'ui-node-boxes': {
       const waiting = boxRequests.get(message.requestId)

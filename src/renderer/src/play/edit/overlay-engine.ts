@@ -49,6 +49,7 @@ import { dropIntent } from '@/world/drop-intent'
 import { replaceImageOf, replaceModelOf, paintWithMaterial } from '@/world/drop-actions'
 import { worldMatrix } from '@/world/transforms'
 import { pixelArtScaleStep } from '@/world/placed-art'
+import { loadGameWords, wordsOnScreen } from '@/live-numbers/words'
 import { backdropReason, clickTarget } from './click'
 import { loadUiDoc } from '@/ui-docs/store'
 import { editTarget, nodeLabelOf, uiNodeType } from '@/ui-docs/ui-edit'
@@ -919,7 +920,7 @@ export class PausedEditOverlay implements PauseEditHandle {
   /** Selects a piece of the game's UI (its document read for its name and for changing it). */
   private selectUi(ui: UiHit): void {
     const label = ui.doc && ui.node ? nodeLabelOf(ui.doc, ui.node) : null
-    pauseEditStore.setState({ ui: label ? { ...ui, label } : ui, uiRect: ui.rect, spawned: null, uiOffer: null, uiTyping: false })
+    pauseEditStore.setState({ ui: label ? { ...ui, label } : ui, uiRect: ui.spot ?? ui.rect, spawned: null, uiOffer: null, uiTyping: false, uiWords: null })
     if (ui.doc && !label) {
       void loadUiDoc(ui.doc).then(() => {
         const now = pauseEditStore.getState().ui
@@ -932,7 +933,7 @@ export class PausedEditOverlay implements PauseEditHandle {
   /** A press that moved: the piece of the game's UI under it is selected (the whole piece first) and dragged; else (2D) the object. */
   private beginPressDrag(press: Press, answer: session.PickAnswer | null): void {
     if (this.disposed || this.drag !== press || press.body !== 'waiting') return
-    if (answer?.ui) {
+    if (answer?.ui && !answer.ui.veil) {
       sceneStore.getState().clearSelection()
       const store = pauseEditStore.getState()
       const pick = uiClickTarget(answer.ui, store.ui, uiNodeType)
@@ -981,12 +982,15 @@ export class PausedEditOverlay implements PauseEditHandle {
     const [x, y] = this.local(e)
     void session.pick(x, y, { max: 1, ui: true }).then(async (answer) => {
       const hit = answer?.ui
-      if (this.disposed || !hit) return
+      if (this.disposed || !hit || hit.veil) return
       if (hit.doc) await loadUiDoc(hit.doc)
-      if (!retypeable(hit)) return
+      // Words the game's code wrote are retyped there (the piece itself has none).
+      await loadGameWords()
+      const code = wordsOnScreen(hit)
+      if (this.disposed || (!code.length && !retypeable(hit))) return
       sceneStore.getState().clearSelection()
       this.selectUi(hit)
-      pauseEditStore.setState({ uiTyping: true, uiOffer: null })
+      if (code.length < 2) pauseEditStore.setState({ uiTyping: true, uiOffer: null, uiWords: code[0]?.id ?? null })
     })
   }
 

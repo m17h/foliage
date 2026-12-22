@@ -46,6 +46,9 @@ export async function describeSongFile(path: string): Promise<{ summary: string;
 /** Whole songs that were refused, by path: a slip in one field is corrected with `changes`, not by writing everything again. */
 const drafts = new Map<string, Song>()
 
+/** Places that say how loud, where or how wet, not what is played or on what. */
+const MIX_ONLY = /^(tracks\/[^/]+\/(gain|levels|pan|sends|effects|mute|out)|buses|master|volume)(\/|$)/
+
 const clean = (path: string): string => path.replaceAll('\\', '/').replace(/^\.\//, '')
 
 export async function composeSong(p: SoundRpcMethods['song.compose']['params']): Promise<SoundRpcMethods['song.compose']['result']> {
@@ -95,9 +98,11 @@ export async function composeSong(p: SoundRpcMethods['song.compose']['params']):
   }
   if (p.scene) notes.push(playInScene(path))
   const { summary, picture } = await measure(path, song)
+  const mixOnly = !!p.changes?.length && (p.changes as SongChange[]).every((c) => MIX_ONLY.test(c.at))
   const next = [
     'Picture: loudness per bar, the notes of every track (time across, pitch up), sections above.',
     'Read the lines above as if someone else wrote this song. Which part of your brief is not in them? What is the weakest thing in it: the tune, a sound, an accompaniment, a change between sections? Change that next, not only volumes.',
+    ...(mixOnly ? ['This call changed only the mix. The notes and sounds are what they were.'] : []),
     'Nobody has listened to it yet: when you are done, say so, and what to listen for.',
   ]
   return { path, summary: [...notes, summary, ...(writes ? next : next.slice(0, 1))].join('\n'), picture }

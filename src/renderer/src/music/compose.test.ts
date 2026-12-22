@@ -26,6 +26,9 @@ it('keeps a refused song, so only the slip is sent again', async () => {
 it('changes the saved song again once the draft is used or replaced', async () => {
   await expect(composeSong({ song: slip } as never)).rejects.toThrow()
   await composeSong({ path: PATH, song: { ...slip, tempo: 100, master: {} } } as never)
-  await composeSong({ path: PATH, changes: [{ at: 'volume', to: 0.5 }] })
+  const quieter = await composeSong({ path: PATH, changes: [{ at: 'volume', to: 0.5 }] })
+  expect(quieter.summary).toContain('changed only the mix')
+  const faster = await composeSong({ path: PATH, changes: [{ at: 'volume', to: 0.5 }, { at: 'tempo', to: 100 }] })
+  expect(faster.summary).not.toContain('changed only the mix')
   expect(JSON.parse(files.get(PATH)!)).toMatchObject({ tempo: 100, volume: 0.5 })
 })

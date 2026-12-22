@@ -45,6 +45,8 @@ export type Control =
   | { kind: 'vec3'; step: number; unit?: string }
   | { kind: 'color' }
   | { kind: 'text' }
+  /** A longer text: code. */
+  | { kind: 'code'; placeholder?: string }
   | { kind: 'curve'; max: number }
   | { kind: 'gradient' }
   /** An engine shape or the project's own picture (a file path), with "Your own picture…" and "Draw your own…". */
@@ -360,6 +362,7 @@ export const PARTICLE_FIELDS: readonly ParticleField[] = [
     read: (e) => pictureValue(e),
     write: (value, raw, emitter) => pictureOps(String(value), raw, emitter),
   },
+  { id: 'glsl', scope: 'emitter', path: ['render', 'glsl'], label: 'Own shader', hint: 'Code that draws each particle instead of the picture. Claude can write one; empty it to go back to the picture', group: 'look', only: 'workbench', control: { kind: 'code', placeholder: 'vec4 particle(vec2 uv, float life, float random, float age) { … }' }, read: (e) => e.render.glsl ?? '', write: (value, _raw, emitter) => [set(emitter, ['render', 'glsl'], String(value ?? '').trim() || undefined)] },
   { id: 'blend', kinds: DRAWING, scope: 'emitter', path: ['render', 'blend'], label: 'Mixing', hint: 'Glow adds light (fire, sparks, magic); Normal covers (smoke, dust, leaves)', group: 'common', control: { kind: 'segmented', options: opt(BLEND_MODES, BLEND_LABELS) } },
   { id: 'brightness', kinds: DRAWING, scope: 'emitter', path: ['brightness'], label: 'Brightness', hint: 'Above 1 glows (fire 4–6, sparks 8–10)', group: 'common', control: { kind: 'slider', min: 0, max: 12, step: 0.1, precision: 1 } },
 

@@ -14,11 +14,12 @@
  * (with sample values).
  */
 import { evalCondition, fillTemplate, hasBindings, parseCondition, parseNumberSource, parsePath, parseTemplate, readNumber, type BindPath, type BindReader, type Condition, type TemplatePart } from '@shared/ui-doc/bind'
-import { actionList, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
+import { actionList, DEFAULT_UI_PLACE, walkNodes, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import type { HelpControl, HudLook } from '../gameplay/ui'
 import { fontEmOf, placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
 import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, pillBoxCss, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
-import { docTheme, overlayTheme } from './theme'
+import { docFontFace, docTheme, overlayTheme } from './theme'
+import { applyOwnCss, documentSheet, loadDocFont } from './own-css'
 import { ensurePixelFont } from '../gameplay/pixel-font'
 
 /** What a widget's render function gets (a widget is drawn by game code: `game.screens.widget`). */
@@ -213,6 +214,8 @@ export class UiDocView {
   private focusId: string | null = null
   private readonly overrides = new Map<string, NodeOverride>()
   private readonly elements = new Map<string, HTMLElement>()
+  /** The stylesheet of this document's own CSS (its nodes' nested rules, then the document's). */
+  private sheet: string[] = []
   private m: Measure = { width: 960, height: 540, unit: 3, font: 15, pad: '2.5%' }
   private built = ''
   private look: HudLook = 'pixel'
@@ -274,6 +277,9 @@ export class UiDocView {
     // As the kit measures its own UI (gameplay/ui.ts), so a document and a built-in card are the same size.
     const font = pixel ? Math.max(4, Math.round(unit * 5 * textSize)) : Math.round(Math.round(Math.max(13, Math.min(30, short * 0.032)) * this.host.style.textSize) * (this.doc.style?.textSize ?? 1) * 100) / 100
     this.m = { width, height, unit, font, pad: pixel ? `${unit * 4}px` : '2.5%' }
+    const load = (file: string | undefined) => { if (file) loadDocFont(file, docFontFace(file), (path) => resolveUrl(path, this.host.url)) }
+    load(this.doc.style?.fontFile)
+    walkNodes(this.doc.nodes, (node) => load(node.style?.fontFile))
     this.theme = docTheme(look, this.host.style, this.doc.style)
     this.build()
   }
@@ -296,7 +302,14 @@ export class UiDocView {
       background: screen ? backdropCss(doc.backdrop ?? '#0b0814') : '',
     })
     const root: Ctx = { t, u: this.m.unit, px: t.pixel ? this.m.font : 0, read: this.host.read, scope: this.scope, shown: { on: true, parent: null }, inRow: false }
+    this.sheet = []
     for (const node of doc.nodes) this.buildTop(node, root)
+    if (doc.style?.css) {
+      const ids = new Set<string>()
+      walkNodes(doc.nodes, (node) => ids.add(node.id))
+      this.sheet.push(documentSheet(doc.style.css, this.path, ids, (path) => resolveUrl(path, this.host.url)))
+    }
+    if (this.sheet.length) el('style', {}, this.root).textContent = this.sheet.join('\n')
     this.update()
     const list = this.focusables()
     if (!list.some((f) => f.key === this.focusId)) this.focusId = (doc.focus && list.find((f) => f.node.id === doc.focus)?.key) || list.find((f) => f.enabled())?.key || null
@@ -343,6 +356,7 @@ export class UiDocView {
     const panelEm = node.type === 'panel' ? fontEmOf(ctx.t.font) : 1
     if (!pixel && (size !== 1 || own !== 1 || panelEm !== 1)) e.style.fontSize = `${+(size * own * panelEm).toFixed(3)}em`
     if (this.doc.layer !== 'screen' && this.takesInput) e.style.pointerEvents = 'auto'
+    this.ownCss(node, e)
     this.root.appendChild(e)
   }
 
@@ -403,8 +417,17 @@ export class UiDocView {
       if (repaint) repaint()
       else e.style.display = on ? display : 'none'
     })
+    if (!top) this.ownCss(node, e)
     if (parent) parent.appendChild(e)
     return e
+  }
+
+  /** The node's `style.css`, over everything the look and its place gave it. */
+  private ownCss(node: UiNode, e: HTMLElement): void {
+    const css = this.overrides.get(node.id)?.style?.css ?? node.style?.css
+    if (!css) return
+    const rules = applyOwnCss(e, css, `[data-ui-doc=${JSON.stringify(this.path)}] [data-ui-node="${node.id}"]`, (path) => resolveUrl(path, this.host.url))
+    if (rules && !this.sheet.includes(rules)) this.sheet.push(rules)
   }
 
   private make(node: UiNode, ctx: Ctx, style: UiStyle | undefined): HTMLElement | null {

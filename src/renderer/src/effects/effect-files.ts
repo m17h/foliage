@@ -28,7 +28,7 @@
 import { useEffect } from 'react'
 import { create } from 'zustand'
 import { stringifyPretty } from '@shared/scene'
-import { EFFECT_FILE_SUFFIX, isBuiltinEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
+import { EFFECT_FILE_SUFFIX, isBuiltinEffect, readEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
 import { builtinEffect, builtinEffectSource } from '@shared/effects/library'
 import {
   applyOps,
@@ -152,8 +152,9 @@ function parse(text: string | null): EffectFileState {
     return { raw: null, doc: null, error: `It is not readable JSON: ${(error as Error).message}`, loading: false }
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { raw: null, doc: null, error: 'It is not an effect.', loading: false }
-  const checked = validateEffect(raw)
-  return checked.ok ? { raw: raw as EffectRaw, doc: checked.doc, error: null, loading: false } : { raw: raw as EffectRaw, doc: null, error: checked.error, loading: false }
+  // A file with a slip opens as it was meant, and the next change writes it right.
+  const checked = readEffect(raw)
+  return checked.ok ? { raw: (checked.input ?? raw) as EffectRaw, doc: checked.doc, error: null, loading: false } : { raw: raw as EffectRaw, doc: null, error: checked.error, loading: false }
 }
 
 /** Starts reading a project effect file once (the hook below calls it). */

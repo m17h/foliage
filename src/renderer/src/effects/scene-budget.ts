@@ -9,7 +9,7 @@
  * Effects started by game code are not counted: they come and go.
  */
 import { useEffect, useState } from 'react'
-import { EffectComponentSchema, isBuiltinEffect, validateEffect, type EffectDoc } from '@shared/effects/format'
+import { EffectComponentSchema, isBuiltinEffect, readEffect, type EffectDoc } from '@shared/effects/format'
 import { builtinEffect } from '@shared/effects/library'
 import type { SceneDoc } from '@shared/scene'
 import { readProjectText } from '@/lib/project-files'
@@ -46,7 +46,7 @@ export async function effectPeak(ref: string, doc?: EffectDoc | null): Promise<n
     } catch {
       return null
     }
-    const checked = validateEffect(raw)
+    const checked = readEffect(raw)
     if (!checked.ok) return null
     parsed = checked.doc
   } else key = JSON.stringify(parsed)

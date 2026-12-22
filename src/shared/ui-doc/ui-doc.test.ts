@@ -108,7 +108,7 @@ describe('UI document format', () => {
     expect(result.ok && result.warnings).toEqual([])
     expect(result.ok && findNode(result.doc, 'counters')).toMatchObject({ totals: false, showNames: true })
     for (const field of ['totals', 'showNames']) {
-      expect(applySets(doc, [{ node: 'counters', [field]: 'false' }]).errors.join(' ')).toContain(field)
+      expect(applySets(doc, [{ node: 'counters', [field]: 'maybe' }]).errors.join(' ')).toContain(field)
       expect(readUiDoc({ nodes: [{ id: 'note', type: 'text', text: 'Bag', [field]: false }] })).toMatchObject({ warnings: [expect.stringContaining("doesn't use " + field)] })
     }
   })

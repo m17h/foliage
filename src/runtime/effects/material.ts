@@ -260,6 +260,11 @@ varying vec3 vRight;
 varying vec3 vUp;
 ${SOFT_DEPTH_GLSL}
 
+#ifdef OWN_SHADER
+// The part's own shader (render.glsl).
+OWN_GLSL
+#endif
+
 vec4 tileSample( float tile, vec2 uv ) {
   vec2 cell = vec2( mod( tile, ${ATLAS_COLUMNS}.0 ), floor( tile / ${ATLAS_COLUMNS}.0 ) );
   vec2 inset = clamp( uv, 0.02, 0.98 );
@@ -362,7 +367,10 @@ void main() {
   }
   vec4 tex;
   vec3 color;
-  #ifdef PICTURE
+  #ifdef OWN_SHADER
+    tex = particle( uv, vLife, vRand, vAge );
+    color = tex.rgb * vColor.rgb;
+  #elif defined( PICTURE )
     tex = pictureSample( uv );
     // Tinted: the picture takes the color over life; else its own colors (brightness still applies).
     color = uPicAnim.w > 0.5 ? tex.rgb * vColor.rgb : tex.rgb * uBright;
@@ -458,6 +466,8 @@ export interface ParticleMaterialOptions {
   local: boolean
   /** The part draws a picture of the project (`render.picture`): set it with `setParticlePicture` once loaded. */
   picture?: boolean
+  /** A shader of the part's own (`render.glsl`) instead of the shape. */
+  glsl?: string
   /** Pixel art snaps every color to a palette (`pixel.palette`): set it with `setParticlePalette`. */
   palette?: boolean
   /** Its brightness (pictures that keep their own colors are multiplied by it). */
@@ -540,7 +550,10 @@ export function createParticleMaterial(options: ParticleMaterialOptions): Shader
     ...effectDepth,
   })
   const defines: Record<string, number> = { ALIGN: ALIGN_INDEX[options.align] }
-  if (options.picture) {
+  if (options.glsl) {
+    defines.OWN_SHADER = 1
+    uniforms.uGlowPixel!.value = 0
+  } else if (options.picture) {
     defines.PICTURE = 1
     Object.assign(uniforms, {
       uPicture: { value: blank() },
@@ -557,7 +570,7 @@ export function createParticleMaterial(options: ParticleMaterialOptions): Shader
   const material = new ShaderMaterial({
     uniforms,
     vertexShader,
-    fragmentShader,
+    fragmentShader: options.glsl ? fragmentShader.replace('OWN_GLSL', () => options.glsl!) : fragmentShader,
     defines,
     side: DoubleSide,
     transparent: true,

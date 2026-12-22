@@ -318,7 +318,9 @@ normal covers: smoke, dust, leaves), align ${code(PARTICLE_ALIGNS)}
 ground lies flat: ripples, shockwaves), \`lit\` (takes the scene's light:
 smoke), \`soft\` (m of fade into the ground), \`frames\` (flipbook plays per
 life), \`trail\` { length s, width m, points, color }, \`order\`, \`picture\`
-(the project's own art instead of \`shape\`: below) };
+(the project's own art instead of \`shape\`: below), \`glsl\` (a shader of your own
+instead of \`shape\`: \`vec4 particle(vec2 uv, float life, float random, float age)\` gives color and opacity
+at uv 0..1; it is multiplied by the color over life, and forces, trails and light work as always) };
 \`subEmitters\` [{ on death|collide|birth, emitter (another emitter's name,
 which then only emits this way), count, chance, inherit }]; \`distort\`
 (the part bends the picture instead of drawing: below).

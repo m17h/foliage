@@ -13,6 +13,7 @@ import { parseCondition, parseTemplate } from '@shared/ui-doc/bind'
 import type { NodeSet } from '@shared/ui-doc/edit'
 import { FOCUSABLE_TYPES, NODE_FIELDS, UI_DOC_ANCHORS, UI_DOC_BORDERS, UI_DOC_FONTS, UI_DOC_ROUNDINGS, UI_DOC_SHADOWS, actionList, findNode, isUiDocPath, walkNodes, type UiAction, type UiDoc, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import { Button, Checkbox, ColorField, Field, IconButton, Input, More, NumberField, Popover, PopoverContent, PopoverTrigger, Select, Slider, Tooltip } from '@/components/ui'
+import { CodeInput } from '@/components/CodeInput'
 import { cn } from '@/lib/cn'
 import { useProjectStore } from '@/store/project'
 import { projectPaths } from './add'
@@ -303,7 +304,7 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
   }
   const textColor = /^#[0-9a-f]{6}/i.test(style.textColor ?? '') ? style.textColor!.slice(0, 7) : null
   const background = /^#[0-9a-f]{6}/i.test(style.background ?? '') ? style.background!.slice(0, 7) : null
-  const styleChanged = ['accentColor', 'panelColor', 'border', 'shadow', 'align', 'panelOpacity'].some((k) => (style as Record<string, unknown>)[k] !== undefined)
+  const styleChanged = ['accentColor', 'panelColor', 'border', 'shadow', 'align', 'panelOpacity', 'css'].some((k) => (style as Record<string, unknown>)[k] !== undefined)
   return (
     <div className="flex flex-col gap-1 [--field-label-width:84px]" data-testid="node-settings">
       {fields.has('text') ? (
@@ -372,7 +373,7 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
           aria-label="Text size"
           value={style.textSize ?? 1}
           min={0.5}
-          max={3}
+          max={Math.max(3, style.textSize ?? 1)}
           step={0.05}
           withInput
           unit="×"
@@ -390,7 +391,7 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
       <Field label="Corners">
         <Select aria-label="Corners" className="w-full" value={style.rounding ?? 'look'} onValueChange={(v) => setStyle('rounding', v === 'look' ? null : v, 'Corners')} options={UI_DOC_ROUNDINGS.map((f) => ({ value: f, label: ROUND_WORDS[f] ?? f }))} />
       </Field>
-      <More id="ui-doc.node.look" count={5} changed={styleChanged}>
+      <More id="ui-doc.node.look" count={6} changed={styleChanged}>
         <Field label="Highlight">
           <ColorField aria-label="Highlight color" value={/^#[0-9a-f]{6}/i.test(style.accentColor ?? '') ? style.accentColor!.slice(0, 7) : '#ffd34a'} onCommit={(v) => setStyle('accentColor', v, 'Highlight color')} onChangeStart={() => gesture.start('Highlight color')} onChange={(v) => gesture.live({ style: { accentColor: v } })} onChangeEnd={() => gesture.end()} />
         </Field>
@@ -406,6 +407,9 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
         <Field label="Align text">
           <Select aria-label="Align text" className="w-full" value={style.align ?? 'look'} onValueChange={(v) => setStyle('align', v === 'look' ? null : v, 'Text alignment')} options={[{ value: 'look', label: 'As the look' }, { value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]} />
         </Field>
+        <Field label="Own CSS" hint="Any CSS for this part: gradients, painted frames, glows, motion. It goes over the settings above.">
+          <CodeInput label="Own CSS" placeholder="letter-spacing: 0.1em;" value={style.css ?? ''} onCommit={(v) => setStyle('css', v.trim() || null, 'Own CSS')} />
+        </Field>
       </More>
 
       <span className="mt-2 text-2xs font-medium tracking-wide text-fg-faint uppercase">{top ? 'Place' : 'Size'}</span>
@@ -416,12 +420,12 @@ function NodeFields({ path, doc, node }: { path: string; doc: UiDoc; node: UiNod
           </Field>
           <Field label="Shift">
             <div className="flex min-w-0 flex-1 gap-1">
-              <NumberField aria-label="Shift right" label="X" value={place.x} min={-50} max={50} step={0.5} unit="%" onScrubStart={() => gesture.start('Place')} onChange={(x) => gesture.live({ place: { ...place, x } })} onScrubEnd={() => gesture.end()} onCommit={(x) => set({ place: { ...place, x } }, 'Place')} />
-              <NumberField aria-label="Shift up" label="Y" value={place.y} min={-50} max={50} step={0.5} unit="%" onScrubStart={() => gesture.start('Place')} onChange={(y) => gesture.live({ place: { ...place, y } })} onScrubEnd={() => gesture.end()} onCommit={(y) => set({ place: { ...place, y } }, 'Place')} />
+              <NumberField aria-label="Shift right" label="X" value={place.x} min={-200} max={200} step={0.5} unit="%" onScrubStart={() => gesture.start('Place')} onChange={(x) => gesture.live({ place: { ...place, x } })} onScrubEnd={() => gesture.end()} onCommit={(x) => set({ place: { ...place, x } }, 'Place')} />
+              <NumberField aria-label="Shift up" label="Y" value={place.y} min={-200} max={200} step={0.5} unit="%" onScrubStart={() => gesture.start('Place')} onChange={(y) => gesture.live({ place: { ...place, y } })} onScrubEnd={() => gesture.end()} onCommit={(y) => set({ place: { ...place, y } }, 'Place')} />
             </div>
           </Field>
           <Field label="Size">
-            <Slider aria-label="Size" value={place.size} min={0.2} max={3} step={0.05} withInput unit="×" marks={[1]} onReset={() => set({ place: { ...place, size: 1 } }, 'Size')} onChangeStart={() => gesture.start('Size')} onChange={(size) => gesture.live({ place: { ...place, size } })} onChangeEnd={() => gesture.end()} onCommit={(size) => set({ place: { ...place, size } }, 'Size')} />
+            <Slider aria-label="Size" value={place.size} min={0.05} max={Math.max(3, place.size)} step={0.05} withInput unit="×" marks={[1]} onReset={() => set({ place: { ...place, size: 1 } }, 'Size')} onChangeStart={() => gesture.start('Size')} onChange={(size) => gesture.live({ place: { ...place, size } })} onChangeEnd={() => gesture.end()} onCommit={(size) => set({ place: { ...place, size } }, 'Size')} />
           </Field>
         </>
       ) : null}

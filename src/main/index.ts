@@ -272,6 +272,7 @@ async function leave(then: () => void): Promise<boolean> {
   }
   shutdownPaintSandbox()
   shutdownInstrumentSandbox()
+  void import('./pictures/draw-sandbox').then((m) => m.shutdownDrawSandbox())
   await Promise.allSettled([shutdownAgents(), closeProject(), stopGameService()])
   then()
   return true

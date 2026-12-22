@@ -415,7 +415,11 @@ export class UiDocView {
       shown.on = on
       const repaint = repaints.get(e)
       if (repaint) repaint()
-      else e.style.display = on ? display : 'none'
+      else {
+        e.style.display = on ? display : 'none'
+        // A display of its own (grid, flex) comes back with it.
+        if (on && !top) this.ownCss(node, e)
+      }
     })
     if (!top) this.ownCss(node, e)
     if (parent) parent.appendChild(e)
@@ -717,6 +721,10 @@ export class UiDocView {
         ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
       painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
+      // Its own CSS stays on top, focused or not; "&[data-ui-focus] { … }" is its look while picked.
+      e.toggleAttribute?.('data-ui-focus', focused && enabled)
+      this.ownCss(node, e)
+      if (!ctx.shown.on) e.style.setProperty?.('display', 'none', 'important')
     }
     const key = `${node.id}${ctx.item ?? ''}`
     const focusable: Focusable = {

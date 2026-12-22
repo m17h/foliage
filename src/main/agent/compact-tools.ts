@@ -252,11 +252,11 @@ export function opSummary(schemas: readonly z.ZodType[], skip: readonly string[]
 
 // --- slim listing -------------------------------------------------------------------------------
 
-const SIZE_ONLY = new Set(['$schema', 'minLength', 'maxLength', 'minItems', 'maxItems', 'additionalItems'])
+const SIZE_ONLY = new Set(['$schema', 'minLength', 'maxLength', 'minItems', 'maxItems', 'additionalItems', 'pattern'])
 const UNBOUNDED = Number.MAX_SAFE_INTEGER
 
 /**
- * A listed JSON Schema without keywords that only bound sizes (string
+ * A listed JSON Schema without name patterns, "not below 0", and keywords that only bound sizes (string
  * lengths, list lengths, zod's +-2^53 integer range, the $schema URI, the
  * defaults `propertyNames: {type: "string"}` and `additionalProperties: {}`). Calls are still validated
  * against the full zod schema, and a call over a bound is answered with the
@@ -268,6 +268,7 @@ export function slimSchema(value: unknown): unknown {
   const out: Json = {}
   for (const [key, v] of Object.entries(value as Json)) {
     if (SIZE_ONLY.has(key)) continue
+    if ((key === 'minimum' || key === 'exclusiveMinimum') && v === 0) continue
     if ((key === 'minimum' || key === 'maximum') && typeof v === 'number' && Math.abs(v) >= UNBOUNDED) continue
     if (key === 'propertyNames' && v && typeof v === 'object' && Object.keys(v).length === 1 && (v as Json).type === 'string') continue
     if (key === 'additionalProperties' && v && typeof v === 'object' && !Object.keys(v).length) continue

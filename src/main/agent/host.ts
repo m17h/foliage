@@ -10,6 +10,7 @@ import { CodexFiles } from './codex-files'
 import { CodexAccessError } from './codex-errors'
 import type { CodexProgram } from './codex-tools'
 import { commandTool, SHELL_NAME } from './commands'
+import { paintTool } from '../pictures/tool'
 import { PACKAGE_TOOL, packageTool } from './package-tool'
 import { serviceTools } from './service-tools'
 import { CodexTurn } from './codex-turn'
@@ -451,7 +452,7 @@ export class AgentHost implements AgentProvider {
           }),
           programs: [
             { tool: this.watchedTool(request.threadId, turn, commands, commandTool(thread.cwd, signal), SHELL_NAME), shown: (input) => ({ name: SHELL_NAME, input }) },
-            ...[packageTool(thread.cwd, signal), ...(connections?.tools ?? [])].map((t): CodexProgram => ({ tool: this.watchedTool(request.threadId, turn, commands, t) })),
+            ...[packageTool(thread.cwd, signal), paintTool(thread.cwd, signal), ...(connections?.tools ?? [])].map((t): CodexProgram => ({ tool: this.watchedTool(request.threadId, turn, commands, t) })),
             ...services?.programs ?? [],
           ],
           sessionTools: thread.sessionTools, recap: request.resume?.recap,
@@ -531,7 +532,7 @@ export class AgentHost implements AgentProvider {
       const watched = [BLENDER_TOOL, `mcp__engine__${PACKAGE_TOOL}`, ...(connections?.tools ?? []).map((t) => `mcp__engine__${t.name}`)].map(escapeRegex)
       const watchedServers = Object.keys(connections?.servers ?? {}).map((name) => `mcp__${escapeRegex(name)}__.*`)
       const WATCHED = `^(?:${[...watched, ...watchedServers].join('|')})$`
-      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])])
+      const engine = createEngineServer(this.engineInvoker(request.threadId, thread, turn), [conversationTool(this.conversations, request.threadId, (to, message) => this.relay(request.threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), paintTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])])
       const guides = turnGuides('claude', SYSTEM_GUIDE, [this.host.experiments?.note(thread.cwd), connections?.guide])
       const options: Options = {
         cwd: thread.cwd, pathToClaudeCodeExecutable: status.executablePath,
@@ -863,7 +864,7 @@ export class AgentHost implements AgentProvider {
     const canUseTool = thread.permissions.callback(mode, turn.abort.signal, connections?.verdict)
     // "tool:<name>" goes through the engine tool as Claude calls it (input checks and all).
     type ToolHandler = (request: unknown, extra: unknown) => Promise<unknown>
-    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
+    const server = createEngineServer(invoke, [conversationTool(this.conversations, threadId, (to, message) => this.relay(threadId, to, message)), packageTool(thread.cwd, turn.abort.signal), paintTool(thread.cwd, turn.abort.signal), ...(connections?.tools ?? [])]) as unknown as { instance: { server: { _requestHandlers: Map<string, ToolHandler> } } }
     const toolCall = server.instance.server._requestHandlers.get('tools/call')
     let id = 0
     for (const [method, params] of calls) {

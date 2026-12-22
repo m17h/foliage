@@ -9,6 +9,7 @@ import { PaletteInputSchema } from '@shared/kit2d/palette'
 import {
   WATCH_LIMITS,
   type EngineCapture,
+  type ViewPoint,
   type EngineRpcMethods,
   type EntitySummary,
   type RendererEngineRpcMethod,
@@ -31,6 +32,7 @@ import {
   updateEntity,
 } from '@shared/scene-ops'
 import { sceneStore } from '@/store/scene'
+import { worldPosition } from '@/world/transforms'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { reachForAgent } from '@/play/reach'
@@ -330,7 +332,7 @@ export const handlers: Handlers = {
     return { selection: sceneStore.getState().selection }
   },
 
-  async 'viewport.capture'({ maxSize, view, colliders, size }) {
+  async 'viewport.capture'({ maxSize, view: asked, colliders, size }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
     // Judged as a player sees it, whatever the shape of the panel, unless asked for the panel or another size.
@@ -342,9 +344,10 @@ export const handlers: Handlers = {
       const note = `Screen filters (${hidden.join(', ')}) are not in this picture: the editing view leaves them out unless the user turns on View › Show screen filters. play_game capture shows them.`
       return { ...shot, note: shot.note ? `${shot.note}\n${note}` : note }
     }
+    const view = asked ? { ...asked, at: placeInScene(asked.at), from: asked.from === undefined ? undefined : placeInScene(asked.from) } : null
     if (!view) return withNote(await viewport.capture(maxSize ?? 1280, options))
     // A picture from elsewhere: the user's camera is put back afterwards (and not borrowed while its shaders are made).
-    await viewport.prepareCapture?.({ view, ...(options.size ? { size: options.size } : {}) })
+    await viewport.prepareCapture?.({ view: { at: view.at, ...(view.from ? { from: view.from } : {}), ...(view.distance !== undefined ? { distance: view.distance } : {}) }, ...(options.size ? { size: options.size } : {}) })
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {
@@ -399,6 +402,16 @@ export const handlers: Handlers = {
   ...editorHandlers,
 }
 
+/** A point, or an object by id or name. */
+const ViewPointSchema = z.union([Vec3Schema, z.string().min(1).max(200)])
+function placeInScene(point: ViewPoint): [number, number, number] {
+  if (typeof point !== 'string') return point
+  const doc = sceneStore.getState().doc
+  const found = doc && (findEntity(doc, point) ?? doc.entities.find((e) => e.name === point) ?? doc.entities.find((e) => e.name.toLowerCase() === point.toLowerCase()))
+  if (!doc || !found) throw new Error(`There is no object "${point}" in the open scene (describe_scene lists them). A point works too: [x, y, z].`)
+  const { x, y, z } = worldPosition(doc, found.id)
+  return [x, y, z]
+}
 const viewSize = z.strictObject({ width: z.number().min(16).max(4096), height: z.number().min(16).max(4096) })
 
 const id = z.string().min(1)
@@ -443,13 +456,13 @@ export const schemas = {
     artDirection: GuidePatchSchema.optional(),
   }) }),
   'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
-  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional(), size: z.union([z.literal('panel'), viewSize]).optional() }),
+  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: ViewPointSchema, from: ViewPointSchema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional(), size: z.union([z.literal('panel'), viewSize]).optional() }),
   'game.listBehaviors': z.strictObject({}),
   'game.reach': z.strictObject({}),
   'game.play': z.strictObject({
     scene: z.string().min(1).max(500).optional(),
     restart: z.boolean().optional(),
-    waitMs: z.number().int().min(0).max(10_000).optional(),
+    waitMs: z.number().int().min(0).max(60_000).optional(),
     watch,
   }),
   'game.runCheck': z.strictObject({ path: z.string().max(260).regex(/^tests\/(?!\.)[^\\/:\x00-\x1f]+\.playcheck\.json$/) }),
@@ -472,7 +485,7 @@ export const schemas = {
   'game.pause': z.strictObject({ pause: z.boolean() }),
   'game.pickHere': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
   'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(40)]) }),
-  'game.view': z.union([z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional() }), z.strictObject({ off: z.literal(true) })]),
+  'game.view': z.union([z.strictObject({ at: ViewPointSchema, from: ViewPointSchema.optional() }), z.strictObject({ off: z.literal(true) })]),
   ...boardSchemas,
   ...pixelSchemas,
   ...pixelCraftSchemas,

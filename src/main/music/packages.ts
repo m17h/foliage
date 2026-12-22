@@ -5,6 +5,7 @@
  */
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { readProgram } from '@shared/program/code'
 import { isPackage, packageFile, packageName, packageText, type PackageInfo } from '@shared/program/packages'
 
 /** Characters of one package, with everything it uses. */
@@ -38,6 +39,18 @@ async function infosOf(root: string, inputs: readonly string[]): Promise<Package
   }
   return (await Promise.all([...folders].map(infoOf))).filter((i) => i !== null)
 }
+
+/** A file of the project; null when it is missing or outside. */
+export async function readInside(projectRoot: string, file: string): Promise<Buffer | null> {
+  const absolute = resolve(projectRoot, file)
+  const inside = relative(projectRoot, absolute)
+  if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+  return readFile(absolute).catch(() => null)
+}
+
+/** A program with every project file and package it imports. */
+export const readProgramFiles = (projectRoot: string, entry: string): Promise<Record<string, string>> =>
+  readProgram(entry, async (file) => (isPackage(file) ? readPackage(projectRoot, file) : (await readInside(projectRoot, file))?.toString('utf8') ?? null))
 
 /** The script of `file` ("npm:tonal"), or null when the package is not installed. */
 export async function readPackage(projectRoot: string, file: string): Promise<string | null> {

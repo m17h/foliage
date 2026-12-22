@@ -259,7 +259,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Picture of the scene from the user's current camera, in the player's view shape (`size`: another one, or "panel", as the user sees it). */
   'viewport.capture': {
     /** view: picture from here (the user's camera is put back after): look at \`at\` from \`from\`, or at \`distance\`. */
-    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number }; colliders?: CaptureColliders; size?: PictureSize }
+    params: { maxSize?: number; view?: { at: ViewPoint; from?: ViewPoint; distance?: number }; colliders?: CaptureColliders; size?: PictureSize }
     result: EngineCapture
   }
 
@@ -378,10 +378,13 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
    * or `off` (the game's own camera again). Answers whether Look around was on before.
    */
   'game.view': {
-    params: { at: [number, number, number]; from?: [number, number, number] } | { off: true }
+    params: { at: ViewPoint; from?: ViewPoint } | { off: true }
     result: { wasLookingAround: boolean }
   }
 }
+
+/** A place to look at or from: a point, or an object by id or name (its middle). */
+export type ViewPoint = [number, number, number] | string
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
 export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'game.pick', 'blender.run', 'blender.status', 'editor.capture', 'game.export'] as const

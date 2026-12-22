@@ -94,6 +94,7 @@ import { measureQuality } from './perf/quality-comparison'
 import { placementReport } from './placement'
 import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
+import { OwnDrawing, type DrawFunction } from './own-draw'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
 import type { LiveTable } from './live'
@@ -519,6 +520,23 @@ export class GameRuntime implements Game {
       gameSet: (id, value) => this.host.post({ type: 'slider-set', id, value }),
       fought: (id, target, note) => this.host.post({ type: 'slider-fought', id, target, note }),
     })
+    this.ownDrawing = new OwnDrawing({
+      renderer: () => this.view.renderer,
+      scene: () => this.scene,
+      camera: () => this.active,
+      size: () => ({ width: this.view.width, height: this.view.height }),
+      draw: (camera, first) => {
+        this.extraView = !first
+        try {
+          this.view.render(camera, this.prepareRender)
+        } finally {
+          this.artMotion.restore()
+          this.extraView = false
+        }
+      },
+      persistent: this.persistent,
+      changed: () => (this.needsRender = true),
+    })
     // Screen filters: a filter that does not compile is skipped and said once (in the editor, the editor says it for the project's files).
     this.look = new FilterRegistry({
       renderer: () => this.view.look?.filters ?? null,
@@ -768,6 +786,10 @@ export class GameRuntime implements Game {
     } else {
       throw new TypeError('game.setCamera(camera) needs an entity with a camera component or a THREE.PerspectiveCamera / OrthographicCamera.')
     }
+  }
+
+  onDraw(draw: DrawFunction): () => void {
+    return this.ownDrawing.add(draw)
   }
 
   private useCamera(camera: PerspectiveCamera | OrthographicCamera, component: CameraComponent | undefined, entity: EntityImpl | null): void {
@@ -1655,10 +1677,13 @@ ${error}`)
     this.surfaces.prepare()
     this.prepareEffects(camera, this.comparing)
     // Sound is placed with the final camera of this frame.
-    if (!this.comparing) this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
+    if (!this.comparing && !this.extraView) this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
   }
 
   private comparing = false
+  /** A second view of the same frame (`game.onDraw`): sound stays with the first. */
+  private extraView = false
+  private readonly ownDrawing: OwnDrawing
 
   /** The game thread cannot advance between the two pictures. Never run game
    * code, transition callbacks, edit overlays or audio updates for redraws. */
@@ -1726,7 +1751,8 @@ ${error}`)
       // An effect's shake when no follow camera shakes by itself (not while looking around).
       if (!this.editCamera) this.impact.beforeDraw(camera)
       try {
-        this.view.render(camera, this.prepareRender)
+        // The project may draw the frame itself (own-draw.ts); looking around in the paused game always shows the scene.
+        if (this.editCamera || !this.ownDrawing.run()) this.view.render(camera, this.prepareRender)
       } finally {
         this.artMotion.restore()
         this.impact.afterDraw()

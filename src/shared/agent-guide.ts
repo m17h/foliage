@@ -411,7 +411,8 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 - \`ui\`: HTML layer over the game; \`addUI(html | element)\` adds to it. It
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
-  \`renderer\`, \`loadScene(path, { transition: 'iris' | true | { kind, color, out, in, ... } }?)\`
+  \`renderer\`, \`onDraw((frame) => { frame.view(camera?, rect?) ... })\` to draw the
+  frame yourself (split screen, minimaps, portals, own render passes or a whole renderer of your own), \`loadScene(path, { transition: 'iris' | true | { kind, color, out, in, ... } }?)\`
   (the scene's own transition with another kind, or options; \`{ fade: true }\` still works; the new scene
   shows once built; topic \`gameplay\` "Scene transitions"), \`transition.out(kind?)\` / \`in()\` to cover
   the view yourself, \`url('assets/x.glb')\` for loaders,

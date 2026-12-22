@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blenderTools } from '../blender/tool'
 import { pixelLabImportTool } from '../connections/pixellab/adapter'
+import { paintTool } from '../pictures/tool'
 import { conversationTool } from './conversation-tool'
 import { Conversations } from './conversations'
 import { createEngineServer } from './engine-tools'
@@ -48,6 +49,7 @@ async function listedTools(): Promise<Listed[]> {
   const extra = [
     conversationTool(new Conversations(), 'test'),
     ...blenderTools({ run: async () => { throw new Error('not in tests') } }, undefined),
+    paintTool('.'),
     pixelLabImportTool({} as never, (async () => { throw new Error('not in tests') }) as never),
   ]
   const server = createEngineServer(async () => null as never, extra) as unknown as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<{ tools: Listed[] }>> } } }

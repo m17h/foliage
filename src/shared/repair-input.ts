@@ -206,6 +206,11 @@ function retyped(expected: string, value: unknown, key: PropertyKey, holder: Hol
       if (typeof value === 'number') return Number.isFinite(value) ? set(Math.round(value), `${name}: ${value} rounded to ${Math.round(value)}`) : null
       if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value.trim().replace(/(px|ms|s|m|%|°)$/, ''))) && !value.trim().endsWith('%')) return set(Number(value.trim().replace(/(px|ms|s|m|°)$/, '')), '')
       if (typeof value === 'boolean') return null
+      // {"intensity": 0.5} where the strength itself belongs.
+      if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const own = Object.entries(value)
+        return own.length === 1 && /^(?:value|amount|strength|intensity|size)$/.test(own[0]![0]) && typeof own[0]![1] === 'number' ? set(own[0]![1], `${name}: read ${own[0]![0]} as the value itself`) : null
+      }
       return Array.isArray(value) && value.length === 1 && typeof value[0] === 'number' ? set(value[0], '') : null
     }
     case 'string':

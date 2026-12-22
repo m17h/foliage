@@ -97,6 +97,7 @@ export function setEngineRouter(next: EngineRouter | null): void {
 export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number, params?: unknown): number => {
   if (Number.isFinite(timeoutMs)) return Math.max(1, Math.min(timeoutMs!, 120_000))
   const own = DEFAULT_TIMEOUTS[method] ?? 15_000
+  if (method === 'game.play') return Math.min(180_000, own + (Number((params as { waitMs?: number } | undefined)?.waitMs) || 0))
   // Input takes as long as its steps, plus code run in the game and the report after it.
   if (method !== 'game.input') return own
   const steps = (params as { steps?: { ms?: number }[] } | undefined)?.steps

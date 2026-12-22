@@ -7,7 +7,7 @@ import { TRANSITION_KINDS } from '../../shared/transition/format'
 import { compareAdvice, QUALITY_METHOD } from '../../shared/performance-help'
 import { QUALITY_LEVELS } from '../../shared/look/schema'
 import { ENTITY_PRESETS } from '../../shared/scene-ops'
-import { GAME_INPUT_LIMITS, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams } from '../../shared/engine-rpc'
+import { GAME_INPUT_LIMITS, WATCH_LIMITS, type EngineRpcMethod, type EngineRpcParams, type ViewPoint } from '../../shared/engine-rpc'
 import { parsePictureSize } from '../../shared/player-view'
 import type { PlayStatus } from '../../shared/play'
 import { GameInputSteps, readableStep } from '../../shared/play-input'
@@ -45,11 +45,11 @@ const transform = z.object({
 }).strict()
 /** Loose on the wire; checked field by field in the editor (engine_reference("look")). */
 const part = z.record(z.string(), z.unknown()).nullable().optional()
-/** A point to look at or from: [x, y, z], or [x, y] in 2D (z 0). */
-const point = z.array(z.number()).min(2).max(3)
-type Point = number[]
-const vec3 = (v: Point): [number, number, number] => [v[0]!, v[1]!, v[2] ?? 0]
-const toView = <T extends { at: Point; from?: Point }>(view: T): Omit<T, 'at' | 'from'> & { at: [number, number, number]; from?: [number, number, number] } =>
+/** A point to look at or from: [x, y, z], [x, y] in 2D (z 0), or an object's id or name. */
+const point = z.union([z.array(z.number()).min(2).max(3), z.string().min(1)])
+type Point = number[] | string
+const vec3 = (v: Point): ViewPoint => (typeof v === 'string' ? v : [v[0]!, v[1]!, v[2] ?? 0])
+const toView = <T extends { at: Point; from?: Point }>(view: T): Omit<T, 'at' | 'from'> & { at: ViewPoint; from?: ViewPoint } =>
   ({ ...view, at: vec3(view.at), ...(view.from ? { from: vec3(view.from) } : {}) })
 const components = z.record(z.string(), z.unknown()).optional().describe('Merged into what is there: behaviors per name and parameter, other components field by field; null removes a component, behavior, parameter or field. Unmentioned values stay.')
 const replace = z.boolean().optional().describe('Replace each supplied component whole instead of merging')
@@ -91,7 +91,7 @@ export const engineSchemas = {
     maxSize: z.number().int().positive().max(4096).optional().describe('Longest side, px'),
     size: pictureSize.optional().describe('"1280x720" (default, as players see it), "390x844"..., "panel" (as the user sees it)'),
     view: z.object({ at: point, from: point.optional(), distance: z.number().positive().optional() }).strict().optional()
-      .describe('Picture from here (user\'s view returns after): look at "at" from "from", or keep the direction at "distance" m (2D: half the height shown)'),
+      .describe('Picture from here (user\'s view returns after): look at "at" (point or object) from "from", or keep the direction at "distance" m (2D: half the height shown)'),
     colliders: z.union([z.boolean(), z.literal('objects')]).optional().describe('Outline physics over the art: magenta solid, yellow triggers, cyan one-way; tile collision too ("objects": without it)'),
   },
   check_game_code: {
@@ -293,7 +293,7 @@ async function pausedGame(invoke: EngineInvoker, p: PlayInput): Promise<Result> 
 }
 
 /** A picture of the paused game from `view` (Look around); the user's view is put back unless they were looking around. */
-async function viewCapture(invoke: EngineInvoker, view: { at: [number, number, number]; from?: [number, number, number] }, params: EngineRpcParams<'game.capture'>): Promise<Result> {
+async function viewCapture(invoke: EngineInvoker, view: { at: ViewPoint; from?: ViewPoint }, params: EngineRpcParams<'game.capture'>): Promise<Result> {
   let before: { wasLookingAround: boolean }
   try {
     before = await invoke('game.view', view)

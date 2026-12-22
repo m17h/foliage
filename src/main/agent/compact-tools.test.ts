@@ -128,7 +128,7 @@ describe('helpers', () => {
       $schema: 'x', type: 'object',
       properties: { s: { type: 'string', minLength: 1, maxLength: 9, pattern: '^a' }, n: { type: 'integer', minimum: -9007199254740991, maximum: 9007199254740991 }, m: { type: 'number', minimum: 0, maximum: 1 }, r: { type: 'object', propertyNames: { type: 'string' }, additionalProperties: {} } },
     })
-    expect(slim).toEqual({ type: 'object', properties: { s: { type: 'string', pattern: '^a' }, n: { type: 'integer' }, m: { type: 'number', minimum: 0, maximum: 1 }, r: { type: 'object' } } })
+    expect(slim).toEqual({ type: 'object', properties: { s: { type: 'string' }, n: { type: 'integer' }, m: { type: 'number', maximum: 1 }, r: { type: 'object' } } })
   })
 })
 

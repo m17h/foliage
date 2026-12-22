@@ -1362,6 +1362,14 @@ export interface Game {
   /** Renders from another camera: an entity with a `camera` component, or any three.js camera. */
   setCamera(camera: Entity | PerspectiveCamera | OrthographicCamera): void
   /**
+   * Draws the frame yourself instead of the engine: split screen, a minimap or mirror, portals (render targets), a pass of
+   * your own before or after the scene, or a whole renderer of your own (raymarching, a canvas picture). `frame.view()` draws the
+   * engine's picture with its look and effects, from any camera into any part of the screen, as often as you like:
+   * `game.onDraw((f) => { f.view(playerOne, { x: 0, y: 0, width: 0.5, height: 1 }); f.view(playerTwo, { x: 0.5, y: 0, width: 0.5, height: 1 }) })`.
+   * Returns what ends it; ends with the calling behavior's object.
+   */
+  onDraw(draw: (frame: import('./own-draw').DrawFrame) => void): () => void
+  /**
    * World point under the pointer on the plane z = `planeZ` (default 0, the 2D game plane), seen from the
    * current camera. Writes into `target` when given. Aim and click-to-move in 2D.
    */

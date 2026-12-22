@@ -10,7 +10,9 @@ import type {
   GamePickReport,
   GamePlayReport,
   GameStateReport,
+  ViewPoint,
 } from '@shared/engine-rpc'
+import { bridge } from '@/lib/bridge'
 import { sharedMoment } from './replay/share'
 import { waitForPlayState as until } from './wait-for-state'
 import { frameAdvice } from '@shared/performance-help'
@@ -18,7 +20,7 @@ import { PICK_MAX, type ConsoleEntry, type HandsAsk, type PlayStatus, type Spawn
 import type { Transform, Vec3 } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { playStore } from '@/store/play'
-import { projectStore } from '@/store/project'
+import { projectStore, whySceneDidNotOpen } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
 import { askHands, behaviorsSettled, captureGameCanvas, captureSubjects, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
@@ -138,15 +140,17 @@ export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude
   if (!projectStore.getState().project) throw new Error('No project is open.')
   if (params.scene && params.scene !== sceneStore.getState().path) {
     const opened = await projectStore.getState().openScene(params.scene)
-    if (!opened) throw new Error(`Could not open the scene "${params.scene}". ${projectStore.getState().error ?? ''}`.trim())
+    if (!opened) throw new Error(whySceneDidNotOpen())
   }
   const firstEntry = nextConsoleId()
   const store = playStore.getState()
   // Agent tests keep a separate save. Reusable checks always start fresh.
   if (by === 'check' && store.status !== 'stopped') throw new Error('Stop Play before running a check.')
+  // Files written a moment ago count, also when the file watcher has not told yet.
+  if (by === 'claude' && params.restart !== false) await bridge.invoke('game:build', { force: true }).catch(() => undefined)
   const result = by === 'check' && replaySeed !== undefined ? await startReplay(replaySeed)
     : store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart(by) : await store.start(by)
-  if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
+  if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 60_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true, watch: params.watch })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
   const placement = result.ok && by !== 'check' ? await placementLines() : null
@@ -394,7 +398,7 @@ export async function pickInGame({ x, y }: { x: number; y: number }): Promise<Ga
 const VIEW_READY_MS = 12_000
 
 /** Paused game: Look around to a view for a picture (or off again). */
-export async function viewPausedGame(params: { at: Vec3; from?: Vec3 } | { off: true }): Promise<{ wasLookingAround: boolean }> {
+export async function viewPausedGame(params: EngineRpcParams<'game.view'>): Promise<{ wasLookingAround: boolean }> {
   if ('off' in params) {
     requirePausedEditing()
     const handle = getPauseEditHandle()
@@ -409,13 +413,23 @@ export async function viewPausedGame(params: { at: Vec3; from?: Vec3 } | { off: 
   if (!currentSession()) throw new Error(NOT_RUNNING)
   if (playStore.getState().status !== 'paused') throw new Error(NOT_PAUSED)
   if (!(await until(open, VIEW_READY_MS))) throw new Error('The paused game does not answer (it may have stopped on an error). play_game({mode: "running"}) reports its state.')
+  const names = [params.at, params.from].filter((p): p is string => typeof p === 'string')
+  const there = names.length ? await playStore.getState().snapshot(names) : null
+  const point = (p: ViewPoint): Vec3 => {
+    if (typeof p !== 'string') return p
+    const found = there?.entities.find((e) => e.id === p) ?? there?.entities.find((e) => e.name === p) ?? there?.entities.find((e) => e.name.toLowerCase() === p.toLowerCase())
+    if (!found) throw new Error(`There is no object "${p}" in the running game (ids and names: play_game({mode: "running"})). A point works too: [x, y, z].`)
+    return found.position
+  }
+  const at = point(params.at)
+  const from = params.from === undefined ? undefined : point(params.from)
   const handle = getPauseEditHandle()!
   const wasLookingAround = handle.lookingAround
   // The first try can fall into the moment the overlay takes the game's camera over: asked again until it holds.
   const end = performance.now() + VIEW_READY_MS
   let ready = false
   while (!ready && performance.now() < end && playStore.getState().status === 'paused') {
-    getPauseEditHandle()?.viewFrom(params.at, params.from)
+    getPauseEditHandle()?.viewFrom(at, from)
     let frames = 0
     ready = await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
   }

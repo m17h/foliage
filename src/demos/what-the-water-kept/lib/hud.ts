@@ -77,6 +77,10 @@ export function paintHud(game: Game, facts: HudFacts) {
     }
     let was = ''
     return eachFrame(() => {
+      // In a narrow window the list gives way to the gauges on the other side.
+      const em = parseFloat(getComputedStyle(el.parentElement ?? el).fontSize) || 16
+      const room = game.ui.clientWidth / em - 17.5
+      el.style.zoom = String(Math.min(1, Math.max(0.5, room / 21)))
       const list = facts.keepsakes()
       const now = list.map((k) => k.place).join()
       if (now === was) return

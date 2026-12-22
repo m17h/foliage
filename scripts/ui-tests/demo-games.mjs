@@ -5,8 +5,8 @@ const S = 'window.__foliage'
 const PLAY = '[role=group][aria-label="Play controls"] button'
 
 const GAMES = [
-  { title: 'What the Water Kept', start: 'Take her down', rules: "findByBehavior('GameRules')[0]", hero: 'dunnock', check: 'tests/first-keepsake.playcheck.json' },
-  { title: 'A Slight Chance of Me', start: 'float in', rules: "findByBehavior('GameRules')[0]", hero: 'storm', check: 'tests/turnips.playcheck.json' },
+  { title: 'What the Water Kept', start: 'Take her down', rules: "findByBehavior('GameRules')[0]", hero: 'dunnock', pick: 'dunnock-hull', check: 'tests/first-keepsake.playcheck.json' },
+  { title: 'A Slight Chance of Me', start: 'float in', rules: "findByBehavior('GameRules')[0]", hero: 'storm', pick: 'storm', check: 'tests/turnips.playcheck.json' },
 ]
 
 export const demoGameScenarios = GAMES.map((game) => ({
@@ -15,10 +15,8 @@ export const demoGameScenarios = GAMES.map((game) => ({
   async run(t) {
     const { app } = t
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
-    const clicked = Date.now()
     await app.click({ text: `Play the ${game.title} demo` })
     await waitForEditor(t, 60_000)
-    console.log(`  ${game.title}: open in ${((Date.now() - clicked) / 1000).toFixed(1)} s`)
     await app.eval("localStorage.setItem('foliage.pauseEdit.seen', '3')")
     await settledShot(app, 'editor')
 
@@ -34,12 +32,13 @@ export const demoGameScenarios = GAMES.map((game) => ({
     const at = await app.gameEval(`(() => { const e = window.__game.world.getEntity('${game.hero}'); const v = e.object3D.getWorldPosition(e.position.clone()); return [v.x, v.y, v.z] })()`)
     const spot = await app.eval(`(() => { const p = ${S}.pauseEdit.screenOf(${JSON.stringify(at)}); const r = document.querySelector('[data-pause-edit=canvas]').getBoundingClientRect(); return [r.x + p.x, r.y + p.y] })()`)
     await app.call('dev:click', { x: spot[0], y: spot[1], ms: 50 })
-    await app.waitFor(`${S}.scene.getState().selection.join() === '${game.hero}'`, 'the click to pick ' + game.hero)
+    await app.waitFor(`${S}.scene.getState().selection.join() === '${game.pick}'`, 'the click to pick ' + game.pick)
     await settledShot(app, 'paused')
     await app.click({ text: 'Stop', selector: PLAY })
     await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
-    const errors = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error')`)
-    expect(!errors.length, 'The game logged errors: ' + JSON.stringify(errors))
+    // A song is rendered on this computer the first time a copy opens; Play may be quicker.
+    const said = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error' || l.level.startsWith('warn')).map((l) => l.text).filter((t) => !t.includes('the song is still being prepared'))`)
+    expect(!said.length, 'The game complained: ' + JSON.stringify(said))
     // A demo shows what a person can change: nothing in it is out of reach.
     const reach = await app.eval("document.querySelector('[data-testid=reach-note]')?.innerText ?? ''")
     expect(!reach, 'Not changeable by hand: ' + reach)

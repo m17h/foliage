@@ -39,7 +39,7 @@
       "place": {
         "at": "bottom-left",
         "x": 9,
-        "y": 7,
+        "y": 12,
         "size": 1.1
       },
       "children": [
@@ -114,7 +114,7 @@
       "place": {
         "at": "bottom-right",
         "x": -2.5,
-        "y": 3.5,
+        "y": 2.2,
         "size": 0.82
       },
       "children": [

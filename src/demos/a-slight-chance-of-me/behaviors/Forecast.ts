@@ -180,6 +180,8 @@ export default defineBehavior({
       return { left: at.left - all.left, top: at.top - all.top, right: at.right - all.left, bottom: at.bottom - all.top }
     }
     const FONT = `<style>@font-face{font-family:Scribble;src:url(${game.url('assets/fonts/gaegu-700-normal.ttf')});font-weight:700}</style>`
+    // Loaded behind the title card, so the papers are there the moment they show.
+    for (const file of [game.url('assets/ui/sticky.png'), game.url('assets/ui/ruler.png'), game.url('assets/ui/env.png')]) new Image().src = file
     game.screens.widget('note', (el) => {
       el.style.cssText += ';position:relative;pointer-events:none'
       el.innerHTML = `${FONT}<div data-n style="width:31vh;height:31vh;background:url(${game.url('assets/ui/sticky.png')}) center/100% 100%;transform-origin:20% 0;box-sizing:border-box;padding:3.1vh 3vh 0 3.2vh;font:700 2.75vh/1.05 Scribble,cursive;color:#2b2342;text-align:left"><div data-h style="font-size:3.1vh;margin-bottom:.9vh"></div><div data-l></div></div>`

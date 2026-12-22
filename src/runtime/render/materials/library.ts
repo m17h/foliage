@@ -65,19 +65,22 @@ export interface TextureCacheOptions {
   anisotropy?: number
   onLoad?(path: string): void
   onError?(message: string): void
+  /** The image of `path` will not come. */
+  onFail?(path: string): void
 }
 
 interface CachedTexture {
   texture: Texture
   ready: boolean
+  failed: boolean
 }
 
-/** Images used as textures, loaded once per path and color space. */
 /** Adds a version to a file URL so a changed file is fetched again, not taken from the browser cache. */
 export function versionedUrl(url: string, version: number): string {
   return version ? `${url}${url.includes('?') ? '&' : '?'}v=${version}` : url
 }
 
+/** Images used as textures, loaded once per path and color space. */
 export class TextureCache {
   private readonly cache = new Map<string, CachedTexture>()
   /** Times each path changed (the URL version). */
@@ -98,7 +101,11 @@ export class TextureCache {
           this.options.onLoad?.(path)
         },
         undefined,
-        () => this.options.onError?.(`Texture "${path}" could not be loaded.`),
+        () => {
+          entry!.failed = true
+          this.options.onError?.(`Texture "${path}" could not be loaded.`)
+          this.options.onFail?.(path)
+        },
       )
       texture.colorSpace = colorSpace
       texture.wrapS = texture.wrapT = RepeatWrapping
@@ -106,10 +113,16 @@ export class TextureCache {
       texture.generateMipmaps = true
       texture.anisotropy = this.options.anisotropy ?? 8
       texture.name = path
-      entry = { texture, ready: false }
+      entry = { texture, ready: false, failed: false }
       this.cache.set(key, entry)
     }
     return entry.ready ? entry.texture : null
+  }
+
+  /** Asked for and neither here nor given up on. */
+  pending(path: string, colorSpace: ColorSpace): boolean {
+    const entry = this.cache.get(`${colorSpace}|${path}`)
+    return !!entry && !entry.ready && !entry.failed
   }
 
   /** A file changed: its textures load again. Returns whether any did. */
@@ -337,6 +350,9 @@ interface Entry {
   /** Paths this material depends on (its file and its textures). */
   files: Set<string>
   loading: number
+  /** Its file is being read; its layers' pictures are being made. */
+  reading: boolean
+  building: boolean
 }
 
 const FALLBACK = plainMaterial('#b9bec9', 0, 0.65)
@@ -361,6 +377,51 @@ export class MaterialLibrary {
         options.onChange?.()
       },
       onError: (message) => this.report(message),
+      onFail: (path) => {
+        for (const entry of this.entries.values()) if (entry.files.has(path)) this.noteLoading(entry)
+      },
+    })
+  }
+
+  private readonly waiting = new Set<() => void>()
+
+  /**
+   * Whether a material still waits for its file or pictures. Its shader depends on them (a picture more
+   * is another program), so whatever shows it first waits (`userData.loading`): otherwise a program is
+   * made for the half-loaded material, thrown away, and the real one is made while the game runs.
+   */
+  private stillLoading(entry: Entry): boolean {
+    if (entry.reading || entry.building) return true
+    if (entry.rich) return false
+    for (const name of Object.keys(TEXTURE_SLOTS) as TextureSlot[]) {
+      const path = entry.desc[name]
+      if (path && this.textures.pending(path, TEXTURE_SLOTS[name] === 'srgb' ? SRGBColorSpace : NoColorSpace)) return true
+    }
+    return false
+  }
+
+  private noteLoading(entry: Entry): void {
+    const loading = this.stillLoading(entry)
+    if (entry.material.userData.loading === loading) return
+    entry.material.userData.loading = loading
+    if (loading || !this.waiting.size) return
+    for (const other of this.entries.values()) if (other.material.userData.loading) return
+    for (const done of [...this.waiting]) done()
+  }
+
+  /** Resolves when every material asked for so far has its file and pictures (or they failed), or after `timeoutMs`. */
+  whenSettled(timeoutMs = 20_000): Promise<void> {
+    let busy = false
+    for (const entry of this.entries.values()) busy ||= entry.material.userData.loading === true
+    if (!busy) return Promise.resolve()
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        this.waiting.delete(done)
+        resolve()
+      }
+      const timer = setTimeout(done, timeoutMs)
+      this.waiting.add(done)
     })
   }
 
@@ -381,14 +442,15 @@ export class MaterialLibrary {
       const material = new MeshStandardMaterial()
       material.name = ref
       material.userData.sharedMaterial = true
-      entry = { ref, plane, variant, rich: null, richKey: '', richToken: 0, material, desc: FALLBACK, scale: { value: new Vector2(1, 1) }, files: new Set([ref]), loading: 0 }
+      entry = { ref, plane, variant, rich: null, richKey: '', richToken: 0, material, desc: FALLBACK, scale: { value: new Vector2(1, 1) }, files: new Set([ref]), loading: 0, reading: false, building: false }
       this.entries.set(key, entry)
       const builtin = builtinName(ref)
       const preset = presetName(ref)
       if (builtin) entry.desc = builtinMaterial(builtin)
       else if (preset) entry.desc = resolveMaterialFields(PRESET_INFO[preset].fields)
+      entry.reading = !builtin && !preset
       this.apply(entry)
-      if (!builtin && !preset) void this.load(entry)
+      if (entry.reading) void this.load(entry)
     } else if (variant) {
       const before = `${entry.variant?.paint?.mode ?? ''}|${featuresKey(entry.variant?.features)}`
       entry.variant = variant
@@ -426,6 +488,9 @@ export class MaterialLibrary {
     if (!entry) return
     entry.richToken++
     entry.material.dispose()
+    entry.reading = entry.building = false
+    entry.desc = FALLBACK
+    this.noteLoading(entry)
     this.entries.delete(key)
   }
 
@@ -447,6 +512,7 @@ export class MaterialLibrary {
 
   private async load(entry: Entry): Promise<void> {
     const token = ++entry.loading
+    entry.reading = true
     const read = this.options.read ?? (async (path: string) => {
       const response = await fetch(this.options.url(path), { cache: 'no-store' })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -456,6 +522,7 @@ export class MaterialLibrary {
     if (token !== entry.loading) return
     if (error) this.report(error)
     entry.desc = desc
+    entry.reading = false
     this.apply(entry)
     this.revision++
     this.options.onChange?.()
@@ -463,12 +530,17 @@ export class MaterialLibrary {
 
   /** Writes a description into the entry's material. */
   private apply(entry: Entry): void {
-    if (isRichMaterial(entry.desc)) {
-      this.applyRich(entry)
-      return
-    }
+    if (isRichMaterial(entry.desc)) this.applyRich(entry)
+    else this.applyPlain(entry)
+    this.noteLoading(entry)
+  }
+
+  private applyPlain(entry: Entry): void {
     entry.rich = null
+    entry.richToken++
+    entry.building = false
     const { material, desc } = entry
+    material.userData.heavy = false
     material.userData.surfaceFeatures = this.features(entry)
     const water = desc.kind === 'water'
     const glass = desc.kind === 'glass'
@@ -554,6 +626,8 @@ export class MaterialLibrary {
     const rich = (entry.rich ??= createRichUniforms())
     if (entry.variant?.paint) rich.tSurfPaint.value = entry.variant.paint.texture
     material.userData.surfaceFeatures = this.features(entry)
+    // Its shader is large: worth having once (crowd.ts).
+    material.userData.heavy = true
     for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap'] as const) {
       if (material[slot]) material.needsUpdate = true
       material[slot] = null
@@ -594,6 +668,7 @@ export class MaterialLibrary {
     }
     // Values now; textures when their pixels are ready (files read, images drawn).
     const token = ++entry.richToken
+    entry.building = true
     const read = this.options.read ?? (async (path: string) => {
       const response = await fetch(this.options.url(path), { cache: 'no-store' })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -626,8 +701,15 @@ export class MaterialLibrary {
       rich.tSurfAlbedo.value = built.albedo as never
       rich.tSurfData.value = built.data as never
       entry.richKey = texKey
+      entry.building = false
+      this.noteLoading(entry)
       this.options.onChange?.()
-    })().catch((error) => this.report(`Material "${entry.ref}" could not be built: ${(error as Error).message}`))
+    })().catch((error) => {
+      this.report(`Material "${entry.ref}" could not be built: ${(error as Error).message}`)
+      if (token !== entry.richToken) return
+      entry.building = false
+      this.noteLoading(entry)
+    })
   }
 
   private readonly fileVersions = new Map<string, number>()

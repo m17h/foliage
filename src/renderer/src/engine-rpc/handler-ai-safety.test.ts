@@ -213,6 +213,13 @@ describe("B27: the AI leaves the user's selection and camera alone", () => {
     viewport.capture.mockImplementation(async () => { order.push('capture'); return { base64: '', mimeType: 'image/png', width: 1, height: 1 } })
     expect((await call('viewport.capture', { view: { at: [0, 0, 0], from: [5, 5, 5] } })).ok).toBe(true)
     expect(order).toEqual(['save', 'view', 'capture', 'restore pose'])
+    // Shaders are waited for before the camera is borrowed: the person's view does not jump meanwhile.
+    order.length = 0
+    viewport.prepareCapture = vi.fn(async () => { order.push('prepare'); await new Promise((resolve) => setTimeout(resolve, 5)); order.push('ready') })
+    expect((await call('viewport.capture', { view: { at: [0, 0, 0], from: [5, 5, 5] } })).ok).toBe(true)
+    expect(order).toEqual(['prepare', 'ready', 'save', 'view', 'capture', 'restore pose'])
+    expect(viewport.prepareCapture).toHaveBeenCalledWith({ view: { at: [0, 0, 0], from: [5, 5, 5] }, size: expect.anything() })
+    delete viewport.prepareCapture
     order.length = 0
     viewport.capture.mockImplementation(async () => { throw new Error('lost') })
     expect((await call('viewport.capture', { view: { at: [0, 0, 0] } })).ok).toBe(false)

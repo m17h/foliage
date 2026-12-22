@@ -49,29 +49,61 @@ describe('studio lighting in a 2D scene', () => {
   })
 })
 
+it('starts a scene once its materials are read, asking for each shader in its final form', async () => {
+  const camera = new PerspectiveCamera()
+  const scene = new Scene()
+  const material = new MeshStandardMaterial()
+  material.userData.loading = true
+  scene.add(new Mesh(undefined, material))
+  const asked: boolean[] = []
+  const events: string[] = []
+  const look = {
+    active3d: true, imagesLoading: false, beginFrame() {}, endFrame() {}, forgetCaptures() { events.push('sky light again') },
+    compile(objects: Mesh[]) { for (const o of objects) asked.push((o.material as MeshStandardMaterial).userData.loading) }, draw() {},
+  }
+  const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
+    renderer: { getRenderTarget: () => null, setRenderTarget() {}, shadowMap: {} }, look, scene, scan: new SceneScan(), directional: [], background: new Color(),
+    gate: { more: false, dryRun(frame: () => void) { frame(); return asked.length === 1 ? 1 : 0 }, whenReady: async () => { events.push('ready'); return true } },
+    crowd: { begin() {}, end() {}, replaced: [], wouldInstance: () => false },
+  })
+  // Preparing a frame gives the object a copy of its material, which loads again.
+  let prepared = 0
+  const prepare = () => { if (prepared++ === 1) material.userData.loading = true }
+  let settled = 0
+  const settle = async () => { settled++; material.userData.loading = false }
+  const { programs } = await view.precompile(camera, prepare, settle)
+  expect(asked.length).toBeGreaterThan(0)
+  expect(asked.every((loading) => loading === false)).toBe(true)
+  expect(settled).toBeGreaterThan(1)
+  expect(programs).toBe(1)
+  expect(events).toContain('sky light again')
+})
+
 it('submits HDR scene programs once on live activation and skips work already done during startup', async () => {
   const camera = new PerspectiveCamera()
   const events: string[] = []
   let target = 'screen'
   const renderer = {
-    info: { reset() {}, render: { calls: 0, triangles: 0 } },
+    info: { reset() {}, render: { calls: 0, triangles: 0 } }, shadowMap: {},
     setRenderTarget(value: string) { target = value },
     getRenderTarget: () => target,
     compile: vi.fn(() => events.push('compile ' + target)),
-    compileAsync: async () => events.push('startup ' + target),
   }
   const look = {
     usesPost: false, active3d: true,
     setEnvironment(env: Environment) { this.usesPost = !!env.look },
     frameTarget: () => 'hdr',
-    beginFrame() {}, endFrame() {}, advance() {},
-    draw() { events.push('draw ' + target) },
+    beginFrame() {}, endFrame() {}, advance() {}, forgetCaptures() {}, imagesLoading: false,
+    compile() { events.push('startup') },
+    draw() { if (!dry) events.push('draw ' + target) },
   }
+  let dry = false
+  const gate = { more: false, held: 0, holding: null, dryRun(frame: () => void) { dry = true; frame(); dry = false; return 0 }, whenReady: async () => true }
   // Run the frame and startup paths without a DOM or GPU.
   const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
-    renderer, look, scene: new Scene(), scan: new SceneScan(), directional: [],
+    renderer, look, gate, options: {}, scene: new Scene(), scan: new SceneScan(), directional: [],
     ambient: new AmbientLight(), background: new Color(), applyQuality() {},
-    crowd: { begin() {}, end() {} },
+    crowd: { begin() {}, end() {}, replaced: [], wouldInstance: () => false },
   })
   const env = { ...DEFAULT_ENVIRONMENT, look: defaultLook() }
   view.setEnvironment(env)
@@ -84,7 +116,7 @@ it('submits HDR scene programs once on live activation and skips work already do
   view.setEnvironment(env)
   await view.precompile(camera)
   view.render(camera)
-  expect(events.splice(0)).toEqual(['startup hdr', 'draw screen'])
+  expect(events.splice(0)).toEqual(['startup', 'draw screen'])
   view.setEnvironment(DEFAULT_ENVIRONMENT)
   view.setEnvironment(env)
   renderer.compile.mockImplementationOnce(() => { throw new Error('shader failed') })

@@ -11,9 +11,18 @@ export interface ViewportCapture {
   height: number
 }
 
+/** Where a picture is taken from: looking at `at` from `from`, or at `distance`. */
+export interface CaptureFrom {
+  at: [number, number, number]
+  from?: [number, number, number]
+  distance?: number
+}
+
 export interface ViewportHandle {
   /** Renders the current view to an image, scaled so its longest side is <= maxSize; `colliders`: physics outlines over it. */
   capture(maxSize?: number, options?: { colliders?: import('@shared/engine-rpc').CaptureColliders; size?: import('@shared/player-view').ViewSize }): Promise<ViewportCapture>
+  /** Waits until a picture (from `view`, at `size`) can be drawn without freezing the window: `capture` does it for the view as it is. */
+  prepareCapture?(options?: { view?: CaptureFrom; size?: import('@shared/player-view').ViewSize }): Promise<void>
   /** Frames the current selection (or the whole scene when nothing is selected). */
   focusSelection(): void
   /** 3D view: looks at a place in the world so a sphere of `radius` meters around it fills the view. */

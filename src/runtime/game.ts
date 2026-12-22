@@ -653,7 +653,8 @@ export class GameRuntime implements Game {
 
   get scene() {
     // Custom code can inspect the studio map or render directly, before a frame runs.
-    this.view.ensureStudioEnvironment()
+    // A scene with a sky, fog or look has light of its own.
+    if (!this.view.look?.active3d) this.view.ensureStudioEnvironment()
     return this.view.scene
   }
   get renderer() {
@@ -970,6 +971,7 @@ export class GameRuntime implements Game {
         await Promise.all([loading, atlas])
       } else await loading
       const t2 = performance.now()
+      await this.view.prepareStudio?.(doc.environment, doc.mode)
       this.startScene(path, doc)
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
@@ -979,7 +981,7 @@ export class GameRuntime implements Game {
       void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)
       const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
-      const compiled = await this.view.precompile?.(this.active, this.prepareRender).catch(() => undefined)
+      const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms)).catch(() => undefined)
       if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
       this.effects.endWarm()
       this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds: warm.sounds.length + carried.length }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }

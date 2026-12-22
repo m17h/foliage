@@ -8,7 +8,9 @@
  *     draw call each. The real meshes stay where they are for picking,
  *     physics, selection outlines and game code; they are only skipped
  *     while the frame is drawn. Built-in shapes far from the camera use a
- *     version with fewer segments.
+ *     version with fewer segments. A layered material's shader takes seconds
+ *     to build and an instanced draw needs its own, so once one kind of
+ *     mesh draws such a shader instanced, every mesh using it does.
  *   - a light budget: a scene full of torch posts would otherwise ask every
  *     pixel to add up thousands of point lights (and fail to compile). Past
  *     the budget, the nearest lights to the camera shine; the farthest kept
@@ -109,6 +111,20 @@ function batchKey(mesh: Mesh): string {
   return key
 }
 
+/** The shader of a layered material, which is worth having only once (materials/library.ts); null for the others. */
+function heavyShader(material: Material): string | null {
+  return material.userData.heavy === true ? (material.userData.programKey as string) : null
+}
+
+/** Mirrored meshes draw their other side: an instanced draw cannot. */
+function mirrored(list: readonly Mesh[]): boolean {
+  for (const mesh of list) if (mesh.matrixWorld.determinant() < 0) return true
+  return false
+}
+
+/** Set by the program gate (render/warmup.ts) once an object has been on screen. */
+type SeenMesh = Mesh & { __drawn?: boolean }
+
 /** Keys are worked out once per mesh and kept on it while what they depend on stays the same (strings every frame add up). */
 type KeyedMesh = Mesh & { __crowdKey?: { geometry: BufferGeometry; material: Material; cast: boolean; receive: boolean; surface: string | undefined; plain: number[] | null; key: string } }
 
@@ -164,6 +180,13 @@ export class CrowdRenderer {
   /** Nearest first; equal distances keep scene order (as a stable sort of the lights would). */
   private readonly byDistance = (a: number, b: number) => this.distances[a]! - this.distances[b]! || a - b
   private readonly used = new Set<string>()
+  /** Shaders of layered materials drawn instanced this frame. */
+  private readonly heavy = new Set<string>()
+  /**
+   * New instanced draws are tried beside the meshes they stand for until their shader is ready (the
+   * game, where render/warmup.ts leaves out what is not): the fourth coin does not freeze the picture.
+   */
+  gentle = false
   private active = false
 
   constructor(
@@ -242,6 +265,13 @@ export class CrowdRenderer {
     const near = this.near
     const far = this.far
     const buckets = this.bucketList
+    const heavy = this.heavy
+    heavy.clear()
+    for (let b = 0; b < buckets.length; b++) {
+      const list = buckets[b]!.list
+      const shader = list.length >= MIN_BATCH ? heavyShader(list[0]!.material as Material) : null
+      if (shader !== null) heavy.add(shader)
+    }
     let kept = 0
     for (let b = 0; b < buckets.length; b++) {
       const bucket = buckets[b]!
@@ -252,8 +282,8 @@ export class CrowdRenderer {
         continue
       }
       buckets[kept++] = bucket
-      if (list.length < MIN_BATCH) continue
       const first = list[0]!
+      if (list.length < MIN_BATCH && (heavy.size === 0 || !this.sharesInstanced(first.material as Material) || mirrored(list))) continue
       // Built-in shapes far from the camera draw with fewer segments (a flame sphere is 4,000 triangles up close).
       const shape = first.geometry.userData.primitive as MeshShape | undefined
       const low = shape && shape !== 'box' && shape !== 'plane' ? this.lowDetail(shape) : null
@@ -279,6 +309,21 @@ export class CrowdRenderer {
     this.batches.forEach(this.sweep)
     this.group.visible = used.size > 0
     this.group.updateMatrixWorld(true)
+  }
+
+  private sharesInstanced(material: Material): boolean {
+    const shader = heavyShader(material)
+    return shader !== null && this.heavy.has(shader)
+  }
+
+  /** Whether a mesh not shown now would be drawn instanced by the frame just collected (compiling ahead). */
+  wouldInstance(mesh: Mesh): boolean {
+    return this.instancing && !this.paused && canInstance(mesh) && this.sharesInstanced(mesh.material as Material)
+  }
+
+  /** Meshes drawn by instanced copies this frame (between `begin` and `end`). */
+  get replaced(): readonly Mesh[] {
+    return this.skipped
   }
 
   private bucketFor(key: string): Mesh[] {
@@ -350,9 +395,11 @@ export class CrowdRenderer {
     }
     // Plain materials compare by settings: use the current one (the first may have been replaced).
     if (batch.mesh.material !== first.material) batch.mesh.material = first.material
+    // Not drawn yet and its meshes are on screen: they stay until its shader is ready.
+    const beside = this.gentle && !(batch.mesh as SeenMesh).__drawn && list.some((mesh) => (mesh as SeenMesh).__drawn)
     if (this.unchanged(batch, list)) {
       // The same meshes, none moved: the instance matrices and bounds are what they were.
-      for (let i = 0; i < list.length; i++) {
+      for (let i = 0; i < list.length && !beside; i++) {
         list[i]!.visible = false
         this.skipped.push(list[i]!)
       }
@@ -386,8 +433,10 @@ export class CrowdRenderer {
       if (z > maxZ) maxZ = z
       const scale = Math.max(e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!, e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!, e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!)
       if (scale > size) size = scale
-      mesh.visible = false
-      this.skipped.push(mesh)
+      if (!beside) {
+        mesh.visible = false
+        this.skipped.push(mesh)
+      }
       members[i] = mesh
       versions[i] = matrixVersion(mesh)
     }

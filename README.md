@@ -1389,8 +1389,11 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
   `breakdown`, so the AI's game state has the same numbers. One walk of the
   scene per frame (`render/scan.ts`) recomputes only what moved and gathers
   what shadows, the sun, instancing and lights need; shaders compile in the
-  background, several at once (`render/warmup.ts`), before the first frame of
-  Play and when new things appear in the editor. Low quality also draws one
+  background, several at once (`render/warmup.ts`): before the first frame of
+  Play, behind the loading screen and in their final form (once every
+  material's files are read), when new things appear in the editor, and before
+  a picture is taken. Something new in a running game (an enemy, a weapon)
+  shows a few frames later instead of stopping the game for its shader. Low quality also draws one
   pixel per CSS pixel and lets 6 lights shine at once. 2D shadows cost
   nothing while off; on a busy dungeon (21 lights, 40 blockers) about 0.5 ms
   of GPU and 0.4 ms of CPU per frame at Medium.

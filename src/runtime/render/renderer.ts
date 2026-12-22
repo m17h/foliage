@@ -9,6 +9,7 @@ import {
   Box3,
   Color,
   DirectionalLight,
+  InstancedMesh,
   Mesh,
   Object3D,
   OrthographicCamera,
@@ -23,10 +24,11 @@ import {
   type WebGLRenderTarget,
 } from 'three'
 import type { Environment, SceneMode } from '@shared/scene'
-import { configureRenderer, createEnvironment, ENVIRONMENT_INTENSITY, fitDirectionalShadow, MAX_PIXEL_RATIO } from './look'
+import { configureRenderer, createEnvironment, prepareEnvironment, ENVIRONMENT_INTENSITY, fitDirectionalShadow, MAX_PIXEL_RATIO } from './look'
 import { sunAmong, WorldLook } from './world/world-look'
 import { advanceMaterialTime } from './materials/library'
 import { CrowdRenderer } from './crowd'
+import { AT_ONCE, materialLoading, ProgramGate, uploadTextures } from './warmup'
 import { matrixVersion, SceneScan, updateWorldMatrices, useFastMatrices } from './scan'
 import { frameProfile, STAGE } from '../perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '../perf/renderer'
@@ -43,6 +45,9 @@ export interface GameRendererOptions {
 
 /** Past this caster radius, directional shadows cover the area around the camera instead of everything. */
 const SHADOW_FOCUS_RADIUS = 40
+
+/** A scene start waits this long for a material's file and pictures, then starts without them. */
+const SETTLE_MS = 20_000
 
 const _box = new Box3()
 const _meshBox = new Box3()
@@ -85,6 +90,22 @@ export function needsStudioLight(mesh: Mesh): boolean {
   return Array.isArray(mesh.material) ? mesh.material.some(usesEnvironment) : usesEnvironment(mesh.material)
 }
 
+/** Resolves after `count` animation frames, or `ms` (a page that is not shown has none). */
+function nextFrames(count: number, ms: number): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    const step = () => {
+      if (--count > 0) requestAnimationFrame(step)
+      else {
+        clearTimeout(timer)
+        resolve()
+      }
+    }
+    requestAnimationFrame(step)
+  })
+}
+
 export class GameRenderer {
   readonly canvas: HTMLCanvasElement
   readonly renderer: WebGLRenderer
@@ -113,11 +134,13 @@ export class GameRenderer {
   readonly crowd: CrowdRenderer
   private lastRender = 0
   private compilePostScene = false
+  /** Shaders are made in the background; new things wait for theirs without freezing the game (warmup.ts). */
+  readonly gate: ProgramGate
 
   constructor(
     private readonly container: HTMLElement,
     private readonly onResize: (width: number, height: number) => void,
-    options: GameRendererOptions = {},
+    private readonly options: GameRendererOptions = {},
   ) {
     const canvas = document.createElement('canvas')
     canvas.style.display = 'block'
@@ -138,6 +161,7 @@ export class GameRenderer {
     renderer.autoClear = false
     this.renderer = renderer
     profileRenderer(renderer)
+    this.gate = ProgramGate.of(renderer)
     this.look = new WorldLook(renderer, this.scene, {
       url: options.url ?? ((path) => path),
       onChange: () => options.onChange?.(),
@@ -170,6 +194,18 @@ export class GameRenderer {
     this.mark?.('studio')
     this.envTarget = createEnvironment(this.renderer)
     this.look.setLegacyEnvironment(this.envTarget.texture)
+    this.mark?.('studioReady')
+    this.mark = undefined
+  }
+
+  /** Studio light for a scene that will ask for it as it starts, without freezing the loading screen while its shaders compile. */
+  async prepareStudio(environment: Environment, mode: SceneMode): Promise<void> {
+    if (mode !== '3d' || environment.sky || environment.fog || environment.look || this.envTarget || this.contextLost) return
+    this.mark?.('studio')
+    const target = await prepareEnvironment(this.renderer)
+    if (this.envTarget || this.contextLost) return target.dispose()
+    this.envTarget = target
+    this.look.setLegacyEnvironment(target.texture)
     this.mark?.('studioReady')
     this.mark = undefined
   }
@@ -304,6 +340,9 @@ export class GameRenderer {
     this.look.beginFrame(camera, sun, this.casterRadius, frozenAt ?? now)
     t = performance.now()
     profile.add(STAGE.look, t - now)
+    // Something new (not in a comparison's still pictures) waits for its shader without holding up the frame.
+    const live = frozenAt === undefined
+    this.crowd.gentle = live
     this.crowd.begin(camera, this.scan)
     u = performance.now()
     profile.add(STAGE.instancing, u - t)
@@ -314,9 +353,13 @@ export class GameRenderer {
       // Enabling a look while playing changes every visible material from
       // screen to HDR output. Submit those shaders together before drawing
       // the first object, just as at scene startup.
-      if (this.compilePostScene) void this.compileScene(camera, false)
+      if (this.compilePostScene) this.compileScene(camera)
+      this.gate.held = 0
+      this.gate.holding = live ? this.scene : null
       this.look.draw(camera, this.background)
     } finally {
+      this.gate.holding = null
+      if (this.gate.held) this.options.onChange?.()
       this.scene.matrixWorldAutoUpdate = auto
       t = performance.now()
       profile.add(STAGE.draw, t - u)
@@ -327,16 +370,15 @@ export class GameRenderer {
     }
   }
 
-  /** Use the actual draw target so the program variants match the draw. */
-  private compileScene(camera: PerspectiveCamera | OrthographicCamera, wait: boolean): Promise<unknown> | void {
+  /** Enabling a look: every visible material's program for the new target, asked for together (the actual draw target, so they match the draw). */
+  private compileScene(camera: PerspectiveCamera | OrthographicCamera): void {
     this.compilePostScene = false
     const renderer = this.renderer
+    const target = this.look.frameTarget()
+    if (target === undefined) return
     const saved = renderer.getRenderTarget()
     try {
-      const target = this.look.frameTarget()
-      if (target === undefined) return
       renderer.setRenderTarget(target)
-      if (wait) return renderer.compileAsync(this.scene, camera)
       renderer.compile(this.scene, camera)
     } finally {
       renderer.setRenderTarget(saved)
@@ -344,36 +386,143 @@ export class GameRenderer {
   }
 
   /**
-   * Compiles every shader the next frame needs, in the background (several at once where the browser
-   * can), before it is drawn: the frame is set up exactly as `render` sets it up (lights, cascades,
-   * instanced copies, the look's target), so the programs made are the ones drawing uses. A big world
-   * otherwise compiles them one by one on its first frame, freezing the page for seconds. Resolves
-   * when they are ready (or after `timeoutMs`).
+   * Makes every shader the next frame needs in the background (several at once where the browser can)
+   * before it is drawn, each once and in its final form. A big world otherwise compiles them one by one
+   * on its first frames, freezing the page for a minute on a computer that has not seen them before.
+   *
+   * `settle` waits for what decides the shaders (material files and their pictures). Then the frame runs
+   * as `render` runs it, with nothing drawn (warmup.ts), and what is hidden or out of view is asked for
+   * too. What only turned up meanwhile gets another round. Resolves when the programs are ready, or
+   * after `timeoutMs`; anything still missing then is left out until it is ready instead of freezing the game.
    */
-  async precompile(camera: PerspectiveCamera | OrthographicCamera, prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void, timeoutMs = 120_000): Promise<{ programs: number; ms: number }> {
+  async precompile(
+    camera: PerspectiveCamera | OrthographicCamera,
+    prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void,
+    settle?: (timeoutMs: number) => Promise<unknown>,
+    timeoutMs = 120_000,
+  ): Promise<{ programs: number; ms: number }> {
     const started = performance.now()
     const renderer = this.renderer
-    if (this.contextLost || typeof renderer.compileAsync !== 'function') return { programs: 0, ms: 0 }
-    const before = renderer.info.programs?.length ?? 0
-    updateWorldMatrices(this.scene)
-    camera.updateMatrixWorld()
-    prepare?.(camera)
+    const stopped = () => this.contextLost
+    if (stopped()) return { programs: 0, ms: 0 }
+    const left = () => Math.max(0, timeoutMs - (performance.now() - started))
+    let programs = 0
+    const until = started + Math.min(timeoutMs, SETTLE_MS)
+    for (let round = 0; round < 4 && left() > 0; round++) {
+      // Preparing a frame can itself give things other materials (decals, painted objects): look again until nothing waits.
+      for (;;) {
+        await settle?.(Math.max(0, until - performance.now()))
+        if (stopped()) return { programs, ms: performance.now() - started }
+        updateWorldMatrices(this.scene)
+        camera.updateMatrixWorld()
+        prepare?.(camera)
+        if (!this.stillLoading() || performance.now() > until) break
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      // The page draws once more first: what it shows meanwhile (the loading screen) needs the same compilers.
+      if (!round) await nextFrames(3, 250)
+      if (stopped()) break
+      let made = 0
+      do {
+        // The camera and lights are as they were: the frame only has more left to ask for.
+        made += this.dryFrame(camera)
+        await this.gate.whenReady(left(), stopped, this.gate.more ? Math.floor(AT_ONCE * 0.75) : 0)
+      } while (this.gate.more && left() > 0 && !stopped())
+      programs += made
+      if (!made) break
+      if (!round) {
+        const drawn: Object3D[] = []
+        this.scene.traverse((o) => { if ((o as Mesh).material) drawn.push(o) })
+        await uploadTextures(renderer, drawn, stopped)
+      }
+    }
+    return { programs, ms: performance.now() - started }
+  }
+
+  /** Something in the scene waits for its material's file or pictures, or the sky for its picture. */
+  private stillLoading(): boolean {
+    let loading = this.look.imagesLoading
+    this.scene.traverse((o) => { loading ||= materialLoading((o as Mesh).material) })
+    return loading
+  }
+
+  /** The next frame (prepared already) with nothing drawn: asks for its programs. Returns how many were new. */
+  private dryFrame(camera: PerspectiveCamera | OrthographicCamera): number {
+    const renderer = this.renderer
+    const saved = renderer.getRenderTarget()
     this.scanScene()
     this.fitShadows(camera)
-    const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
-    this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
-    this.crowd.begin(camera, this.scan)
-    let pending: Promise<unknown> | void
+    const auto = this.scene.matrixWorldAutoUpdate
+    this.scene.matrixWorldAutoUpdate = false
+    let made = 0
     try {
-      pending = this.compileScene(camera, true)
+      made = this.gate.dryRun(() => {
+        const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
+        this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
+        this.crowd.begin(camera, this.scan)
+        const unseen = this.unseen()
+        const undo = this.showCastersInShadows()
+        try {
+          // Three makes shadow shaders for the lights of whatever was drawn last: the indoor cover (none)
+          // on frames that draw it again, the scene itself on the others.
+          if (this.look.indoor?.on) this.look.draw(camera, this.background)
+          // Hidden things and what is out of view: the same frame, had they been in it.
+          this.look.compile(unseen, camera)
+          this.look.draw(camera, this.background)
+        } finally {
+          undo()
+          this.look.endFrame()
+          this.crowd.end()
+          renderer.setRenderTarget(saved)
+        }
+      }, AT_ONCE)
+    } catch {
+      // A frame that fails here fails (and is reported) when it is drawn.
     } finally {
-      this.look.endFrame()
-      this.crowd.end()
+      this.scene.matrixWorldAutoUpdate = auto
+      // Nothing was drawn into them either.
+      this.look.forgetCaptures()
     }
-    let timer: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([pending, new Promise((resolve) => (timer = setTimeout(resolve, timeoutMs)))])
-    clearTimeout(timer)
-    return { programs: (renderer.info.programs?.length ?? 0) - before, ms: performance.now() - started }
+    this.compilePostScene = false
+    return made
+  }
+
+  /** Everything that can be drawn, shown or not, as the frame would draw it: single, or as one of many alike. */
+  private unseen(): Object3D[] {
+    const replaced = new Set<Object3D>(this.crowd.replaced)
+    const list: Object3D[] = []
+    this.scene.traverse((o) => {
+      const mesh = o as Mesh & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean }
+      if (!(mesh.isMesh || mesh.isPoints || mesh.isLine || mesh.isSprite) || !mesh.material || replaced.has(o)) return
+      list.push(mesh.isMesh && this.crowd.wouldInstance(mesh) ? new InstancedMesh(mesh.geometry, mesh.material, 1) : o)
+    })
+    return list
+  }
+
+  /** While a dry frame runs, shadow passes see casters that are hidden or far away too. Returns how to undo it. */
+  private showCastersInShadows(): () => void {
+    const shadowMap = this.renderer.shadowMap as typeof this.renderer.shadowMap & { render?: (...args: unknown[]) => void }
+    const render = shadowMap.render
+    if (typeof render !== 'function') return () => {}
+    const replaced = new Set<Object3D>(this.crowd.replaced)
+    shadowMap.render = (...args: unknown[]) => {
+      const changed: { o: Object3D; visible: boolean; culled: boolean }[] = []
+      if (args[1] === this.scene) this.scene.traverse((o) => {
+        if (replaced.has(o) || (o.visible && !o.frustumCulled)) return
+        changed.push({ o, visible: o.visible, culled: o.frustumCulled })
+        o.visible = true
+        o.frustumCulled = false
+      })
+      try {
+        render.apply(shadowMap, args)
+      } finally {
+        for (const c of changed) {
+          c.o.visible = c.visible
+          c.o.frustumCulled = c.culled
+        }
+      }
+    }
+    return () => { shadowMap.render = render }
   }
 
   /**

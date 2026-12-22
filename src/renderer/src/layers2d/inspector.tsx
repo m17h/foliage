@@ -71,26 +71,36 @@ function useMood2dPreviews(): Record<string, string> {
   const doc = useSceneStore((s) => s.doc)
   const [images, setImages] = useState<Record<string, string>>({})
   const busy = useRef(false)
+  // The scene changed while its pictures were being made: they are made again.
+  const missed = useRef(false)
+  const [round, setRound] = useState(0)
   useEffect(() => {
     if (!doc || doc.mode !== '2d') return
-    const timer = window.setTimeout(() => {
-      if (busy.current) return
+    const timer = window.setTimeout(async () => {
+      if (busy.current) {
+        missed.current = true
+        return
+      }
       busy.current = true
       try {
         const ids = MOODS_2D.map((m) => m.id)
-        const urls = renderMood2dPreviews(ids, 112, 64)
+        const urls = await renderMood2dPreviews(ids, 112, 64)
         const next: Record<string, string> = {}
         ids.forEach((id, i) => {
           const url = urls[i]
           if (url) next[id] = url
         })
-        setImages(next)
+        setImages((shown) => ({ ...shown, ...next }))
       } finally {
         busy.current = false
+        if (missed.current) {
+          missed.current = false
+          setRound((n) => n + 1)
+        }
       }
     }, 650)
     return () => window.clearTimeout(timer)
-  }, [doc?.entities, doc?.environment, doc?.layers, doc?.mode])
+  }, [doc?.entities, doc?.environment, doc?.layers, doc?.mode, round])
   return images
 }
 

@@ -37,6 +37,8 @@ const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.runCheck': 105_000,
   'game.input': 40_000,
   'game.listBehaviors': 30_000,
+  // A scene that has just opened reads its materials and makes its shaders first.
+  'viewport.capture': 105_000,
   'game.state': 20_000,
   // A dressed start (a village with its river and props) can take longer on a busy machine; a timeout leaves its outcome unknown.
   'tilemap.create': 60_000,

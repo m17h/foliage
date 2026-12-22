@@ -348,7 +348,8 @@ export const handlers: Handlers = {
       return { ...shot, note: shot.note ? `${shot.note}\n${note}` : note }
     }
     if (!view) return withNote(await viewport.capture(maxSize ?? 1280, options))
-    // A picture from elsewhere: the user's camera is put back afterwards.
+    // A picture from elsewhere: the user's camera is put back afterwards (and not borrowed while its shaders are made).
+    await viewport.prepareCapture?.({ view, ...(options.size ? { size: options.size } : {}) })
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {

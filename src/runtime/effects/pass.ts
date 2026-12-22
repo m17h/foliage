@@ -37,6 +37,7 @@ import {
   type WebGLRenderer,
 } from 'three'
 import type { Quality } from '@shared/look/schema'
+import { compileObjects } from '../render/warmup'
 import { effectDepth } from './material'
 
 /** Render layer effects wait on while the scene is drawn. */
@@ -152,6 +153,8 @@ export class EffectsPass {
     material.blendDstAlpha = OneMinusSrcAlphaFactor
     this.quad = new Mesh(geometry, material)
     this.quad.frustumCulled = false
+    // A new effect may wait for its shader (render/warmup.ts).
+    this.stage.userData.sceneObjects = true
   }
 
   /** Before the scene is drawn: effects step aside (their own layer). */
@@ -256,6 +259,12 @@ export class EffectsPass {
       this.lastMs = performance.now() - started
       void _size
     }
+  }
+
+  /** Asks for the shaders `objects` need here, and the mixing step's (the renderer's target is the scene's): effects not playing yet. */
+  compile(renderer: WebGLRenderer, objects: readonly Object3D[], camera: Camera, scene: Scene): void {
+    compileObjects(renderer, objects, camera, this.stageFor(scene))
+    compileObjects(renderer, [this.quad], this.quadCamera, this.quad)
   }
 
   private stageFor(scene: Scene): Scene {

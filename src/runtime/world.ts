@@ -603,6 +603,8 @@ export class SceneWorld {
    * sprites show and `auto` colliders fit their frames from the first frame.
    */
   preload(doc: SceneDoc, preview?: AtlasMaker): Promise<void> {
+    // Materials start loading now, beside the rest: their shaders wait for them (GameRenderer.precompile).
+    for (const { components } of doc.entities) if (components.mesh?.material) this.services.materials?.get(components.mesh.material, components.mesh.shape === 'plane')
     const paths = new Set<string>()
     const models = new Set<string>()
     const terrainFiles = new Set<string>()

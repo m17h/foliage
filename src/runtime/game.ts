@@ -36,6 +36,7 @@ import { setSurfaceQuality } from './render/surfaces/settings'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { ArtMotion } from './render/sprites/art-motion'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
+import { sceneSpec } from './scene-add'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
 import { Tweens } from './tween'
 import { Sequences } from './sequence'
@@ -946,6 +947,33 @@ export class GameRuntime implements Game {
     this.transitions.uncoverAfterFrames(transition)
   }
 
+  private async sceneText(path: string): Promise<string> {
+    try {
+      const response = await fetch(projectUrl(path))
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error(`HTTP ${response.status}`)
+      }
+      return await response.text()
+    } catch (error) {
+      throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
+    }
+  }
+
+  /** Another scene's objects beside what is running, under one new object (scene-add.ts). */
+  async addScene(path: string, options?: SpawnOptions): Promise<Entity> {
+    if (typeof path !== 'string' || !path.endsWith('.scene.json')) throw new Error(`game.addScene(path) needs a scene file path like "scenes/room.scene.json" (got ${JSON.stringify(path)}).`)
+    const running = this.sceneDoc
+    const owner = currentOwner()
+    const parsed = parseScene(await this.sceneText(path))
+    if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
+    const doc = await this.objects.expandScene(parsed.doc)
+    await this.world.preload(doc)
+    if (this.sceneDoc !== running) throw new Error(`game.addScene("${path}"): the game went on to another scene while it was read, so it was not added.`)
+    const make = () => this.world.spawn(sceneSpec(doc, (id) => !!this.world.getEntity(id), (name) => this.options.registry.byName.get(name)?.info.params), options, { template: path })
+    return owner ? withOwner(owner, make) : make()
+  }
+
   private async doLoad(path: string): Promise<void> {
     // Let the current frame finish before tearing the scene down.
     await Promise.resolve()
@@ -958,17 +986,7 @@ export class GameRuntime implements Game {
       this.world.destroyAll()
       this.effectsHost.invalidate()
       this.activeEntity = null
-      let text: string
-      try {
-        const response = await fetch(projectUrl(path))
-        if (!response.ok) {
-          await response.body?.cancel()
-          throw new Error(`HTTP ${response.status}`)
-        }
-        text = await response.text()
-      } catch (error) {
-        throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
-      }
+      const text = await this.sceneText(path)
       const t0 = performance.now()
       const parsed = parseScene(text)
       if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)

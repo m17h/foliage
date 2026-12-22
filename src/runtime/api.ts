@@ -1469,6 +1469,14 @@ export interface Game {
    * given. The new scene shows only when it is built.
    */
   loadScene(path: string, options?: SceneLoadOptions): Promise<void>
+  /**
+   * Adds another scene's objects to the running one, under one new object that is returned: rooms and chunks that
+   * stream in, a level inside a level, a shared HUD or lighting set. `const room = await game.addScene('scenes/room.scene.json',
+   * { position: [20, 0, 0] })`; `room.destroy()` takes it all out again. As often as you like. The scene's own sky, look,
+   * gravity and music are not used, and the camera stays (its cameras are there for `game.setCamera`). For objects made
+   * many times, a reusable object with `spawn` is lighter.
+   */
+  addScene(path: string, options?: SpawnOptions): Promise<Entity>
   /** Covering and uncovering the view yourself: `await game.transition.out('iris')`, then `game.transition.in()`. */
   readonly transition: ScreenTransition
   /**

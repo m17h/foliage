@@ -31,6 +31,7 @@ import { dressEntity, refreshWorn } from './gear'
 import { isGameDataPath } from '@shared/game-data/format'
 import { OWN_TRANSITIONS, type OwnTransitionDraw } from '@shared/transition/format'
 import { navigationApi } from './nav'
+import { sceneSpec } from './scene-add'
 import { setNavBakeBudget } from './nav/navmesh'
 import { loadRecast } from './nav/recast'
 import { attachScreens } from './ui-doc/screens'
@@ -165,6 +166,13 @@ export async function createTestGame(
       current = { path, raw, doc: next.doc }
       await world.preload(next.doc)
       build(next.doc)
+    },
+    /** Adds a scene from `options.scenes` beside the running one. */
+    async addScene(path: string, o?: Parameters<SceneWorld['spawn']>[1]) {
+      const next = validateScene(options.scenes?.[path])
+      if (!next.ok) throw new Error(next.error)
+      await world.preload(next.doc)
+      return world.spawn(sceneSpec(next.doc, (id) => !!world.getEntity(id), (name) => registry.byName.get(name)?.info.params), o, { template: path })
     },
     get camera() {
       if (chosenCamera && !chosenCamera.entity?.destroyed) return chosenCamera.camera

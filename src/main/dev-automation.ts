@@ -362,6 +362,7 @@ async function cpuProfile(window: BrowserWindow, p: { on?: boolean; file?: strin
 /** Calls engine tools through the MCP server's own tools/call handler (SDK input validation included). */
 async function toolCaller(): Promise<ToolCaller> {
   const { createEngineServer } = await import('./agent/engine-tools')
+  const { packageTool } = await import('./agent/package-tool')
   const { paintTool } = await import('./pictures/tool')
   const { getCurrentProject } = await import('./project/state')
   type Call = (request: unknown, extra: unknown) => Promise<{ content: ToolContent[]; isError?: boolean }>
@@ -369,7 +370,7 @@ async function toolCaller(): Promise<ToolCaller> {
   // The tools work in one project's folder, as a conversation's do: another project gets its own.
   const callFor = (root: string): Call => {
     if (made?.root === root) return made.call
-    const server = createEngineServer((method, params) => invokeEngine(method, params), [paintTool(root)]) as unknown as { instance: { server: { _requestHandlers: Map<string, Call> } } }
+    const server = createEngineServer((method, params) => invokeEngine(method, params), [packageTool(root, new AbortController().signal), paintTool(root)]) as unknown as { instance: { server: { _requestHandlers: Map<string, Call> } } }
     const call = server.instance.server._requestHandlers.get('tools/call')
     if (!call) throw new Error('The engine MCP server has no tools/call handler.')
     made = { root, call }

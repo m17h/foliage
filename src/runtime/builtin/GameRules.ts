@@ -801,6 +801,12 @@ export default defineBehavior({
           leave(() => restartLevel(game, { fresh: true }))
           return true
         }
+        // "Quit" on a win or game-over screen of the game's own (the built-in cards don't offer it).
+        if (action === 'quit' && params.title && state !== 'title') {
+          if (menu) closePause()
+          leave(() => quitToTitle(game))
+          return true
+        }
         if (action === 'next' && params.next && state !== 'title') {
           leave(() => goToLevel(game, params.next))
           return true

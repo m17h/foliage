@@ -221,6 +221,19 @@ function glowMaterial(texture: Texture, halo: number): ShaderMaterial {
   return material
 }
 
+/** What stands in front of a glowing sprite: takes its glow (and its coverage) away where it covers it. */
+function coverMaterial(texture: Texture): ShaderMaterial {
+  const material = spriteShader(GLOW_FRAGMENT, { map: { value: texture }, uHalo: { value: 0 } }, false)
+  material.blending = CustomBlending
+  material.blendEquation = AddEquation
+  material.blendSrc = ZeroFactor
+  material.blendDst = OneMinusSrcAlphaFactor
+  material.blendSrcAlpha = ZeroFactor
+  material.blendDstAlpha = OneMinusSrcAlphaFactor
+  material.name = 'SpriteGlowCover'
+  return material
+}
+
 /**
  * Halo materials of glowing sprites, shared per texture and strength; a sprite whose colors cycle
  * gets its own (its cycles' uniforms and clock), so its halo shows the colors it shows now.
@@ -244,6 +257,21 @@ export class GlowMaterials {
     let material = this.cache.get(key)
     if (!material) {
       material = glowMaterial(texture, h)
+      this.cache.set(key, material)
+      texture.addEventListener('dispose', () => {
+        this.cache.get(key)?.dispose()
+        this.cache.delete(key)
+      })
+    }
+    return material
+  }
+
+  /** For a sprite in front of a glowing one: the lamp behind it must not shine its shape through it. */
+  cover(texture: Texture): ShaderMaterial {
+    const key = `${texture.uuid}|cover`
+    let material = this.cache.get(key)
+    if (!material) {
+      material = coverMaterial(texture)
       this.cache.set(key, material)
       texture.addEventListener('dispose', () => {
         this.cache.get(key)?.dispose()

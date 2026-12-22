@@ -385,7 +385,8 @@ export class UiDocView {
     if (ctx.t.pixel && ctx.px && (textSize !== 1 || top)) e.style.fontSize = `${ctx.px}px`
     else if (!ctx.t.pixel && textSize !== 1 && !top) e.style.fontSize = `${+textSize.toFixed(3)}em`
     if (merged?.align) e.style.textAlign = merged.align
-    if (merged?.background) e.style.background = merged.background === 'none' ? 'transparent' : merged.background
+    // (A button paints its own: it gives way to the look of the picked one.)
+    if (merged?.background && !FOCUSABLE.has(node.type)) e.style.background = merged.background === 'none' ? 'transparent' : merged.background
     if (merged?.textColor && !FOCUSABLE.has(node.type) && node.role !== 'title' && node.role !== 'highlight') e.style.color = merged.textColor
     if (node.width !== undefined) e.style.width = this.length(node.width, ctx, 'w')
     if (node.height !== undefined && node.type !== 'image') e.style[node.type === 'spacer' ? 'height' : 'minHeight'] = this.length(node.height, ctx, 'h')
@@ -686,6 +687,8 @@ export class UiDocView {
       const enabled = focusable.enabled()
       const pad = cardChoicePadding(t, ctx.u, !button)
       const base = cardChoiceCss(t, this.look, t.accent, focused && enabled, ctx.u)
+      const own = !(focused && enabled) && node.style?.background
+      const ground = own ? `;background:${own === 'none' ? 'transparent' : own}` : ''
       // A button is at least 9em wide inside its padding, as the kit's card buttons (never wider than a box whose width was set); its icon and words stay on one line.
       const padX = t.pixel ? `${ctx.u * 6}px` : '1.6em'
       const layout = tile
@@ -693,7 +696,7 @@ export class UiDocView {
         : button
         ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
-      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
+      painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base}${ground};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
     }
     const key = `${node.id}${ctx.item ?? ''}`
     const focusable: Focusable = {

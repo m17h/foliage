@@ -110,6 +110,15 @@ describe('UI documents look like the kit', () => {
     expect(p.style.fontSize).toBe('1.5em')
   })
 
+  it('a button keeps its own background until it is the picked one, which looks picked', () => {
+    const doc: UiDoc = {
+      ...uiTemplate('hud-panel'),
+      nodes: ['a', 'b'].map((id) => ({ id, type: 'button', text: id, style: { background: '#123456' }, place: { at: 'center' } })) as UiDoc['nodes'],
+    }
+    const grounds = draw(doc, 'clean').root.children.map((e) => e.style.background)
+    expect(grounds.filter((g) => g === '#123456')).toHaveLength(1)
+  })
+
   it('a panel with frame "pill" is boxed like the kit HUD counters: a light pill, bare with a text shadow in the pixel look', () => {
     const doc: UiDoc = {
       ...uiTemplate('hud-panel'),

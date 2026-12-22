@@ -806,6 +806,19 @@ export class Flat2DRenderer {
     }
   }
 
+  /** The plain sprites of a group whose picture meets a glowing one's (those behind it change nothing: they draw first). */
+  private coveringGlows(group: readonly Object3D[], glowing: readonly Object3D[]): Object3D[] {
+    const box = (object: Object3D, into: Box3) => into.copy((object as Mesh).geometry.boundingBox!).applyMatrix4(object.matrixWorld)
+    const lit = glowing.map((object) => box(object, new Box3()))
+    return group.filter((object) => {
+      const view = object.userData.spriteView as SpriteView | undefined
+      const component = view?.sheet ? (view.component as LayeredSprite) : null
+      if (!component || !(object as Mesh).geometry?.boundingBox || (component.glow && component.glow.halo > 0) || (component.mix ?? 'normal') !== 'normal') return false
+      const at = box(object, _meshBox)
+      return lit.some((b) => at.min.x < b.max.x && at.max.x > b.min.x && at.min.y < b.max.y && at.max.y > b.min.y)
+    })
+  }
+
   /** Glowing sprites of a group into the glow buffer (their halo and coverage); whether any glowed. */
   private drawGlows(group: readonly Object3D[], cam: AnyCamera, tiles: readonly [number, number][]): boolean {
     const glowing: Object3D[] = []
@@ -825,9 +838,16 @@ export class Flat2DRenderer {
       this.setMaterial(object as Mesh, this.glows.get(view.sheet!.texture, (view.component as LayeredSprite).glow!.halo, view))
       object.visible = true
     }
+    // Sprites over a glowing one draw too (in their usual order), taking its glow away where they cover it.
+    const covering = this.coveringGlows(group, glowing)
+    for (const object of covering) {
+      this.setMaterial(object as Mesh, this.glows.cover((object.userData.spriteView as SpriteView).sheet!.texture))
+      object.visible = true
+    }
     this.render(cam, tiles, glowTarget)
     this.restoreMaterials()
     for (const object of glowing) object.visible = false
+    for (const object of covering) object.visible = false
     return true
   }
 

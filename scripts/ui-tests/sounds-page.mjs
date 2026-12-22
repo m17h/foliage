@@ -147,7 +147,7 @@ export const soundsPageScenario = {
     writeFileSync(own, toneWav(1.2))
     await dropFiles(app, row('builtin:coin'), [own])
     await app.waitFor(`document.querySelector('${row('builtin:coin')}').innerText.includes('Plays My jingle')`, 'the replacement')
-    await untilFile(join(folder, 'sounds/sounds.json'), (file) => JSON.parse(file).swaps['builtin:coin'].to === 'assets/sounds/My jingle.wav', 'the sound book')
+    await untilFile(join(folder, 'sounds/sounds.json'), (file) => JSON.parse(file).swaps?.['builtin:coin']?.to === 'assets/sounds/My jingle.wav', 'the sound book')
     await settledShot(app, 'replaced')
     await app.key('z', ['control'])
     await app.waitFor(`!document.querySelector('${row('builtin:coin')}').innerText.includes('Plays')`, 'undo to put the sound back')

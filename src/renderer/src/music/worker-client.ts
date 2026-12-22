@@ -74,7 +74,9 @@ function tidy(needs: readonly TrackJob[]): void {
 /** The instruments a song needs, each played by its code in the sandbox or known from before. */
 async function playTracks({ id, needs }: SongNeeds, decode: Decode): Promise<SongOrder> {
   try {
-    const playing = needs.map((job) => playTrack(job, decode))
+    // A few play side by side: the ones with the most to do first, so none is left alone at the end.
+    const started = new Map([...needs].sort((a, b) => b.notes.length - a.notes.length).map((job) => [job, playTrack(job, decode)]))
+    const playing = needs.map((job) => started.get(job)!)
     tidy(needs)
     const answers = await Promise.all(playing)
     return {
@@ -94,19 +96,31 @@ class SongWorker {
   private worker: Worker | null = null
   private idle: ReturnType<typeof setTimeout> | undefined
   private nextId = 1
+  private readonly checks = new Set<Promise<unknown>>()
   private readonly decoding = new Map<number, (sound: HandedSound | null) => void>()
   private readonly waiting = new Map<number, { resolve(result: SongResult): void; reject(error: Error): void }>()
 
   constructor(private readonly role: keyof typeof IDLE_MS) {}
 
+  /** Resolves when no song is being checked. Someone waits for that, and two songs at once take twice the memory. */
+  async checked(): Promise<void> {
+    while (this.checks.size) await Promise.allSettled(this.checks)
+  }
+
   run<K extends SongJob['kind']>(job: Extract<SongJob, { kind: K }>): Promise<Extract<SongResult, { kind: K }>> {
     clearTimeout(this.idle)
     const worker = (this.worker ??= this.start())
     const id = this.nextId++
-    return new Promise((resolve, reject) => {
+    const answer = new Promise<Extract<SongResult, { kind: K }>>((resolve, reject) => {
       this.waiting.set(id, { resolve: resolve as (result: SongResult) => void, reject })
       worker.postMessage({ id, job } satisfies SongOrder)
     })
+    if (job.kind === 'check') {
+      this.checks.add(answer)
+      const over = (): boolean => this.checks.delete(answer)
+      answer.then(over, over)
+    }
+    return answer
   }
 
   private readonly decode: Decode = (name) =>

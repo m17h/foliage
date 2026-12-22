@@ -307,7 +307,9 @@ export function renderMusic(spec: MusicSpec, ctx: RenderContext): Stereo {
     const inst = spec.instruments[track.instrument];
     if (!inst) continue;
     const trng = ctx.rng.fork(`track:${name}`);
-    const cacheKey = ctx.tracks && trackKey(name);
+    // What code played comes with every render, so without effects there is nothing worth keeping.
+    const given = inst.type === 'code' && !inst.effects?.length && !track.effects?.length;
+    const cacheKey = ctx.tracks && !given && trackKey(name);
     const kept = cacheKey ? ctx.tracks!.get(cacheKey) : undefined;
     let buf = kept ? copyStereo(kept) : renderInstrument(inst, tp.notes, { ...tctx, rng: trng }, name, songSamples, loopSamples);
     const fx = track.effects?.length ? resolveRandom(track.effects, trng.fork('fx')) : undefined;

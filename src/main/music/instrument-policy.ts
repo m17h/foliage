@@ -13,8 +13,8 @@ export const INSTRUMENT_LIMITS = {
   timeoutMs: 120_000,
   /** Working set of the sandbox process (all tracks playing at once live in it). */
   memoryLimitMb: 2048,
-  /** Tracks played side by side. */
-  parallel: 3,
+  /** Tracks played side by side, on a machine with enough processors. */
+  parallel: 5,
   maxCodeLength: 400_000,
   /** Sound the sandbox keeps to play from. */
   handedMb: 384,

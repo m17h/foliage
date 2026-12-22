@@ -153,6 +153,8 @@ export const TOOL_NOTES_GUIDE = `## Tool notes
   \`pixel_view\`, \`material_preview\`, file reads) are safe together, and so
   are writes to different files. Edits to the live scene, \`play_game\`, and
   two calls on the same pixel document or recipe go one at a time.
+- **Long files with the Write tool**, one at a time: Windows refuses a long
+  shell command, and everything in it is lost.
 - Pixel documents, terrain tiles and bake outputs are easy to break by hand:
   use their tools. A 2D level as a tile map, or as separate sprites, stays
   editable; painted as one picture it is not.

@@ -370,7 +370,10 @@ export default defineBehavior({
       selected = Math.max(0, Math.min(list.length - 1, pick))
       screenFor = 0
       leaving = false
-      if (kind === 'title' || kind === 'win' || kind === 'lose') game.time.scale = 0
+      if (kind === 'title' || kind === 'win' || kind === 'lose') {
+        game.time.scale = 0
+        freeMouse(true)
+      }
       ui().setLook(look())
       const file = docFor(kind)
       if (docCard && docCard !== file) closeDocCard()
@@ -450,6 +453,8 @@ export default defineBehavior({
       selected = i
       c.run()
     }
+    /** Behaviors still update behind a card (time stands still): a click on its buttons must not catch the mouse. */
+    const freeMouse = (on: boolean) => (game.input as { freePointer?: (on: boolean) => void }).freePointer?.(on)
     const closeCard = () => {
       settingsMenu = null
       closeDocCard()
@@ -457,6 +462,7 @@ export default defineBehavior({
       choices = []
       ui().onScreenChoice(null)
       ui().hideScreen()
+      freeMouse(false)
     }
     /** Leaves for another scene from a card: the card stays (under the fade) and takes no more picks. */
     const leave = (go: () => Promise<unknown>) => {
@@ -1009,6 +1015,7 @@ export default defineBehavior({
         ui().setStatus(null)
         ui().showHelp(null)
         if (screen) ui().hideScreen()
+        freeMouse(false)
         if (game.time.scale === 0) game.time.scale = 1
       },
     }

@@ -25,7 +25,7 @@ import { z } from 'zod'
 import { formatField } from '../naming'
 import { Bus, ChordsPart, Effect, Instrument, Master, MelodyPart, NotesPart, Num, Param, StepsPart } from './engine/spec/schema'
 import { parseKey } from './engine/music/theory'
-import { getPreset, instrumentRecordings, listPresets } from './engine/presets/index'
+import { getPreset, instrumentRecordings, listPresets, type PresetKnob } from './engine/presets/index'
 
 export const SONG_FORMAT = 'foliage.song'
 export const SONG_VERSION = 1
@@ -62,6 +62,8 @@ export const SongTrackSchema = z.object({
   gain: Num.optional(),
   /** dB on top of `gain` in a section: { "verse": -4 }. */
   levels: z.record(label, z.number().min(-60).max(24)).optional(),
+  /** Sliders of a built-in instrument that has some, by their names: { "drive": 7 }. */
+  knobs: z.record(z.string(), z.number()).optional(),
   /** -1 left .. 1 right. */
   pan: Param.optional(),
   mute: z.boolean().optional(),
@@ -207,6 +209,9 @@ function integrity(doc: SongDoc): { error: string | null; warnings: string[] } {
         else if (!sections.includes(name)) errors.push(`tracks.${i}.parts.${p} (${track.name}): there is no section "${name}" (sections: ${listed(sections)}).`)
       }
     })
+    const knobs = doc.instruments?.[track.instrument] ? undefined : getPreset(track.instrument)?.knobs
+    const wrong = Object.keys(track.knobs ?? {}).filter((name) => !knobs?.[name])
+    if (wrong.length) warnings.push(`Track "${track.name}": "${track.instrument}" has no slider ${listed(wrong)} (${knobs ? `it has ${listed(Object.keys(knobs))}` : 'it has none'}), so it does nothing.`)
     // Code can play by itself (`audio.each`).
     if (track.parts.length === 0 && doc.instruments?.[track.instrument]?.type !== 'code') warnings.push(`Track "${track.name}" has no parts, so it is silent.`)
   })
@@ -251,6 +256,8 @@ export interface InstrumentInfo {
   recorded: boolean
   description: string
   tags: string[]
+  /** Its sliders, by name. */
+  knobs: Record<string, PresetKnob>
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -274,6 +281,7 @@ export function instrumentList(): InstrumentInfo[] {
       recorded: !!preset.tags?.includes('recorded'),
       description: preset.description,
       tags: preset.tags ?? [],
+      knobs: preset.knobs ?? {},
     }
   }))
 }

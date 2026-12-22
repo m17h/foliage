@@ -7,7 +7,9 @@
  * the seam is heard at the start; its last moment glides into the start. That way an amp, an echo
  * or a room inside the instrument goes round as if the music had never begun.
  */
-import { AudioBuffer, AudioGraph, BLOCK, NODES, type AudioNode } from './graph'
+import { dead, palm } from '../engine/dsp/strings'
+import { AudioBuffer, AudioBufferSourceNode, AudioGraph, BLOCK, NODES, type AudioNode } from './graph'
+import { cleanPath, isSoundFile, pickZone, SoundsNeeded, type SampleOptions, type SoundNeed, type SoundShelf } from './sounds'
 
 export interface CodeNote {
   /** Seconds from the start of the song. */
@@ -60,6 +62,8 @@ export interface CodeJob {
   notes: CodeNote[]
   song: CodeSong
   sampleRate: number
+  /** The recordings and sound files its code speaks of, with the id each is handed over under (./sounds.ts). */
+  sounds?: Record<string, string>
   seed: number
   /** Samples of the result. A loop's are exactly one round. */
   samples: number
@@ -137,6 +141,11 @@ export interface PlayedNote extends CodeNote {
   phrase: PlayedNote[] | null
 }
 
+/** Stands in for recordings while the code is only asked which it wants. */
+let SILENCE = new Float32Array(0)
+/** Seconds a string under a palm, or only touched, can be heard. */
+const SHORT = { mute: 0.7, dead: 0.2 }
+
 interface Step {
   time: number
   run(): void
@@ -152,8 +161,13 @@ export class SongAudio extends AudioGraph {
   /** Things to do in time that the code asked for. */
   readonly steps: { beats: number; fn: (moment: { time: number; duration: number; index: number; bar: number; beat: number; section: string }) => void }[] = []
 
-  constructor(job: CodeJob, from: number, notes: readonly PlayedNote[]) {
-    super(job.sampleRate, from)
+  private readonly buffers = new Map<string, AudioBuffer>()
+  private readonly turns = new Map<string, number>()
+  /** While `asking`: the recordings the code wants. */
+  readonly wanted = new Map<string, SoundNeed>()
+
+  constructor(private readonly job: CodeJob, from: number, notes: readonly PlayedNote[], private readonly shelf: SoundShelf | null, asking = false) {
+    super(job.sampleRate, from, asking)
     this.out = this.destination
     this.song = job.song
     this.notes = notes
@@ -214,6 +228,86 @@ export class SongAudio extends AudioGraph {
     return room
   }
 
+  private midi(note: number | string): number {
+    return typeof note === 'number' ? note : midiOf(note) + this.song.transpose
+  }
+
+  /** A stretch of handed-over sound as a buffer. */
+  private bufferOf(need: SoundNeed, gain: number, how: '' | 'mute' | 'dead', hz: number, velocity: number): AudioBuffer {
+    const hard = how === 'mute' ? Math.round(velocity * 5) / 5 : 1
+    const key = `${need.id}/${need.from}/${how}/${hard}`
+    let buffer = this.buffers.get(key)
+    if (buffer) return buffer
+    const length = need.to - need.from
+    const sound = this.asking ? null : this.shelf?.take(need)
+    if (this.asking) {
+      this.wanted.set(key, need)
+      if (SILENCE.length < length) SILENCE = new Float32Array(length)
+      buffer = new AudioBuffer({ length, sampleRate: 48000, channels: [SILENCE.subarray(0, length)] })
+    } else {
+      if (!sound) throw new SoundsNeeded([need])
+      const wide = (x: Int16Array): Float32Array => {
+        const out = Float32Array.from(x, (v) => v * sound.scale * gain)
+        if (how === 'mute') palm(out, hz, hard)
+        else if (how === 'dead') dead(out)
+        return out
+      }
+      const channels = sound.right ? [wide(sound.left), wide(sound.right)] : [wide(sound.left)]
+      buffer = new AudioBuffer({ length, sampleRate: 48000, numberOfChannels: channels.length, channels })
+    }
+    this.buffers.set(key, buffer)
+    return buffer
+  }
+
+  /**
+   * A recording, ready to play: a buffer source, tuned to the note, that you connect and start.
+   * `sample('electric-guitar', { note: note.midi, velocity: note.velocity })`, `sample('rock-kit/snare')`
+   * or a sound file of the project, `sample('sounds/clank.wav')`.
+   */
+  sample = (name: string, options: SampleOptions = {}): AudioBufferSourceNode => {
+    const { velocity = 0.8, take, how = '' } = options
+    if (typeof name !== 'string' || !name) throw new TypeError('sample() needs a name: sample("rock-kit/snare") or sample("sounds/clank.wav").')
+    const file = isSoundFile(name)
+    const slash = file ? -1 : name.indexOf('/')
+    const base = file ? cleanPath(name) : slash < 0 ? name : name.slice(0, slash)
+    const id = this.job.sounds && Object.hasOwn(this.job.sounds, base) ? this.job.sounds[base]! : null
+    if (!id && !file) pickZone(base, { midi: 60, piece: name.slice(slash + 1), velocity, turn: () => 0 })
+    if (!id) throw new Error(`"${name}": write the whole name of the ${file ? 'file' : 'recording'} in quotes in this code ("${file ? 'sounds/clank.wav' : base}"), not put together from parts, so Foliage knows which sounds the song uses.`)
+    const source = new AudioBufferSourceNode(this)
+    if (file) {
+      const length = this.shelf?.length(id)
+      if (!length) throw new Error(`"${name}" could not be read.`)
+      source.buffer = this.bufferOf({ id, from: 0, to: length }, 1, '', 0, 1)
+      if (options.note !== undefined) {
+        if (options.root === undefined) throw new Error(`To tune "${name}" say which pitch it was recorded at: sample("${name}", { note, root: "C4" }).`)
+        source.playbackRate.value = 2 ** ((this.midi(options.note) - midiOf(options.root)) / 12)
+      }
+      return source
+    }
+    const midi = options.note === undefined ? undefined : this.midi(options.note)
+    const zone = pickZone(base, {
+      midi,
+      piece: slash < 0 ? options.piece : name.slice(slash + 1),
+      velocity,
+      turn: (key) => {
+        if (take !== undefined) return Math.floor(take)
+        const turn = this.turns.get(key) ?? 0
+        this.turns.set(key, turn + 1)
+        return turn
+      },
+    })
+    const touch = /mute|palm/i.test(how) ? 'mute' : /dead|ghost|scratch/i.test(how) ? 'dead' : ''
+    const hz = zone.note === undefined ? 200 : 440 * 2 ** ((zone.note - 69) / 12)
+    source.buffer = this.bufferOf({ id, from: zone.at, to: zone.at + Math.min(zone.length, touch ? SHORT[touch] * 48000 : Infinity) }, zone.gain, touch, hz, velocity)
+    if (midi !== undefined && zone.note !== undefined) source.playbackRate.value = 2 ** ((midi - zone.note) / 12)
+    if (zone.loop && !touch) {
+      source.loop = true
+      source.loopStart = zone.loop[0] / 48000
+      source.loopEnd = zone.loop[1] / 48000
+    }
+    return source
+  }
+
   /** Calls `fn` every so many beats, all through the song: for code that writes its own notes. */
   each = (beats: number, fn: (moment: { time: number; duration: number; index: number; bar: number; beat: number; section: string }) => void): void => {
     if (!(beats > 0)) throw new RangeError('each(beats, fn): beats must be more than 0.')
@@ -259,7 +353,16 @@ function lineOf(error: unknown, job: CodeJob, offset: number): string {
   return job.file
 }
 
-export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: number; limitMs?: number } = {}): CodeResult {
+export interface PlayOptions {
+  lineOffset?: number
+  limitMs?: number
+  /** Where `audio.sample` gets its sound. */
+  shelf?: SoundShelf
+  /** Plays nothing: throws SoundsNeeded with every recording the code will want, or gives silence when it wants none. */
+  asking?: boolean
+}
+
+export function playCode(job: CodeJob, load: LoadCode, options: PlayOptions = {}): CodeResult {
   const warnings: string[] = []
   const rate = job.sampleRate
   const { text, names } = scriptOf(job.code, job.file)
@@ -270,8 +373,8 @@ export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: n
   const from = -Math.ceil((runIn * rate) / BLOCK) * BLOCK
   const seam = job.loops ? Math.min(job.samples >> 1, Math.round(SEAM * rate)) : 0
   const notes = played(job, job.loops ? [-round, 0, round] : [0])
-  const audio = new SongAudio(job, from, notes.filter((n) => !job.loops || (n.time >= -0.05 && n.time < round - 0.05)))
-  const where = (error: unknown, doing: string): Error => new Error(`${lineOf(error, job, options.lineOffset ?? 0)}: ${error instanceof Error ? error.message : String(error)} (${doing} "${job.track}")`)
+  const audio = new SongAudio(job, from, notes.filter((n) => !job.loops || (n.time >= -0.05 && n.time < round - 0.05)), options.shelf ?? null, options.asking)
+  const where = (error: unknown, doing: string): Error => error instanceof SoundsNeeded ? error : new Error(`${lineOf(error, job, options.lineOffset ?? 0)}: ${error instanceof Error ? error.message : String(error)} (${doing} "${job.track}")`)
 
   // Everything random in the code comes out the same every time.
   const chance = Math.random
@@ -288,6 +391,7 @@ export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: n
     try {
       onNote = (play as (audio: SongAudio, params: Record<string, number>) => unknown)(audio, { ...job.params })
     } catch (error) {
+      if (options.asking) throw audio.wanted.size ? new SoundsNeeded([...audio.wanted.values()]) : error
       throw where(error, 'setting up')
     }
     if (typeof onNote !== 'function' && notes.length && !audio.steps.length) warnings.push(`${job.file}: ${job.play}() returns no function for notes, so the notes of "${job.track}" are not played. Return (note) => { … }.`)
@@ -317,6 +421,20 @@ export function playCode(job: CodeJob, load: LoadCode, options: { lineOffset?: n
       }
     }
     steps.sort((a, b) => a.time - b.time)
+
+    if (options.asking) {
+      const started = Date.now()
+      for (const step of steps) {
+        if (Date.now() - started > 10_000) break
+        try {
+          step.run()
+        } catch {
+          // Said when it is played.
+        }
+      }
+      if (audio.wanted.size) throw new SoundsNeeded([...audio.wanted.values()])
+      return { L: new Float32Array(0), R: new Float32Array(0), warnings: [] }
+    }
 
     const most = job.samples + seam + Math.ceil(job.ring * rate)
     const L = new Float32Array(most)

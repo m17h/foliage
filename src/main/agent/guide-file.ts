@@ -11,7 +11,8 @@ import { materialsReference } from './surface-tools'
 import { musicCodeReference } from '../../shared/music/code/guide'
 import { musicCraftReference } from '../../shared/music/craft'
 import { musicReference } from '../../shared/music/guide'
+import { realInstrumentsReference } from '../../shared/music/real-instruments'
 
 export function engineGuideFileText(): string {
-  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), musicReference(), musicCraftReference(), musicCodeReference()])
+  return buildEngineGuideFile([terrainReference(), tilemapReference(), materialsReference(), `${musicReference()}\n${realInstrumentsReference()}`, musicCraftReference(), musicCodeReference()])
 }

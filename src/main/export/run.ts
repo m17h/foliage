@@ -9,6 +9,7 @@
  *     web/                    also available on its own, without the desktop files
  *     <Name> (Web).zip        web/ contents with index.html at the root
  *     README.txt
+ *     CREDITS.txt             who recorded the instruments in the music (also beside the program and in web/)
  *
  * The game itself is `resources/app/game/`: index.html, game.js,
  * engine/<chunk>.js (code loaded on first use: 3D navigation, only when the
@@ -37,6 +38,7 @@ import { brandWindowsExe } from './exe-resources'
 import { buildIcns, buildIco, defaultIconPngs, ICNS_SIZES, ICO_SIZES, type SizedPng } from './icons'
 import { listForZip, writeZip } from './zip-writer'
 import { SONG_ROUTE } from '@shared/music/rendered'
+import { CREDITS_FILE, creditsText, type SoundSource } from '@shared/music/sources'
 import { readSongRender } from '../music/song-cache'
 
 const run = promisify(execFile)
@@ -222,13 +224,21 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
     }
     // Songs play as the audio the editor rendered from them.
     const unrendered: string[] = []
+    const heard: { name: string; sources: SoundSource[] }[] = []
     for (const file of plan.included) {
       if (!isSongFile(file.path)) continue
       const song = await readSongRender(project.path, file.path)
       if (!song?.fresh) unrendered.push(file.path)
+      if (song) heard.push(song)
       for (const part of song?.files ?? []) await put(`${SONG_ROUTE}/${part.name}`, await readFile(part.absolute))
     }
     if (unrendered.length) notes.push(`${unrendered.length === 1 ? 'A song was' : `${unrendered.length} songs were`} not ready and may be silent or out of date in this export (${unrendered.slice(0, 3).join(', ')}${unrendered.length > 3 ? ', …' : ''}). Open the Sounds page, check them, then export again.`)
+    // Whoever recorded the instruments is named beside the game, in every version of it.
+    const credits = creditsText(name, heard)
+    if (credits) {
+      await put(CREDITS_FILE, credits)
+      if (heard.some((song) => song.sources.some((s) => s.credit))) notes.push(`The music plays recordings that must be credited: keep ${CREDITS_FILE} with the game, or show its lines in the game's credits.`)
+    }
     if (needsModelDecoders(plan.included.map((f) => f.path), packs)) {
       for (const decoder of DECODER_NAMES) {
         const file = decoderFile(decoder, deps.engine.nodeModulesDir)
@@ -293,6 +303,10 @@ export async function exportGame(options: ExportOptions, deps: ExportDeps): Prom
       }
     }
     await writeFile(join(staging, 'README.txt'), readme)
+    if (credits) {
+      await writeFile(join(staging, CREDITS_FILE), credits)
+      if (!webOnly && platform !== 'darwin') await writeFile(join(appRoot, CREDITS_FILE), credits)
+    }
     await writeFile(join(staging, EXPORT_MARKER), `Made by Foliage's Export game. Exporting again replaces this folder.\n`)
 
     const webFolder = web ? join(folder, 'web') : null

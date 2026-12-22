@@ -1485,9 +1485,13 @@ Codex, with far more control.
     Effects were prototyped on `t3/sound-effects-research-prototype`, not merged until the owner has listened.
   - [ ] c. One system for music and effects: `docs/design/2026-12-21-sound-system.md` has the decisions and the order. Done
     2026-12-21: fresh agents wrote songs with only the guide, which was rewritten from what they did
-    (`docs/research/2026-12-21-music-fresh-agents.md`). Next: recordings, guitar and drums inside code; then effects.
+    (`docs/research/2026-12-21-music-fresh-agents.md`). Real
+    guitar (CC0) through an amp in code, two rock kits, recordings inside code instruments, credits in every export
+    (`docs/research/2026-12-21-real-instruments.md`, 16 MB more). Next: effects, after the owner has listened; faster checks of
+    long songs (21 to 24 s for 66 s with 12 code tracks); comparing two versions on the Sounds page.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
-    `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide).
+    `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
+    `4-real-instruments\Listen here.html` (real guitar and drums).
 - [ ] **M6 Better demos.** Replace Honeybell Farm on the welcome screen once M2 is in.
 
 ---

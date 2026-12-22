@@ -4,6 +4,7 @@ import { makeStereo, type RenderContext, type Stereo } from '../types';
 import { applyFilter } from './filter';
 import { applyEq } from './eq';
 import { applyDrive } from './drive';
+import { AMP_TAIL, applyAmp } from './amp';
 import { applyCompressor } from './compressor';
 import { applyTransient } from './transient';
 import { applyDelay, delayTail } from './delay';
@@ -19,6 +20,7 @@ import { num } from '../render/params';
 export { applyFilter } from './filter';
 export { applyEq } from './eq';
 export { applyDrive } from './drive';
+export { applyAmp } from './amp';
 export { applyCompressor } from './compressor';
 export { applyTransient } from './transient';
 export { applyDelay } from './delay';
@@ -38,6 +40,7 @@ export function applyEffects(buf: Stereo, effects: Effect[] | undefined, ctx: Re
       case 'filter':applyFilter(buf,fx,ctx);break;
       case 'eq':applyEq(buf,fx,ctx);break;
       case 'drive':applyDrive(buf,fx,ctx);break;
+      case 'amp':applyAmp(buf,fx,ctx);break;
       case 'compressor':applyCompressor(buf,fx,ctx);break;
       case 'transient':applyTransient(buf,fx,ctx);break;
       case 'delay':applyDelay(buf,fx,ctx);break;
@@ -103,6 +106,7 @@ export function effectsTail(effects: Effect[] | undefined, ctx: RenderContext): 
     if(fx.type==='reverb')tail+=reverbTail(fx,ctx);
     else if(fx.type==='delay')tail+=delayTail(fx,ctx);
     // Modulated delays and post-nonlinearity FIRs are short but must not clip a terminal transient.
+    else if(fx.type==='amp')tail+=AMP_TAIL;
     else if(fx.type==='chorus')tail+=.06;
     else if(fx.type==='flanger'||fx.type==='phaser'||fx.type==='drive')tail+=.02;
   }

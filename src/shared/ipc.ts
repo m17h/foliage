@@ -135,6 +135,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   'song:prune': { args: [songs: string[]]; result: void }
   /** Plays one track whose instrument is code, in the instrument sandbox (see src/main/music/instrument-sandbox.ts). */
   'song:playInstrument': { args: [job: import('./music/code/rpc').CodeJob]; result: import('./music/code/rpc').PlayedInstrument }
+  /** Hands the instrument sandbox a decoded sound it asked for (`wants`), under its id. */
+  'song:handSound': { args: [id: string, sound: import('./music/code/rpc').HandedSound]; result: { ok: boolean; error?: string } }
   /** Where the project's sounds are used (the Sounds page). */
   'project:soundUses': { args: []; result: import('./sound/usage').SoundUses }
   /** Writes binary content (base64) to a project-relative path, creating folders. */
@@ -368,6 +370,7 @@ export const IPC_INVOKE_CHANNELS = [
   'song:saveRender',
   'song:prune',
   'song:playInstrument',
+  'song:handSound',
   'project:soundUses',
   'project:reveal',
   'project:openInEditor',

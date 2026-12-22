@@ -9,8 +9,10 @@ import { Collapse, Field, IconButton, More, Popover, PopoverContent, PopoverTrig
 import { cn } from '@/lib/cn'
 import { transposeKey } from '@shared/music/compile'
 import { instrumentLabel, instrumentList, kitPieces, validateSong, type SongDoc, type SongTrack } from '@shared/music/format'
+import { needsCredit } from '@shared/music/sources'
 import { changeSong, songGesture } from './actions'
 import { Part } from './Part'
+import { CreditSwitch, SongSourcesPart, useCreditFree } from './Sources'
 import { useSoundFiles } from './store'
 
 /** A track, section or layer in a change's place; one with a slash in its name goes by its number. */
@@ -114,6 +116,7 @@ function Controls({ path, song }: Props) {
           ))}
         </Part>
       ) : null}
+      <SongSourcesPart path={path} song={song} />
     </>
   )
 }
@@ -174,6 +177,8 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
       </div>
       <Collapse open={open}>
         <div className="mb-2 ml-3 flex flex-col gap-1 border-l border-line pl-4">
+          <InstrumentKnobs path={path} song={song} track={track} />
+          <PresetKnobs path={path} song={song} track={track} at={at} />
           <Field label="Volume" hint="In decibels: 6 less is about half as strong">
             <SongSlider {...slider} at={`${at}/gain`} label={`${track.name}: volume`} value={gain} min={FLOOR} max={12} step={0.5} precision={1} reset={0} unit="dB" />
           </Field>
@@ -185,7 +190,6 @@ function Track({ path, song, track, index }: Props & { track: SongTrack; index: 
               <Select value={String(track.transpose ?? 0)} options={octaves(track.transpose ?? 0)} aria-label={`${track.name}: octave`} className="flex-1" onValueChange={(v) => set('octave', 'transpose', Number(v))} />
             </Field>
           )}
-          <InstrumentKnobs path={path} song={song} track={track} />
           {buses.map(([bus, label]) => (
             <Field key={bus} label={label} hint="How much of it is heard around the instrument">
               <SongSlider {...slider} at={`${at}/sends/${bus}`} label={`${track.name}: ${label.toLowerCase()}`} value={Math.max(FLOOR, track.sends?.[bus] ?? FLOOR)} min={FLOOR} max={0} step={1} precision={0} unit="dB" />
@@ -228,6 +232,20 @@ function InstrumentKnobs({ path, song, track }: Props & { track: SongTrack }) {
   )
 }
 
+/** The sliders of a ready instrument: an amp's drive and tone, a kit's room. Each track has its own. */
+function PresetKnobs({ path, song, track, at }: Props & { track: SongTrack; at: string }) {
+  const info = song.instruments?.[track.instrument] ? undefined : instrumentList().find((i) => i.id === track.instrument)
+  return (
+    <>
+      {Object.entries(info?.knobs ?? {}).map(([name, knob]) => (
+        <Field key={name} label={knob.label}>
+          <SongSlider path={path} at={`${at}/knobs/${name}`} label={`${track.name}: ${knob.label.toLowerCase()}`} value={track.knobs?.[name] ?? knob.value} reset={knob.value} min={knob.min} max={knob.max} step={knob.step} precision={1} withInput />
+        </Field>
+      ))}
+    </>
+  )
+}
+
 function octaves(now: number): { value: string; label: string }[] {
   const list = [24, 12, 0, -12, -24].map((n) => ({ value: String(n), label: n === 0 ? 'As written' : `${Math.abs(n / 12)} ${n > 0 ? 'up' : 'down'}` }))
   return list.some((o) => o.value === String(now)) ? list : [...list, { value: String(now), label: `${now > 0 ? '+' : ''}${now} semitones` }]
@@ -238,6 +256,7 @@ const ownLabel = (id: string): string => (id.charAt(0).toUpperCase() + id.slice(
 
 function InstrumentPicker({ song, track, muted, onPick }: { song: SongDoc; track: SongTrack; muted: boolean; onPick: (id: string) => void }) {
   const [open, setOpen] = useState(false)
+  const free = useCreditFree()
   const kit = !!kitPieces(song, track.instrument)
   const own = useMemo(
     () => Object.keys(song.instruments ?? {}).filter((id) => !!kitPieces(song, id) === kit).map((id) => ({ value: id, label: ownLabel(id), description: 'Made for this song', group: 'Made for this song', keywords: 'own' })),
@@ -247,11 +266,11 @@ function InstrumentPicker({ song, track, muted, onPick }: { song: SongDoc; track
     () => [
       ...own,
       ...instrumentList()
-        .filter((i) => i.kit === kit)
+        .filter((i) => i.kit === kit && !(free && needsCredit(i.id)))
         .sort((a, b) => a.category.localeCompare(b.category) || a.label.localeCompare(b.label))
-        .map((i) => ({ value: i.id, label: i.label, description: i.description, group: i.category, keywords: i.tags.join(' ') })),
+        .map((i) => ({ value: i.id, label: i.label, description: i.description, group: i.category, keywords: i.tags.join(' '), ...(needsCredit(i.id) ? { hint: 'Needs a credit' } : {}) })),
     ],
-    [own, kit],
+    [own, kit, free],
   )
   const now = song.instruments?.[track.instrument] ? `${ownLabel(track.instrument)}, made for this song` : instrumentLabel(track.instrument)
   return (
@@ -279,6 +298,7 @@ function InstrumentPicker({ song, track, muted, onPick }: { song: SongDoc; track
             onPick(id)
           }}
         />
+        <CreditSwitch className="border-t border-line px-3 py-2" />
       </PopoverContent>
     </Popover>
   )

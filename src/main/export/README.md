@@ -21,6 +21,8 @@ agent's `export_game` tool (engine method `game.export`).
       web/                           optional game folder for a static host
       <Game Name> (Web).zip          web files with index.html at the root
       README.txt, .foliage-export    marker: only folders with it are ever replaced
+      CREDITS.txt                    who recorded the instruments in the music; also beside the
+                                     program and in web/. Only when a song plays recordings
 
 Use **Web only** (`webOnly: true`) to build directly into `web/` without finding, copying
 or signing a desktop runtime. This defaults to a separate `<Game Name> (Web)` folder.

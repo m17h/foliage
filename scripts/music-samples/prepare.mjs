@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { readFlac } from './flac.mjs'
 
 export const RATE = 48000
 /** Silence between zones, so the codec never smears one into the next. */
@@ -46,6 +47,13 @@ function readWav(file) {
   throw new Error(`${file} has no audio`)
 }
 
+function readAudio(file) {
+  if (!file.endsWith('.flac')) return readWav(file)
+  const { channels, rate, bits } = readFlac(fs.readFileSync(file))
+  const [L, R] = channels.map((c) => Float32Array.from(c, (v) => v / 2 ** (bits - 1)))
+  return { L, R: R ?? L.slice(), rate, mono: !R }
+}
+
 /** Windowed-sinc resampling by `ratio` input samples per output sample. */
 export function resample(x, ratio) {
   if (Math.abs(ratio - 1) < 1e-9) return x.slice()
@@ -86,6 +94,57 @@ function highpass(x, freq) {
   const k = [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, (-2 * c) / a0, (1 - alpha) / a0]
   return biquad(x, k)
 }
+/** An equaliser band: ['peak' | 'low' | 'high', Hz, dB, Q]. */
+function band(x, [type, freq, gain, q = 0.8]) {
+  const w = (2 * Math.PI * freq) / RATE
+  const c = Math.cos(w)
+  const alpha = Math.sin(w) / (2 * q)
+  const A = 10 ** (gain / 40)
+  let k
+  if (type === 'peak') k = [1 + alpha * A, -2 * c, 1 - alpha * A, 1 + alpha / A, -2 * c, 1 - alpha / A]
+  else {
+    const root = 2 * Math.sqrt(A) * alpha
+    const s = type === 'low' ? 1 : -1
+    k = [A * (A + 1 - s * (A - 1) * c + root), s * 2 * A * (A - 1 - s * (A + 1) * c), A * (A + 1 - s * (A - 1) * c - root), A + 1 + s * (A - 1) * c + root, s * -2 * (A - 1 + s * (A + 1) * c), A + 1 + s * (A - 1) * c - root]
+  }
+  return biquad(x, [k[0] / k[3], k[1] / k[3], k[2] / k[3], k[4] / k[3], k[5] / k[3]])
+}
+
+/**
+ * What a mixing engineer does to a drum before anyone hears it: `eq` bands, a harder first moment
+ * (`attack`: [dB, seconds]) and the same hit squashed and mixed in under it (`body`, 0..1), so it is
+ * long and loud without losing its edge.
+ */
+function shapeHit(L, R, { eq = [], attack, body }) {
+  for (const b of eq) [L, R] = [band(L, b), band(R, b)]
+  if (body) {
+    const loud = envelope(L, R, 0.012)
+    const top = Math.max(...loud)
+    let gain = 1
+    const a = L.slice()
+    const b = R.slice()
+    for (let i = 0; i < L.length; i++) {
+      const here = loud[Math.min(loud.length - 1, Math.floor((i * 1000) / RATE))]
+      const want = Math.min(8, (top / Math.max(top * 0.003, here)) ** 0.7)
+      gain += (want - gain) * (want < gain ? 0.02 : 0.0006)
+      a[i] = L[i] + L[i] * gain * body
+      b[i] = R[i] + R[i] * gain * body
+    }
+    L = a
+    R = b
+  }
+  if (attack) {
+    const [amount, seconds] = attack
+    const more = 10 ** (amount / 20) - 1
+    for (let i = 0; i < L.length; i++) {
+      const g = 1 + more * Math.exp(-i / RATE / seconds)
+      L[i] *= g
+      R[i] *= g
+    }
+  }
+  return [L, R]
+}
+
 // ITU-R BS.1770 K-weighting at 48 kHz.
 const weigh = (x) => biquad(biquad(x, [1.53512485958697, -2.69169618940638, 1.19839281085285, -1.69065929318241, 0.73248077421585]), [1, -2, 1, -1.99004745483398, 0.99007225036621])
 
@@ -192,7 +251,17 @@ function findLoop(L, R, from, to, fade) {
 }
 
 function prepareZone(zone, set, folder) {
-  const wav = readWav(path.join(folder, zone.repo, zone.path))
+  const wav = readAudio(path.join(folder, zone.repo, zone.path))
+  // The other microphones of the same hit, `db` and from `high` Hz up.
+  for (const mic of zone.mics ?? []) {
+    let { L, R } = readAudio(path.join(folder, zone.repo, mic.path))
+    if (mic.high) [L, R] = [highpass(L, mic.high), highpass(R, mic.high)]
+    const g = 10 ** (mic.db / 20)
+    for (let i = 0; i < Math.min(L.length, wav.L.length); i++) {
+      wav.L[i] += L[i] * g
+      wav.R[i] += R[i] * g
+    }
+  }
   const nominal = zone.note ? (typeof zone.note === 'number' ? zone.note : midiOf(zone.note)) + 12 * (zone.octave ?? 0) : null
   let { L, R } = wav
   if (wav.rate !== RATE) [L, R] = [resample(L, wav.rate / RATE), resample(R, wav.rate / RATE)]
@@ -211,6 +280,7 @@ function prepareZone(zone, set, folder) {
   L = L.slice(start)
   R = R.slice(start)
   const notes = { zone }
+  if (zone.shape) [L, R] = shapeHit(L, R, zone.shape)
 
   // A very slow swell cannot be played in time: start further in, and let it in softly.
   let into = set.kind === 'held' ? 0.004 : 0.0015

@@ -5,6 +5,7 @@
  */
 import { changeSong, keepHand, songText, type SongChange } from '@shared/music/edit'
 import { isSongPath, SONG_FILE_SUFFIX, SONG_FOLDER, SONG_FORMAT, validateSong } from '@shared/music/format'
+import { creditProblems } from '@shared/music/sources'
 import { soundNameProblem, soundSlug } from '@shared/sound/names'
 import type { SoundRpcMethods } from '@shared/sound/rpc'
 import { patchEnvironment } from '@shared/look/patch'
@@ -12,6 +13,7 @@ import type { EngineCapture } from '@shared/engine-rpc'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
 import { sceneStore } from '@/store/scene'
+import { soundBook } from '@/sounds-page/store'
 import { drawSong } from './picture'
 import { loadSongCode } from './song-code'
 import { liveSongs } from './worker-client'
@@ -91,6 +93,12 @@ export async function composeSong(p: SoundRpcMethods['song.compose']['params']):
   }
   drafts.delete(path)
   notes.push(...checked.warnings)
+  if (soundBook().creditFree) {
+    const whole = validateSong(await loadSongCode(song))
+    const problems = whole.ok ? creditProblems(whole.doc) : []
+    if (problems.length && writes) throw new Error(`Nothing was saved. The user wants only instruments that need no credit (the switch on the Sounds page).\n${problems.join('\n')}`)
+    notes.push(...problems)
+  }
   if (writes && JSON.stringify(song) !== JSON.stringify(before)) {
     const wrote = await bridge.invoke('project:writeFile', path, songText(song))
     if (!wrote.ok) throw new Error(`${path} could not be written: ${wrote.error}`)

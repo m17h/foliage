@@ -31,7 +31,7 @@ import { mapScriptLine, wrapScript } from '@shared/pixel/script-runtime'
 import type { PaintRunRequest, PaintRunResult } from '@shared/pixel/rpc'
 export { SCRIPT_LIMITS }
 import { getEnginePaths } from '../game/engine-paths'
-import { SANDBOX_CSP, SANDBOX_PAGE, SANDBOX_PAGE_SCRIPT, SANDBOX_PARTITION, allowSandboxRequest, decodeOutput, describeSandboxError, routeSandboxRequest, sandboxPageHtml, SCRIPT_LIMITS } from './policy'
+import { handedName, SANDBOX_CSP, SANDBOX_CSP_HANDED, SANDBOX_PAGE, SANDBOX_PAGE_SCRIPT, SANDBOX_PARTITION, allowSandboxRequest, decodeOutput, describeSandboxError, routeSandboxRequest, sandboxPageHtml, SCRIPT_LIMITS } from './policy'
 
 export interface Sandbox {
   /** The sandbox page, started when it is not running. */
@@ -41,7 +41,13 @@ export interface Sandbox {
 }
 
 /** An isolated page with its own process and session; `runtime` is the file under src/shared its workers load. */
-export function createSandbox(options: { partition: string; pageScript: string; runtime: string[] }): Sandbox {
+export function createSandbox(options: {
+  partition: string
+  pageScript: string
+  runtime: string[]
+  /** Gives the page what the main process put aside for it under a one-time name; without it the page can read nothing at all. */
+  handed?: (name: string) => Uint8Array<ArrayBuffer> | null
+}): Sandbox {
   let runtimeCode: Promise<string> | null = null
 
   /** Bundles the runtime once per app run. */
@@ -74,12 +80,15 @@ export function createSandbox(options: { partition: string; pageScript: string; 
   function sandboxSession(): Session {
     if (ses) return ses
     const s = session.fromPartition(options.partition, { cache: false })
-    const headers = { 'Content-Security-Policy': SANDBOX_CSP, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Opener-Policy': 'same-origin' }
+    const headers = { 'Content-Security-Policy': options.handed ? SANDBOX_CSP_HANDED : SANDBOX_CSP, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Opener-Policy': 'same-origin' }
     s.protocol.handle('https', async (request) => {
       const route = routeSandboxRequest(request.method, request.url)
       if (route === 'page') return new Response(sandboxPageHtml(), { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
       if (route === 'page-script') return new Response(options.pageScript, { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
       if (route === 'runtime') return new Response(await runtime(), { headers: { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' } })
+      const name = options.handed && handedName(request.method, request.url)
+      const bytes = name ? options.handed?.(name) : null
+      if (bytes) return new Response(bytes, { headers: { ...headers, 'Content-Type': 'application/octet-stream' } })
       return new Response('Not available in the sandbox.', { status: 403, headers })
     })
     for (const scheme of ['http', 'ws', 'wss', 'file']) {
@@ -89,7 +98,7 @@ export function createSandbox(options: { partition: string; pageScript: string; 
         // Some schemes cannot be handled; the request filter below still cancels them.
       }
     }
-    s.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowSandboxRequest(details.url) }))
+    s.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !(allowSandboxRequest(details.url) || (options.handed && handedName('GET', details.url))) }))
     s.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
     s.setPermissionCheckHandler(() => false)
     s.setDevicePermissionHandler(() => false)

@@ -3,7 +3,7 @@
  * one that plays where the recordings are not loaded; those are no longer offered themselves.
  */
 import type { Effect, KitInstrument, RecordedInstrument } from '../../spec/schema';
-import type { Preset } from '../index';
+import type { Preset, PresetKnob } from '../index';
 
 type Options = Partial<Omit<RecordedInstrument, 'type' | 'recording'>> & Pick<RecordedInstrument, 'standIn' | 'gain'>;
 
@@ -104,7 +104,117 @@ const kits: Preset[] = [
   }),
 ];
 
-export const recordedInstruments: Preset[] = [...melodic, ...kits];
+const knob = (label: string, value: number, ...turns: PresetKnob['turns']): PresetKnob => ({ label, value, min: 0, max: 10, step: 0.5, turns });
+
+function guitar(name: string, description: string, options: Options, knobs: Record<string, PresetKnob>): Preset {
+  const preset = played(name, 'guitar', description, 'electric-guitar', { fretted: true, ...options });
+  return { ...preset, tags: ['guitar', 'electric', 'recorded', 'real', 'amp'], knobs };
+}
+
+/** A real electric guitar, recorded dry, into Foliage's own amplifiers. */
+const guitars: Preset[] = [
+  guitar('clean-guitar', 'A real electric guitar through a clean American amp: arpeggios, funk scratches, surf, ballads. It breaks up a little when hit hard. E2 to C6.', {
+    vibrato: 0.25, standIn: 'nylon-pluck', gain: -4.5, release: 0.12, velocity: { amp: 0.6, brightness: 0.5 },
+    effects: [
+      { type: 'compressor', threshold: -22, ratio: 2.5, attack: 0.018, release: 0.16 },
+      { type: 'eq', bands: [{ type: 'highshelf', freq: 3200, gain: 7 }] },
+      { type: 'amp', model: 'clean', drive: 4, tone: 6, bass: 4, mid: 5, treble: 6.5, presence: 7 },
+      { type: 'reverb', preset: 'spring', decay: 1.6, lowCut: 300, highCut: 5000, mix: 0.12 },
+    ],
+  }, {
+    drive: knob('Drive', 4, { at: 'effects/2/drive' }),
+    tone: knob('Tone', 6, { at: 'effects/2/tone' }),
+    room: knob('Spring reverb', 2.5, { at: 'effects/3/mix', by: 0.048 }),
+  }),
+  guitar('crunch-guitar', 'A real electric guitar, played twice and panned apart, through a British amp on the edge: rock riffs, open chords, blues, punk. Power chords or full ones.', {
+    doubled: true, vibrato: 0.2, standIn: 'supersaw-lead', gain: -1.5, velocity: { amp: 0.5, brightness: 0.4 },
+    effects: [
+      { type: 'amp', model: 'crunch', drive: 5, tone: 5, bass: 4.5, mid: 6, treble: 5 },
+      { type: 'filter', mode: 'highpass', freq: 85 },
+      { type: 'eq', bands: [{ type: 'lowshelf', freq: 190, gain: -3 }] },
+    ],
+  }, {
+    drive: knob('Drive', 5, { at: 'effects/0/drive' }),
+    tone: knob('Tone', 5, { at: 'effects/0/tone' }),
+    mid: knob('Middle', 6, { at: 'effects/0/mid' }),
+  }),
+  guitar('heavy-guitar', 'A real electric guitar, played twice and panned apart, through a tight high-gain amp: arena rock, metal, boss fights. Palm-muted chugs against ringing power chords are its language; full chords turn to mud.', {
+    doubled: true, vibrato: 0.2, standIn: 'supersaw-lead', gain: -1.5, release: 0.05, velocity: { amp: 0.4, brightness: 0.3 },
+    effects: [
+      { type: 'amp', model: 'high-gain', drive: 5, tone: 5, bass: 5, mid: 5, treble: 5 },
+      { type: 'filter', mode: 'highpass', freq: 80 },
+      { type: 'eq', bands: [{ type: 'lowshelf', freq: 200, gain: -4.5 }] },
+    ],
+  }, {
+    drive: knob('Drive', 5, { at: 'effects/0/drive' }),
+    tone: knob('Tone', 5, { at: 'effects/0/tone' }),
+    mid: knob('Middle', 5, { at: 'effects/0/mid' }),
+  }),
+  guitar('lead-guitar', 'One singing electric guitar for solos and tunes: long notes with a player\'s vibrato, a little echo. One note at a time, E3 to C6; bends and slides make it speak.', {
+    vibrato: 0.8, standIn: 'mellow-saw-lead', gain: -0.5, release: 0.09, velocity: { amp: 0.45, brightness: 0.3 },
+    effects: [
+      { type: 'amp', model: 'high-gain', drive: 5.5, tone: 4.5, bass: 4, mid: 7.5, treble: 5, presence: 4 },
+      { type: 'filter', mode: 'highpass', freq: 140 },
+      { type: 'delay', time: '1/8d', feedback: 0.28, pingpong: true, lowCut: 350, highCut: 3800, mix: 0.14 },
+    ],
+  }, {
+    drive: knob('Drive', 5.5, { at: 'effects/0/drive' }),
+    tone: knob('Tone', 4.5, { at: 'effects/0/tone' }),
+    echo: knob('Echo', 3, { at: 'effects/2/mix', by: 0.047 }),
+  }),
+];
+
+/** Rock kits: the room and the punch are sliders. */
+function rockKit(name: string, description: string, gain: number, pieces: Record<string, Hit>): Preset {
+  const preset = kit(name, description, gain, pieces);
+  return {
+    ...preset,
+    tags: [...(preset.tags ?? []), 'rock'],
+    knobs: { punch: knob('Punch', 4, { at: 'effects/0/attack', by: 0.9 }), room: knob('Room', 4, { at: 'effects/2/mix', by: 0.04 }) },
+    spec: {
+      ...preset.spec,
+      effects: [
+        { type: 'transient', attack: 3.6, sustain: 0 },
+        { type: 'compressor', threshold: -14, ratio: 2.5, attack: 0.022, release: 0.09, makeup: 1.5 },
+        { type: 'reverb', preset: 'studio', decay: 0.75, preDelay: 0.012, damping: 0.55, lowCut: 220, highCut: 8000, mix: 0.16 },
+      ],
+    } as KitInstrument,
+  };
+}
+const rockKits: Preset[] = [
+  rockKit('rock-drum-kit', 'A big real rock kit with a hard beater, a fat snare and four toms: arena rock, metal, action. Every drum was hit many times from soft to hard, so accents and soft notes sound like a player. Fill down the toms: high, mid, low, floor.', -1, {
+    kick: hit('rock-kit/kick', 36, 1, 'drum-kick'),
+    snare: hit('rock-kit/snare', 38, 1, 'drum-snare'),
+    'closed-hat': hit('rock-kit/closed-hat', 42, -10, 'drum-closed-hat', { choke: 'hat' }),
+    'open-hat': hit('rock-kit/open-hat', 46, -9, 'drum-open-hat', { choke: 'hat' }),
+    'tom-high': hit('rock-kit/tom-high', 50, -1, 'drum-tom-high'),
+    'tom-mid': hit('rock-kit/tom-mid', 47, -1, 'drum-tom-mid'),
+    'tom-low': hit('rock-kit/tom-low', 45, -1, 'drum-tom-low'),
+    'tom-floor': hit('rock-kit/tom-floor', 41, 0, 'drum-tom-low'),
+    ride: hit('rock-kit/ride', 51, -10, 'drum-open-hat'),
+    'ride-bell': hit('rock-kit/ride-bell', 53, -11, 'drum-open-hat'),
+    crash: hit('rock-kit/crash', 49, -4.5, 'drum-open-hat'),
+    'crash-2': hit('rock-kit/crash-2', 57, -4.5, 'drum-open-hat'),
+    china: hit('rock-kit/china', 52, -5.5, 'drum-open-hat'),
+  }),
+  rockKit('garage-drum-kit', 'A dry, close real rock kit with a cracking snare played on its rim: garage, punk, funk, surf, indie. Side stick, pedal hat and ride bell for grooves; soft notes on the snare make it move.', -1, {
+    kick: hit('garage-kit/kick', 36, 1, 'drum-kick'),
+    snare: hit('garage-kit/snare', 38, 1, 'drum-snare'),
+    rim: hit('garage-kit/rim', 37, -7, 'drum-rim'),
+    'closed-hat': hit('garage-kit/closed-hat', 42, -10, 'drum-closed-hat', { pan: 0.25, choke: 'hat' }),
+    'pedal-hat': hit('garage-kit/pedal-hat', 44, -13, 'drum-closed-hat', { pan: 0.25, choke: 'hat' }),
+    'open-hat': hit('garage-kit/open-hat', 46, -9, 'drum-open-hat', { pan: 0.25, choke: 'hat' }),
+    'tom-high': hit('garage-kit/tom-high', 50, -2, 'drum-tom-high', { pan: -0.2 }),
+    'tom-mid': hit('garage-kit/tom-mid', 47, -2, 'drum-tom-mid', { pan: 0.1 }),
+    'tom-low': hit('garage-kit/tom-low', 45, -1, 'drum-tom-low', { pan: 0.3 }),
+    ride: hit('garage-kit/ride', 51, -10, 'drum-open-hat', { pan: -0.3 }),
+    'ride-bell': hit('garage-kit/ride-bell', 53, -11, 'drum-open-hat', { pan: -0.3 }),
+    crash: hit('garage-kit/crash', 49, -4.5, 'drum-open-hat', { pan: -0.2 }),
+    china: hit('garage-kit/china', 52, -5.5, 'drum-open-hat', { pan: 0.25 }),
+  }),
+];
+
+export const recordedInstruments: Preset[] = [...guitars, ...melodic, ...rockKits, ...kits];
 
 /** Synthesized imitations a recorded instrument does better: they still play, but are not offered. */
 export const replaced: ReadonlySet<string> = new Set([

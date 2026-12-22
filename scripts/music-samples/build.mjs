@@ -1,9 +1,9 @@
 /**
- * Makes the recorded instruments songs are played with, from public-domain recordings:
+ * Makes the recorded instruments songs are played with, from free recordings (sources.mjs):
  *
  *   node scripts/music-samples/build.mjs [--work <folder>] [--only harp,flute]
  *
- * Downloads what sources.mjs names (about 800 MB, only once per work folder), prepares each
+ * Downloads what sources.mjs names (about 1.3 GB, only once per work folder), prepares each
  * instrument (prepare.mjs), encodes it as one Ogg Opus file and writes the list of its notes:
  *   src/renderer/src/music/recorded/<instrument>.ogg
  *   src/shared/music/recorded.json
@@ -29,7 +29,7 @@ const audio = path.join(root, 'src/renderer/src/music/recorded')
 const list = path.join(root, 'src/shared/music/recorded.json')
 for (const folder of [recordings, strips, audio]) fs.mkdirSync(folder, { recursive: true })
 
-execFileSync(process.execPath, [path.join(here, 'download.mjs'), recordings], { stdio: 'inherit' })
+execFileSync(process.execPath, [path.join(here, 'download.mjs'), recordings, ...(only ? [only.join(',')] : [])], { stdio: 'inherit' })
 
 const sets = only ? JSON.parse(fs.readFileSync(list, 'utf8')) : {}
 const files = []
@@ -42,7 +42,7 @@ for (const [name, set] of Object.entries(SETS)) {
   const from = path.join(strips, `${name}.f32`)
   fs.writeFileSync(from, Buffer.from(strip.buffer))
   sets[name] = { held: set.kind === 'held', zones }
-  files.push({ name, from, to: path.join(audio, `${name}.ogg`), mono: !!set.mono, bitrate: set.mono ? 48_000 : 80_000 })
+  files.push({ name, from, to: path.join(audio, `${name}.ogg`), mono: !!set.mono, bitrate: set.bitrate ?? (set.mono ? 48_000 : 80_000) })
   console.log(`${name}: ${zones.length} notes, ${Math.round(L.length / RATE)} s`)
 }
 await build({ entryPoints: [path.join(here, 'encode-window.ts')], bundle: true, platform: 'browser', external: ['node:fs'], format: 'iife', globalName: 'Encode', outfile: path.join(work, 'encode.js'), alias: { '@shared': path.join(root, 'src/shared') }, logLevel: 'error' })

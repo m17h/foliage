@@ -4,10 +4,13 @@
  * them over here; the game origin serves them as `songs/<file>` and an export copies them. A cache:
  * deleting the folder only means rendering again.
  */
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { PROJECT_DATA_DIR } from '@shared/project'
+import { SOUND_HASH, songSoundFiles, withSongSounds } from '@shared/music/code/sounds'
+import { validateSong } from '@shared/music/format'
+import { songSources, type SoundSource } from '@shared/music/sources'
 import { isSongRender, SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songCodeFiles, songRenderId, withSongCode, type SongRender } from '@shared/music/rendered'
 
 export interface SongAudioFile {
@@ -54,17 +57,28 @@ export async function pruneSongRenders(projectRoot: string, songs: readonly stri
   }
 }
 
-/** A song with the code of its instruments, which its audio depends on too. Files outside the project count as missing. */
+/** A file of the project; null when it is missing or outside. */
+async function readInside(projectRoot: string, file: string): Promise<Buffer | null> {
+  const absolute = resolve(projectRoot, file)
+  const inside = relative(projectRoot, absolute)
+  if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
+  return readFile(absolute).catch(() => null)
+}
+
+/** A song with the code of its instruments and a hash of the sound files that code plays: its audio depends on both. */
 async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
   const code = new Map<string, string>()
   for (const file of songCodeFiles(song)) {
-    const absolute = resolve(projectRoot, file)
-    const inside = relative(projectRoot, absolute)
-    if (!inside || inside.startsWith('..') || isAbsolute(inside)) continue
-    const text = await readFile(absolute, 'utf8').catch(() => null)
-    if (text !== null) code.set(file, text)
+    const text = await readInside(projectRoot, file)
+    if (text) code.set(file, text.toString('utf8'))
   }
-  return withSongCode(song, (file) => code.get(file) ?? null)
+  const whole = withSongCode(song, (file) => code.get(file) ?? null)
+  const sounds = new Map<string, string>()
+  for (const file of songSoundFiles(whole)) {
+    const bytes = await readInside(projectRoot, file)
+    if (bytes) sounds.set(file, createHash('sha256').update(bytes).digest('hex').slice(0, SOUND_HASH))
+  }
+  return withSongSounds(whole, (file) => sounds.get(file) ?? null)
 }
 
 export interface ReadySong {
@@ -73,6 +87,9 @@ export interface ReadySong {
   files: { name: string; absolute: string }[]
   /** False when the song changed after it was rendered. */
   fresh: boolean
+  /** Its name and the recordings it plays, for the credits of an export. */
+  name: string
+  sources: SoundSource[]
 }
 
 /** What the game needs to play a song, or null when it has never been rendered. */
@@ -84,11 +101,14 @@ export async function readSongRender(projectRoot: string, song: string): Promise
     if (!isSongRender(render)) return null
     const present = new Set(await readdir(folder))
     if (render.stems.some((s) => !present.has(s.file))) return null
-    const written: unknown = JSON.parse(await readFile(join(projectRoot, ...song.split('/')), 'utf8'))
+    const written = await withCode(projectRoot, JSON.parse(await readFile(join(projectRoot, ...song.split('/')), 'utf8')))
+    const parsed = validateSong(written)
     return {
       render,
       files: [`${id}.json`, ...render.stems.map((s) => s.file)].map((name) => ({ name, absolute: join(folder, name) })),
-      fresh: render.key === songAudioKey(await withCode(projectRoot, written)),
+      fresh: render.key === songAudioKey(written),
+      name: (parsed.ok && parsed.doc.name) || (song.split('/').pop() ?? song).replace(/\.song\.json$/i, ''),
+      sources: parsed.ok ? songSources(parsed.doc).sources : [],
     }
   } catch {
     return null

@@ -9,7 +9,7 @@ import { BLENDER_MIN_VERSION_LABEL, aboutBytes } from '../../shared/blender'
 
 const HOW = `- Call \`mcp__engine__blender_reference\` once before your first script: it documents the \`foliage\` helper every script gets (1 unit = 1 m, model faces -Y in Blender, base on z = 0, \`foliage.export_glb()\`).
 - A script sits next to what it makes: \`script_path: "assets/models/<name>.blender.py"\` exports \`assets/models/<name>.glb\`. To change a model, edit that file and run it again with the same script_path (no \`script\`): it replaces that model's files.
-- Model this game's own things, a whole family per script so they share materials and detail. Characters built on \`foliage.humanoid()\` play the engine's motion clips (\`search_motion\` list, \`use: true\`). The one-line builders (\`foliage.building\`, \`tree\`, \`kit\`...) make the same models in every game: for quick tests, or when the user asks.
+- Model this game's own things, a family per script. Characters on \`foliage.humanoid()\` play the engine's motion clips (\`search_motion\` list, \`use: true\`). The one-line builders (\`foliage.building\`, \`kit\`...) make the same models in every game: for a quick test.
 - Check the preview images and facts (size in meters, triangles, clips) it returns and fix what looks wrong or plain. Then place the .glb with a \`model\` component (\`{ "file": "assets/models/<name>.glb", "animation": "<clip>" }\`).`
 
 export function blenderGuide(status: ProgramStatus): string {

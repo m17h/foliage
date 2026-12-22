@@ -12,6 +12,7 @@ import type { Result } from '../../shared/project'
 import { isBuiltinEffect } from '../../shared/effects/format'
 import { builtinEffectSource } from '../../shared/effects/library'
 import { base64ToBytes } from '../../shared/pixel/base64'
+import { isSoundRender } from '../../shared/program/rendered'
 import {
   EFFECT_PACKAGE_SUFFIX,
   effectPackageText,
@@ -20,11 +21,13 @@ import {
   readEffectPackage,
   useEffectPackage,
   type EffectPackage,
+  type PackageFile,
 } from '../../shared/effects/package'
 import type { MyEffectClash, MyEffectExportRequest, MyEffectImportRequest, MyEffectImportResult, MyEffectPreview, MyEffectSaveRequest, MyEffectSaveResult, MyEffectUseResult } from '../../shared/effects/my-effects'
 import { getMainWindow, handle } from '../context'
 import { DEV_SEAMS } from '../dev-seams'
 import { projectFiles } from '../motion'
+import { readSongRender } from '../music/song-cache'
 import { getCurrentProject } from '../project/state'
 import { MyEffectsStore } from './store'
 
@@ -50,6 +53,22 @@ const thumbnailOf = (value: unknown): Uint8Array | null => {
   }
 }
 
+/** The takes of a one-shot made by a program, as last rendered. A loop needs its code to go round cleanly, so it has none here. */
+async function madeSound(root: string, path: string): Promise<PackageFile[] | null> {
+  const ready = await readSongRender(root, path)
+  if (!ready || !isSoundRender(ready.render) || ready.render.loop) return null
+  const { takes, live } = ready.render
+  const doc = JSON.parse(await readFile(join(root, ...path.split('/')), 'utf8')) as { sliders?: Record<string, { value?: number }> }
+  const value = live ? (doc.sliders?.[live.slider]?.value ?? live.min) : 0
+  const stem = (path.split('/').pop() ?? path).replace(/\.sound\.json$/i, '')
+  return Promise.all(
+    takes.map(async (steps, i) => {
+      const name = steps[live ? Math.round(((value - live.min) / (live.max - live.min)) * (steps.length - 1)) : 0]!
+      return { path: `${stem}-${i + 1}.ogg`, bytes: await readFile(ready.files.find((f) => f.name === name)!.absolute) }
+    }),
+  )
+}
+
 /** A built-in or a project effect, with its files, as a package. */
 export async function packRef(ref: string, thumbnail: Uint8Array | null = null): Promise<{ pkg: EffectPackage; missing: string[]; source: { project: string; path: string } | null }> {
   if (isBuiltinEffect(ref)) {
@@ -68,7 +87,7 @@ export async function packRef(ref: string, thumbnail: Uint8Array | null = null):
     throw new Error(`The effect "${ref}" is not readable JSON.`)
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(`"${ref}" is not an effect.`)
-  return { ...(await packEffect(raw as Record<string, unknown>, (path) => projectFiles.read(path), { thumbnail })), source: { project: project.name, path: ref } }
+  return { ...(await packEffect(raw as Record<string, unknown>, (path) => projectFiles.read(path), { thumbnail, madeSound: (path) => madeSound(project.path, path) })), source: { project: project.name, path: ref } }
 }
 
 export async function saveToMyEffects(request: MyEffectSaveRequest): Promise<Result<MyEffectSaveResult>> {

@@ -45,6 +45,23 @@ describe('the check after the agent writes a project file', () => {
     expect(writes.take('w3')).toBeNull()
   })
 
+  it('tells what the person set by hand in a sound made by a program when a write drops it', async () => {
+    handBaselines.clear()
+    await mkdir(join(dir, 'sounds'), { recursive: true })
+    const file = join(dir, 'sounds', 'crate.sound.json')
+    const sound = (value: number, gain: number, hand = true) => JSON.stringify({ format: 'foliage.sound', version: 1, name: 'Crate', code: 'sounds/crate.js', sliders: { weight: { value } }, parts: [{ name: 'rattle', gain }], ...(hand ? { hand: ['sliders/weight/value', 'parts/rattle/gain'] } : {}) })
+    await writeFile(file, sound(0.9, -6))
+    const writes = new WriteBefore()
+    await writes.before('s1', 'Write', { file_path: file }, dir)
+    await writeFile(file, sound(0.2, 0, false))
+    const told = await checkWrittenFile('Write', { file_path: file }, dir, undefined, writes.take('s1'))
+    expect(told).toContain('weight')
+    expect(told).toContain('rattle')
+    await writes.before('s2', 'Write', { file_path: file }, dir)
+    await writeFile(file, '{ "code": "sounds/crate.exe" }')
+    expect(await checkWrittenFile('Write', { file_path: file }, dir, undefined, writes.take('s2'))).toContain('JavaScript file')
+  })
+
   it('stays quiet for good files, other files, other tools and paths outside the project', async () => {
     expect(await checkWrittenFile('Write', { file_path: join(dir, 'assets', 'ok.material.json') }, dir)).toBeNull()
     expect(await checkWrittenFile('Write', { file_path: join(dir, 'notes.md') }, dir)).toBeNull()

@@ -28,7 +28,7 @@
  *                      textures (.gltf)
  *   material           its texture images                          materials used as layers
  *   effect             its pictures, its sound recipe              palette
- *   sound recipe       itself                                      recordings it plays
+ *   sound, song        itself, the code it is made by              recordings it plays
  *   tile map, terrain  its data folder                             tile sets, ground textures, scattered models
  *   scene              its tile maps, terrains and painted layers  the objects' originals and all other art
  *   screen (ui), plan board, filter, style, animation set, recording, any other file: itself only
@@ -72,7 +72,7 @@ import { mapStrings } from './json-text'
 
 export type AssetKind =
   | 'object' | 'scene' | 'pixel' | 'sprite' | 'image' | 'paint' | 'character' | 'animations' | 'bake' | 'style' | 'model' | 'model-part'
-  | 'material' | 'effect' | 'sound' | 'recording' | 'tilemap' | 'terrain' | 'screen' | 'board' | 'filter' | 'code' | 'other'
+  | 'material' | 'effect' | 'sound' | 'song' | 'recording' | 'tilemap' | 'terrain' | 'screen' | 'board' | 'filter' | 'code' | 'other'
 
 interface AssetRule {
   kind: AssetKind
@@ -109,7 +109,8 @@ const RULES: readonly AssetRule[] = [
   { kind: 'style', suffix: PIXEL_STYLE_SUFFIX, label: 'name' },
   { kind: 'material', suffix: MATERIAL_FILE_SUFFIX, names: 'project', madeOf: ['image'] },
   { kind: 'effect', suffix: EFFECT_FILE_SUFFIX, names: 'project', fields: ['emitters', 'sound'], madeOf: ['image', 'sprite', 'pixel', 'sound'], label: 'name' },
-  { kind: 'sound', suffix: SOUND_FILE_SUFFIX, label: 'name' },
+  { kind: 'sound', suffix: SOUND_FILE_SUFFIX, names: 'project', fields: ['code'], madeOf: ['code'], label: 'name' },
+  { kind: 'song', suffix: '.song.json', names: 'project', fields: ['code'], madeOf: ['code'], label: 'name' },
   { kind: 'tilemap', suffix: TILEMAP_FILE_SUFFIX, dataFolder: true },
   { kind: 'terrain', suffix: TERRAIN_FILE_SUFFIX, dataFolder: true },
   { kind: 'screen', suffix: UI_DOC_SUFFIX, label: 'name' },

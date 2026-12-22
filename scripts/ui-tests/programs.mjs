@@ -1,5 +1,5 @@
 /** Songs and sounds made by a program: written the way an agent does it, controlled by hand on the Sounds page, heard in the game. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, newProject, settledShot, untilFile } from './scenarios.mjs'
 import { useTool } from './music.mjs'
@@ -76,10 +76,82 @@ export const programSongScenario = {
     const status = `window.__foliageSound.songs.getState().songs['${PATH}']`
     console.log(await app.waitFor(`(() => { const s = ${status}; return s && !s.rendering && s.render && JSON.stringify({ ...s, render: { ...s.render, peaks: 0 } }) })()`, 'the render', 60_000))
     console.log(readdirSync(join(folder, '.foliage/music')).join(' '))
-    void [existsSync, settledShot, untilFile, read]
+    const first = JSON.parse(await app.eval(`JSON.stringify(${status}.render)`))
+    expect(first.parts.join() === 'bass,bells,brushes,rain' && first.seconds === 10, 'The render does not know its parts · ' + first.parts)
+
+    // By hand: sliders, levels and notes are on the page, and one step each.
+    await openSound(app, PATH)
+    for (const what of ['Shimmer of the bells', 'How bright and metallic they ring.', 'Parts', 'Notes', 'Open code']) await app.waitFor(`${inner}.includes(${JSON.stringify(what)})`, what)
+    await settledShot(app, 'song')
+    await app.fill('[data-slider="shimmer"] input', '0.2')
+    await app.key('Enter')
+    await untilFile(join(folder, PATH), (file) => JSON.parse(file).sliders.shimmer.value === 0.2 && JSON.parse(file).hand.includes('sliders/shimmer/value'), 'the slider in the file')
+    await app.click('[data-part="brushes"] [aria-label="Mute brushes"]')
+    await untilFile(join(folder, PATH), (file) => JSON.parse(file).parts.find((p) => p.name === 'brushes')?.mute === true, 'the muted part')
+    await press(app, '[data-score="bells"] button[aria-expanded]')
+    await press(app, '[data-score="bells"] [aria-label="D5, beat 3"]')
+    await app.key('Up')
+    await untilFile(join(folder, PATH), (file) => JSON.parse(file).score[1].parts[0].notes === 'A4:1 r:1 E5:2 | r:2 F5:1 E5:1', 'the changed note')
+    await settledShot(app, 'notes')
+    await app.waitFor(`!${status}.rendering && ${status}.render.key !== '${first.key}'`, 'the changed song to be made', 60_000)
+
+    // The agent writes the whole file anew: what the person set stays, and both versions can be heard.
+    const again = await useTool(app, 'compose_song', { path: PATH, song: { ...SONG, tempo: 100 } })
+    expect(!again.failed && /Kept as the user set them by hand: .*shimmer/.test(again.text), 'What was set by hand was lost · ' + again.text)
+    expect(read().tempo === 100 && read().sliders.shimmer.value === 0.2 && read().parts.some((p) => p.name === 'brushes' && p.mute) && read().score[1].parts[0].notes.includes('E5:2'), JSON.stringify(read()))
+    await app.waitFor("(document.querySelector('[data-testid=compare]')?.innerText ?? '').includes('The AI changed this')", 'something to compare')
+    await press(app, '[data-testid=compare] button')
+    await app.waitFor("!document.querySelector('[data-testid=compare] [aria-label=\"Play Before\"]').disabled", 'both versions', 60_000)
+    await press(app, '[data-testid=compare] [aria-label="Play Before"]')
+    await app.waitFor('window.__foliageSound.heard()?.position > 0.3', 'the version before to play')
+    await settledShot(app, 'compare')
+    await press(app, '[data-testid=compare] [aria-label="Keep Before"]')
+    await untilFile(join(folder, PATH), (file) => JSON.parse(file).tempo === 96, 'the version before')
+
+    // Changed code is another song: heard when it is ready.
+    const key = await app.eval(`${status}.render.key`)
+    writeFileSync(join(folder, 'music/lib/bell.js'), BELL.replace('3.01', '2.01'))
+    await app.waitFor(`!${status}.rendering && ${status}.render.key !== '${key}'`, 'the changed import to be heard', 60_000)
+    await press(app, '[title="music/harbour-at-four.js"]')
+    await app.waitFor("document.body.innerText.includes('harbour-at-four.js')", 'the code')
+    await settledShot(app, 'code')
+
+    await app.click({ text: 'Play', selector: '[role=group][aria-label="Play controls"] button' })
+    await app.waitForGame("[...window.__game.soundSystem.engine.voices].some((v) => v.songPosition > 0.5) && window.__game.soundSystem.stats().rms > -50", 'the song in the game', 30_000)
+    await app.call('tool:play_game', { mode: 'stop' })
+    await exportCarries(t, 'music/harbour-at-four')
   },
 }
 
+/** Clicks something in the detail, which may be further down. */
+async function press(app, selector) {
+  await app.waitFor(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el?.scrollIntoView({ block: 'center' }); return !!el })()`, selector)
+  await app.click(selector)
+}
+
+/** Opens a sound of the Sounds page. */
+async function openSound(app, path) {
+  await app.eval("window.__foliage.shell.getState().setScreen('data')")
+  if (!(await app.eval("!!document.querySelector('[data-sound-row]')"))) await app.click({ text: 'Music and sounds', selector: 'nav button' })
+  await app.waitFor(`!!document.querySelector('[data-sound-row="${path}"]')`, 'the list')
+  await app.click(`[data-sound-row="${path}"]`)
+}
+const inner = "document.querySelector('[data-testid=sound-detail]').innerText"
+
+/** A web export has the audio and no code. */
+async function exportCarries(t, ...sounds) {
+  const exported = await useTool(t.app, 'export_game', { folder: join(t.dir, 'web'), webOnly: true }, 180_000)
+  expect(!exported.failed && !exported.text.includes('not ready'), 'The export failed · ' + exported.text)
+  const files = readdirSync(join(t.dir, 'web'), { recursive: true }).map((f) => String(f).replaceAll('\\', '/'))
+  for (const sound of sounds) {
+    const name = sound.split('/').pop()
+    expect(files.some((f) => f.includes(`/songs/${name}`) && f.endsWith('.ogg')) && files.some((f) => f.includes(`/songs/${name}`) && f.endsWith('.json')), `The export misses ${sound}: ` + files.join(' '))
+  }
+  expect(!files.some((f) => /project\/.*\.(js|ts|py)$/.test(f)), 'The export ships code: ' + files.join(' '))
+}
+
+const HATCH = 'sounds/hatch-slams.sound.json'
+const MOTOR_PATH = 'sounds/bilge-motor.sound.json'
 const BANG = `export default function (audio, dsp) {
   const pitch = 180 + 60 * audio.random()
   const shell = dsp.hit(1.2, { material: 'steel', pitch, damping: audio.sliders.damping })
@@ -108,5 +180,49 @@ export const programSoundScenario = {
     const both = await useTool(app, 'describe_sound', { sounds: ['sounds/hatch-slams.sound.json', 'sounds/bilge-motor.sound.json', 'builtin:coin'] })
     console.log(both.text)
     expect(!both.failed, both.text)
+
+    await openSound(app, HATCH)
+    await app.waitFor(`${inner}.includes('Damping') && ${inner}.includes('Roll again') && ${inner}.includes('shell')`, 'the controls of the effect')
+    await settledShot(app, 'effect')
+    const status = `window.__foliageSound.songs.getState().songs['${HATCH}']`
+    const first = await app.waitFor(`!${status}.rendering && ${status}.render.key`, 'the render', 60_000)
+    await press(app, '[aria-label="Play take 3"]')
+    await app.waitFor("!!window.__foliageSound.heard()", 'one take')
+    await app.fill('[data-slider="damping"] input', '0.9')
+    await app.key('Enter')
+    await untilFile(join(folder, HATCH), (file) => JSON.parse(file).sliders.damping.value === 0.9, 'the slider in the file')
+    await app.waitFor("!!window.__foliageSound.heard()", 'the change to be heard at once', 30_000)
+    await press(app, '[data-part="boom"] [aria-label="Mute boom"]')
+    await untilFile(join(folder, HATCH), (file) => JSON.parse(file).parts.some((p) => p.name === 'boom' && p.mute), 'the muted part')
+    await app.waitFor(`!${status}.rendering && ${status}.render.key !== '${first}'`, 'the changed effect', 60_000)
+    const kept = await useTool(app, 'compose_song', { path: HATCH, changes: [{ at: 'sliders/damping/value', to: 0.1 }, { at: 'takes', to: 3 }] })
+    expect(kept.text.includes('Kept as the user set them by hand: sliders/damping/value') && JSON.parse(readFileSync(join(folder, HATCH), 'utf8')).takes === 3, kept.text)
+
+    // The live slider moves while it plays, without another run.
+    await openSound(app, MOTOR_PATH)
+    await app.click('[data-testid=sound-detail] [aria-label="Play Bilge motor"]')
+    await app.waitFor('window.__foliageSound.heard()?.position > 0.3', 'the motor')
+    await app.fill('[data-slider="rpm"] input', '2500')
+    await app.key('Enter')
+    await app.waitFor('window.__foliageSound.heard()?.settings.sliders?.rpm === 2500', 'the slider to be heard')
+    await settledShot(app, 'motor')
+
+    // Heard in the game: takes in turn, the slider followed.
+    await app.eval("window.__foliage.shell.getState().setScreen('world')")
+    await app.click({ text: 'Play', selector: '[role=group][aria-label="Play controls"] button' })
+    await app.waitForGame("window.__game?.soundSystem?.stats().state === 'running'", 'the game')
+    const takes = JSON.parse(await app.gameEval(`(async () => { const s = await window.__game.soundSystem.assets.load('${HATCH}'); return JSON.stringify({ takes: s.buffers.length, seconds: s.duration }) })()`))
+    expect(takes.takes === 3 && takes.seconds > 1, JSON.stringify(takes))
+    await app.gameEval(`void (window.__motor = window.__game.sound.play('${MOTOR_PATH}', { sliders: { rpm: 700 } }))`)
+    await app.waitForGame("window.__motor.playing && window.__game.soundSystem.stats().rms > -60", 'the motor in the game')
+    expect(await app.gameEval("window.__motor.set('rpm', 2900) !== false && [...window.__game.soundSystem.engine.voices].some((v) => v.settings.sliders?.rpm === 2900)"), 'The game cannot move the slider.')
+    await app.call('tool:play_game', { mode: 'stop' })
+
+    // Replaced by the person's own file, and put back.
+    await app.eval(`window.__foliage.sounds.changeSoundBook('Replace', (book) => ({ ...book, swaps: { ...book.swaps, '${HATCH}': { to: 'builtin:coin', gain: 0, volume: 1 } } }))`)
+    await openSound(app, HATCH)
+    await app.click({ text: 'Put back', selector: '[data-testid=sound-swap] button' })
+    await app.waitFor(`!!document.querySelector('[data-slider="damping"]')`, 'its controls again')
+    await exportCarries(t, 'sounds/hatch-slams', 'sounds/bilge-motor')
   },
 }

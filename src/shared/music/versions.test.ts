@@ -49,6 +49,7 @@ it('says in plain words what the person had set', () => {
   expect(placeWords('tracks/Harp/gain')).toBe('Harp volume')
   expect(placeWords('tracks/Harp/levels/bridge')).toBe('Harp volume in bridge')
   expect(placeWords('sections/view/on')).toBe('view on or off')
+  expect(['sliders/shimmer/value', 'parts/rain/gain', 'score/bells/parts/0/notes'].map(placeWords)).toEqual(['shimmer', 'rain volume', 'notes of bells'])
   const now = { tempo: 100, hand: ['tempo', 'tracks/Harp/gain'], tracks: [{ name: 'Harp', gain: -3 }] }
   expect(handLost(now, { tempo: 90, tracks: [{ name: 'Harp', gain: -3 }] })).toEqual(['tempo'])
 })

@@ -8,6 +8,7 @@ import { changeSong, keepHand, songText, type SongChange } from '@shared/music/e
 import { isSongPath, SONG_FILE_SUFFIX, SONG_FOLDER, SONG_FORMAT, validateSong } from '@shared/music/format'
 import { anyAudioKey } from '@shared/program/any'
 import { isProgram } from '@shared/program/format'
+import { followedBy } from '@shared/program/notes'
 import { NOT_HEARD, type ProgramDrawing } from '@shared/program/report'
 import { programCreditProblems } from '@shared/program/sources'
 import { validateAnySong } from '@shared/program/song'
@@ -31,7 +32,7 @@ import { toast } from '@/components/ui'
 import { drawSong } from './picture'
 import { drawProgram } from './program-picture'
 import { renderedFiles, songWithFiles } from './service'
-import { loadSongCode } from './song-code'
+import { codeFilesOf, knownCode, loadSongCode } from './song-code'
 import { songWorker } from './worker-client'
 
 type Song = Record<string, unknown>
@@ -84,6 +85,14 @@ async function measure(path: string, song: Song): Promise<Measured> {
   }
   const { summary, report, lanes } = await songWorker.run({ kind: 'check', path, song: whole })
   return { summary, picture: drawSong({ report, lanes }), loudness: report.analysis.loudness.integrated, seconds: report.seconds, takes: 1, volume, faults: report.findings.filter(isFault).map((f) => f.message) }
+}
+
+/** What the file promises the person and the code does not follow. */
+function notFollowed(path: string, song: Song): string[] {
+  if (isSoundPath(path) || !isProgram(song) || !song.code) return []
+  const by = followedBy(codeFilesOf(song).map((file) => knownCode(file) ?? ''), Array.isArray(song.score) && song.score.length > 0)
+  const idle = [song.tempo && !by.tempo ? 'tempo' : '', Array.isArray(song.sections) && song.sections.length > 1 && !by.sections ? 'sections' : ''].filter(Boolean)
+  return idle.length ? [`The code does not go by the file's ${idle.join(' and ')}, so the person cannot change ${idle.length > 1 || idle[0] === 'sections' ? 'them' : 'it'} by hand: read audio.song.beat, audio.song.bar and audio.song.sections instead of numbers of your own.`] : []
 }
 
 /** Where the game's audio of a file is, once it is there. */
@@ -258,7 +267,7 @@ export async function composeSong(p: Compose['params']): Promise<Compose['result
   })
   const mixOnly = !!p.changes?.length && (p.changes as SongChange[]).every((c) => MIX_ONLY.test(c.at))
   if (byProgram || isSoundPath(path)) {
-    const files = await audioLine(path, song)
+    const files = [...notFollowed(path, song), ...(await audioLine(path, song))]
     const picture = byProgram && kind === 'song' ? 'Picture: sections, loudness, notes of the score, the level of every part, the spectrum of the whole.' : byProgram ? 'Picture: spectrum and level of every take or step.' : ''
     const after = 'The numbers say it is clean, not that it is good. Hold it against your idea of it: which part of it is the weakest? Rework that, not only its level.'
     return { path, summary: [...notes, summary, ...files, picture, ...(writes ? [after] : []), NOT_HEARD].filter(Boolean).join('\n'), picture: drawn }

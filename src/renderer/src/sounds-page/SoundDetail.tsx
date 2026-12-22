@@ -17,6 +17,7 @@ import { KIND_LABELS, textOfUse, type SoundItem } from './list'
 import { Part } from './Part'
 import { playerPosition, playSound, seekPlayer, usePlayer } from './player'
 import { RoundPlay } from './RoundPlay'
+import { ProgramControls } from './ProgramControls'
 import { SongControls } from './SongControls'
 import { undoSounds } from './store'
 import { Wave } from './Wave'
@@ -91,6 +92,7 @@ export function SoundDetail({ item, mayPlay }: { item: SoundItem; mayPlay: boole
       </div>
 
       {item.source === 'song' && !item.swap ? <SongControls path={item.ref} /> : null}
+      {(item.source === 'song' || item.source === 'recipe') && !item.swap ? <ProgramControls item={item} /> : null}
       <Uses item={item} mayPlay={mayPlay} />
     </aside>
   )

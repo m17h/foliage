@@ -133,7 +133,8 @@ export function playSide(ref: string, side: string, sound: LoadedSound, volume: 
   watchEnd()
 }
 
-export async function playSound(ref: string, options: { from?: number } = {}): Promise<void> {
+/** `take`: this version of a sound that has several, not any of them. */
+export async function playSound(ref: string, options: { from?: number; take?: number } = {}): Promise<void> {
   const player = previewPlayer()
   if (!player) return
   stopPreview()
@@ -147,7 +148,9 @@ export async function playSound(ref: string, options: { from?: number } = {}): P
     const doc = written && isRendered(path, written) ? await loadSongCode(written) : null
     // The game's own audio of it, unless it has changed since or was never made.
     const fresh = doc && useSongs.getState().songs[path]?.render?.key !== anyAudioKey(path, doc)
-    const sound = fresh && path === ref ? (await renderSound(path)).sound : await player.assets.load(ref)
+    const whole = fresh && path === ref ? (await renderSound(path)).sound : await player.assets.load(ref)
+    const only = options.take === undefined ? undefined : whole?.buffers[options.take]
+    const sound = whole && only ? { ...whole, buffers: [only] } : whole
     if (mine !== token) return
     if (!sound) throw new Error('This sound cannot be played.')
     song = doc ? { path, key: anyAudioKey(path, doc) } : null
@@ -170,6 +173,12 @@ export function togglePlayer(ref: string): void {
 /** The playing song changed: what only sets its volume and layers is heard at once, the rest is rendered. */
 async function songChanged(): Promise<void> {
   const { files, gesture } = soundFilesStore.getState()
+  const live = song && voice?.sound.live
+  if (live) {
+    // Heard while it is dragged, as the game would move it.
+    const { value } = (files[song!.path]?.doc?.sliders as Record<string, { value?: number }> | undefined)?.[live.slider] ?? {}
+    if (typeof value === 'number') voice!.setSlider(live.slider, value)
+  }
   if (!song || !voice || rendering || gesture === song.path) return
   const written = files[song.path]?.doc
   if (!written) return

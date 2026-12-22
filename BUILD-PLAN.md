@@ -1496,7 +1496,9 @@ Codex, with far more control.
     made; a live agent has not offered versions yet.
   - [ ] **Does the sound system help at all?** (owner's doubt, 2026-12-22.) Until now only old and new Foliage were compared. Same
     briefs, blind: an agent with plain code against an agent in Foliage. If plain wins, cut or change what gets in the way before
-    adding more. The effects prototype waits for this.
+    adding more. The effects prototype waits for this. Built and measured (`docs/research/2026-12-22-sound-plain-or-foliage.md`,
+    which says what to do for each result); the owner has the clips. Whatever they pick: say plainly whether a loop is clean, give the
+    file's path, a shorter first read, and keep the code a sound was made with. Do these after M2 is merged.
   - [ ] The owner listens. In `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-21-sound`: `1-gap\Listen here.html` (music) and
     `2-effects\Listen here.html` (effects), `3-fresh-agents\Listen here.html` (songs by agents that only had the guide),
     `4-real-instruments\Listen here.html` (real guitar and drums).

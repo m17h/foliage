@@ -51,7 +51,8 @@ at runtime, custom game data, indirect calls or binary models.
 **Preview web game** opens the last exported web folder under a nested URL in a sandboxed
 in-memory Chromium session. The session intercepts requests locally. No server or publishing
 is involved. Only the files included in the build can load. Saves survive reloads in that
-window and are discarded on close. UI scenario 54 checks this with Honeybell Farm.
+window and are discarded on close. The UI scenario
+"Web only exports a tile map" checks this with `src/test-projects/top-down-map`.
 
 The game boots exactly as in Play mode (the runtime reads `controls.json`,
 `sliders.json`, scenes and object files from `project/`; with no editor
@@ -139,10 +140,10 @@ the game normally, waits for the process to exit, relaunches with the same
 profile, then tries a second blank profile. Each demo's `relaunch` folder
 contains screenshots and a `proof.json` with the process IDs and HUD text.
 
-- Honeybell Farm waters a blossom, then picks the pumpkin after Continue.
 - Kitepost delivers a letter and keeps its stamp.
 - Tidechime rings the Sun bell and keeps its marker.
 - Lantern Hollow collects a gem and checks that it stays taken.
+- The top-down map (`src/test-projects`) takes a crate and keeps it taken.
 - Ring Runner has no Continue feature. Its score should reset.
 
 This checks isolated profiles on the current PC. Still ask another person

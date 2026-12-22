@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /**
- * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Honeybell Farm"]
- * npm run bench:perf -- --startup-memory --demo "Honeybell Farm"
+ * npm run bench:perf [-- --stress --trace --restarts 3 --demo "Top-down map"]
+ * npm run bench:perf -- --startup-memory --demo "Top-down map"
  * npm run bench:perf -- --memory     (one measured hour, default Ring Runner)
  * npm run bench:perf -- --memory-smoke   (two measured cycles)
  * npm run bench:perf -- --memory-control idle   (or play, switch, mixed)
  * npm run bench:perf -- --memory-control mixed --cycles 100 --gc-every 10
  * npm run bench:perf -- --memory-control mixed --cycles 100 --no-editor-gc
- * Fresh demo copies, one real editor window at a time. No Claude calls.
+ * Fresh copies of two demos and of src/test-projects/top-down-map (a tile map, a game palette and
+ * built-in 2D art, which no demo has), one real editor window at a time. No Claude calls.
  * Timing thresholds depend on the machine. Broken runs fail, slow runs report.
  */
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -15,6 +16,7 @@ import { availableParallelism, cpus, platform, arch, tmpdir, totalmem } from 'no
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
+import { copyTestProject } from './lib/test-projects.mjs'
 import { App, sleep } from './ui-tests/driver.mjs'
 import { editBehavior, start, tune } from './perf/startup.mjs'
 import { measureCharacters } from './perf/characters.mjs'
@@ -42,7 +44,8 @@ const { values } = parseArgs({ options: {
 const memory = memoryPlan(values)
 const startup = !!values['startup-memory']
 if (startup && (memory || values.trace || values.stress)) throw Error('Run --startup-memory on its own.')
-const demos = ['Lantern Hollow', 'Ring Runner', 'Honeybell Farm']
+const MAP = 'Top-down map'
+const demos = ['Lantern Hollow', 'Ring Runner', MAP]
 if (values.demo !== undefined && !demos.includes(values.demo)) throw new Error('--demo must be one of ' + demos.join(', '))
 const restarts = Number(values.restarts)
 if (!Number.isInteger(restarts) || restarts < 1 || restarts > 100) throw new Error('--restarts must be 1 to 100')
@@ -195,9 +198,12 @@ async function measure(name) {
     await app.waitFor("document.body.innerText.includes('New project')", 'the welcome screen')
     const welcomeMs = Math.round(performance.now() - t0)
     const samples = startup ? [] : undefined
+    // The map is a project on disk, so its openMs has no demo copy in it.
+    const folder = name === MAP ? copyTestProject('top-down-map', join(dir, 'projects'), name) : null
     const openMs = await monitored(app, samples, 'open', async () => {
       const opened = performance.now()
-      await app.click({ text: 'Play the ' + name + ' demo' })
+      if (folder) await app.eval(`window.__foliage.project.getState().open(${JSON.stringify(folder)})`, 60_000)
+      else await app.click({ text: 'Play the ' + name + ' demo' })
       await app.waitFor(`window.__foliage.scene.getState().doc && ${viewport}?.renderCount && !document.querySelector('[data-testid=project-loading]')`, 'the demo', 60_000)
       return Math.round(performance.now() - opened)
     })
@@ -247,7 +253,7 @@ async function measure(name) {
     console.log(`${name}  build ${buildMs} ms  first Play ${starts[0].playMs} ms  repeat ${restartMs} ms  ${gameplay.fps} fps  ${gameplay.hitches} hitches  ${idleDraws} idle draws`)
     console.log(`  edit to first frame ${edit.editMs} ms  rebuild ${edit.buildMs} ms`)
     // Keep synthetic loads out of normal gameplay, restart and editor samples.
-    if (values.stress && name !== 'Honeybell Farm') {
+    if (values.stress && name !== MAP) {
       const workload = async (measure) => {
         await start(app, selector)
         await enterGameplay(app, name)

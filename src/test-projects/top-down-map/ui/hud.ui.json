@@ -1,0 +1,31 @@
+{
+  "format": "foliage.ui",
+  "version": 1,
+  "name": "Crate count",
+  "layer": "hud",
+  "look": "game",
+  "nodes": [
+    {
+      "id": "count",
+      "type": "panel",
+      "name": "Count",
+      "place": {
+        "at": "top-left",
+        "x": 0,
+        "y": 0,
+        "size": 1
+      },
+      "children": [
+        {
+          "id": "crates",
+          "type": "text",
+          "text": "{data.crates}"
+        }
+      ],
+      "frame": "pill"
+    }
+  ],
+  "sample": {
+    "data.crates": "Crates 1 / 3"
+  }
+}

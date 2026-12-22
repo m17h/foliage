@@ -40,23 +40,6 @@ async function play(frame, keys, continuing) {
   }
   if (continuing) await checkProgress(demo, frame)
   else await reachCheckpoint(demo, frame, keys)
-  if (demo === 'honeybell-farm') {
-    // Quit while a real plant is growing. Continue must restore the bed
-    // and position, then let the same player harvest without watering twice.
-    if (continuing) {
-      await frame.waitForFunction(() => Math.abs(window.__game.world.getEntity('player').position.x + 1.5) < 0.65)
-      await frame.waitForFunction(() => document.body.innerText.includes('Pick pumpkin'))
-      await keys.press('KeyE', { delay: 180 })
-      await frame.waitForFunction(() => !window.__game.world.getEntity('vine-1').enabled && document.body.innerText.includes('1 / 3'))
-    } else {
-      await keys.down('KeyD')
-      await frame.waitForFunction(() => window.__game.world.getEntity('player').position.x >= -1.65)
-      await keys.up('KeyD')
-      await frame.waitForFunction(() => document.body.innerText.includes('Water blossom'))
-      await keys.press('KeyE', { delay: 180 })
-      await frame.waitForFunction(() => !document.body.innerText.includes('Water blossom'))
-    }
-  }
 }
 
 for (const phase of ['start', 'continue', 'fresh']) {
@@ -65,7 +48,7 @@ for (const phase of ['start', 'continue', 'fresh']) {
   const profile = resolve(evidence, phase === 'fresh' ? 'second-player' : 'first-player')
   const env = { ...process.env, FOLIAGE_GAME_CHECK: profile, FOLIAGE_GAME_CHECK_MS: '120000' }
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await electron.launch({ executablePath: program, cwd: dirname(program), env, timeout: 30_000 })
+  const app = await electron.launch({ executablePath: program, args: ['--mute-audio'], cwd: dirname(program), env, timeout: 30_000 })
   const child = app.process()
   const exit = once(child, 'exit')
   let page

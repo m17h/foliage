@@ -3,7 +3,7 @@
  * Use the real Web-only export and hand the browser check only its sendable ZIP.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { it } from 'vitest'
@@ -15,21 +15,24 @@ import { buildDemoFiles } from '../project/templates'
 import { exportGame } from './run'
 
 const repo = resolve(import.meta.dirname, '../../..')
-const demos = ['honeybell-farm', 'kitepost', 'tidechime'] as const
+/** Two demos, and the tile map project no demo covers (src/test-projects). */
+const games = ['kitepost', 'tidechime', 'top-down-map'] as const
 
-it.skipIf(!process.env.FOLIAGE_WEB_E2E).each(demos)('plays %s from a hosted Web ZIP', async (demo) => {
+it.skipIf(!process.env.FOLIAGE_WEB_E2E).each(games)('plays %s from a hosted Web ZIP', async (game) => {
   const work = mkdtempSync(join(tmpdir(), 'foliage-web-'))
   try {
     const project = join(work, 'project')
-    const name = demoInfo(demo).title
-    for (const [path, data] of buildDemoFiles(name, demo)) {
-      mkdirSync(dirname(join(project, path)), { recursive: true })
-      writeFileSync(join(project, path), data)
+    if (game === 'top-down-map') cpSync(join(repo, 'src/test-projects', game), project, { recursive: true })
+    else {
+      for (const [path, data] of buildDemoFiles(demoInfo(game).title, game)) {
+        mkdirSync(dirname(join(project, path)), { recursive: true })
+        writeFileSync(join(project, path), data)
+      }
     }
     const manifest = JSON.parse(readFileSync(join(project, PROJECT_MANIFEST_FILE), 'utf8'))
     const packs = new PackStore(join(work, 'user-packs'), join(repo, 'resources', 'motion-packs'))
     const result = await exportGame({ folder: join(work, 'export'), webOnly: true }, {
-      project: { path: project, name, manifest },
+      project: { path: project, name: manifest.name, manifest },
       engine: repoLayout(repo),
       runtime: null,
       platform: 'win32',
@@ -39,7 +42,7 @@ it.skipIf(!process.env.FOLIAGE_WEB_E2E).each(demos)('plays %s from a hosted Web 
     })
     if (!result.ok) throw new Error(result.error)
     if (!result.summary.webZipPath) throw new Error('Missing Web ZIP')
-    execFileSync(process.execPath, [join(repo, 'scripts', 'check-web-zip.mjs'), demo, result.summary.webZipPath], { stdio: 'inherit' })
+    execFileSync(process.execPath, [join(repo, 'scripts', 'check-web-zip.mjs'), game, result.summary.webZipPath], { stdio: 'inherit' })
   } finally {
     rmSync(work, { recursive: true, force: true })
   }

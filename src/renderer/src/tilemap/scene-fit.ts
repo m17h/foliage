@@ -19,8 +19,8 @@ import { tilePixels, type TilemapDoc } from '@shared/tilemap/format'
  */
 export function fitSceneToMap(d: SceneDoc, doc: TilemapDoc, position: readonly [number, number, number], moved: { player: string[]; camera: string | null; removed?: string[] } = { player: [], camera: null }): SceneDoc {
   const [sx, sy] = startPoint(doc, position)
-  // The farmhouse is over six tiles tall. Give its yard the same room as
-  // Honeybell Farm so the first frame includes the well and the gate.
+  // The farmhouse is over six tiles tall. Give its yard more room
+  // so the first frame includes the well and the gate.
   const openingSize = doc.view === 'side' ? 6 : doc.start?.startsWith('farm ') ? 6.5 : 4.5
   const gravity: [number, number, number] = doc.view === 'top' ? [0, 0, 0] : Math.abs(d.gravity[1]) > 0.01 ? d.gravity : [0, -9.81, 0]
   const bounds = { useBounds: true, minX: position[0], maxX: position[0] + doc.size[0], minY: position[1] - doc.size[1], maxY: position[1] }

@@ -1,0 +1,7 @@
+{
+  "format": "foliage.project",
+  "version": 1,
+  "name": "Top-down map",
+  "mainScene": "scenes/main.scene.json",
+  "upgrades": 1
+}

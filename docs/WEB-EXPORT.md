@@ -49,8 +49,9 @@ test environment variables.
 
 ## What the test proves
 
-The [browser test](../src/main/export/web.e2e.test.ts) runs each demo directly
-and in a sandboxed iframe. The [test host](../scripts/check-web-zip.mjs)
+The [browser test](../src/main/export/web.e2e.test.ts) runs two demos and the
+tile map project in `src/test-projects/top-down-map`, directly and in a sandboxed iframe.
+The [test host](../scripts/check-web-zip.mjs)
 serves the game under `/sites/My%20Games/v1/` with case-sensitive paths.
 The embedding page uses `localhost` and the game uses `127.0.0.1` on a
 different port. The iframe includes `?editor=1` to catch accidental editor
@@ -67,20 +68,20 @@ It looks for a running audio context with output above −80 dB, a save under
 `foliage.save:id:<game id>` and the expected world or objective after reload
 and **Continue**. This measures the game’s audio signal before system volume.
 
-| Demo | Action | Expected after Continue |
+| Game | Action | Expected after Continue |
 | --- | --- | --- |
-| Honeybell Farm | Fill the watering can at the well | Water the yellow blossoms |
 | Kitepost | Collect a stamp and jump to the Orchard delivery | First stamp collected, Windmill next |
 | Tidechime | Walk west across the bridge and ring the Sun bell | The Sun star stays lit |
+| Top-down map | Walk to the first crate and take it | The crate stays taken, 1 of 3 counted |
 
-On 2026-12-12, all 18 combinations passed on Windows with Chrome
+On 2026-12-12, all 18 combinations (Kitepost, Tidechime and a top-down demo since
+removed) passed on Windows with Chrome
 159.0.8154.58, Edge 159.0.4402.55 and Playwright Firefox 157.0.
 A second pass against the actual web ZIPs kept by the
 [Windows relaunch test](../src/main/export/README.md#windows-save-and-relaunch-test)
-passed the same 18 combinations after the gameplay changes. Honeybell Farm
-contained 15 files (8,026,571 bytes unpacked), Kitepost 49 (8,048,689 bytes)
-and Tidechime 38 (14,399,641 bytes). The longest path was 53 characters and
-the largest file was 7,890,444 bytes. Recheck the archives for each release.
+passed the same 18 combinations after the gameplay changes. Kitepost
+contained 49 files (8,048,689 bytes unpacked) and Tidechime 38 (14,399,641 bytes).
+The longest path was 53 characters and the largest file was 7,890,444 bytes. Recheck the archives for each release.
 
 ## Still check on the intended host
 

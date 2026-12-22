@@ -101,7 +101,7 @@ async function checkGame(context, embedded) {
   const errors = []
   const loaded = new Set()
   const checked = new Map()
-  const asset = { 'honeybell-farm': 'tilemaps/farm.tilemap/1-0.chunk', kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb' }[demo]
+  const asset = { kitepost: 'assets/sunrise.png', tidechime: 'assets/harbor.glb', 'top-down-map': 'tilemaps/square.tilemap/1-0.chunk' }[demo]
   const expected = ['game.js', 'project/' + asset]
   page.on('pageerror', error => errors.push(error.message))
   page.on('response', response => {

@@ -37,20 +37,14 @@ npm install
 npm run dev        # start the editor with hot reload
 ```
 
-### Try Honeybell Farm
+### Deliver the mail in Kitepost
 
-Choose **Honeybell Farm** on Welcome or in **File → Open demo**. Foliage opens your own
-editable copy. Press **Play**, then **Start**. Walk with WASD or the arrow keys. Use **E**
-at the well, then beside each yellow blossom. Pick the pumpkins when they turn orange
-and take all three to the striped stall on the right. For the next order, head back
-along the path and through the gate below the vines. Cut three bundles of wheat,
-bake a pumpkin pie at the farmhouse door and deliver it to the stall. On a controller,
-use the left stick and the Xbox X button or its equivalent.
-
-To change the order, duplicate a pumpkin plant and move it to a free spot. The basket
-count follows the number of plants. Select **Market day** to change **Time to ripen**
-or **Wheat for pie**. Set the wheat count to zero for a single order. Open the plan
-board to find the objects and behaviors behind each step.
+Choose **Kitepost** on Welcome or in **File → Open demo**. Foliage opens your own
+editable copy. Press **Play**, then **Start**. Head right with the arrows or A and D. Press
+**Space** to jump, then press it again in the air for a longer crossing. Land
+beside the red mailboxes to deliver the three letters. Each delivery on the
+way to the lighthouse sets a checkpoint. The eleven gold stamps are optional.
+Open Play checks for an editable trip to the orchard.
 
 ### Call the ferry in Tidechime
 
@@ -59,14 +53,6 @@ keys and press **E** at each island bell. The order you visit the islands
 becomes your song. Back at the harbor, play the three drums in the same order
 to bring the ferry home. Each new bell saves your progress. Try the west
 bridge route in Play checks.
-
-### Deliver the mail in Kitepost
-
-Choose **Kitepost** on Welcome. Head right with the arrows or A and D. Press
-**Space** to jump, then press it again in the air for a longer crossing. Land
-beside the red mailboxes to deliver the three letters. Each delivery on the
-way to the lighthouse sets a checkpoint. The eleven gold stamps are optional.
-Open Play checks for an editable trip to the orchard.
 
 ### Set the art direction
 
@@ -215,8 +201,8 @@ event. **Counter** checks a simple inventory count by name. **Data item** checks
 an item in a particular inventory, including stacked and equipped items. Choose
 the inventory, its owner (usually `player`) and the item, then set the expected count.
 
-For a save test, open a fresh **Honeybell Farm** and run **Continue after the first
-pumpkin**. **Save state** checks whether a save exists at that step. **Reopen** quits,
+For a save test, open a fresh **Kitepost** and run **Post the first letter and
+keep a stamp**. **Save state** checks whether a save exists at that step. **Reopen** quits,
 waits for the game's final save and restarts with that progress. Include the key
 press for Continue if the game has a title screen. Events count from the start
 or the last Reopen. Progress stays in memory for this check only. Each new run
@@ -276,10 +262,12 @@ src/runtime    The game runtime (three.js + Rapier physics): what a game is
                made of when it runs. Project code imports it as "engine"
 src/templates  The bare project templates (3D game, 2D game): a main scene
                with a camera and a light, nothing else
-src/demos      Finished demo games, opened as copies: Ring Runner (a
-               third-person ring hunt), Lantern Hollow (a lit pixel-art
-               platformer), Honeybell Farm (a top-down island harvest). Each
-               folder is a project plus its card picture
+src/demos      Finished demo games, opened as copies: Kitepost (a
+               sky-island platformer), Tidechime (a 3D musical island walk),
+               Lantern Hollow (a lit pixel-art platformer), Ring Runner (a
+               third-person ring hunt). Each folder is a project plus its card
+               picture
+src/test-projects  Small projects only the tests open; never shipped
 ```
 
 - **Projects are plain folders.** A project is identified by
@@ -1405,8 +1393,9 @@ src/demos      Finished demo games, opened as copies: Ring Runner (a
 Run `npm run bench:perf -- --stress` with other builds and tests stopped. The benchmark
 opens one Windows or macOS editor window at a time with temporary settings and fresh demo
 copies. It uses no AI credits. Keep the same display and power settings between runs.
-Use `--demo "Honeybell Farm"` to measure just the top-down game. The other benchmark
-games are Lantern Hollow and Ring Runner. The farm measures normal play with the 2D kit, a custom palette and a painted island.
+Use `--demo "Top-down map"` to measure just the top-down game. The other benchmark
+games are Lantern Hollow and Ring Runner. The map is a small test project (`src/test-projects/top-down-map`)
+that measures normal play with the 2D kit, a custom palette and a painted island.
 Synthetic stress workloads run in Lantern Hollow and Ring Runner.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in

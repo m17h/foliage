@@ -347,6 +347,27 @@ describe('demo copies', () => {
     expect(await findDemoCopy('lantern-hollow')).toEqual({ path: old, name: 'Lantern Hollow' })
     expect(await findDemoCopy('ring-runner')).toBeNull()
   })
+  it('a copy of a demo that is gone stays an ordinary project, and its old record is ignored', async () => {
+    const farm = join(getDemosDir(), 'Honeybell Farm')
+    await project(farm, 'Honeybell Farm')
+    await mkdir(mocks.userData, { recursive: true })
+    const records = join(mocks.userData, 'demo-copies.json')
+    await writeFile(records, JSON.stringify({ 'honeybell-farm': farm, 'ring-runner': root }))
+    await writeFile(join(mocks.userData, 'recent-projects.json'), JSON.stringify([{ path: farm, name: 'Honeybell Farm', lastOpened: 1 }]))
+    // The other demo's record still counts; the old one offers nothing and makes nothing.
+    expect(await findDemoCopy('ring-runner')).toEqual({ path: root, name: 'Test' })
+    expect(await findDemoCopy('honeybell-farm' as never)).toBeNull()
+    expect(await copyDemo('honeybell-farm' as never)).toEqual({ ok: false, error: 'Unknown demo.' })
+    // The copy is still among the recent projects and opens like any other.
+    expect(await listRecent()).toMatchObject([{ path: farm, name: 'Honeybell Farm', exists: true }])
+    const opened = await openProject(farm)
+    expect(opened.ok && opened.value.name).toBe('Honeybell Farm')
+    expect((await readScene('main.scene.json')).ok).toBe(true)
+    // New copies are remembered as before, and the old one is left where it is.
+    expect((await copyDemo('ring-runner')).ok).toBe(true)
+    expect(JSON.parse(await readFile(records, 'utf8'))).toEqual({ 'ring-runner': join(getDemosDir(), 'Ring Runner') })
+    expect(await readFile(join(farm, 'main.scene.json'), 'utf8')).toBe(sceneText)
+  })
   it('rejects unknown demos and unsafe file paths', async () => {
     expect((await copyDemo('other' as never)).ok).toBe(false)
     expect(await findDemoCopy('other' as never)).toBeNull()

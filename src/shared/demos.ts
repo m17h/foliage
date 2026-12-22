@@ -6,7 +6,7 @@
  */
 import type { SceneMode } from './scene'
 
-export const DEMO_IDS = ['ring-runner', 'lantern-hollow', 'honeybell-farm', 'kitepost', 'tidechime'] as const
+export const DEMO_IDS = ['kitepost', 'tidechime', 'lantern-hollow', 'ring-runner'] as const
 export type DemoId = (typeof DEMO_IDS)[number]
 
 export interface DemoInfo {
@@ -18,25 +18,8 @@ export interface DemoInfo {
   mode: SceneMode
 }
 
+/** In the order the Welcome screen and the File menu show them: the best looking first. */
 export const DEMOS: readonly DemoInfo[] = [
-  {
-    id: 'ring-runner',
-    title: 'Ring Runner',
-    description: 'Run, jump and collect five glowing rings in a small 3D world.',
-    mode: '3d',
-  },
-  {
-    id: 'lantern-hollow',
-    title: 'Lantern Hollow',
-    description: 'A lantern-lit pixel-art platformer: gather gems, then reach the portal.',
-    mode: '2d',
-  },
-  {
-    id: 'honeybell-farm',
-    title: 'Honeybell Farm',
-    description: 'Grow pumpkins and sell your harvest at the island market.',
-    mode: '2d',
-  },
   {
     id: 'kitepost',
     title: 'Kitepost',
@@ -47,6 +30,18 @@ export const DEMOS: readonly DemoInfo[] = [
     id: 'tidechime',
     title: 'Tidechime',
     description: 'Ring three island bells and echo their song to call a ferry.',
+    mode: '3d',
+  },
+  {
+    id: 'lantern-hollow',
+    title: 'Lantern Hollow',
+    description: 'A lantern-lit pixel-art platformer: gather gems, then reach the portal.',
+    mode: '2d',
+  },
+  {
+    id: 'ring-runner',
+    title: 'Ring Runner',
+    description: 'Run, jump and collect five glowing rings in a small 3D world.',
     mode: '3d',
   },
 ]

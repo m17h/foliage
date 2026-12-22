@@ -22,6 +22,8 @@ import { readFile } from 'node:fs/promises'
 import { basename, relative, sep } from 'node:path'
 import type { Loader, Plugin } from 'esbuild'
 import type { LiveBuildInfo, LiveValue } from '@shared/live-numbers/format'
+import { wordsPattern } from '@shared/live-numbers/words'
+import { FILL_HELPER } from './words'
 import { scanLiveNumbers, type ScanResult, type ScannedNumber } from './scan'
 
 /** Name of the read helper each transformed file gets (esbuild renames it per module when needed). */
@@ -140,14 +142,15 @@ function mappingsFor(source: string, edits: readonly { start: number; end: numbe
  */
 export function transformLiveNumbers(text: string, scan: ScanResult): TransformResult | null {
   // A #! line must stay first; a file that already uses the helper's name is left as it is.
-  if (text.startsWith('#!') || text.includes(READ_HELPER)) return null
+  if (text.startsWith('#!') || text.includes(READ_HELPER) || text.includes(FILL_HELPER)) return null
   // A literal over two lines (a string with a line break escape) stays as it is.
-  const numbers = scan.numbers.filter((n) => !/[\r\n]/.test(text.slice(n.span[0], n.span[1])))
+  const numbers = scan.numbers.filter((n) => !n.still && (n.live || !/[\r\n]/.test(text.slice(n.span[0], n.span[1]))))
   if (!numbers.length) return null
   const edits: { start: number; end: number; text: string }[] = []
   const lets = new Set<number>()
   numbers.forEach((n, slot) => {
-    edits.push({ start: n.span[0], end: n.span[1], text: `${READ_HELPER}(${slot}, ${text.slice(n.span[0], n.span[1])})` })
+    if (n.live) edits.push(...n.live(slot))
+    else edits.push({ start: n.span[0], end: n.span[1], text: `${READ_HELPER}(${slot}, ${text.slice(n.span[0], n.span[1])})` })
     if (n.binding?.constAt !== undefined && text.startsWith('const', n.binding.constAt)) lets.add(n.binding.constAt)
   })
   for (const at of lets) edits.push({ start: at, end: at + 5, text: 'let  ' })
@@ -166,7 +169,7 @@ export function transformLiveNumbers(text: string, scan: ScanResult): TransformR
     .filter(Boolean)
   const tail = [
     '',
-    `;function ${READ_HELPER}(i, v) { const t = ${READ_HELPER}.t || (${READ_HELPER}.t = globalThis.__foliageLive?.file(${ids})); return t ? t(i, v) : v }`,
+    `;function ${READ_HELPER}(i, v) { const t = ${READ_HELPER}.t || (${READ_HELPER}.t = globalThis.__foliageLive?.file(${ids})); return t ? t(i, v) : v }${numbers.some((n) => n.live && n.holes) ? ` function ${FILL_HELPER}(i, p, h) { return ${READ_HELPER}(i, p).replace(/\\x01(\\d+)\\x01/g, (_, k) => String(h[k])) }` : ''}`,
     binds.length ? `{ const __fl = globalThis.__foliageLive?.file(${ids}); if (__fl) { ${binds.join('; ')} } }` : '',
   ]
   code += tail.join('\n')
@@ -185,7 +188,7 @@ export function transformLiveNumbers(text: string, scan: ScanResult): TransformR
 
 /** A value as esbuild prints it in `__flv(3, <value>)`. */
 const PRINTED_VALUE = String.raw`(?:-?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?|-?0x[\da-f]+|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\$]|\\.)*\x60|true|false|!0|!1)`
-const READ_CALL = new RegExp(String.raw`\b(${READ_HELPER}\d*)\((\d+), ${PRINTED_VALUE}\)`, 'gi')
+const READ_CALL = new RegExp(String.raw`\b((?:${READ_HELPER}|${FILL_HELPER})\d*)\((\d+), ${PRINTED_VALUE}(?=[,)])`, 'gi')
 
 /** A hash of the bundle with every live value blanked: two bundles with the same shape differ only in live values. */
 export function liveShape(js: Uint8Array): string {
@@ -193,7 +196,7 @@ export function liveShape(js: Uint8Array): string {
   // for the regex and hash the same bytes back, including any UTF-8 text.
   // This avoids decoding and re-encoding the entire engine for each edit.
   const bytes = Buffer.from(js.buffer, js.byteOffset, js.byteLength).toString('latin1')
-  return createHash('sha1').update(bytes.replace(READ_CALL, '$1($2,_)'), 'latin1').digest('hex')
+  return createHash('sha1').update(bytes.replace(READ_CALL, '$1($2,_'), 'latin1').digest('hex')
 }
 
 // --- the esbuild plugin -----------------------------------------------------------------------------------
@@ -276,6 +279,7 @@ export function createLivePlugin(options: LivePluginOptions): LivePlugin {
 
 /** A number's value as the game reads it from the code (a `0x` color is a number, a string color its text). */
 export function gameValueOf(n: ScannedNumber): LiveValue {
+  if (n.kind === 'text') return wordsPattern(n, String(n.value))
   if (n.kind === 'color') return n.colorStyle === 'number' ? parseInt(n.raw.slice(2), 16) : n.raw.slice(1, -1)
   return n.value
 }

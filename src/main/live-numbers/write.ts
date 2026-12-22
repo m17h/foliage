@@ -18,7 +18,7 @@ import {
   type LiveValue,
   type LiveWriteRequest,
 } from '@shared/live-numbers/format'
-import { scanLiveNumbers, type ScanResult, type ScannedNumber } from './scan'
+import { isKeptWords, keepWords, scanLiveNumbers, type ScanResult, type ScannedNumber } from './scan'
 
 export type LiveRewrite =
   | { ok: true; text: string; scan: ScanResult; number: ScannedNumber; from: string; to: string }
@@ -65,10 +65,18 @@ export function rewriteLiveNumber(text: string, request: LiveWriteRequest): Live
   const code = codeFor(text, n, request.value)
   const next = text.slice(0, n.span[0]) + code + text.slice(n.span[1])
   // Read the result again: it must parse and have the new value where the old one was.
+  // Words stay words whatever they say now ("Go"): the anchor is kept for this session.
+  const words = n.words ? (n.wordsAnchor ?? n.anchor) : null
+  const kept = words !== null && !isKeptWords(request.file, words)
+  if (kept) keepWords(request.file, words)
   const after = scanLiveNumbers(next, request.file)
-  const again = after.numbers.find((m) => m.anchor === n.anchor && m.kind === n.kind)
+  const again = words !== null ? after.numbers.find((m) => m.words && m.span[0] === n.span[0]) : after.numbers.find((m) => m.anchor === n.anchor && m.kind === n.kind)
   const expected = n.kind === 'number' ? Number(code.replace(/[()]/g, '')) : request.value
-  if (after.error || !again || !sameLiveValue(again.value, expected) || after.numbers.length !== scan.numbers.length) {
+  const reads = n.words
+    ? !!again && next.slice(again.span[0], again.span[1]) === code
+    : !!again && sameLiveValue(again.value, expected) && after.numbers.length === scan.numbers.length
+  if (after.error || !again || !reads) {
+    if (kept) keepWords(request.file, words, false)
     return { ok: false, error: `"${request.label}" couldn't be written safely (the code would read differently), so nothing was changed.`, scan }
   }
   return { ok: true, text: next, scan: after, number: again, from: text.slice(n.span[0], n.span[1]), to: code }
@@ -80,11 +88,12 @@ export function publicScan(scan: ScanResult): LiveScan {
     file: scan.file,
     hash: scan.hash,
     ...(scan.error ? { error: scan.error } : {}),
-    numbers: scan.numbers.map(({ span: _span, binding: _binding, ...rest }) => rest),
+    ...(scan.uses ? { uses: scan.uses } : {}),
+    numbers: scan.numbers.map(publicNumber),
   }
 }
 
 export function publicNumber(n: ScannedNumber): LiveNumber {
-  const { span: _span, binding: _binding, ...rest } = n
+  const { span: _span, binding: _binding, live: _live, still: _still, wordsAnchor: _wordsAnchor, ...rest } = n
   return rest
 }

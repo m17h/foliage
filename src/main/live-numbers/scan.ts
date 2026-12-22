@@ -27,6 +27,26 @@
 import { createHash } from 'node:crypto'
 import { parse, type ParserPlugin } from '@babel/parser'
 import {
+  SKIP_KEYS,
+  TRANSPARENT,
+  VECTOR_CLASSES,
+  anchorPath,
+  placeName,
+  bindingFor,
+  calleeName,
+  chainName,
+  contextName,
+  isNode,
+  keyName,
+  memberChain,
+  receiverChain,
+  unwrap,
+  type Frame,
+  type LiveBinding,
+  type N,
+} from './ast'
+import { findWords, type CodeEdit } from './words'
+import {
   MAX_LIVE_PER_FILE,
   humanizeName,
   inferRange,
@@ -40,48 +60,36 @@ import {
   type LiveValue,
 } from '@shared/live-numbers/format'
 
-/** A node as the parser gives it (read loosely: the walk only needs a few fields). */
-interface N {
-  type: string
-  start: number
-  end: number
-  loc: { start: { line: number; column: number }; end: { line: number; column: number } }
-  [key: string]: unknown
-}
-
-interface Frame {
-  node: N
-  /** Under which field of the parent this node is. */
-  key: string
-  index: number
-}
-
-/** How a module-level value is changed in place by the running game (Play builds). */
-export interface LiveBinding {
-  /** JavaScript run with the new value in `v`: `JUMP = v`, `CONFIG.speed = v`, `GLOW.set(v)`. */
-  code: string
-  /** Offset of a `const` keyword that must become `let` for `code` to work. */
-  constAt?: number
-}
-
 export interface ScannedNumber extends LiveNumber {
   binding?: LiveBinding
   /** Offsets of the code that is replaced by a read of the live value (the literal, with its minus sign). */
   span: [number, number]
+  /** Words that are more than one plain string: how a Play build reads them live. */
+  live?: (slot: number) => CodeEdit[]
+  /** What it is anchored by when it no longer reads like a title or a message ("Go"). */
+  wordsAnchor?: string
+  /** Words over several lines: written back, but not live. */
+  still?: true
 }
 
 export interface ScanResult extends LiveScan {
   numbers: ScannedNumber[]
 }
 
+/** Words a person changed this session, by file: they stay words whatever they say now ("Go", "ok"). */
+const keptWords = new Map<string, Set<string>>()
+
+export function keepWords(file: string, anchor: string, keep = true): void {
+  const set = keptWords.get(file) ?? new Set<string>()
+  if (keep) set.add(anchor)
+  else set.delete(anchor)
+  keptWords.set(file, set)
+}
+
+export const isKeptWords = (file: string, anchor: string): boolean => keptWords.get(file)?.has(anchor) === true
+
 /** Files larger than this are not scanned. */
 export const MAX_SCAN_BYTES = 400_000
-
-const SKIP_KEYS = new Set([
-  'loc', 'start', 'end', 'extra', 'range', 'leadingComments', 'trailingComments', 'innerComments', 'comments',
-  'typeAnnotation', 'typeParameters', 'returnType', 'typeArguments', 'superTypeParameters', 'superTypeArguments',
-  'decorators', 'implements', 'predicate', 'tokens', 'errors', 'directives',
-])
 
 const SKIP_TYPES = new Set([
   'ImportDeclaration', 'ExportAllDeclaration', 'TSTypeAliasDeclaration', 'TSInterfaceDeclaration', 'TSEnumDeclaration',
@@ -89,9 +97,6 @@ const SKIP_TYPES = new Set([
   'TSExportAssignment', 'TSAbstractMethodDefinition', 'TSIndexSignature', 'Directive', 'JSXText',
   'JSXClosingElement', 'JSXIdentifier', 'JSXNamespacedName', 'RegExpLiteral', 'TemplateLiteral', 'TaggedTemplateExpression', 'BigIntLiteral',
 ])
-
-/** Wrappers that don't change what a value is (`x as const`, `(x)`, `x!`). */
-const TRANSPARENT = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ParenthesizedExpression', 'TypeCastExpression'])
 
 /** Calls whose numbers are about formatting or indexing, not the game. */
 const STRUCTURAL_CALLS = new Set([
@@ -145,7 +150,6 @@ const KNOWN_ARGS: Record<string, { names: (string | null)[]; ms?: boolean }> = {
   translateZ: { names: ['Move z'] },
 }
 
-const VECTOR_CLASSES: Record<string, number> = { Vector2: 2, Vector3: 3, Vector4: 4, Euler: 3 }
 /** Receivers of `.set(x, y[, z])` that are vectors with a meaning (`entity.position.set(0, 2, 0)`). */
 const VECTOR_RECEIVERS = /^(position|scale|offset|velocity|size|target|center|gravity|direction|spawn|start|end|origin|anchor|pivot|lookAt|up|rotation|euler|extent|half|halfExtents)$/i
 const COLOR_NAME = /(colou?r|tint|emissive|fog|sky|background|glow|light|hex|shade|paint|fill|stroke|hue)/i
@@ -162,60 +166,6 @@ const ARITHMETIC = new Set(['+', '-', '*', '/', '%', '**'])
 const RELATIONAL = new Set(['<', '<=', '>', '>='])
 /** Numbers in arithmetic that are about the formula, not the game (halves, doubles, unit conversions). */
 const TRIVIAL_MATH = new Set([0, 1, -1, 2, 0.5, 100, 1000, 60, 180, 360])
-
-const isNode = (v: unknown): v is N => !!v && typeof v === 'object' && typeof (v as N).type === 'string'
-const unwrap = (node: N): N => (TRANSPARENT.has(node.type) && isNode(node.expression) ? unwrap(node.expression) : node)
-
-/** The name of a property key, identifier or string ("speed"); null for computed keys. */
-function keyName(node: N): string | null {
-  const key = node.key as N | undefined
-  if (!key || node.computed) return null
-  if (key.type === 'Identifier' || key.type === 'PrivateName') return key.type === 'PrivateName' ? String((key.id as N).name) : String(key.name)
-  if (key.type === 'StringLiteral') return String(key.value)
-  if (key.type === 'NumericLiteral') return String(key.value)
-  return null
-}
-
-/** The name a callee goes by: `game.after` → "after", `new THREE.Vector3` → "Vector3". */
-function calleeName(node: N): string | null {
-  const callee = node.callee as N | undefined
-  if (!callee) return null
-  const c = unwrap(callee)
-  if (c.type === 'Identifier') return String(c.name)
-  if ((c.type === 'MemberExpression' || c.type === 'OptionalMemberExpression') && !c.computed && isNode(c.property)) return String((c.property as N).name)
-  return null
-}
-
-/** `a.b.c` → ["a", "b", "c"]; `this.speed` → ["this", "speed"]; null when not a plain chain. */
-function memberChain(node: N): string[] | null {
-  const n = unwrap(node)
-  if (n.type === 'Identifier') return [String(n.name)]
-  if (n.type === 'ThisExpression') return ['this']
-  if ((n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && isNode(n.object)) {
-    const head = memberChain(n.object as N)
-    if (!head) return null
-    if (!n.computed && isNode(n.property)) return [...head, String((n.property as N).name)]
-    const p = n.property as N
-    if (n.computed && p.type === 'NumericLiteral') return [...head, String(p.value)]
-    return null
-  }
-  return null
-}
-
-/** The receiver's name of a method call (`material.color.setHex(…)` → ["material", "color"]). */
-function receiverChain(call: N): string[] | null {
-  const callee = unwrap(call.callee as N)
-  if ((callee.type === 'MemberExpression' || callee.type === 'OptionalMemberExpression') && isNode(callee.object)) return memberChain(callee.object as N)
-  return null
-}
-
-/** The last one or two meaningful parts of a chain, for a name ("position.y" → "position y"). */
-function chainName(chain: string[]): string {
-  const parts = chain.filter((p) => p !== 'this' && !/^\d+$/.test(p))
-  const last = parts.at(-1) ?? ''
-  if (/^[xyzw]$/i.test(last) && parts.length >= 2) return `${parts.at(-2)} ${last}`
-  return last
-}
 
 /** A number literal (with a minus sign) as a value; null when it is not one. */
 function numericValue(node: N): { value: number; raw: string } | null {
@@ -290,10 +240,23 @@ export function scanLiveNumbers(text: string, file: string): ScanResult {
     return { file, hash, numbers: [], error: error instanceof Error ? error.message : String(error) }
   }
   try {
-    return { file, hash, numbers: collect(ast, text, file) }
+    const uses = importsOf(ast)
+    return { file, hash, numbers: collect(ast, text, file), ...(uses.length ? { uses } : {}) }
   } catch (error) {
     return { file, hash, numbers: [], error: `The values could not be read: ${error instanceof Error ? error.message : String(error)}` }
   }
+}
+
+/** The relative files a module imports, as written (`../lib/lines`); index.ts finds them on disk. */
+function importsOf(ast: N): string[] {
+  const program = (ast.program as N | undefined) ?? ast
+  const out = new Set<string>()
+  for (const node of (program.body as N[]) ?? []) {
+    if (!/^(?:Import|ExportNamed|ExportAll)Declaration$/.test(node.type) || !isNode(node.source) || node.importKind === 'type' || node.exportKind === 'type') continue
+    const from = String((node.source as N).value)
+    if (from.startsWith('.')) out.add(from)
+  }
+  return [...out]
 }
 
 function collect(ast: N, text: string, file: string): ScannedNumber[] {
@@ -304,7 +267,7 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
   /** The behavior a node is inside (the `name` given to `defineBehavior`). */
   const sections: { node: N; name: string }[] = []
 
-  const sectionOf = (stack: Frame[]) => {
+  const sectionOf = (stack: readonly Frame[]) => {
     for (let i = stack.length - 1; i >= 0; i--) {
       const hit = sections.find((s) => s.node === stack[i]!.node)
       if (hit) return hit.name
@@ -365,7 +328,49 @@ function collect(ast: N, text: string, file: string): ScannedNumber[] {
   }
 
   visit(program, [])
-  return finish(candidates, text, file)
+  const numbers = finish(candidates, text, file)
+  const taken = new Set(candidates.filter((c) => c.kind === 'text' || c.kind === 'color').map((c) => c.node.start))
+  const lines = text.split(/\r\n|\r|\n/)
+  const anchors = new Map<number, string>()
+  const found = findWords(program, { text, taken, sectionOf, reassigned, keep: keptWords.get(file), anchors })
+  for (const n of numbers) {
+    if (n.kind !== 'text') continue
+    n.words = true
+    n.wordsAnchor = anchors.get(n.start)
+  }
+  for (const w of found) {
+    const before = text.slice(0, w.span[0])
+    const line = (before.match(/\r\n|\r|\n/g)?.length ?? 0) + 1
+    const lineText = lines[line - 1] ?? ''
+    const column = w.span[0] - Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r')) - 1
+    numbers.push({
+      id: liveId(file, w.anchor),
+      file,
+      anchor: w.anchor,
+      kind: 'text',
+      value: w.value,
+      raw: w.raw,
+      label: w.label,
+      context: lineText.trim().slice(0, 140),
+      line,
+      column,
+      endColumn: /[\r\n]/.test(w.raw) ? lineText.length : column + w.raw.length,
+      start: w.span[0],
+      end: w.span[1],
+      minor: w.minor,
+      section: w.section,
+      reads: w.binding ? 'binding' : 'inline',
+      words: true,
+      ...(w.holes ? { holes: w.holes } : {}),
+      ...(w.html ? { html: true, quote: w.quote! } : {}),
+      ...(w.place ? { place: w.place } : {}),
+      ...(w.binding ? { binding: w.binding } : {}),
+      span: w.span,
+      ...(w.live ? { live: w.live } : {}),
+      ...(w.still ? { still: true } : {}),
+    })
+  }
+  return numbers
 }
 
 /** Names assigned or updated anywhere in the file (they hold state, so they are not changed in place). */
@@ -428,178 +433,11 @@ function noteObjectVector(node: N, stack: Frame[], vectors: Map<N, VectorPart>):
   for (const p of axes) vectors.set(unwrap(p.value as N), { key: `${node.start}`, axis: order.indexOf(keyName(p)!), size: Math.max(2, ...axes.map((a) => order.indexOf(keyName(a)!) + 1)), label: humanizeName(label) })
 }
 
-/**
- * The nearest name around a node: a declaration, a property, what it is
- * assigned to, a function. `owner`: the name one level further out.
- */
-function contextName(stack: Frame[], from: N): { name: string; owner: string | null } | null {
-  let child = from
-  let found: string | null = null
-  for (let i = stack.length - 1; i >= 0; i--) {
-    const { node, key } = stack[i]!
-    let name: string | null = null
-    switch (node.type) {
-      case 'VariableDeclarator':
-        if (key === 'init' && isNode(node.id) && (node.id as N).type === 'Identifier') name = String((node.id as N).name)
-        break
-      case 'ObjectProperty':
-      case 'ClassProperty':
-      case 'ClassPrivateProperty':
-      case 'ClassAccessorProperty':
-        if (key === 'value') name = keyName(node)
-        break
-      case 'AssignmentPattern':
-        if (key === 'right' && isNode(node.left) && (node.left as N).type === 'Identifier') name = String((node.left as N).name)
-        break
-      case 'AssignmentExpression':
-        if (key === 'right' && isNode(node.left)) {
-          const chain = memberChain(node.left as N)
-          if (chain) name = chainName(chain)
-        }
-        break
-      case 'ObjectMethod':
-      case 'ClassMethod':
-        name = keyName(node)
-        break
-      case 'FunctionDeclaration':
-      case 'FunctionExpression':
-        if (isNode(node.id)) name = String((node.id as N).name)
-        break
-    }
-    if (name && /^\d+$/.test(name)) name = null
-    if (name) {
-      if (found === null) found = name
-      else return { name: found, owner: name }
-    }
-    child = node
-  }
-  void child
-  return found === null ? null : { name: found, owner: null }
-}
-
-/** The anchor path: named things around the value, outermost first. */
-function anchorPath(stack: Frame[]): string[] {
-  const out: string[] = []
-  for (const { node, key, index } of stack) {
-    let seg: string | null = null
-    switch (node.type) {
-      case 'ExportDefaultDeclaration':
-        seg = 'default'
-        break
-      case 'VariableDeclarator':
-        if (key === 'init' && isNode(node.id) && (node.id as N).type === 'Identifier') seg = String((node.id as N).name)
-        break
-      case 'FunctionDeclaration':
-      case 'ClassDeclaration':
-      case 'ClassExpression':
-      case 'FunctionExpression':
-        if (isNode(node.id)) seg = String((node.id as N).name)
-        break
-      case 'ObjectProperty':
-      case 'ObjectMethod':
-      case 'ClassProperty':
-      case 'ClassMethod':
-      case 'ClassPrivateProperty':
-      case 'ClassAccessorProperty':
-        seg = keyName(node)
-        break
-      case 'AssignmentExpression':
-        if (key === 'right' && isNode(node.left)) {
-          const chain = memberChain(node.left as N)
-          if (chain) seg = `=${chain.filter((p) => p !== 'this').join('.')}`
-        }
-        break
-      case 'CallExpression':
-      case 'NewExpression':
-      case 'OptionalCallExpression':
-        if (key === 'arguments') seg = `${calleeName(node) ?? 'call'}()`
-        break
-      case 'ArrayExpression':
-        if (key === 'elements') seg = `[${index}]`
-        break
-    }
-    if (seg !== null) out.push(seg.replace(/[^\w$.()=[\]-]/g, '_').slice(0, 60))
-  }
-  return out
-}
-
 interface ClassifyContext {
   reassigned: Set<string>
   vectors: Map<N, VectorPart>
   section: string
   text: string
-}
-
-/** Whether a stack position is the top level of the module (a declaration right in the file). */
-function moduleLevel(stack: Frame[], declaratorIndex: number): boolean {
-  const decl = stack[declaratorIndex - 1]
-  if (!decl || decl.node.type !== 'VariableDeclaration') return false
-  const above = stack[declaratorIndex - 2]
-  if (!above) return false
-  if (above.node.type === 'Program') return true
-  return above.node.type === 'ExportNamedDeclaration' && stack[declaratorIndex - 3]?.node.type === 'Program'
-}
-
-/**
- * How a module-level value can be changed in place: a top-level `const X = 7`
- * (X becomes `let`), or a member of a top-level const object, array, vector or color.
- */
-function bindingFor(stack: Frame[], literal: N, reassigned: Set<string>): LiveBinding | undefined {
-  // Walk up through objects, arrays and wrappers to a module-level declarator.
-  const path: string[] = []
-  let call: { kind: 'vector' | 'color'; axis?: number } | null = null
-  let child = literal
-  for (let i = stack.length - 1; i >= 0; i--) {
-    const { node, key, index } = stack[i]!
-    if (TRANSPARENT.has(node.type)) {
-      child = node
-      continue
-    }
-    if (node.type === 'ObjectProperty' && key === 'value') {
-      const name = keyName(node)
-      if (name === null) return undefined
-      path.unshift(/^[A-Za-z_$][\w$]*$/.test(name) ? `.${name}` : `[${JSON.stringify(name)}]`)
-      child = node
-      continue
-    }
-    if (node.type === 'ObjectExpression' && key === 'properties') {
-      child = node
-      continue
-    }
-    if (node.type === 'ArrayExpression' && key === 'elements') {
-      path.unshift(`[${index}]`)
-      child = node
-      continue
-    }
-    if (node.type === 'NewExpression' && key === 'arguments' && path.length === 0 && call === null) {
-      const name = calleeName(node)
-      if (name && VECTOR_CLASSES[name] && index < 4) call = { kind: 'vector', axis: index }
-      else if (name === 'Color' && index === 0 && ((node.arguments as N[]) ?? []).length === 1) call = { kind: 'color' }
-      else return undefined
-      child = node
-      continue
-    }
-    if (node.type === 'VariableDeclarator' && key === 'init') {
-      if (!isNode(node.id) || (node.id as N).type !== 'Identifier' || !moduleLevel(stack, i)) return undefined
-      const name = String((node.id as N).name)
-      if (reassigned.has(name)) return undefined
-      const declaration = stack[i - 1]!.node
-      const kind = declaration.kind
-      if (kind !== 'const' && kind !== 'let' && kind !== 'var') return undefined
-      const target = `${name}${path.join('')}`
-      if (call?.kind === 'vector') {
-        if (path.length) return undefined
-        return { code: `${name}.${'xyzw'[call.axis!]} = v` }
-      }
-      if (call?.kind === 'color') return path.length ? undefined : { code: `${name}.set(v)` }
-      // A value straight in the declaration: the name itself changes (a const becomes a let for that).
-      if (path.length === 0) return { code: `${name} = v`, ...(kind === 'const' ? { constAt: declaration.start } : {}) }
-      return { code: `${target} = v` }
-    }
-    return undefined
-  }
-  void child
-  return undefined
 }
 
 function classify(node: N, stack: Frame[], ctx: ClassifyContext): Candidate | null {
@@ -955,6 +793,7 @@ function finish(candidates: Candidate[], text: string, file: string): ScannedNum
       end: c.node.end,
       minor: c.minor,
       section: c.section,
+      ...(placeName(c.stack) ? { place: placeName(c.stack)! } : {}),
       reads: c.binding ? 'binding' : 'inline',
       ...(range ? { min: range.min, max: range.max, step: range.step, ...(range.unit ? { unit: range.unit } : {}) } : {}),
       ...(c.vector ? { vector: c.vector } : {}),

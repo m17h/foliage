@@ -5,7 +5,9 @@
  * "Undo Claude's changes" and the lock guards, seen by the watcher, rebuilt.
  * Writes to one file wait for each other.
  */
+import { existsSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { posix } from 'node:path'
 import type { LiveScan, LiveWriteRequest, LiveWriteResult } from '@shared/live-numbers/format'
 import { handle } from '../context'
 import { resolveInProject, writeProjectFile } from '../project/service'
@@ -50,11 +52,26 @@ async function readText(absolute: string): Promise<string | null> {
   }
 }
 
+/** The scan as the renderer gets it, with the files it uses found on disk (`../lib/lines` is lib/lines.ts). */
+function shownScan(scan: ScanResult): LiveScan {
+  const { uses, ...rest } = publicScan(scan)
+  const found = (uses ?? []).flatMap((from) => {
+    const base = posix.join(posix.dirname(scan.file), from.replace(/\?.*$/, ''))
+    const names = [base, ...['.ts', '.tsx', '.js', '.jsx', '.mjs'].map((e) => base + e), base.replace(/\.js$/, '.ts'), `${base}/index.ts`, `${base}/index.js`]
+    const hit = names.find((name) => {
+      const where = codePath(name)
+      return where && existsSync(where.absolute) && statSync(where.absolute).isFile()
+    })
+    return hit ? [hit] : []
+  })
+  return { ...rest, ...(found.length ? { uses: [...new Set(found)] } : {}) }
+}
+
 export async function scanProjectFile(path: unknown): Promise<LiveScan | null> {
   const where = codePath(path)
   if (!where) return null
   const text = await readText(where.absolute)
-  return text === null ? null : publicScan(scanCached(text, where.file))
+  return text === null ? null : shownScan(scanCached(text, where.file))
 }
 
 const queues = new Map<string, Promise<unknown>>()
@@ -66,11 +83,11 @@ export function writeLiveNumber(request: LiveWriteRequest): Promise<LiveWriteRes
     const text = await readText(where.absolute)
     if (text === null) return { ok: false, error: `${where.file} could not be read.` }
     const rewrite = rewriteLiveNumber(text, { ...request, file: where.file, section: typeof request.section === 'string' ? request.section : '' })
-    if (!rewrite.ok) return { ok: false, error: rewrite.error, scan: publicScan(rewrite.scan) }
+    if (!rewrite.ok) return { ok: false, error: rewrite.error, scan: shownScan(rewrite.scan) }
     const written = await writeProjectFile(where.file, rewrite.text)
-    if (!written.ok) return { ok: false, error: `${where.file} could not be saved: ${written.error}`, scan: publicScan(rewrite.scan) }
+    if (!written.ok) return { ok: false, error: `${where.file} could not be saved: ${written.error}`, scan: shownScan(rewrite.scan) }
     cache.set(where.file, rewrite.scan)
-    return { ok: true, scan: publicScan(rewrite.scan), number: publicNumber(rewrite.number), from: rewrite.from, to: rewrite.to }
+    return { ok: true, scan: shownScan(rewrite.scan), number: publicNumber(rewrite.number), from: rewrite.from, to: rewrite.to }
   }
   const previous = queues.get(where.file) ?? Promise.resolve()
   const next = previous.then(run, run)

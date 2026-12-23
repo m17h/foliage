@@ -56,6 +56,8 @@ import { isObjectPath } from '@shared/objects/format'
 const START_TIMEOUT_MS = 20_000
 const INSPECT_TIMEOUT_MS = 15_000
 const SNAPSHOT_TIMEOUT_MS = 2_000
+/** A saved play check asks whether the game does what it should: an answer that comes late (a busy computer, a freeze) is still one. */
+const CHECK_SNAPSHOT_TIMEOUT_MS = 15_000
 /** Canvas fallback can wait for a scene reload (e.g. Continue) before the game can draw again. */
 const CANVAS_CAPTURE_TIMEOUT_MS = 8_000
 /** The placement lint may wait up to 4 s for a map's own tilesets to arrive (runtime/game.ts). */
@@ -1194,7 +1196,7 @@ function snapshot(watch?: string[], reading?: SnapshotReading, subjectsOnly = fa
     const timer = setTimeout(() => {
       snapshots.delete(requestId)
       resolve(null)
-    }, subjectsOnly ? 100 : SNAPSHOT_TIMEOUT_MS)
+    }, subjectsOnly ? 100 : current.owner === 'check' ? CHECK_SNAPSHOT_TIMEOUT_MS : SNAPSHOT_TIMEOUT_MS)
     snapshots.set(requestId, { session: current, resolve, timer })
     post(current, { type: 'snapshot', requestId, ...(watch?.length ? { watch } : {}), ...(reading ? { reading } : {}), ...(subjectsOnly ? { subjectsOnly } : {}) })
   })

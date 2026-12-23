@@ -1535,6 +1535,9 @@ Codex, with far more control.
   `docs/design/2026-12-22-deep-edits.md`.
 - [ ] M10 follow-ups, in order: people who never saw the code try the list; sizes and corners in CSS beside the colors; point at a value and see
   what it moves; all words of a game in one list; a tile map clicked in the paused game offers its brush.
+- [ ] **M11 Smooth, with sound, from the first second** (2026-12-22). A game now and then freezes for 1 to 2 s while it plays (measured: 1.35 s in
+  A Slight Chance of Me on a quiet PC; a demo's play check failed on it twice). First suspect: a light that comes or goes changes how many
+  lights every material is built for. Find and end such freezes for every game, 2D and 3D, and let a demo's music play on the first Play.
 - [x] **M6 Better demos** (2026-12-22, 5fb999e4). Honeybell Farm, Ring Runner and Lantern Hollow are gone, at the owner's word; copies people
   already have keep opening, and tests use small projects in `src/test-projects`. New, made by agents with the M2 instructions: What the Water
   Kept (2D, painted, a submarine in a drowned town) and A Slight Chance of Me (3D, a tiny storm over a town in a dish).

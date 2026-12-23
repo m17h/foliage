@@ -109,8 +109,16 @@ const entityCount = `${S}.scene.getState().doc.entities.length`
 async function untilFile(path, test, what, timeoutMs = 30_000) {
   for (const until = Date.now() + timeoutMs; ; ) {
     const text = existsSync(path) ? readFileSync(path, 'utf8') : null
-    if (test(text)) return text
-    expect(Date.now() < until, `Timed out waiting for ${what}.`)
+    // A file that is not there yet, or not as far along, may not have what the test looks into: that is "not yet" too.
+    let ok = false
+    let why = ''
+    try {
+      ok = test(text)
+    } catch (error) {
+      why = ` (${error.message})`
+    }
+    if (ok) return text
+    expect(Date.now() < until, `Timed out waiting for ${what}.${why}`)
     await new Promise((r) => setTimeout(r, 150))
   }
 }
@@ -326,20 +334,21 @@ export const scenarios = [
       // (Slowed down here, so a busy machine cannot skip the middle.)
       const slow = `document.getAnimations().forEach((a) => (a.playbackRate = 0.15));`
       const mid = await app.eval(`(async () => {
+        // Looked at when each frame is laid out, right after the viewport took its size: what gets drawn. (Read between
+        // frames, a moving panel is already where the next frame will have it, and the canvas looks behind.)
+        let sized = 0, fits = true
+        const watch = new ResizeObserver(() => { sized++; if (fits === true) fits = ${canvasFits} })
+        watch.observe(document.querySelector('[data-testid=viewport]'))
         ${show('inspector', false)}; await new Promise((r) => setTimeout(r)); ${slow}
-        // Every frame of the first part of the move: a viewport stretched two frames running is one anybody sees.
-        let stretched = 0, worst = 0
-        for (let i = 0; i < 8; i++) {
-          await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
-          stretched = ${canvasFits} === true ? 0 : stretched + 1
-          worst = Math.max(worst, stretched)
-        }
+        ${frames(8)}
+        watch.disconnect()
         const region = document.querySelector('[data-dock-region=inspector]')
-        return { shown: ${S}.editor.getState().panels.inspector, panel: ${width('inspector')}, content: region?.getBoundingClientRect().width, inert: region?.inert, canvas: worst < 2 || ${canvasFits} }
+        return { shown: ${S}.editor.getState().panels.inspector, panel: ${width('inspector')}, content: region?.getBoundingClientRect().width, inert: region?.inert, canvas: fits, sized }
       })()`)
       expect(mid.shown === false, 'Closing the Inspector did not change the store at once.')
       expect(mid.panel > 0 && mid.panel < 310, `The Inspector does not slide (it is ${mid.panel} px wide a few frames in).`)
       expect(Math.round(mid.content) === 310 && mid.inert, `While closing, the Inspector's content is ${mid.content} px wide${mid.inert ? '' : ' and can be used'}.`)
+      expect(mid.sized > 2, `The viewport took a new size only ${mid.sized} times while a panel moved.`)
       expect(mid.canvas === true, `The viewport is stretched while a panel moves (${mid.canvas}).`)
       await app.waitFor(`${still} && !document.querySelector('[data-panel][id="inspector"]')`, 'the Inspector to go')
 

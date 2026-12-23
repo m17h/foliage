@@ -1420,7 +1420,11 @@ src/test-projects  Small projects only the tests open; never shipped
   shows a few frames later instead of stopping the game for its shader, and what is on
   screen is drawn with a shader that is ready until its new one is. A graphics driver that takes long over a shader
   goes on working after it says it is ready, and a first draw meanwhile stops the page: then new shaders are
-  used once it is quiet (`render/warmup.ts`, SLOW_MS). How many lights there
+  used once it is quiet (`render/warmup.ts`, SLOW_MS). What the first update of a scene builds, and
+  its first frame, are done behind the loading screen too (`finishOpening` in `game.ts`). Lit shaders carry wet
+  weather, indoor light and the pixel look only once a game uses them (`render/extras.ts`). Noise in shaders takes
+  its random numbers from `latticeHash(cell)`, or `latticeCell(cell)` before another hash, which are alike on every
+  graphics card (`render/lattice-hash.ts`). How many lights there
   are is part of every lit shader, so shaders have places for more lights than shine now,
   filled with dark stand-ins, and bigger ones are made in the background before they are
   needed (`render/light-room.ts`): lamps, shots and explosions come and go freely. Low quality also draws one

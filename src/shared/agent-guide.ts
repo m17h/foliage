@@ -383,7 +383,9 @@ play, so read \`params.x\` where you use it. Never assign to \`params\`.
 \`active\`, \`destroyed\`, \`parent\`, \`children\`, \`setParent(entity | null)\`.
 \`object3D\` (THREE.Group; add custom three.js objects here), \`mesh\` (own
 MeshStandardMaterial, safe to change), \`light\`, \`camera\`, \`sprite\` (see
-Sprites), \`model\` (see 3D models).
+Sprites), \`model\` (see 3D models). Noise in a shader of your own: \`latticeHash(cell)\`
+(in \`<common>\`) is a whole cell's random number; \`fract(sin(dot(...)))\` leaves hard squares
+on some graphics cards.
 \`position\`, \`rotation\` (Euler, radians), \`quaternion\`, \`scale\`: local to the
 parent. \`getWorldPosition(v?)\`, \`getWorldQuaternion(q?)\`, \`getForward(v?)\`
 (world -Z), \`getRight(v?)\` (+X), \`getUp(v?)\` (+Y), \`lookAt(point | entity)\`

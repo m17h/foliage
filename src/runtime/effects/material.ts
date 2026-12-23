@@ -40,6 +40,7 @@ import {
   type Texture,
 } from 'three'
 import type { BlendMode, ParticleAlign, ParticleShape } from '@shared/effects/format'
+import { BAYER4 } from '../render/lattice-hash'
 import { worldFogUniforms, WORLD_FOG_FUNCTIONS } from '../render/world/fog'
 import { ATLAS_COLUMNS, ATLAS_HEIGHT, ATLAS_ROWS, ATLAS_WIDTH, particleAtlas, SHAPE_TILES } from './shapes'
 import { MAX_LOCK_COLORS, paletteUniform } from './pictures'
@@ -111,6 +112,7 @@ uniform float uStretch;
 uniform float uAspect;
 uniform vec3 uPixel; // on, art pixels per meter, screen pixels per art pixel (unused)
 uniform float uLocal;
+uniform highp int uAlign; // which way particles face (ALIGN_INDEX); a value, so that all of them share a shader
 #ifdef PICTURE
 uniform vec4 uPicSize; // frame width px, frame height px, reference size (m), unused
 #endif
@@ -177,7 +179,7 @@ void main() {
   vec3 toCam = ortho ? vec3( viewMatrix[ 0 ][ 2 ], viewMatrix[ 1 ][ 2 ], viewMatrix[ 2 ][ 2 ] ) : normalize( cameraPosition - center );
   vec3 right;
   vec3 up;
-  #if ALIGN == 1
+  if ( uAlign == 1 ) {
     vec3 vel = uLocal > 0.5 ? mat3( modelMatrix ) * iVel.xyz : iVel.xyz;
     vec3 flatVel = vel - dot( vel, toCam ) * toCam;
     float speed = length( flatVel );
@@ -185,24 +187,22 @@ void main() {
     float len = h + length( vel ) * uStretch;
     up = dir * len;
     right = normalize( cross( dir, toCam ) ) * w;
-  #elif ALIGN == 2
+  } else if ( uAlign == 2 ) {
     right = vec3( cr, 0.0, sr ) * w;
     up = vec3( sr, 0.0, -cr ) * h; // faces up (right x up = +Y)
-  #elif ALIGN == 3
+  } else if ( uAlign == 3 ) {
     vec3 side = cross( vec3( 0.0, 1.0, 0.0 ), toCam );
     side = length( side ) > 1e-4 ? normalize( side ) : camRight;
     right = side * w;
     up = vec3( 0.0, 1.0, 0.0 ) * h;
-  #else
+  } else {
     right = ( camRight * cr + camUp * sr ) * w;
     up = ( -camRight * sr + camUp * cr ) * h;
-  #endif
+  }
   // Pixel art seen by a 2D camera samples the picture on the world's pixel grid (fragment shader), so the quad
   // grows by an art pixel each way: whole pixels at its edges are drawn whole, turned or not.
   vec2 grow = vec2( 1.0 );
-  #if ALIGN != 2
-    if ( pixel && ortho ) grow = 1.0 + 2.0 / max( vec2( length( right ), length( up ) ) * ppu, vec2( 1e-3 ) );
-  #endif
+  if ( uAlign != 2 && pixel && ortho ) grow = 1.0 + 2.0 / max( vec2( length( right ), length( up ) ) * ppu, vec2( 1e-3 ) );
   vec3 world = center + right * c.x * grow.x + up * c.y * grow.y;
   vWorld = world;
   vCenter = center;
@@ -231,6 +231,7 @@ uniform float uLit;
 uniform vec3 uLight;
 uniform vec3 uOwnLight;
 uniform vec3 uPixel;
+uniform highp int uAlign;
 uniform float uAdditive;
 uniform float uNearFade;
 uniform float uGlowPixel;
@@ -333,34 +334,20 @@ vec3 paletteLock( vec3 c ) {
 }
 #endif
 
-float bayer4( vec2 p ) {
-  vec2 q = mod( floor( p ), 4.0 );
-  float i = q.x + q.y * 4.0;
-  // 4x4 Bayer matrix, row by row.
-  float m[ 16 ];
-  m[ 0 ] = 0.0; m[ 1 ] = 8.0; m[ 2 ] = 2.0; m[ 3 ] = 10.0;
-  m[ 4 ] = 12.0; m[ 5 ] = 4.0; m[ 6 ] = 14.0; m[ 7 ] = 6.0;
-  m[ 8 ] = 3.0; m[ 9 ] = 11.0; m[ 10 ] = 1.0; m[ 11 ] = 9.0;
-  m[ 12 ] = 15.0; m[ 13 ] = 7.0; m[ 14 ] = 13.0; m[ 15 ] = 5.0;
-  for ( int k = 0; k < 16; k ++ ) if ( float( k ) == i ) return ( m[ k ] + 0.5 ) / 16.0;
-  return 0.5;
-}
-
+${BAYER4}
 void main() {
   vec2 uv = vUv;
   bool pixel = uPixel.x > 0.5;
   bool onGrid = false;
-  #if ALIGN != 2
-    if ( pixel && isOrthographic ) {
-      // Pixel art in 2D: each pixel of the world's art grid reads the picture at its middle, so a turned or
-      // stretched particle is redrawn in upright pixels (never a rotated grid) and lines up with sprites.
-      vec2 cellCenter = ( floor( vWorld.xy * uPixel.y ) + 0.5 ) / uPixel.y;
-      vec3 d = vec3( cellCenter, vWorld.z ) - vCenter;
-      uv = vec2( dot( d, vRight ) / max( dot( vRight, vRight ), 1e-12 ), dot( d, vUp ) / max( dot( vUp, vUp ), 1e-12 ) ) + 0.5;
-      if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 ) discard;
-      onGrid = true;
-    }
-  #endif
+  if ( uAlign != 2 && pixel && isOrthographic ) {
+    // Pixel art in 2D: each pixel of the world's art grid reads the picture at its middle, so a turned or
+    // stretched particle is redrawn in upright pixels (never a rotated grid) and lines up with sprites.
+    vec2 cellCenter = ( floor( vWorld.xy * uPixel.y ) + 0.5 ) / uPixel.y;
+    vec3 d = vec3( cellCenter, vWorld.z ) - vCenter;
+    uv = vec2( dot( d, vRight ) / max( dot( vRight, vRight ), 1e-12 ), dot( d, vUp ) / max( dot( vUp, vUp ), 1e-12 ) ) + 0.5;
+    if ( uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 ) discard;
+    onGrid = true;
+  }
   if ( pixel && !onGrid ) {
     vec2 n = max( vec2( 1.0 ), floor( vSizePx + 0.5 ) );
     uv = ( floor( uv * n ) + 0.5 ) / n;
@@ -410,11 +397,11 @@ void main() {
     // Hard edge on the art's pixel grid: crisp, never blurred. Fading particles thin out in a coarse
     // 2x2 pattern (not a fine checkerboard), and only near the end of their fade.
     vec2 cellPos = floor( vWorld.xy * uPixel.y * 0.5 ) + floor( vWorld.z * uPixel.y ) * 7.0;
-    float threshold = 0.3 + 0.25 * bayer4( cellPos );
+    float threshold = 0.3 + 0.25 * ( bayer4( cellPos ) + 0.03125 );
     float a = sqrt( alpha );
     if ( uGlowPixel > 0.5 ) {
       // Glowing pixel art: a solid bright core, then a dithered halo in a darker shade (no blur).
-      float halo = 0.22 + 0.22 * bayer4( floor( vWorld.xy * uPixel.y ) );
+      float halo = 0.22 + 0.22 * ( bayer4( vWorld.xy * uPixel.y ) + 0.03125 );
       if ( a > 0.7 ) alpha = 1.0;
       else if ( a > halo ) { alpha = 1.0; color *= 0.42; }
       else alpha = 0.0;
@@ -545,11 +532,12 @@ export function createParticleMaterial(options: ParticleMaterialOptions): Shader
     uNearFade: { value: options.pixelsPerUnit > 0 ? 0 : 0.6 },
     uGlowPixel: { value: options.pixelsPerUnit > 0 && options.blend === 'add' && (options.shape === 'glow' || options.shape === 'spark' || options.shape === 'star') ? 1 : 0 },
     uLocal: { value: options.local ? 1 : 0 },
+    uAlign: { value: ALIGN_INDEX[options.align] },
     uBright: { value: options.brightness ?? 1 },
     ...worldFogUniforms,
     ...effectDepth,
   })
-  const defines: Record<string, number> = { ALIGN: ALIGN_INDEX[options.align] }
+  const defines: Record<string, number> = {}
   if (options.glsl) {
     defines.OWN_SHADER = 1
     uniforms.uGlowPixel!.value = 0

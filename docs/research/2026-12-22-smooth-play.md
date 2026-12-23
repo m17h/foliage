@@ -12,6 +12,10 @@ Eleven games: the four demos, the three test projects, and copies of the shooter
 benchmarks (the lighthouse also without the reserve of lights its agent had built against exactly this).
 One PC: Windows 11, NVIDIA RTX 4070 Ti SUPER, driver 610.88, 240 Hz, Electron 45.3.1. Every run starts with empty settings.
 
+**Correction, 2026-12-23:** empty settings are not a first run, because the graphics driver keeps shaders in a store of its own. Cause
+3 and "What is left" are explained in `2026-12-23-first-run.md`: the store, filled by thousands of test runs on this PC, is what
+makes new shaders slow. `npm run bench:smooth -- --first-run` measures a computer without one.
+
 Three traps, for whoever measures next:
 
 - The driver keeps shaders between runs, so two runs of one build differ by seconds. Compare several.
@@ -111,6 +115,6 @@ starts while a song is still being made, the music comes in by itself.
 - **Cause 3 itself is in the driver.** Turning off the protection of the graphics process makes such stops much rarer, not
   impossible (above). That protection stands between shared projects and the computer, so it was left on; turning it off is the
   owner's decision. To feel the difference, start Foliage once with `--disable-gpu-sandbox`.
-- The driver's own shader store on this PC is 49 GB in 4,268 files (`%LOCALAPPDATA%\NVIDIA\DXCache`). Whether its size is what
-  makes the protected process slow is a guess that was not tested, because it is not ours to delete. Other PCs were not measured.
+- The driver's own shader store on this PC is 49 GB in 4,268 files (`%LOCALAPPDATA%\NVIDIA\DXCache`). What fills it is what
+  makes the protected process slow (tested the day after without deleting anything: `2026-12-23-first-run.md`). Other PCs were not measured.
 - On a slow driver, new things show up to a few seconds later in their final look instead of freezing the game.

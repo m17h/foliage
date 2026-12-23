@@ -31,6 +31,13 @@ function readingFor(step: Assertion): SnapshotReading | undefined {
   }
 }
 
+/** Steps count the time the game ran, so a game that stands still makes its check longer: that is not the game's fault. */
+function stoodStill(): string {
+  const stop = playStore.getState().stats?.breakdown?.stop
+  if (!stop || stop.ms < 500) return ''
+  return ` The game stood still ${stop.count === 1 ? 'once' : `${stop.count} times`}, for up to ${(stop.ms / 1000).toFixed(1)} seconds. A computer often does while it prepares a game's graphics the first time: run the check again before changing the game.`
+}
+
 function mismatch(step: Assertion, snapshot: GameSnapshot, seen: ReadonlySet<string>): string | null {
   switch (step.kind) {
     case 'saved':
@@ -107,7 +114,7 @@ export async function runPlayCheck(input: PlayCheck, { signal, onStep, onReady, 
     if (!reopening && status === 'stopped' && playRunToken() !== token) cancel(new Error('Play was stopped or interrupted.'))
   })
   const timeout = fixed && beforeStop ? 150 : 90
-  const timer = setTimeout(() => cancel(new Error(`The check took longer than ${timeout} seconds.`)), timeout * 1000)
+  const timer = setTimeout(() => cancel(new Error(`The check took longer than ${timeout} seconds.${stoodStill()}`)), timeout * 1000)
   const checkRun = () => {
     if (signal?.aborted) throw new Error('Check cancelled.')
     if (playRunToken() !== token || playStore.getState().status !== 'playing') throw new Error('Play was stopped or interrupted.')

@@ -71,7 +71,7 @@ it('starts a scene once its materials are read, asking for each shader in its fi
   }
   const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
     renderer: { getRenderTarget: () => null, setRenderTarget() {}, shadowMap: {} }, look, scene, scan: new SceneScan(), directional: [], background: new Color(),
-    gate: { more: false, dryRun(frame: () => void) { frame(); return asked.length === 1 ? 1 : 0 }, whenReady: async () => { events.push('ready'); return true } },
+    gate: { more: false, count() {}, dryRun(frame: () => void) { frame(); return asked.length === 1 ? 1 : 0 }, whenReady: async () => { events.push('ready'); return true } },
     ...idle(),
   })
   // Preparing a frame gives the object a copy of its material, which loads again.
@@ -106,7 +106,7 @@ it('submits HDR scene programs once on live activation and skips work already do
     draw() { if (!dry) events.push('draw ' + target) },
   }
   let dry = false
-  const gate = { more: false, held: 0, holding: null, dryRun(frame: () => void) { dry = true; frame(); dry = false; return 0 }, whenReady: async () => true }
+  const gate = { more: false, count() {}, held: 0, holding: null, dryRun(frame: () => void) { dry = true; frame(); dry = false; return 0 }, whenReady: async () => true }
   // Run the frame and startup paths without a DOM or GPU.
   const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
     renderer, look, gate, options: {}, scene: new Scene(), scan: new SceneScan(), directional: [],

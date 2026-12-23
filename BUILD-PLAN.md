@@ -1539,11 +1539,14 @@ Codex, with far more control.
   20 s). Lit shaders now have spare places for lights, nothing on screen waits for a shader, and a slow graphics driver is given
   its time. In eleven games, frames over 0.1 s went from 57 to 15 in the editor and from 61 to 13 and 9 in Chrome; eight games have none in the editor.
   Demos carry their rendered songs (8.3 MB). `npm run bench:smooth`, `docs/research/2026-12-22-smooth-play.md`.
-- [ ] **M12 The very first run is quick too.** Found 2026-12-23: the graphics driver keeps shaders between runs, so M11's "empty settings" runs were not first runs.
+- [x] **M12 The very first run is quick too** (2026-12-23, `docs/research/2026-12-23-first-run.md`). A fresh computer opens the two new demos in about 2 s and does not
+  freeze: the long times below came from this PC's driver store, filled by our own test runs. Fewer and smaller shaders, scenes open complete, no square foam on any card,
+  `bench:smooth -- --first-run`; Direct3D 11 and the protection stay. Found 2026-12-23: the graphics driver keeps shaders between runs, so M11's "empty settings" runs were not first runs.
   With every shader made unique, the two new demos in protected Chrome take 13 to 24 s to the first frame and then stand still for 9 to 32 s more (old and new engine alike;
   known shaders: 2 to 4 s and under 1 s). It is Direct3D 11 + this NVIDIA driver + the protected graphics process: unprotected 2 to 3 s, and Vulkan (`--use-angle=vulkan`, still
   protected) 1 to 2 s. But under Vulkan the sea of A Slight Chance of Me is drawn in hard squares, so it cannot just be switched on. Wanted: a benchmark that is truly a first
   run, the editor and desktop exports on the quickest safe route with a fallback, and web games that open fast and do not freeze after the loading screen.
+- [ ] M12 follow-ups: measure AMD, Intel, a weak laptop and macOS; test runs with an empty home folder, so they stop filling the driver's store; rich materials take 0.7 to 1.6 s each to make; compare pictures of one scene with terrain, horizon, rain and indoor light; tile art takes 4 s of the top-down map's web start; the owner decides about clearing this PC's NVIDIA shader cache.
 - [ ] M11 follow-ups: the benchmark shooter still freezes for seconds on the owner's PC, and two demos sometimes do in their first seconds: the NVIDIA driver is slow
   over new shaders inside the browser's protected graphics process. The owner decides whether Foliage may turn that protection off (much
   rarer freezes, less safety with projects from strangers). Try a PC with another graphics card, and this one with an emptied shader cache.
@@ -2586,3 +2589,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-23: 4m M11, smooth play, on `t3/smooth-play-no-freezes-demo-music`. Lights, waiting for shaders, sprite pictures, the first physics step and
   motion libraries no longer stop a game; Play check steps count the time the game ran. A first comparison was void because the app compiles
   the engine from the working tree (both sides were the new one); all numbers in the doc are from the repeat against the old engine.
+- 2026-12-23: 4m M12, the very first run, on `t3/first-run-shader-speed`. Not the sandbox or Direct3D as such: an NVIDIA driver walks through its shader store for every new shader,
+  and the one of our test programs was full. Fewer shaders, the wait moved behind the loading screen, noise without seams (the square foam under Vulkan), Vulkan not used.

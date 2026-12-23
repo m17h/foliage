@@ -97,6 +97,9 @@ export async function boot(options: GameBootOptions): Promise<void> {
 
   if (host.connected) forwardConsole(host)
   const loading = document.getElementById('foliage-loading')
+  const onProgress = loading ? loadingProgress(loading) : undefined
+  // Until the game's first picture is there; keys pressed at the loading screen were not meant for the title behind it.
+  const onShown = loading ? () => { loading.remove(); runtime.input.endFrame() } : undefined
   let fatalReported = false
   const fatal = (error: unknown) => {
     if (fatalReported) return
@@ -120,7 +123,7 @@ export async function boot(options: GameBootOptions): Promise<void> {
     mark('construct')
     // Play in the editor: the paused game can be changed by hand (runtime/edit, loaded when the editor first asks).
     const loadEditHost = editor && typeof options.loadEditHost === 'function' ? options.loadEditHost : undefined
-    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, openingAtlas, hasOptionalFile: included, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost })
+    runtime = new GameRuntime({ projectName: options.projectName, registry, host, container, printError, markStartup: mark, mainScene: options.mainScene, editor, openingAtlas, hasOptionalFile: included, replay: seed !== undefined, fixedReplay: seed !== undefined && query.get('clock') === 'fixed', saves, settings, gameId: typeof options.gameId === 'string' && options.gameId ? options.gameId : undefined, loadEditHost, onProgress, onShown })
     window.__game = runtime
     mark('constructed')
     stopEarlyListener()
@@ -175,8 +178,27 @@ export async function boot(options: GameBootOptions): Promise<void> {
     if (openingAtlas) forgetPlayAtlasHint(openingAtlas)
   }
   mark('start')
-  // Keys pressed at the loading screen were not meant for the title behind it.
-  if (loading) runtime.input.endFrame()
   runtime.start()
-  loading?.remove()
+}
+
+/**
+ * The loading screen of an exported game while its shaders are made: how far it is, and why a first start can
+ * take longer (the graphics driver keeps finished shaders for the next time).
+ */
+function loadingProgress(loading: HTMLElement): (ready: number, asked: number) => void {
+  const bar = loading.querySelector('progress')
+  const words = loading.querySelector('span')
+  const help = loading.querySelector('small')
+  let shown = 0
+  return (ready, asked) => {
+    if (asked <= 0) return
+    // More may be asked for on the way: the bar never goes back.
+    shown = Math.max(shown, Math.min(1, ready / asked))
+    if (bar) bar.value = shown
+    if (words) words.textContent = 'Getting the graphics ready…'
+    if (help) {
+      help.textContent = 'The first start on a device takes longer: it is preparing this game’s graphics. Next time is quicker.'
+      help.style.animationDelay = '5s'
+    }
+  }
 }

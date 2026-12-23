@@ -36,7 +36,7 @@ export function exportIndexHtml(title: string): string {
 <div id="foliage-loading" role="status">
   <strong>${escapeHtml(title)}</strong>
   <progress aria-label="Loading"></progress>
-  Loading…
+  <span>Loading…</span>
   <small>Still waiting? Check that the game files are together. For the web version, use a site or Foliage’s web preview instead of opening this file directly.</small>
 </div>
 <script type="module" src="game.js"></script>

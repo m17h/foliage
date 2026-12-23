@@ -3,6 +3,7 @@
  * was built ("point lights 2 to 3") and to find a program that can draw a thing for the moment its own one
  * is still being made (warmup.ts).
  */
+import { EXTRAS_DEFINE } from './extras'
 
 /** The numbers in three's program key after its shader and defines, in order (WebGLPrograms.getProgramCacheKeyParameters); a test keeps them in step. */
 export const KEY_PARAMETERS = [
@@ -30,6 +31,9 @@ export function parametersOf(key: string): { head: string; values: string[]; tai
   return { head: parts.slice(0, from).join(), values: parts.slice(from, to), tail: parts.slice(to).join() }
 }
 
+/** The engine's extras in a key's defines (extras.ts): a shader without them draws the same thing a little plainer. */
+const EXTRAS = new RegExp(`(^|,)${EXTRAS_DEFINE},\\d+(?=,|$)`)
+
 /** What a new program needs that the most alike program made before did not ("point lights 2 to 3"); '' for a kind of shader not seen yet. */
 export function programChange(key: string, others: Iterable<string>): string {
   const mine = parametersOf(key)
@@ -37,8 +41,9 @@ export function programChange(key: string, others: Iterable<string>): string {
   let best: string[] | null = null
   for (const other of others) {
     const its = other === key ? null : parametersOf(other)
-    if (!its || its.head !== mine.head) continue
+    if (!its || its.head.replace(EXTRAS, '') !== mine.head.replace(EXTRAS, '')) continue
     const changes: string[] = []
+    if (its.head !== mine.head) changes.push('wet weather, indoor light or the pixel look')
     for (let i = 0; i < KEY_PARAMETERS.length; i++) {
       const [was, is] = [its.values[i], mine.values[i]]
       if (was === is) continue
@@ -68,8 +73,8 @@ const SAME = new Set<string>(['precision', 'outputColorSpace', 'toneMapping', 'm
 export function standInDistance(wanted: string, other: string, own: boolean): number | null {
   const want = parametersOf(wanted)
   const has = parametersOf(other)
-  if (!want || !has || want.head !== has.head) return null
-  let distance = 0
+  if (!want || !has || want.head.replace(EXTRAS, '') !== has.head.replace(EXTRAS, '')) return null
+  let distance = want.head === has.head ? 0 : 1
   for (let i = 0; i < KEY_PARAMETERS.length; i++) {
     const w = want.values[i] ?? ''
     const h = has.values[i] ?? ''

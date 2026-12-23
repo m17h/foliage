@@ -28,6 +28,7 @@
  * would wait for it again.
  */
 import { stalls } from '../perf/stalls'
+import { applyExtras } from './extras'
 import { programChange, standInDistance } from './program-key'
 import { BackSide, DoubleSide, type BufferGeometry, type Camera, type Material, type Mesh, type Object3D, type Texture, type WebGLRenderer } from 'three'
 
@@ -156,6 +157,7 @@ export class ProgramGate {
     const draw = target.renderBufferDirect
     if (typeof draw !== 'function') return
     target.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      applyExtras(material)
       const holding = this.holding
       this.object = object
       this.material = material
@@ -350,6 +352,7 @@ export class ProgramGate {
 
   private adopt(program: Program): void {
     this.room--
+    this.counted++
     // One more user than there are: three never throws it away (see the file comment).
     if (program.usedTimes !== undefined && (this.watched?.length ?? 0) < KEEP_PROGRAMS) program.usedTimes++
     if (!this.dry && !this.ahead) this.noteBuild(program)
@@ -377,8 +380,12 @@ export class ProgramGate {
     this.fresh.set(program, fresh)
   }
 
+  /** Programs that are ready are used at once, all in one frame, whatever the driver still does (the first frame of a scene, before it is shown). */
+  eager = false
+
   /** Whether drawing with a new program for the first time holds nothing up. */
   private usable(program: Program, fresh: Fresh): boolean {
+    if (this.eager) return fresh.ready || program.isReady?.() !== false
     return this.quiet() && (fresh.settled || performance.now() >= this.nextUseAt) && (fresh.ready || program.isReady?.() !== false)
   }
 
@@ -439,6 +446,40 @@ export class ProgramGate {
     return programs.reduce((n, p) => n + (before.has(p) ? 0 : 1), 0)
   }
 
+  private counted = 0
+  private onCount: ((ready: number, asked: number) => void) | null = null
+  /** Tells how many of the programs asked for from now on are ready, while `whenReady` waits for them (null: no more). */
+  count(onCount: ((ready: number, asked: number) => void) | null): void {
+    this.counted = 0
+    this.onCount = onCount
+  }
+
+  /** Whether the driver may still be at work on programs it called ready (SLOW_MS). */
+  get behind(): boolean {
+    return !this.quiet()
+  }
+
+  /**
+   * Resolves once everything drawn so far has really been drawn: with it, a slow driver is done with the programs
+   * it needed, and new ones need not wait for it. (A page asks without waiting; the graphics process may be held up.)
+   */
+  async drawn(timeoutMs: number): Promise<void> {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) return
+    gl.flush()
+    const end = performance.now() + timeoutMs
+    let done = false
+    while (!done && performance.now() < end && !gl.isContextLost()) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      done = gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED
+    }
+    gl.deleteSync(sync)
+    if (!done || this.busy) return
+    this.slow = false
+    this.quietAt = -Infinity
+  }
+
   /** Programs asked for that cannot be used yet without waiting. */
   get pending(): number {
     let n = 0
@@ -479,15 +520,16 @@ export class ProgramGate {
   /**
    * Resolves once every program asked for is ready, and used a first time (a little at a time), so that
    * the next frame starts at once; or after `timeoutMs`. Returns whether all were. `few`: once no more
-   * than this many are left.
+   * than this many are left. `quiet`: also once the driver had time to finish (SLOW_MS); without, the caller
+   * draws with them and waits for `drawn`, which knows instead of guessing but may hold up the page.
    */
-  async whenReady(timeoutMs: number, stopped: () => boolean = () => false, few = 0): Promise<boolean> {
+  async whenReady(timeoutMs: number, stopped: () => boolean = () => false, { few = 0, quiet = true }: { few?: number; quiet?: boolean } = {}): Promise<boolean> {
     const end = performance.now() + timeoutMs
     let slice = performance.now()
     for (;;) {
       if (stopped()) return false
       const list = this.unsettled()
-      if (!list.length && (few || this.quiet())) return true
+      if (!list.length && (few || !quiet || this.quiet())) return true
       let waiting = 0
       for (const [program, fresh] of list) {
         if (program.isReady?.() === false) {
@@ -497,6 +539,7 @@ export class ProgramGate {
         this.settleOne(fresh)
         if (performance.now() - slice > SLICE_MS) break
       }
+      this.onCount?.(this.counted - this.unsettled().length, this.counted)
       if (waiting && waiting <= few && waiting === this.unsettled().length) return true
       if ((waiting || !list.length) && performance.now() > end) return false
       await new Promise((resolve) => setTimeout(resolve, waiting || !list.length ? 10 : 0))
@@ -556,6 +599,10 @@ export function compileObjects(renderer: WebGLRenderer, objects: readonly Object
   if (typeof renderer.compile !== 'function') return
   // `compile` only walks what it is given: a list does as well as a tree.
   const gate = ProgramGate.of(renderer)
+  for (const o of objects) {
+    const material = (o as Mesh).material as Material | Material[] | undefined
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) applyExtras(m)
+  }
   const list = {
     traverse: (visit: (object: Object3D) => void) => objects.forEach((o) => !materialLoading((o as Mesh).material) && !gate.full() && visit(o)),
     traverseVisible: () => {},

@@ -6,6 +6,7 @@
  *   npm run bench:smooth -- --games storm,castle      only these (perf/smooth-games.mjs)
  *   npm run bench:smooth -- --where web               only the exported page (or: editor)
  *   npm run bench:smooth -- --project <folder>        any project (a copy is played): keys at random, then everything in it
+ *   npm run bench:smooth -- --first-run               a true first run: no shader is known (without it the graphics driver may know them from earlier runs)
  *   npm run bench:smooth -- --out before.json         also keeps all numbers there
  *   npm run bench:smooth -- --trace                   with a CPU profile of the game page in the editor (.cpuprofile)
  *   npm run bench:smooth -- --gl                      also times every WebGL call (frame times are not true then)
@@ -14,9 +15,15 @@
  *   npm run bench:smooth -- --engine <folder>         the games run on the engine there (src/ and node_modules of another version), to compare
  *   npm run bench:smooth -- --no-build                the newest app build as it is
  *
- * Every game starts on a computer that has not seen it (empty settings, no kept shaders), is played by script
- * for a minute, then everything in the project appears once (effects, objects, scenes) and lights come and go
- * (perf/smooth-play.mjs). The game itself notes what each long frame waited for (runtime/perf/stalls.ts).
+ * Every game starts with empty settings, is played by script for a minute, then everything in the project appears
+ * once (effects, objects, scenes) and lights come and go (perf/smooth-play.mjs). The game itself notes what each
+ * long frame waited for (runtime/perf/stalls.ts).
+ *
+ * Empty settings are not a first run: graphics drivers keep the shaders they made in a store of their own, for all
+ * runs, and one that has filled up can make new shaders slow by itself. `--first-run` leaves that store alone: the
+ * app and the browser get an empty home folder, where an NVIDIA driver on Windows finds none, and the web page's
+ * shaders are made unique (perf/smooth-play.mjs), which holds for every driver. In the editor, drivers of other makers may
+ * still know shaders. See docs/research/2026-12-23-first-run.md.
  * Works on copies, muted, one window at a time. Numbers depend on the computer: compare runs of one.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -28,13 +35,13 @@ import { appBuild, cleanupOnExit, removeTree } from './lib/housekeeping.mjs'
 import { copyTestProject } from './lib/test-projects.mjs'
 import { serve } from './game-builds/lib.mjs'
 import { GAMES } from './perf/smooth-games.mjs'
-import { findings, installPlayer } from './perf/smooth-play.mjs'
+import { findings, installPlayer, uniqueShaders } from './perf/smooth-play.mjs'
 import { App, sleep } from './ui-tests/driver.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
   games: { type: 'string' }, where: { type: 'string', default: 'editor,web' }, project: { type: 'string' }, out: { type: 'string' },
-  trace: { type: 'boolean' }, gl: { type: 'boolean' }, 'no-build': { type: 'boolean' }, 'play-only': { type: 'boolean' }, settings: { type: 'string' }, engine: { type: 'string' }, switches: { type: 'string', default: '' },
+  trace: { type: 'boolean' }, gl: { type: 'boolean' }, 'no-build': { type: 'boolean' }, 'play-only': { type: 'boolean' }, settings: { type: 'string' }, engine: { type: 'string' }, 'first-run': { type: 'boolean' }, switches: { type: 'string', default: '' },
 } })
 const wanted = values.games?.split(',')
 const unknown = wanted?.filter((id) => !GAMES.some((g) => g.id === id))
@@ -70,9 +77,16 @@ async function playIn(run, game, things) {
   return run(`(${findings})()`)
 }
 
+/** An empty home folder: the graphics driver finds no shader store in it (and makes none). */
+function emptyHome(dir) {
+  for (const name of ['AppData/Local', 'AppData/LocalLow', 'AppData/Roaming', 'Documents']) mkdirSync(join(dir, 'home', name), { recursive: true })
+  return { USERPROFILE: join(dir, 'home') }
+}
+
 async function measure(game) {
   const dir = mkdtempSync(join(tmpdir(), 'foliage-smooth-'))
-  const app = new App({ mainScript, userData: values.settings ? resolve(values.settings) : join(dir, 'settings'), projectsDir: join(dir, 'projects'), logFile: join(out, `${game.id}.log`), shotBase: join(out, game.id), args: values.switches.split(',').filter(Boolean).map((s) => `--${s}`), env: { FOLIAGE_SCRIPTED_ONLY: '1', ...(values.engine ? { FOLIAGE_ENGINE_ROOT: resolve(values.engine) } : {}) } })
+  const home = values['first-run'] ? emptyHome(dir) : {}
+  const app = new App({ mainScript, userData: values.settings ? resolve(values.settings) : join(dir, 'settings'), projectsDir: join(dir, 'projects'), logFile: join(out, `${game.id}.log`), shotBase: join(out, game.id), args: values.switches.split(',').filter(Boolean).map((s) => `--${s}`), env: { ...home, FOLIAGE_SCRIPTED_ONLY: '1', ...(values.engine ? { FOLIAGE_ENGINE_ROOT: resolve(values.engine) } : {}) } })
   let browser = null
   const cleanup = cleanupOnExit(() => {
     if (app.child && app.child.exitCode === null) app.kill()
@@ -115,11 +129,12 @@ async function measure(game) {
       const site = await serve(join(dir, 'web', files(join(dir, 'web'), 'index.html')[0], '..'))
       const { chromium } = createRequire(join(homedir(), '.claude', 'tools', 'screenshot', 'shot.mjs'))('playwright-core')
       // Protected as a player's browser is: graphics drivers can be far slower at making shaders there.
-      browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-gpu', '--use-angle=default'] })
+      browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true, env: { ...process.env, ...home }, args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio', '--enable-gpu', '--use-angle=default'] })
       try {
         const page = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage()
         const errors = []
         page.on('pageerror', (e) => errors.push(e.message.slice(0, 300)))
+        if (values['first-run']) await page.addInitScript(uniqueShaders, 1e-5 + Math.random() * 1e-3)
         const opened = Date.now()
         await page.goto(`${site.url}/`)
         result.web = await playIn((code) => page.evaluate(code), game, things)

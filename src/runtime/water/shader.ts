@@ -15,6 +15,7 @@
  * Top-down: the picture under the water, mixed with `tReflect` (objects at the
  * edge drawn upside down about their feet), rippled and shimmering.
  */
+import { latticeHashGlsl } from '../render/lattice-hash'
 
 export const WATER_VERTEX = /* glsl */ `
 attribute float aSurface;
@@ -99,9 +100,7 @@ float whole( float px ) {
   return uGrid.x > 0.5 ? floor( px / uGrid.x + 0.5 ) * uGrid.x : px;
 }
 
-float hash( vec2 p ) {
-  return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
-}
+${latticeHashGlsl('hash')}
 
 float noise( vec2 p ) {
   vec2 i = floor( p );

@@ -20,6 +20,7 @@
  */
 import { DataTexture, DirectionalLight, DoubleSide, HemisphereLight, LightProbe, Object3D, PointLight, RectAreaLight, Scene, SpotLight, type Camera, type Light, type Material, type Mesh, type Texture } from 'three'
 import { SunLight } from 'three/addons/lights/SunLight.js'
+import { takesLight } from './extras'
 import type { ProgramGate } from './warmup'
 
 /** Kinds of light a shader counts. */
@@ -127,12 +128,6 @@ function darkLight(kind: LightKind): Light {
   target?.updateMatrixWorld()
   light.updateMatrixWorld()
   return light
-}
-
-/** A material whose shader has the lights in it. */
-function takesLight(material: Material): boolean {
-  const m = material as Material & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean; isMeshToonMaterial?: boolean; isShadowMaterial?: boolean; lights?: boolean }
-  return !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial || m.isShadowMaterial || m.lights === true)
 }
 
 /** What besides its material decides an object's shader, so that alike ones are asked for once. */

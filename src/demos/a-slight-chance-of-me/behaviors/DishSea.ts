@@ -43,8 +43,7 @@ export default defineBehavior({
             '#include <common>',
             `#include <common>
 varying vec3 vSea; uniform float uT, uWaves; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uDeep, uShallow, uFoam; uniform vec3 uRings[12];
-float sh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sh(i), sh(i + vec2(1, 0)), f.x), mix(sh(i + vec2(0, 1)), sh(i + vec2(1, 1)), f.x), f.y); }
+float sn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(latticeHash(i), latticeHash(i + vec2(1, 0)), f.x), mix(latticeHash(i + vec2(0, 1)), latticeHash(i + vec2(1, 1)), f.x), f.y); }
 float swell(vec2 p) { return sn(p * 0.55 + uT * vec2(0.16, 0.10)) + 0.55 * sn(p * 1.35 - uT * vec2(0.22, 0.14)) + 0.25 * sn(p * 3.1 + uT * vec2(0.3, -0.35)); }`,
           )
           .replace(

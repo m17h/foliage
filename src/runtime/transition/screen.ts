@@ -32,6 +32,8 @@ export interface TransitionHost {
   /** The running scene's transition (GameRules' "Scene change"; the default fade without them). */
   sceneTransition(): TransitionSpec | null
   warn(message: string): void
+  /** The new scene is still being made ready. */
+  loading?(): boolean
   /** Where a project file is read from. */
   url(path: string): string
 }
@@ -137,14 +139,17 @@ export class GameTransitions {
     }
     // A few frames first: the new scene is drawn under the cover before it lifts.
     const wait = () => {
+      if (this.host.loading?.()) frames = 0
       if (++frames < 3) requestAnimationFrame(wait)
       else lift()
     }
     requestAnimationFrame(wait)
     // Frames stop while the window is hidden: lift it anyway.
-    setTimeout(() => {
-      if (frames < 3) lift()
-    }, 600)
+    const anyway = () => {
+      if (this.host.loading?.()) setTimeout(anyway, 100)
+      else if (frames < 3) lift()
+    }
+    setTimeout(anyway, 600)
   }
 
   /** The game drew a frame (pixelate coming in makes its blocks from it). */

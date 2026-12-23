@@ -20,7 +20,7 @@ describe('stepped light for the 3D pixel look', () => {
   })
 
   it('is on for a material only through the default compile hook, and off until a pixel-look scene draws', () => {
-    const shader = { uniforms: {} as Record<string, { value: unknown }>, fragmentShader: 'void main() {}' }
+    const shader = { uniforms: {} as Record<string, { value: unknown }>, defines: { WORLD_EXTRAS: 2 }, fragmentShader: 'void main() {}' }
     injectPixelLight(shader)
     injectPixelLight(shader)
     expect(shader.fragmentShader.match(/#define WORLD_PIXEL_LIGHT/g)).toHaveLength(1)

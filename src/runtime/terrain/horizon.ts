@@ -8,6 +8,7 @@
  * Under a terrain's sea it is simply under the water.
  */
 import { Box3, BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, Sphere, Vector3 } from 'three'
+import { LATTICE_HASH } from '../render/lattice-hash'
 import { injectWorldFog } from '../render/world/fog'
 import type { TerrainUniforms } from './material'
 
@@ -22,12 +23,12 @@ uniform vec4 uTerrain;
 uniform vec2 uHorizon;
 varying vec3 vHorizonLocal;
 varying float vHorizonOut;
-float horizonHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+${LATTICE_HASH}
 float horizonNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(horizonHash(i), horizonHash(i + vec2(1.0, 0.0)), f.x), mix(horizonHash(i + vec2(0.0, 1.0)), horizonHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  return mix(mix(latticeHash(i), latticeHash(i + vec2(1.0, 0.0)), f.x), mix(latticeHash(i + vec2(0.0, 1.0)), latticeHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 float horizonEdge(vec2 p) {
   vec2 c = clamp(p, -uTerrain.zz, uTerrain.zz);
@@ -53,12 +54,12 @@ uniform vec3 uLayerTint[8];
 uniform vec4 uTerrain;
 varying vec3 vHorizonLocal;
 varying float vHorizonOut;
-float horizonFHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+${LATTICE_HASH}
 float horizonFNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(horizonFHash(i), horizonFHash(i + vec2(1.0, 0.0)), f.x), mix(horizonFHash(i + vec2(0.0, 1.0)), horizonFHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  return mix(mix(latticeHash(i), latticeHash(i + vec2(1.0, 0.0)), f.x), mix(latticeHash(i + vec2(0.0, 1.0)), latticeHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 `
 

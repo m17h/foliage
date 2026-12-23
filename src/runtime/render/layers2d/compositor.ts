@@ -527,6 +527,7 @@ export class Flat2DRenderer {
   setScene(info: Flat2DScene): void {
     this.sceneInfo = info
     this.live = (info.layers ?? []).map((l) => structuredClone(l))
+    this.drawnApart.clear()
     for (const id of [...this.drift.keys()]) if (!this.live.some((l) => l.id === id)) this.drift.delete(id)
   }
 
@@ -587,13 +588,39 @@ export class Flat2DRenderer {
   // --- targets --------------------------------------------------------------------
 
   /**
-   * Where objects are drawn at this size, for compiling their shaders ahead
-   * (`GameRenderer.precompile`): the canvas (plain layers) and a layer's own
-   * picture (layers drawn apart), whose output colors make different programs.
+   * Where objects are drawn at this size, for asking for their shaders ahead (`GameRenderer.precompile`): the
+   * canvas (plain layers) or a layer's own picture (layers drawn apart), whose output colors make different
+   * programs. `now`: as the last frame drew each object's layer (both for a layer it did not draw); `other`:
+   * the other way, for a layer that is faded, tinted or lit later.
    */
-  compileTargets(width: number, height: number): (WebGLRenderTarget | null)[] {
-    return [null, this.useTargets(width, height).layer]
+  compileTargets(objects: readonly Object3D[], width: number, height: number, which: 'now' | 'other' = 'now'): { target: WebGLRenderTarget | null; objects: Object3D[] }[] {
+    const known = new Set(this.live.map((l) => l.id))
+    const fallback = this.live.length ? defaultLayerId(this.live) : ''
+    const canvas: Object3D[] = []
+    const apart: Object3D[] = []
+    for (const object of objects) {
+      let id = fallback
+      for (let o: Object3D | null = object; o; o = o.parent) {
+        const own = o.userData.layer2d
+        if (typeof own !== 'string') continue
+        if (known.has(own)) id = own
+        break
+      }
+      const drawnApart = this.drawnApart.get(id)
+      if (drawnApart === undefined) {
+        if (which === 'other') continue
+        canvas.push(object)
+        apart.push(object)
+      } else (drawnApart === (which === 'now') ? apart : canvas).push(object)
+    }
+    const list: { target: WebGLRenderTarget | null; objects: Object3D[] }[] = []
+    if (canvas.length) list.push({ target: null, objects: canvas })
+    if (apart.length) list.push({ target: this.useTargets(width, height).layer, objects: apart })
+    return list
   }
+
+  /** How each layer was last drawn: into a picture of its own, or straight onto the canvas. */
+  private readonly drawnApart = new Map<string, boolean>()
 
   private useTargets(width: number, height: number): Targets {
     let t = this.targetSets.find((s) => s.width === width && s.height === height)
@@ -1059,6 +1086,12 @@ export class Flat2DRenderer {
       let glowUsed = false
 
       const steps: DrawStep[] = solo !== null ? layers.flatMap((l, i) => (l.id === solo ? [{ kind: 'pass' as const, layer: i }] : [])) : planLayers(layers, facts)
+      if (solo === null) {
+        for (const s of steps) {
+          if (s.kind === 'direct') for (const li of s.layers) this.drawnApart.set(layers[li]!.id, false)
+          else this.drawnApart.set(layers[s.layer]!.id, true)
+        }
+      }
       /** What a step draws of a layer: all of it, or what reflects (the picture side-view water mirrors). */
       const groupOf = (li: number): Object3D[] => (this.mirroring ? groups[li]!.filter((o) => !unreflected(o)) : groups[li]!)
       /** Draws a step onto `picture`; `water`: with the water of its layers. */

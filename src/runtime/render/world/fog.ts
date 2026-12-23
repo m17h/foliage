@@ -15,6 +15,7 @@
  * scenes without fog, the model baker and 2D scenes render exactly as before.
  */
 import { Material, ShaderChunk, Vector3, Vector4 } from 'three'
+import { LATTICE_HASH } from '../lattice-hash'
 import { injectIndoorLight } from './indoor'
 import { injectPixelLight } from './pixel-light'
 
@@ -74,12 +75,12 @@ const parsFragment = /* glsl */ `
 		uniform vec3 worldFogSun;
 		uniform vec4 worldCloudShadow;
 		${WORLD_FOG_FUNCTIONS}
-		float worldCloudHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+		${LATTICE_HASH}
 		float worldCloudNoise( vec2 p ) {
 			vec2 i = floor( p );
 			vec2 f = fract( p );
 			f = f * f * ( 3.0 - 2.0 * f );
-			return mix( mix( worldCloudHash( i ), worldCloudHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( worldCloudHash( i + vec2( 0.0, 1.0 ) ), worldCloudHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+			return mix( mix( latticeHash( i ), latticeHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( latticeHash( i + vec2( 0.0, 1.0 ) ), latticeHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 		}
 		// Shadows of the sky's clouds on the land: the cloud layer (900 m up) seen along the sun's ray, drifting with the sky.
 		float worldCloudShade( vec3 p ) {

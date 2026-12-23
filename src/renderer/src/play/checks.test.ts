@@ -244,4 +244,16 @@ describe('running Play checks', () => {
     expect(fake.stop).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it('says so when the time went to a game that stood still', async () => {
+    vi.useFakeTimers()
+    fake.start.mockImplementationOnce(() => {
+      playStore.setState({ status: 'starting', stats: { breakdown: { stop: { ms: 4210, at: 3, count: 6, causes: [] } } } as never })
+      return new Promise(() => {})
+    })
+    const pending = run([scene])
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect((await pending).message).toMatch(/stood still 6 times, for up to 4\.2 seconds.*run the check again before changing the game/)
+    playStore.setState({ stats: null })
+  })
 })

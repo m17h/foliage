@@ -18,6 +18,7 @@
     "test:ui": "node scripts/ui-tests/run.mjs",
     "bench:perf": "node scripts/perf-bench.mjs",
     "bench:smooth": "node scripts/smooth-bench.mjs",
+    "demo-music": "node scripts/render-demo-music.mjs",
     "verify": "npm run typecheck && npm run lint -- --quiet && npm run test && npm run build",
     "dist": "node scripts/dist.mjs",
     "dist:win": "node scripts/dist.mjs --win",

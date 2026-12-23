@@ -18,7 +18,8 @@ import { forgetSongCode, knownCode, loadSongCode, readCode, rememberCode, songNe
 import { songWorker } from './worker-client'
 
 export { isSongRef as isSong } from '@shared/music/rendered'
-export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROUTE}/${encodeURIComponent(file)}`
+/** For the editor: any version there is, also while the changed song is rendered again (the game gets only what is current). */
+export const songAudioUrl = (file: string): string => `${GAME_ORIGIN}/${SONG_ROUTE}/${encodeURIComponent(file)}?any`
 
 export interface SongStatus {
   /** What the game plays now (null: never rendered). */
@@ -52,6 +53,9 @@ function set(path: string, change: Partial<SongStatus>): void {
 }
 
 let session = 0
+let opened = -1
+/** Every song of the open project was looked at once and none is being rendered (scripts/render-demo-music.mjs). */
+export const songsSettled = (): boolean => opened === session && !working
 /** The code and sound files of each song, so it is rendered again when one changes. */
 const needsOf = new Map<string, string[]>()
 const queue: string[] = []
@@ -92,9 +96,12 @@ async function refresh(path: string, mine: number): Promise<void> {
   song = await loadSongCode(song)
   if (mine !== session) return
   needsOf.set(path, songNeeds(song))
-  const known = useSongs.getState().songs[path]?.render ?? (await readRender(path))
+  const key = anyAudioKey(path, song)
+  let known = useSongs.getState().songs[path]?.render ?? (await readRender(path))
+  // Rendered before in another project (this one is a copy without its audio).
+  if (known?.key !== key || renderOf(known) !== path) known = (await bridge.invoke('song:recallRender', path, key)) ?? known
   if (mine !== session) return
-  if (known?.key === anyAudioKey(path, song) && renderOf(known) === path) {
+  if (known?.key === key && renderOf(known) === path) {
     set(path, { render: known, rendering: false, error: null })
   } else {
     set(path, { render: known, rendering: true, error: null })
@@ -182,6 +189,7 @@ async function openProject(path: string | null): Promise<void> {
   if (mine !== session) return
   enqueue(songs)
   await songsReady()
+  if (mine === session) opened = mine
   if (mine === session) await bridge.invoke('song:prune', Object.keys(useSongs.getState().songs))
 }
 

@@ -21,7 +21,7 @@ import { GAME_SCHEME, PARTICLE_ATLAS_FILE } from '@shared/play'
 import { getCurrentProject } from '../project/state'
 import { resolveExistingInProject } from '../project/service'
 import { SONG_CACHE_FILE, SONG_ROUTE } from '@shared/music/rendered'
-import { songCachePath } from '../music/song-cache'
+import { isCurrentRender, songCachePath } from '../music/song-cache'
 import { isInside } from './resolve'
 import { DECODER_ROUTE, decoderFile } from './decoders'
 import type { RuntimeFile } from './play-runtime'
@@ -248,9 +248,11 @@ async function serveProjectFile(relativePath: string, request: Request): Promise
   return serveGameFile(project.path, target, request, true)
 }
 
-async function serveSong(name: string, request: Request): Promise<Response> {
+async function serveSong(name: string, request: Request, any: boolean): Promise<Response> {
   const project = getCurrentProject()
   const target = project && songCachePath(project.path, name)
+  // The editor asks for any version (it renders the song again when it is old); the game must not play an old one.
+  if (target && !any && name.endsWith('.json') && !(await isCurrentRender(project.path, name))) return text(404, 'Not found.')
   return target ? serveGameFile(project.path, target, request, true) : text(404, 'Not found.')
 }
 
@@ -372,7 +374,7 @@ export async function handleGameRequest(request: Request, source: GameProtocolSo
     case 'project':
       return serveProjectFile(route.path, request)
     case 'song':
-      return serveSong(route.name, request)
+      return serveSong(route.name, request, new URL(request.url).searchParams.has('any'))
     case 'decoder':
       return serveDecoder(route.name, request)
     case 'pack':

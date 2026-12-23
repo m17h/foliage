@@ -1,5 +1,5 @@
 /** Songs: composed the way an agent does it, rendered in the background, played in the game, exported. */
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, newProject, settledShot, untilFile } from './scenarios.mjs'
 
@@ -90,5 +90,34 @@ export const musicScenario = {
     expect(!exported.failed, 'The export failed · ' + exported.text)
     const files = readdirSync(join(t.dir, 'web', 'web', 'songs'))
     expect(files.length === 3 && files.some((f) => f.endsWith('.json')), 'The export misses the song: ' + files)
+  },
+}
+
+export const earlyPlayScenario = {
+  name: 'Play before a song is ready: the music comes in by itself, and a changed song is never heard in its old version',
+  timeoutMs: 180_000,
+  async run(t) {
+    const { app } = t
+    const folder = await newProject(t, '2d')
+    const path = 'music/mill-road-in-the-morning.song.json'
+    const play = async (song) => {
+      mkdirSync(join(folder, 'music'), { recursive: true })
+      writeFileSync(join(folder, path), JSON.stringify(song))
+      await app.waitFor(`window.__foliageSound.songs.getState().songs['${path}']?.rendering`, 'the song to be on its way')
+      await app.click({ text: 'Play', selector: '[role=group][aria-label="Play controls"] button' })
+      await app.waitForGame('window.__game?.totalFrames > 5', 'the game to run', 60_000)
+      const early = await app.eval(`window.__foliageSound.songs.getState().songs['${path}'].rendering`)
+      const silent = await app.gameEval(`${position} === null`)
+      await app.waitForGame(`${position} !== null && ${music}.rms > -50`, 'the music to come in by itself', 60_000)
+      const seconds = await app.gameEval("[...window.__game.soundSystem.engine.voices].find((v) => v.sound.song).sound.duration")
+      await app.call('tool:play_game', { mode: 'stop' })
+      return { early, silent, seconds }
+    }
+    await app.eval(`window.__foliage.scene.getState().commit('Music', d => ({ ...d, environment: { ...d.environment, music: '${path}' } }))`)
+    const first = await play(MILL_SONG)
+    expect(first.early && first.silent, 'Play came too late to show anything: ' + JSON.stringify(first))
+    // 8 bars of 4 beats: at another tempo the song has another length.
+    const second = await play({ ...MILL_SONG, tempo: 144 })
+    expect(Math.abs(first.seconds - (32 * 60) / 108) < 0.05 && Math.abs(second.seconds - (32 * 60) / 144) < 0.05, 'The old version was heard: ' + JSON.stringify([first, second]))
   },
 }

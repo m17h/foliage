@@ -239,6 +239,8 @@ for size and file limits, embedding and browser tests.
 | `npm run typecheck` | Type-checks the main process and the renderer |
 | `npm test` | Runs the unit tests |
 | `npm run bench:perf` | Measures opening, Play, restart, a code edit and live Tuning in three benchmark games. Add `-- --stress` for sprites, tilemaps, meshes, terrain, effects, chat and simultaneous experiments |
+| `npm run bench:smooth` | Plays games and lists every long frame with what it waited for (see Measuring performance) |
+| `npm run demo-music` | Prepares the demos' songs again after one changed, so their first Play has music (a test says when it is needed) |
 | `npm run build` | Production build into `out/` |
 | `npm start` | Runs the production build |
 | `npm run verify` | Typecheck, tests and build |
@@ -1415,7 +1417,13 @@ src/test-projects  Small projects only the tests open; never shipped
   Play, behind the loading screen and in their final form (once every
   material's files are read), when new things appear in the editor, and before
   a picture is taken. Something new in a running game (an enemy, a weapon)
-  shows a few frames later instead of stopping the game for its shader. Low quality also draws one
+  shows a few frames later instead of stopping the game for its shader, and what is on
+  screen is drawn with a shader that is ready until its new one is. A graphics driver that takes long over a shader
+  goes on working after it says it is ready, and a first draw meanwhile stops the page: then new shaders are
+  used once it is quiet (`render/warmup.ts`, SLOW_MS). How many lights there
+  are is part of every lit shader, so shaders have places for more lights than shine now,
+  filled with dark stand-ins, and bigger ones are made in the background before they are
+  needed (`render/light-room.ts`): lamps, shots and explosions come and go freely. Low quality also draws one
   pixel per CSS pixel and lets 6 lights shine at once. 2D shadows cost
   nothing while off; on a busy dungeon (21 lights, 40 blockers) about 0.5 ms
   of GPU and 0.4 ms of CPU per frame at Medium.
@@ -1432,6 +1440,21 @@ Synthetic stress workloads run in Lantern platformer and Capsule rings.
 Use `--restarts 10` for a longer series (default 3, allowed 1–100). Without `--stress`
 it skips the synthetic workloads. Each run prints the location of its logs and `results.json` in
 `.shots/perf/`. Keep a copy of any results you need before running `npm run clean`.
+
+**Long frames.** Every running game notes frames that take longer than 50 ms and what they
+waited for: shaders (with what changed, "point lights 2 to 3"), pictures and shapes sent to the
+graphics card, a stage of the frame, a script (`src/runtime/perf/stalls.ts`). The longest stop
+over 100 ms is told in plain words under Frame time and in the performance advice agents get from
+`play_game` with mode running, and `window.__foliageStalls.list` has them all. To look for them,
+run `npm run bench:smooth`: it plays the demos, test projects and (where they are) benchmark games by
+script, in the editor and as web exports, shows everything in the project once, lets lights
+come and go, and prints each long frame with its cause and the steady frame time.
+`-- --games storm,castle` takes only some, `-- --project <folder>` plays a copy of any
+project, `-- --where web` or `editor` one place, `-- --gl` times every graphics call for a stop nothing else
+explains, `-- --trace` keeps a CPU profile, `-- --out before.json` keeps the numbers and
+`-- --build <folder>` plays an app build kept from before a change, to compare with. The web page runs in Chrome with its
+protection on, as a player's does: shaders can take 10 times as long there as in an automated browser without it.
+What was found and fixed with it: `docs/research/2026-12-22-smooth-play.md`.
 
 Run `npm run bench:perf -- --startup-memory` separately to sample editor and
 process memory during open and first Play. Samples roughly 50 ms apart can miss

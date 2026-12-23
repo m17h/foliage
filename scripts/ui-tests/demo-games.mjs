@@ -21,6 +21,8 @@ export const demoGameScenarios = GAMES.map((game) => ({
     await settledShot(app, 'editor')
 
     const rules = `window.__game.world.${game.rules}.get('GameRules').state`
+    const songs = await app.eval("Object.values(window.__foliageSound.songs.getState().songs).filter((s) => s.rendering || s.ms).length")
+    expect(!songs, 'The demo does not come with its music as it is now (npm run demo-music).')
     await app.click({ text: 'Play', selector: PLAY })
     await app.waitForGame(`${rules} === 'title'`, 'the title card', 60_000)
     await startFromTitle(app, rules, game.start)
@@ -36,8 +38,8 @@ export const demoGameScenarios = GAMES.map((game) => ({
     await settledShot(app, 'paused')
     await app.click({ text: 'Stop', selector: PLAY })
     await app.waitFor(`${S}.play.getState().status === 'stopped'`, 'Stop')
-    // A song is rendered on this computer the first time a copy opens; Play may be quicker.
-    const said = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error' || l.level.startsWith('warn')).map((l) => l.text).filter((t) => !t.includes('the song is still being prepared'))`)
+    // (Also not that its song is still being prepared: a demo comes with it.)
+    const said = await app.eval(`${S}.play.getState().console.filter((l) => l.level === 'error' || l.level.startsWith('warn')).map((l) => l.text)`)
     expect(!said.length, 'The game complained: ' + JSON.stringify(said))
     // A demo shows what a person can change: nothing in it is out of reach.
     const reach = await app.eval("document.querySelector('[data-testid=reach-note]')?.innerText ?? ''")

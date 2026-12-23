@@ -5,8 +5,23 @@
  */
 
 /* global window, document, performance, requestAnimationFrame, PointerEvent, MouseEvent */
-export function installPlayer() {
+export function installPlayer(everyCall) {
   const game = window.__game
+  // For stalls nothing else explains: which WebGL call waited (every call is timed, so frame times are not true).
+  if (everyCall) {
+    const gl = game.view.renderer.getContext()
+    for (const name in gl) {
+      const real = gl[name]
+      if (typeof real !== 'function') continue
+      gl[name] = (...args) => {
+        const t = performance.now()
+        const result = real.apply(gl, args)
+        const ms = performance.now() - t
+        if (ms > 8) window.__foliageStalls.note('driver', ms, `${name}: ${window.__foliageStalls.subject()}`)
+        return result
+      }
+    }
+  }
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const send = (events) => game.input.applySynthetic(events)
   let at = null

@@ -216,6 +216,11 @@ export class FrameProfiler {
     this.acc[stage]! += ms
   }
 
+  /** Milliseconds per stage since the last summary (the stall recorder compares them before and after a frame). */
+  get totals(): Float64Array {
+    return this.acc
+  }
+
   /** Draw calls and triangles of this frame (renderer.info.render after the frame). */
   counts(calls: number, triangles: number): void {
     this.calls += calls

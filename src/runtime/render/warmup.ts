@@ -21,6 +21,7 @@
  *     material's pictures are ready, instead of freezing the game. Things already on
  *     screen are never taken away.
  */
+import { programChange, stalls } from '../perf/stalls'
 import { BackSide, DoubleSide, type BufferGeometry, type Camera, type Material, type Mesh, type Object3D, type Texture, type WebGLRenderer } from 'three'
 
 /** After this long something new is drawn even if the page has to wait for its shader. */
@@ -37,6 +38,7 @@ export const AT_ONCE = Math.max(2, Math.floor(((globalThis.navigator?.hardwareCo
 interface Program {
   getUniforms(): unknown
   isReady?(): boolean
+  cacheKey?: string
 }
 
 type Drawn = Object3D & { material?: Material | Material[]; __drawn?: boolean; __shadowed?: boolean; __heldSince?: number }
@@ -66,7 +68,9 @@ export class ProgramGate {
   private room = 0
   /** The last dry run left some unasked. */
   more = false
-  private object: Drawn | null = null
+  /** What is being drawn (for naming what held up a frame). */
+  private object: Object3D | null = null
+  private material: Material | null = null
   private wait = false
   /** Programs made and not used yet. */
   private readonly fresh = new Map<Program, () => unknown>()
@@ -81,10 +85,14 @@ export class ProgramGate {
 
   private constructor(private readonly renderer: WebGLRenderer) {
     const target = renderer as unknown as { renderBufferDirect?: Draw }
+    this.timeBuilds()
+    stalls.subject = () => this.subject()
     const draw = target.renderBufferDirect
     if (typeof draw !== 'function') return
     target.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
       const holding = this.holding
+      this.object = object
+      this.material = material
       if (!this.dry && holding === null) return draw(camera, scene, geometry, material, object, group)
       this.watch()
       const o = object as Drawn
@@ -143,14 +151,49 @@ export class ProgramGate {
     return true
   }
 
+  /** "Lantern (MeshStandardMaterial)": the object being drawn, by the name of what it belongs to. */
+  private subject(): string | undefined {
+    const { object, material } = this
+    if (!object || !material) return undefined
+    let named: Object3D | null = object
+    while (named && !(named.name && named.userData.entityId) && named.parent) named = named.parent
+    const own = object.name || object.type
+    const entity = named?.name && named.userData.entityId ? named.name : ''
+    return `${entity && entity !== own ? `${entity}: ${own}` : own} (${material.name || material.type})`
+  }
+
+  private buildStarted = 0
+  /** A program's text is put together between its `createProgram` and the moment it joins the list. */
+  private timeBuilds(): void {
+    const gl = this.renderer.getContext?.() as { createProgram?: () => unknown } | undefined
+    const create = gl?.createProgram
+    if (!gl || typeof create !== 'function') return
+    gl.createProgram = () => {
+      this.buildStarted = performance.now()
+      return create.call(gl)
+    }
+  }
+
+  private noteBuild(program: Program): void {
+    const ms = this.buildStarted ? performance.now() - this.buildStarted : 0
+    this.buildStarted = 0
+    const why = program.cacheKey ? programChange(program.cacheKey, (this.watched ?? []).map((p) => p.cacheKey ?? '')) : ''
+    stalls.note('program', ms, `${this.subject() ?? 'a shader'}${why ? `: ${why}` : ''}`)
+  }
+
   private adopt(program: Program): void {
     this.room--
+    if (!this.dry) this.noteBuild(program)
     const real = program.getUniforms
     const first = () => {
       if (this.dry || (this.wait && program.isReady?.() === false)) throw NOT_READY
       program.getUniforms = real
       this.fresh.delete(program)
-      return real.call(program)
+      const t = performance.now()
+      const uniforms = real.call(program)
+      const ms = performance.now() - t
+      if (ms > 1) stalls.note('program', ms, this.subject())
+      return uniforms
     }
     program.getUniforms = first
     this.fresh.set(program, first)

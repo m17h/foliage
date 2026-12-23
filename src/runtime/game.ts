@@ -91,6 +91,7 @@ import type { Navigation } from './api'
 import { navigationApi } from './nav'
 import { NavOverlay } from './nav/overlay'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
+import { stalls } from './perf/stalls'
 import type { FrameBreakdown } from '@shared/play'
 import type { QualityComparison } from '@shared/performance-help'
 import { measureQuality } from './perf/quality-comparison'
@@ -584,7 +585,10 @@ export class GameRuntime implements Game {
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
     // Play in the editor records what happens between objects (the event trace); exported games don't.
     if (options.editor) startTrace(this, () => this.clock.elapsed, { bus: this.events })
+    stalls.reset()
+    stalls.loading = () => this.loading
     const onVisibility = () => {
+      stalls.skip()
       if (!this.replayClock) this.clock.resetFrameTime()
       if (document.hidden) {
         this.input.releaseReal()
@@ -1645,6 +1649,7 @@ ${error}`)
   private readonly driveFrame = (now: number): void => {
     const started = performance.now()
     frameProfile.beginFrame(started)
+    stalls.begin(started, frameProfile.totals)
     try {
       this.tick(now)
     } catch (error) {
@@ -1654,6 +1659,7 @@ ${error}`)
     this.picture?.frame()
     const ended = performance.now()
     frameProfile.endFrame(ended)
+    stalls.end(ended, frameProfile.totals)
     if (this.totalFrames === 0) this.firstFrameAt = performance.timeOrigin + ended
     this.statsWork += ended - started
     this.statsFrames++
@@ -1802,6 +1808,7 @@ ${error}`)
       return null
     } finally {
       this.comparing = false
+      stalls.skip()
       this.statsStart += performance.now() - started
       this.clock.resetFrameTime()
       this.needsRender = true

@@ -11,7 +11,7 @@
  *   npm run bench:smooth -- --gl                      also times every WebGL call (frame times are not true then)
  *   npm run bench:smooth -- --settings <folder>       keeps the editor's settings and shaders there: the second run is a computer that knows the game
  *   npm run bench:smooth -- --switches <a,b=c>     starts the editor with these Chromium switches (to try one out)
- *   npm run bench:smooth -- --build <folder>          another app build (.shots/build/app-… kept aside before a change), to compare
+ *   npm run bench:smooth -- --engine <folder>         the games run on the engine there (src/ and node_modules of another version), to compare
  *   npm run bench:smooth -- --no-build                the newest app build as it is
  *
  * Every game starts on a computer that has not seen it (empty settings, no kept shaders), is played by script
@@ -34,7 +34,7 @@ import { App, sleep } from './ui-tests/driver.mjs'
 const root = resolve(import.meta.dirname, '..')
 const { values } = parseArgs({ options: {
   games: { type: 'string' }, where: { type: 'string', default: 'editor,web' }, project: { type: 'string' }, out: { type: 'string' },
-  trace: { type: 'boolean' }, gl: { type: 'boolean' }, 'no-build': { type: 'boolean' }, 'play-only': { type: 'boolean' }, settings: { type: 'string' }, build: { type: 'string' }, switches: { type: 'string', default: '' },
+  trace: { type: 'boolean' }, gl: { type: 'boolean' }, 'no-build': { type: 'boolean' }, 'play-only': { type: 'boolean' }, settings: { type: 'string' }, engine: { type: 'string' }, switches: { type: 'string', default: '' },
 } })
 const wanted = values.games?.split(',')
 const unknown = wanted?.filter((id) => !GAMES.some((g) => g.id === id))
@@ -44,7 +44,7 @@ const games = values.project
   : GAMES.filter((g) => (wanted ? wanted.includes(g.id) : true) && (!g.folder || existsSync(g.folder) || !console.log(`${g.id}: not on this computer, left out`)))
 const places = values.where.split(',')
 const out = join(root, '.shots', 'smooth')
-const { mainScript } = values.build ? { mainScript: join(resolve(values.build), 'main', 'index.js') } : await appBuild(root, { reuse: values['no-build'], keep: [out], stdio: ['ignore', 'ignore', 'inherit'], logLevel: 'error' })
+const { mainScript } = await appBuild(root, { reuse: values['no-build'], keep: [out], stdio: ['ignore', 'ignore', 'inherit'], logLevel: 'error' })
 mkdirSync(out, { recursive: true })
 
 const S = 'window.__foliage'
@@ -72,7 +72,7 @@ async function playIn(run, game, things) {
 
 async function measure(game) {
   const dir = mkdtempSync(join(tmpdir(), 'foliage-smooth-'))
-  const app = new App({ mainScript, userData: values.settings ? resolve(values.settings) : join(dir, 'settings'), projectsDir: join(dir, 'projects'), logFile: join(out, `${game.id}.log`), shotBase: join(out, game.id), args: values.switches.split(',').filter(Boolean).map((s) => `--${s}`), env: { FOLIAGE_SCRIPTED_ONLY: '1' } })
+  const app = new App({ mainScript, userData: values.settings ? resolve(values.settings) : join(dir, 'settings'), projectsDir: join(dir, 'projects'), logFile: join(out, `${game.id}.log`), shotBase: join(out, game.id), args: values.switches.split(',').filter(Boolean).map((s) => `--${s}`), env: { FOLIAGE_SCRIPTED_ONLY: '1', ...(values.engine ? { FOLIAGE_ENGINE_ROOT: resolve(values.engine) } : {}) } })
   let browser = null
   const cleanup = cleanupOnExit(() => {
     if (app.child && app.child.exitCode === null) app.kill()

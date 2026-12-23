@@ -1535,13 +1535,17 @@ Codex, with far more control.
   `docs/design/2026-12-22-deep-edits.md`.
 - [ ] M10 follow-ups, in order: people who never saw the code try the list; sizes and corners in CSS beside the colors; point at a value and see
   what it moves; all words of a game in one list; a tile map clicked in the paused game offers its brush.
-- [ ] **M11 Smooth, with sound, from the first second** (2026-12-22). A game now and then freezes for 1 to 2 s while it plays (measured: 1.35 s in
-  A Slight Chance of Me on a quiet PC; a demo's play check failed on it twice). First suspect: a light that comes or goes changes how many
-  lights every material is built for. Find and end such freezes for every game, 2D and 3D, and let a demo's music play on the first Play.
+- [x] **M11 Smooth, with sound, from the first second** (2026-12-23). The suspect was right: each lamp that came or went rebuilt every lit shader (2 to
+  20 s). Lit shaders now have spare places for lights, nothing on screen waits for a shader, and a slow graphics driver is given
+  its time. In eleven games, frames over 0.1 s went from 57 to 15 in the editor and from 61 to 13 and 9 in Chrome; eight games have none in the editor.
+  Demos carry their rendered songs (8.3 MB). `npm run bench:smooth`, `docs/research/2026-12-22-smooth-play.md`.
+- [ ] M11 follow-ups: the benchmark shooter still freezes for seconds on the owner's PC, and two demos sometimes do in their first seconds: the NVIDIA driver is slow
+  over new shaders inside the browser's protected graphics process. The owner decides whether Foliage may turn that protection off (much
+  rarer freezes, less safety with projects from strangers). Try a PC with another graphics card, and this one with an emptied shader cache.
 - [x] **M6 Better demos** (2026-12-22, 5fb999e4). Honeybell Farm, Ring Runner and Lantern Hollow are gone, at the owner's word; copies people
   already have keep opening, and tests use small projects in `src/test-projects`. New, made by agents with the M2 instructions: What the Water
   Kept (2D, painted, a submarine in a drowned town) and A Slight Chance of Me (3D, a tiny storm over a town in a dish).
-- [ ] M6 follow-ups: a demo's song takes 6 to 12 s to prepare the first time, so an early Play is silent (ship the rendered songs); the storm
+- [ ] M6 follow-ups: ~~a demo's song takes 6 to 12 s to prepare the first time~~ (done 2026-12-23, M11); the storm
   game is short; nobody but agents has played either one yet.
 
 ---
@@ -2574,3 +2578,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-22: 4m M10, deep in the weeds, on `t3/deep-editing-of-agent-made-games`. The list, before and after, is in the research doc; "newcomer
   would find it" is an agent's guess, nobody new to it has tried yet. Found on the way: speech was gone in A Slight Chance of Me after
   starting over (fixed), and a second change in code right after another could miss the running game (fixed).
+- 2026-12-23: 4m M11, smooth play, on `t3/smooth-play-no-freezes-demo-music`. Lights, waiting for shaders, sprite pictures, the first physics step and
+  motion libraries no longer stop a game; Play check steps count the time the game ran. A first comparison was void because the app compiles
+  the engine from the working tree (both sides were the new one); all numbers in the doc are from the repeat against the old engine.

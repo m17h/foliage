@@ -122,7 +122,7 @@ export class ModelView {
   private standing = false
   private showingStanding = false
   /** Runs before the stack each frame (the character animator turning intent into blends). */
-  driver: { update(dt: number): void } | null = null
+  driver: { update(dt: number): void; prepare?(): void } | null = null
   /** A cloak's swing on top of the animation (models with `cloak_01`... bones), or null. */
   private cloak: CloakChain | null = null
   /** A blade kept pointing down while clips for empty hands play (the built-in hero's sword), or null. */

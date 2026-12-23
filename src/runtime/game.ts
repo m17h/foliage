@@ -1053,6 +1053,7 @@ export class GameRuntime implements Game {
       const t2 = performance.now()
       await this.view.prepareStudio?.(doc.environment, doc.mode)
       this.startScene(path, doc)
+      this.world.prepareModels()
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
       // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).

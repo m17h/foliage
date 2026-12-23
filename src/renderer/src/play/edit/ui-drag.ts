@@ -68,7 +68,8 @@ function asPausedDrag(drag: UiEditDrag): PausedUiDrag {
 /** Starts a drag of the selected UI piece from `pointer` (view px); null when it can't (the offer shows instead). */
 export function beginPausedUiDrag(mode: UiEditMode, pointer: { x: number; y: number }): PausedUiDrag | null {
   const { ui, uiRect } = pauseEditStore.getState()
-  if (!ui || !uiRect) return null
+  // One thing in a layer over the whole view (a bubble): the game puts it where it goes.
+  if (!ui || !uiRect || ui.spot) return null
   const first = editTarget(ui)
   // A part in a row, column, panel or grid of a UI document: dragged among the others (out of its container: the whole piece moves).
   if (mode === 'move' && first.kind === 'node' && !first.top && reorderable(first.doc, first.node)) return reorderDrag(first, pointer)

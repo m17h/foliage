@@ -31,6 +31,7 @@ export function useBoundGesture<V>(ids: readonly string[], label: () => string, 
   return useMemo(
     () =>
       makeGesture<V>({
+        ids,
         label: () => latest.current.label(),
         apply: (doc, value) => applyToEntities(doc, ids, (e) => latest.current.apply(e, value)),
       }),
@@ -262,6 +263,7 @@ export function BoundVector({
   const gesture = useMemo(
     () =>
       makeGesture<readonly number[]>({
+        ids,
         label: () => latest.current.label(),
         apply: (doc, next) =>
           applyToEntities(doc, ids, (e) => {

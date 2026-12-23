@@ -1671,7 +1671,7 @@ export const scenarios = [
       await app.eval(`${S}.scene.getState().select('runner', 'replace')`)
       // The inspector's Runner card lists the number in its code, as a setting.
       const row = '[data-live-number="behaviors/Runner.ts#SPEED@n0"]'
-      await app.waitFor(`document.querySelector('[data-testid=code-numbers] ${row}')`, 'the card\'s "Numbers in its code" row for Speed', 20_000)
+      await app.waitFor(`document.querySelector('[data-testid=code-numbers] ${row}')`, 'the card\'s "Values in its code" row for Speed', 20_000)
       expect((await app.eval(`document.querySelector('${row} label')?.textContent`)) === 'Speed', 'The value in the code is not called "Speed".')
       // A narrow inspector shows numbers alone (as for settings); widened by its edge, the slider shows.
       const edge = await app.eval(`(() => { const r = document.querySelector('.dock-sep[data-reset="inspector"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
@@ -3933,6 +3933,9 @@ scenarios.push(platformerScenario)
 
 import { demoGameScenarios } from './demo-games.mjs'
 scenarios.push(...demoGameScenarios)
+
+import { deepEditScenario } from './deep-edits.mjs'
+scenarios.push(deepEditScenario)
 
 import { replayScenario } from './replay.mjs'
 scenarios.push(replayScenario)

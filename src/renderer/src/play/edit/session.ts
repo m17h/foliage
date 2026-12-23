@@ -411,7 +411,7 @@ export function editFromGame(message: EditAnswer): void {
       return
     }
     case 'edit-ui-rect':
-      if (state.ui) pauseEditStore.setState({ uiRect: message.rect })
+      if (state.ui) pauseEditStore.setState({ uiRect: state.ui.spot ? (message.rect ? state.ui.spot : null) : message.rect })
       return
     case 'ui-node-boxes': {
       const waiting = boxRequests.get(message.requestId)
@@ -431,6 +431,13 @@ export function rememberStep(before: ReadonlyMap<string, LocalPose>, stepIdBefor
   const step = sceneStore.getState().past.at(-1)
   if (!step || step.id === stepIdBefore) return
   undoMemory.record(step.id, before)
+}
+
+/** Where the objects moved by these steps (oldest first) were in the game before the first of them. */
+export function rememberedPosesSince(steps: readonly number[]): Map<string, LocalPose> {
+  const out = new Map<string, LocalPose>()
+  for (const id of steps) for (const [entity, pose] of undoMemory.before(id) ?? []) out.set(entity, { ...pose, ...out.get(entity) })
+  return out
 }
 
 let historyHooked = false

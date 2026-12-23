@@ -69,6 +69,7 @@ import { waterMovers } from './water/movers'
 import { sceneWarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
+import { followOriginal } from './follow-original'
 import { isObjectPath } from '@shared/objects/format'
 import { SoundSystem } from './sound/system'
 import type { Music, Sounds } from './sound/api'
@@ -96,6 +97,7 @@ import { OutlineOverlay } from './render/outline-overlay'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
 import type { LiveTable } from './live'
+import { swapShownColors, swapShownWords } from './live-words'
 // UI documents (game.screens).
 import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
@@ -1225,7 +1227,15 @@ export class GameRuntime implements Game {
         const { id, value } = message
         if (!table || typeof id !== 'string' || id.length > 400) break
         if (typeof value !== 'boolean' && typeof value !== 'string' && !(typeof value === 'number' && Number.isFinite(value))) break
-        const reads = table.set(id, value)
+        let reads = table.set(id, value)
+        const shown = message.shown
+        if (shown?.css && typeof shown.css.property === 'string') {
+          // The style sheet on the page has the new color now: nothing needs to start again.
+          if (swapShownColors(this.ui.ownerDocument.querySelectorAll('style'), shown.css, String(shown.from), String(shown.to))) reads = 'live'
+        } else if (shown && typeof shown.from === 'string' && typeof shown.to === 'string') {
+          if (swapShownWords(this.ui, shown.from, shown.to)) reads = 'live'
+          this.screens.swapWords(shown.from, shown.to)
+        }
         this.needsRender = true
         if (message.report === true) {
           const file = id.slice(0, Math.max(0, id.indexOf('#')))
@@ -1234,6 +1244,12 @@ export class GameRuntime implements Game {
         }
         break
       }
+      case 'swap-words':
+        if (typeof message.from !== 'string' || typeof message.to !== 'string') break
+        swapShownWords(this.ui, message.from, message.to)
+        this.screens.swapWords(message.from, message.to)
+        this.needsRender = true
+        break
       case 'restart-behaviors': {
         if (!Array.isArray(message.names) || !this.running) break
         const names = message.names.filter((n): n is string => typeof n === 'string').slice(0, 40)
@@ -1276,7 +1292,17 @@ export class GameRuntime implements Game {
             this.materials.invalidate(path)
             this.effectAssets.invalidate(path)
             this.soundSystem.assets.invalidate(path)
-            if (isObjectPath(path)) void this.objects.invalidate(path)
+            if (isObjectPath(path)) {
+              // Copies already made take the change too; the next ones are made from the new version.
+              const were = this.objects.spawnedFrom(path)
+              void this.objects.invalidate(path).then(() => {
+                for (const [file, before] of were) {
+                  const after = this.objects.partsOf(file)
+                  if (after) followOriginal(this.world, file, before, after)
+                }
+                this.needsRender = true
+              })
+            }
           }
         }
         break

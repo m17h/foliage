@@ -96,6 +96,7 @@ const VectorRow = memo(function VectorRow({
   const gesture = useMemo(
     () =>
       makeGesture<readonly number[]>({
+        ids,
         label: () => `${VERB[field]} ${describeEntities(ids)}`,
         apply: (doc, next) =>
           applyToEntities(doc, ids, (e) => {

@@ -69,7 +69,7 @@ import {
 import { cn } from '@/lib/cn'
 import type { Entity } from '@shared/scene'
 import { GAME_ACTIONS } from '@shared/gameplay/links'
-import { ease as easeAt, easeNameOf } from '@shared/tween/ease'
+import { easeNameOf } from '@shared/tween/ease'
 import {
   isValueProperty,
   PROPERTY_INFO,
@@ -91,6 +91,7 @@ import { ActionPicker } from '@/panels/controls/ActionPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { TRANSITION_INFO, TRANSITION_KINDS, type TransitionKind } from '@shared/transition/format'
 import { beginKeyDrag, editSequence, keyValue } from './actions'
+import { EaseIcon, easeLabel, EasePicker, EASES } from './eases'
 import { keepPending, keyNow, putBackPending, startSequencePreview, togglePlay, usePreviewInfo } from './controller'
 import { pendingWords, trackTarget } from './preview'
 import { useSequenceView } from './store'
@@ -102,45 +103,10 @@ const ROW_H = 24
 /** Time snap while dragging (seconds); Shift drags freely. */
 const SNAP = 0.05
 
-/** Eases offered by name, in plain words; any other ease a key has is shown too. */
-const EASES: readonly { value: string; label: string; hint: string }[] = [
-  { value: 'smooth', label: 'Smooth', hint: 'Eases in and out' },
-  { value: 'linear', label: 'Even', hint: 'The same speed all the way' },
-  { value: 'easeIn', label: 'Speed up', hint: 'Starts slow, arrives fast (a fall, a slam)' },
-  { value: 'easeOut', label: 'Slow down', hint: 'Starts fast, settles (a door swinging open)' },
-  { value: 'cubicInOut', label: 'Strong ease', hint: 'Slow start, fast middle, slow end' },
-  { value: 'backOut', label: 'Overshoot', hint: 'Goes a little past, then settles' },
-  { value: 'bounceOut', label: 'Bounce', hint: 'Drops and bounces' },
-  { value: 'elasticOut', label: 'Wobble', hint: 'Springs past and wobbles' },
-]
-
 const CUE_ICONS: Partial<Record<SequenceProperty, LucideIcon>> = { camera: Camera, sound: AudioLines, animation: Clapperboard, action: Bolt, wait: Hourglass, fade: SunDim }
 
 const snapTime = (t: number, free: boolean) => tidyTime(free ? t : Math.round(t / SNAP) * SNAP)
 const secs = (t: number) => `${Number(t.toFixed(2))} s`
-
-/** A small picture of an ease curve, so people pick by look. */
-function EaseIcon({ name, size = 18 }: { name: string; size?: number }) {
-  const pad = 2
-  const w = size - pad * 2
-  const points: string[] = []
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24
-    const v = easeAt(name, t)
-    points.push(`${(pad + t * w).toFixed(2)} ${(size - pad - v * w * 0.7 - w * 0.15).toFixed(2)}`)
-  }
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
-      <rect x="0.5" y="0.5" width={size - 1} height={size - 1} rx="3" fill="none" stroke="currentColor" strokeOpacity="0.18" />
-      <path d={`M${points.join(' L')}`} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
-function easeLabel(name: string | undefined): string {
-  const canonical = easeNameOf(name ?? 'smooth') ?? 'smooth'
-  return EASES.find((e) => e.value === canonical)?.label ?? canonical
-}
 
 interface Row {
   track: number
@@ -765,10 +731,8 @@ function KeyDetails({ id, seq, refKey, byId }: { id: string; seq: SequenceCompon
       {isValueProperty(track.property) && track.property !== 'visible' ? (
         field(
           'Gets here',
-          <Select
-            size="sm"
-            value={easeNameOf(key.ease ?? 'smooth') ?? 'smooth'}
-            options={[...EASES.map((x) => ({ value: x.value, label: x.label })), ...(EASES.some((x) => x.value === (easeNameOf(key.ease ?? 'smooth') ?? 'smooth')) ? [] : [{ value: easeNameOf(key.ease ?? '')!, label: easeNameOf(key.ease ?? '')! }])]}
+          <EasePicker
+            value={key.ease}
             onValueChange={(v) => set(`Ease: ${easeLabel(v).toLowerCase()}`, { ease: v === 'smooth' ? undefined : v })}
             aria-label="How it gets here"
           />,

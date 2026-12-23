@@ -4,7 +4,7 @@
  * switch, a color, a text field, an x/y/z row), a quiet "in code" mark that
  * shows where the value is and opens it in the code view, "Make a slider for
  * this" on right-click, and a line when the running game needs a restart to
- * show a change. Used by behavior cards ("Numbers in its code") and the code
+ * show a change. Used by behavior cards ("Values in its code") and the code
  * view's value editor.
  */
 import { useRef, useState } from 'react'
@@ -13,6 +13,7 @@ import { CodeXml, RotateCcw } from 'lucide-react'
 import { decimalsOf } from '@/components/ui/number'
 import { ColorField, Field, Input, NumberField, Slider, Switch, Tooltip, VectorField } from '@/components/ui'
 import { cn } from '@/lib/cn'
+import { EasePicker } from '@/sequences/eases'
 import { SliderSource, type SettingAddress } from '@/sliders/MakeSlider'
 import { CODE_TARGET_PREFIX, type LiveNumber, type LiveValue } from '@shared/live-numbers/format'
 import { openCodeView } from '@/panels/code/code-store'
@@ -136,7 +137,7 @@ function LiveText({ n, value, autoFocus, className }: { n: LiveNumber; value: st
       value={draft ?? value}
       aria-label={n.label}
       autoFocus={autoFocus}
-      maxLength={200}
+      maxLength={2000}
       className={cn('flex-1', className)}
       data-ui-consume-escape={draft !== null ? '' : undefined}
       onChange={(e) => setDraft(e.target.value)}
@@ -248,13 +249,16 @@ export function LiveNote({ n, className }: { n: LiveNumber; className?: string }
   )
 }
 
+/** What the name's tooltip says: the whole name, what the code's author wrote beside it, and the line of code. */
+const hintOf = (label: string, n: LiveNumber) => [label, n.note, n.context].filter(Boolean).join('\n')
+
 /** One value as an inspector row: its name, the "in code" mark, the control; right-click makes a slider. */
-export function LiveRow({ n }: { n: LiveNumber }) {
+export function LiveRow({ n, label = n.label }: { n: LiveNumber; label?: string }) {
   const address = liveAddress(n)
   const control = <LiveControl n={n} />
   return (
     <div className="flex flex-col" data-live-number={n.id}>
-      <Field label={n.label} hint={`${n.label} · ${n.context}`} accessory={<InCodeMark n={n} />}>
+      <Field label={label} hint={hintOf(n.label, n)} accessory={<InCodeMark n={n} />}>
         {address ? (
           <SliderSource address={address} color={n.kind === 'color'}>
             {control}
@@ -273,32 +277,12 @@ export function LiveVectorRow({ parts }: { parts: readonly LiveNumber[] }) {
   const first = parts[0]!
   return (
     <div className="flex flex-col" data-live-number={first.id}>
-      <Field label={first.vector?.label ?? first.label} hint={`${first.vector?.label ?? first.label} · ${first.context}`} accessory={<InCodeMark n={first} />}>
+      <Field label={first.vector?.label ?? first.label} hint={hintOf(first.vector?.label ?? first.label, first)} accessory={<InCodeMark n={first} />}>
         <LiveVectorControl parts={parts} />
       </Field>
       <LiveNote n={first} className="pl-[calc(var(--field-label-width,80px)+8px)]" />
     </div>
   )
-}
-
-/** Rows for a list of values: a vector's parts together, the rest one row each. */
-export function groupLiveRows(numbers: readonly LiveNumber[]): LiveNumber[][] {
-  const rows: LiveNumber[][] = []
-  const vectors = new Map<string, LiveNumber[]>()
-  for (const n of numbers) {
-    if (n.vector && n.vector.size <= 3) {
-      const key = `${n.file}|${n.vector.key}`
-      const row = vectors.get(key)
-      if (row) {
-        row.push(n)
-        continue
-      }
-      const fresh = [n]
-      vectors.set(key, fresh)
-      rows.push(fresh)
-    } else rows.push([n])
-  }
-  return rows
 }
 
 /** The line of code a value is in, quietly (the value's editor in the code view). */

@@ -12,7 +12,7 @@
  * a selection that is out of view.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import { ArrowRight, Camera, Check, ChevronDown, Eye, MousePointerClick, PanelRight, Sparkles, SquareSplitHorizontal, TriangleAlert, Undo2 } from 'lucide-react'
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, ICON_STROKE, Kbd, Tooltip, floatingSurface, motionRef } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { findEntity } from '@shared/scene-ops'
@@ -24,6 +24,7 @@ import { usePlayStore } from '@/store/play'
 import { useSceneStore } from '@/store/scene'
 import { worldUndoTarget } from '@/terrain/store'
 import { hintStore } from '@/world/hint'
+import { showAfter, showBefore, useCanCompare, useCompare } from './compare'
 import { getPauseEditHandle } from './handle'
 import { ObjectMenuItems } from './ObjectMenu'
 import { PausedEditOverlay } from './overlay-engine'
@@ -207,7 +208,56 @@ export function PausedToolbar() {
           <span className="hidden @min-[1180px]:inline">{lookAround ? 'Game view' : 'Look around'}</span>
         </Button>
       </Tooltip>
+      {unresponsive || otherScene ? null : <CompareButton />}
     </div>
+  )
+}
+
+/** Held: the game as it was before the changes made since Play; let go: as it is now. Only there once something changed. */
+function CompareButton() {
+  const can = useCanCompare()
+  const before = useCompare((s) => s.before)
+  useEffect(() => {
+    if (!before) return
+    // Let go anywhere, or the window lost the pointer or the keyboard: always back.
+    const back = () => showAfter()
+    const key = (e: KeyboardEvent) => {
+      if (e.key === ' ' || e.key === 'Enter') back()
+    }
+    window.addEventListener('pointerup', back)
+    window.addEventListener('pointercancel', back)
+    window.addEventListener('blur', back)
+    window.addEventListener('keyup', key)
+    return () => {
+      window.removeEventListener('pointerup', back)
+      window.removeEventListener('pointercancel', back)
+      window.removeEventListener('blur', back)
+      window.removeEventListener('keyup', key)
+    }
+  }, [before])
+  // Continue, Stop or another scene while it is held.
+  useEffect(() => showAfter, [])
+  if (!can && !before) return null
+  return (
+    <Tooltip content="Hold to see it as it was when you pressed Play">
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={SquareSplitHorizontal}
+        aria-pressed={before}
+        aria-label="Compare with before: hold"
+        data-testid="pause-compare"
+        className={cn('shrink-0 touch-none', before && 'bg-active text-fg')}
+        onPointerDown={(e) => {
+          if (e.button === 0) showBefore()
+        }}
+        onKeyDown={(e) => {
+          if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) showBefore()
+        }}
+      >
+        <span className={cn(!before && 'hidden @min-[1080px]:inline')}>{before ? 'Before' : 'Compare'}</span>
+      </Button>
+    </Tooltip>
   )
 }
 

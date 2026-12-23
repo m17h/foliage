@@ -11,6 +11,8 @@
  * `files-changed` message, a hand edit through `set-ui-doc`
  * (`replaceDoc(path, doc)`); what shows is drawn again at once.
  */
+import { swapWords } from '@shared/live-numbers/words'
+import { swapDataWords } from '../live-words'
 import { fillTemplate, parsePath, parseTemplate, type BindReader } from '@shared/ui-doc/bind'
 import { actionList, findNode, isUiDocPath, readUiDoc, screenPath, type UiAction, type UiDoc, type UiNode } from '@shared/ui-doc/format'
 import type { Game } from '../api'
@@ -153,6 +155,22 @@ export class ScreensImpl implements Screens {
     this.given.set(p, Date.now())
     for (const e of this.stack) if (e.path === p && e.doc) this.mountDoc(e, read.doc)
     return true
+  }
+
+  /** Words changed in the game's code: what it already gave the screens says the new ones (runtime/live-words.ts). */
+  swapWords(from: string, to: string): void {
+    for (const [key, value] of this.dataMap) {
+      const next = swapDataWords(value, from, to)
+      if (next !== value) this.dataMap.set(key, next)
+    }
+    for (const entry of this.stack) {
+      for (const [id, o] of entry.overrides) {
+        const text = typeof o.text === 'string' ? swapWords(o.text, from, to) : null
+        if (text === null) continue
+        entry.overrides.set(id, { ...o, text })
+        entry.view?.setOverride(id, { text })
+      }
+    }
   }
 
   /** A document changed on disk (Claude wrote it): read again; what shows follows. */

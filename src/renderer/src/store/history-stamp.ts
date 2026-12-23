@@ -35,6 +35,9 @@ export function newEditStamp(byAi: boolean = isAiEdit()): number {
   return lastEdit
 }
 
+/** The clock now: steps made, undone or redone from here on carry a larger stamp. */
+export const currentHistoryStamp = (): number => clock
+
 /** The stamp of the newest edit made in any of these histories. */
 export function lastEditStamp(): number {
   return lastEdit

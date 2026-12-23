@@ -57,6 +57,7 @@ import { EffectParamPicker } from '@/effects/EffectParamPicker'
 import { DataParamPicker } from '@/game-data/DataParamPicker'
 import { effectDisplayName } from '@shared/effects/refs'
 import { controlsStore } from '@/store/controls'
+import { isOriginalId } from '@/world/originals'
 
 /** An entity parameter's `pick`: only objects with that part are offered (one function per part, so pickers keep their list). */
 const PICK_FILTERS = new Map<string, (entity: Entity) => boolean>()
@@ -286,6 +287,8 @@ export const ParamRow = memo(function ParamRow({
           />
         )
       case 'entity':
+        // In a reusable object's own file there is no scene to pick from.
+        if (isOriginalId(ids[0])) return <span className="truncate text-xs text-fg-subtle">{merged.value ? 'Set in the original' : 'Found when the game makes it'}</span>
         return <EntityPicker value={merged.value as string | null} mixed={merged.mixed} aria-label={text} onChange={commitValue} auto={spec.auto} self={ids[ids.length - 1]} filter={spec.pick ? pickFilter(spec.pick) : undefined} />
       case 'key':
         return <KeyField value={merged.value as string} mixed={merged.mixed} aria-label={text} onChange={commitValue} />

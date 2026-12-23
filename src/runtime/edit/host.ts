@@ -25,6 +25,9 @@ import { domPickEnv, findUi, pickUi, sameRef, uiRectOf, type UiElementLike, type
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n)
 const ids = (list: unknown, max: number): string[] => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 400).slice(0, max) : [])
 
+/** How far (px) a click may miss something thin when there is only the sky or the ground right under it. */
+const NEAR_PX = [4, 8, 12]
+
 export class EditHost implements EditHostApi {
   /** Editing is on (the game is paused in the editor): hover, outlines and view reports. */
   private editing = false
@@ -94,7 +97,10 @@ export class EditHost implements EditHostApi {
         const max = Math.min(PICK_MAX, Math.max(1, finite(message.max) ? Math.floor(message.max) : PICK_MAX))
         const at = finite(message.x) && finite(message.y) ? { x: message.x, y: message.y } : null
         const ui = at && message.ui !== false ? this.pickUiAt(at.x, at.y) : null
-        const hits = at ? this.pickAt(at.x, at.y, max).map((hit) => pickHitOf(hit, this.ctx.world, hit.entity ? this.edits.sceneParentOf(hit.entity.id) : undefined)) : []
+        const found = at ? this.pickAt(at.x, at.y, max) : []
+        // Nothing but the sky or the ground right there: something thin a few pixels away is what was meant (a hook, a rope).
+        const near = at && (!ui || ui.veil) && found.every((h) => h.backdrop) ? this.pickNear(at.x, at.y) : null
+        const hits = [...(near ? [near] : []), ...found].map((hit) => pickHitOf(hit, this.ctx.world, hit.entity ? this.edits.sceneParentOf(hit.entity.id) : undefined))
         this.ctx.post({ type: 'pick', requestId: message.requestId, ui, hits })
         break
       }
@@ -221,6 +227,23 @@ export class EditHost implements EditHostApi {
     return pickWorld(this.ctx.world, this.camera(), ndcX, ndcY, { max, locked: this.locked, flat2d: this.ctx.view.look?.flat2d ?? null, backdrops: true, viewHeight: height })
   }
 
+  /** The nearest thing within a few pixels of a point where only backdrops are (the smallest circle that meets one, what most of it meets). */
+  private pickNear(x: number, y: number): WorldHit | null {
+    for (const radius of NEAR_PX) {
+      const seen = new Map<string, { hit: WorldHit; times: number }>()
+      for (let i = 0; i < 8; i++) {
+        const hit = this.pickAt(x + Math.cos((i * Math.PI) / 4) * radius, y + Math.sin((i * Math.PI) / 4) * radius, 1)[0]
+        if (!hit || hit.backdrop) continue
+        const key = hitId(hit)
+        const known = seen.get(key)
+        if (known) known.times++
+        else seen.set(key, { hit, times: 1 })
+      }
+      if (seen.size) return [...seen.values()].sort((a, b) => b.times - a.times || a.hit.distance - b.hit.distance)[0]!.hit
+    }
+    return null
+  }
+
   private pickUiAt(x: number, y: number): UiHit | null {
     if (!this.uiEnv) return null
     const hit = pickUi(this.uiEnv, x, y)
@@ -233,13 +256,17 @@ export class EditHost implements EditHostApi {
     if (!this.editing) return
     const point = at && finite(at.x) && finite(at.y) ? { x: at.x, y: at.y } : null
     const ui = point ? this.pickUiAt(point.x, point.y) : null
-    const top = point && !ui ? (this.pickAt(point.x, point.y, 1)[0] ?? null) : null
+    let top = point && (!ui || ui.veil) ? (this.pickAt(point.x, point.y, 1)[0] ?? null) : null
+    if (point && (!ui || ui.veil) && (!top || top.backdrop)) top = this.pickNear(point.x, point.y) ?? top
+    // A soft shade is not in the way of what is behind it.
+    const shownUi = ui?.veil && top && !top.backdrop ? null : ui
+    if (shownUi) top = null
     // A backdrop (the sky, the ground) is not outlined: a click goes through it (Alt+click selects it).
     // (An effect code spawned has no object to outline; its pill still says what it is.)
     this.setHovered(top?.entity && !top.backdrop ? top.entity.id : null)
     const what = top ? (top.entity ? { id: top.entity.id, name: top.entity.name, kind: kindOf(top.entity), inScene: top.entity.origin === null } : { id: hitId(top), name: top.effect?.name?.trim() || effectDisplayName(top.effect?.ref ?? ''), kind: 'Effect', inScene: false }) : null
     const hit: EditHover | null = top && what ? { ...what, ...(top.backdrop ? { backdrop: true } : {}), ...(top.backdropWhy ? { backdropWhy: top.backdropWhy } : {}) } : null
-    this.ctx.post({ type: 'edit-hovered', at: point, hit, ui })
+    this.ctx.post({ type: 'edit-hovered', at: point, hit, ui: shownUi })
   }
 
   private setHovered(id: string | null): void {

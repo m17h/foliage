@@ -75,7 +75,7 @@ import { useSavedProgress } from '@/play/saved-progress'
 import { useWalkableView } from '@/play/walkable-view'
 import { usePlayShaking } from '@/play/shaking'
 import { useProjectStore } from '@/store/project'
-import { selectCanRedo, selectCanUndo, useSceneStore } from '@/store/scene'
+import { worldUndoTarget } from '@/terrain/store'
 import { sheetEditorHandle } from '@/panels/sprites/editor-store'
 import { canRun, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
 import { DemoSubmenu } from './Demos'
@@ -175,17 +175,15 @@ function EditMenu() {
   const sheet = useShellStore((s) => s.screen === 'sprites')
   const boardUndo = useBoardsStore((s) => (s.activePath ? (s.files[s.activePath]?.past.at(-1)?.label ?? null) : null))
   const boardRedo = useBoardsStore((s) => (s.activePath ? (s.files[s.activePath]?.future.at(-1)?.label ?? null) : null))
-  const sceneUndo = useSceneStore((s) => s.past[s.past.length - 1]?.label ?? null)
-  const sceneRedo = useSceneStore((s) => s.future[s.future.length - 1]?.label ?? null)
+  // Every change of the world has one history: scenes, terrain, screens, values in the code. Read when the menu opens.
+  const world = worldUndoTarget()
   const controlsUndo = useControlsStore((s) => s.past.at(-1)?.label ?? null)
   const controlsRedo = useControlsStore((s) => s.future.at(-1)?.label ?? null)
-  const undoLabel = sheet ? null : plan ? boardUndo : controls ? controlsUndo : sceneUndo
-  const redoLabel = sheet ? null : plan ? boardRedo : controls ? controlsRedo : sceneRedo
-  const sceneCanUndo = useSceneStore(selectCanUndo)
-  const sceneCanRedo = useSceneStore(selectCanRedo)
+  const undoLabel = sheet ? null : plan ? boardUndo : controls ? controlsUndo : world.undoLabel
+  const redoLabel = sheet ? null : plan ? boardRedo : controls ? controlsRedo : world.redoLabel
   // The sheet editor keeps its history to itself; read when the menu opens.
-  const canUndo = sheet ? !!sheetEditorHandle.current?.canUndo : plan ? boardUndo !== null : controls ? controlsUndo !== null : sceneCanUndo
-  const canRedo = sheet ? !!sheetEditorHandle.current?.canRedo : plan ? boardRedo !== null : controls ? controlsRedo !== null : sceneCanRedo
+  const canUndo = sheet ? !!sheetEditorHandle.current?.canUndo : plan ? boardUndo !== null : controls ? controlsUndo !== null : world.canUndo
+  const canRedo = sheet ? !!sheetEditorHandle.current?.canRedo : plan ? boardRedo !== null : controls ? controlsRedo !== null : world.canRedo
   return (
     <>
       <CommandItem id="edit.undo" icon={Undo2} disabled={!canUndo} label={undoLabel ? `Undo ${undoLabel}` : 'Undo'} />

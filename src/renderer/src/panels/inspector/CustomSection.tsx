@@ -89,6 +89,7 @@ function ValueEditor({ ids, componentKey, prop, values }: ValueEditorProps) {
   const gesture = useMemo(
     () =>
       makeGesture<number>({
+        ids,
         label: () => `Edit ${describeEntities(ids)} ${componentKey}`,
         apply: (doc, value) => applyToEntities(doc, ids, (e) => writeValue(e, componentKey, prop, value)),
       }),

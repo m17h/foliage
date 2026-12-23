@@ -1523,8 +1523,13 @@ Codex, with far more control.
 - [ ] **M9 Nothing holds the agent back** (owner, 2026-12-22: agents can make amazing assets, levels and games now; Foliage must not restrict
   them, but give better tools). Go through every limit, refusal and narrow choice an agent can meet, with the six builds' transcripts as
   evidence: remove what protects nobody, and add what they had to do without (a mouse in play tests first).
-- [ ] **M10 Deep in the weeds** (owner, same day: developers must be able to make real manual changes and go deep). Take the new games and
-  try the changes a developer would want to make by hand; fix what can't be done, is hidden or is clumsy. After M6.
+- [x] **M10 Deep in the weeds** (2026-12-22; owner, same day: developers must be able to make real manual changes and go deep). 56 changes
+  tried in seven agent-made games: 19 were easy, 16 clumsy, 21 not possible; now 51, 3 and 2. A click takes the whole thing first and the
+  part next; words and bubble colors that code draws are clicked and changed; things the game made show the settings of their original;
+  values in code have names, groups and a search, helper files too; hold Compare. `docs/research/2026-12-22-deep-in-the-weeds.md`,
+  `docs/design/2026-12-22-deep-edits.md`.
+- [ ] M10 follow-ups, in order: people who never saw the code try the list; sizes and corners in CSS beside the colors; point at a value and see
+  what it moves; all words of a game in one list; a tile map clicked in the paused game offers its brush.
 - [x] **M6 Better demos** (2026-12-22, 5fb999e4). Honeybell Farm, Ring Runner and Lantern Hollow are gone, at the owner's word; copies people
   already have keep opening, and tests use small projects in `src/test-projects`. New, made by agents with the M2 instructions: What the Water
   Kept (2D, painted, a submarine in a drowned town) and A Slight Chance of Me (3D, a tiny storm over a town in a dish).
@@ -2558,3 +2563,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
 - 2026-12-21: 4m M7 a, the music gap, researched and prototyped. The theme rebuilt in Foliage is within about 0.2 dB of the
   original for nearly every instrument and section; judged by measurement only, nobody has listened yet. Merged into
   `t3/creative-control` with one design for music and effects.
+- 2026-12-22: 4m M10, deep in the weeds, on `t3/deep-editing-of-agent-made-games`. The list, before and after, is in the research doc; "newcomer
+  would find it" is an agent's guess, nobody new to it has tried yet. Found on the way: speech was gone in A Slight Chance of Me after
+  starting over (fixed), and a second change in code right after another could miss the running game (fixed).

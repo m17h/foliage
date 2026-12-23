@@ -37,6 +37,7 @@ export interface UiStyleLike {
 /** An element as the pick sees it (a DOM element; tests use stand-ins). */
 export interface UiElementLike {
   tagName: string
+  classList?: ArrayLike<string>
   dataset: Record<string, string | undefined>
   textContent: string | null
   parentElement?: UiElementLike | null
@@ -97,7 +98,17 @@ export function pickUi(env: UiPickEnv, x: number, y: number): UiHit | null {
     if (element === env.root || !inside(env.root, element)) continue
     if (!paints(env, element) || faded(env, element)) continue
     const tagged = taggedAt(env.root, element)
-    if (tagged) return hitOf(env, tagged)
+    if (tagged) {
+      const hit = hitOf(env, tagged)
+      const said = saidAt(tagged, element)
+      if (said.length) hit.said = said
+      const classes = classesAt(tagged, element)
+      if (classes.length) hit.classes = classes
+      const spot = spotOf(env, tagged, element)
+      if (spot) hit.spot = spot
+      if (isVeil(env, element)) hit.veil = true
+      return hit
+    }
     // Drawn but untagged (a fade, a backdrop): the world behind it is what was meant.
   }
   return null
@@ -114,9 +125,20 @@ export function findUi(root: UiElementLike & { querySelectorAll?(selector: strin
   return null
 }
 
+/** An element's box; for one with no size of its own (everything in it is placed absolutely), the box around what is in it. */
+function around(element: UiElementLike, depth = 3): { left: number; top: number; width: number; height: number } {
+  const own = element.getBoundingClientRect()
+  const inner = element.children
+  if ((own.width > 0 && own.height > 0) || !inner?.length || depth <= 0) return own
+  const boxes = Array.from(inner as ArrayLike<UiElementLike>).slice(0, 60).map((e) => around(e, depth - 1)).filter((b) => b.width > 0 && b.height > 0)
+  if (!boxes.length) return own
+  const [left, top] = [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top))]
+  return { left, top, width: Math.max(...boxes.map((b) => b.left + b.width)) - left, height: Math.max(...boxes.map((b) => b.top + b.height)) - top }
+}
+
 /** The box of an element on the game view, or null when it shows nothing (hidden, or no size). */
 export function uiRectOf(root: UiElementLike, element: UiElementLike): UiRect | null {
-  const box = element.getBoundingClientRect()
+  const box = around(element)
   if (!(box.width > 0) && !(box.height > 0)) return null
   const origin = root.getBoundingClientRect()
   const r = (n: number) => Math.round(n * 100) / 100
@@ -152,6 +174,75 @@ export function sameRef(a: UiRef, b: UiRef): boolean {
 function inside(root: UiElementLike, element: UiElementLike): boolean {
   for (let e: UiElementLike | null = element; e; e = parentOf(e)) if (e === root) return true
   return false
+}
+
+/** The words in an element as they read, without the styles and scripts code put in it. */
+function wordsIn(element: UiElementLike): string {
+  let text = ''
+  const visit = (node: UiElementLike): void => {
+    if (/^(?:STYLE|SCRIPT)$/i.test(node.tagName ?? '')) return
+    const list = node.childNodes as ArrayLike<UiElementLike & { nodeType: number }> | undefined
+    if (!list) text += node.textContent ?? ''
+    else for (let i = 0; i < list.length; i++) {
+      if (list[i]!.nodeType === 3) text += list[i]!.textContent ?? ''
+      else if (list[i]!.nodeType === 1) visit(list[i]!)
+    }
+  }
+  visit(element)
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** The words at a point, nearest first: the element's own, then those of what it is in, up to the tagged piece. */
+function saidAt(tagged: UiElementLike, element: UiElementLike): string[] {
+  const out: string[] = []
+  for (let e: UiElementLike | null = element; e && out.length < 4; e = e === tagged ? null : parentOf(e)) {
+    const words = wordsIn(e)
+    if (words.length > 600) break
+    if (words && out.at(-1) !== words) out.push(words)
+  }
+  return out
+}
+
+/** The classes of the element at a point, then of what it is in, up to the tagged piece (those without any left out). */
+function classesAt(tagged: UiElementLike, element: UiElementLike): string[][] {
+  const out: string[][] = []
+  for (let e: UiElementLike | null = element; e && out.length < 6; e = e === tagged ? null : parentOf(e)) {
+    const classes = Array.from(e.classList ?? []).filter((c) => c.length <= 80).slice(0, 12)
+    if (classes.length) out.push(classes)
+  }
+  return out
+}
+
+const areaOf = (r: { width: number; height: number }) => Math.max(0, r.width) * Math.max(0, r.height)
+/** A piece covering this much of the view is a layer, not a thing on the screen. */
+const LAYER_COVER = 0.6
+/** A gradient that fades out is a shade from this much of the view up; a smaller one is a bar or a glow someone may want. */
+const SHADE_COVER = 0.12
+
+/** In a layer that covers the view: the box of the thing clicked in it (the largest around the click that is not such a layer). */
+function spotOf(env: UiPickEnv, tagged: UiElementLike, element: UiElementLike): UiRect | null {
+  const view = areaOf(env.root.getBoundingClientRect())
+  if (!(view > 0) || element === tagged || areaOf(tagged.getBoundingClientRect()) < view * LAYER_COVER) return null
+  let thing: UiElementLike | null = null
+  for (let e: UiElementLike | null = element; e && e !== tagged; e = parentOf(e)) if (areaOf(e.getBoundingClientRect()) < view * LAYER_COVER) thing = e
+  return thing ? uiRectOf(env.root, thing) : null
+}
+
+/** It draws only a shade that fades to nothing, or a see-through color over most of the view: no words, border or picture. */
+function isVeil(env: UiPickEnv, element: UiElementLike): boolean {
+  if (SHOWS.has(element.tagName.toUpperCase()) || ownText(element)) return false
+  const s = env.style(element)
+  if (s.borderTopStyle && s.borderTopStyle !== 'none' && parseFloat(s.borderTopWidth ?? '0') > 0) return false
+  const color = s.backgroundColor ?? ''
+  const solid = !!color && !transparent(color) && !/^rgba\(/.test(color.replace(/\s+/g, ''))
+  if (solid) return false
+  const image = s.backgroundImage && s.backgroundImage !== 'none' ? s.backgroundImage : ''
+  if (image && !/gradient\(/.test(image)) return false
+  if (/url\(/.test(image)) return false
+  const view = areaOf(env.root.getBoundingClientRect())
+  const cover = view > 0 ? areaOf(element.getBoundingClientRect()) / view : 0
+  if (cover >= SHADE_COVER && /transparent|rgba\([^)]*,\s*0(?:\.0+)?\)|rgb\([^)]*\/\s*0%?\)/.test(image)) return true
+  return cover >= LAYER_COVER && (!image || /rgba\(/.test(image))
 }
 
 /** The nearest tagged element at or above `element` (below the root), or null. */
@@ -226,7 +317,7 @@ function hitOf(env: UiPickEnv, element: UiElementLike): UiHit {
   const ref = refOf(env.root, element)
   const kind: UiHit['kind'] = ref.doc !== undefined || ref.node !== undefined ? 'node' : ref.owner !== undefined ? 'code' : 'part'
   // Words only for small pieces (a button, a title), not whole panels.
-  const words = ref.param !== undefined || ref.choice !== undefined || ref.node !== undefined ? capped((element.textContent ?? '').replace(/\s+/g, ' ').trim(), 200) : ''
+  const words = ref.param !== undefined || ref.choice !== undefined || ref.node !== undefined ? capped(wordsIn(element), 200) : ''
   const hit: UiHit = { kind, ...ref, label: '', rect: uiRectOf(env.root, element) ?? { x: 0, y: 0, width: 0, height: 0 } }
   if (words) hit.text = words
   hit.label = capped(labelOf(env, hit), 200)
@@ -263,7 +354,7 @@ function outerOf(env: UiPickEnv, element: UiElementLike, hit: UiHit): UiHit['out
 
 function labelOf(env: UiPickEnv, hit: UiHit): string {
   const text = hit.text ? `“${hit.text}”` : ''
-  if (hit.kind === 'node') return `${text || hit.node || 'A part'} (${hit.doc ?? 'a UI file'})`
+  if (hit.kind === 'node') return hit.node === undefined && !text ? `The whole screen (${hit.doc ?? 'a UI file'})` : `${text || hit.node} (${hit.doc ?? 'a UI file'})`
   if (hit.kind === 'code') {
     const owner = hit.owner ? env.entityName(hit.owner) : null
     return hit.behavior ? `UI made by ${hit.behavior}${owner ? ` on “${owner}”` : ''}` : 'UI made by the game’s code'

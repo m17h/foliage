@@ -12,7 +12,7 @@ import type { UiHit } from '@shared/play'
 export function outerHit(hit: UiHit): UiHit | null {
   const o = hit.outer
   if (!o) return null
-  if (hit.kind === 'node' && o.node !== undefined) return { kind: 'node', doc: hit.doc, node: o.node, label: o.label, rect: o.rect }
+  if (hit.kind === 'node' && o.node !== undefined) return { kind: 'node', doc: hit.doc, node: o.node, label: o.label, rect: o.rect, ...(hit.said ? { said: hit.said } : {}) }
   if (o.part === 'card') return { kind: 'part', part: 'card', ...(hit.screen !== undefined ? { screen: hit.screen } : {}), label: o.label, rect: o.rect }
   return null
 }

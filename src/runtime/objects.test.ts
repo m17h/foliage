@@ -3,6 +3,7 @@ import { serializeObject, type ObjectDoc } from '@shared/objects/format'
 import { kitDoc } from '@shared/objects/kit'
 import { createEmptyScene } from '@shared/scene'
 import { defineBehavior } from './behaviors'
+import { followOriginal } from './follow-original'
 import { RuntimeObjects } from './objects'
 import { createTestGame, type TestGame } from './testing'
 
@@ -44,6 +45,45 @@ describe('reusable objects in the game', () => {
     expect(doc.entities[1]!.components.mesh?.material).toBe('builtin:metal')
     current = await createTestGame(doc)
     expect(current.game.getEntity('c1/body')?.parent?.id).toBe('c1')
+  })
+
+  it('copies made while playing follow a change of their original, except what they were given of their own', async () => {
+    const lib = objects()
+    const path = 'assets/objects/coin.object.json'
+    await lib.load(Object.keys(FILES))
+    const Counter = defineBehavior({ name: 'Counter', params: { worth: { type: 'number', default: 1 } }, setup: () => ({}) } as never)
+    current = await createTestGame({ entities: [] }, [{ path: 'behaviors/Counter.ts', exports: { default: Counter } }])
+    const spawn = () => current!.world.spawn(lib.spec(path), { position: [1, 2, 3] }, { template: path }) as never as { id: string; components: Record<string, any>; children: any[]; object3D: { scale: { x: number }; position: { x: number } } }
+    const plain = spawn()
+    const own = spawn()
+    own.children[0].components.mesh.color = '#0000ff'
+    const saved = FILES[path]!
+    try {
+      const change = async (edit: (doc: ObjectDoc) => void) => {
+        const doc = JSON.parse(FILES[path]!) as ObjectDoc
+        edit(doc)
+        FILES[path] = serializeObject(doc)
+        const before = lib.spawnedFrom(path)
+        await lib.invalidate(path)
+        for (const [file, parts] of before) followOriginal(current!.world, file, parts, lib.partsOf(file)!)
+      }
+      await change((doc) => {
+        doc.entities[0]!.components.behaviors = { Counter: { worth: 5 } }
+        doc.entities[0]!.transform.scale = [2, 2, 2]
+        doc.entities[1]!.components.mesh!.color = '#ff0000'
+      })
+      expect(current.world.resolvedParams(plain.id, 'Counter')).toEqual({ worth: 5 })
+      expect(plain.children[0].components.mesh.color).toBe('#ff0000')
+      expect(own.children[0].components.mesh.color).toBe('#0000ff')
+      expect(plain.object3D.scale.x).toBe(2)
+      expect(plain.object3D.position.x).toBe(1)
+      // Again, with no copy made in between.
+      await change((doc) => void (doc.entities[0]!.components.behaviors = { Counter: { worth: 7 } }))
+      expect(current.world.resolvedParams(plain.id, 'Counter')).toEqual({ worth: 7 })
+      expect(current.world.resolvedParams(spawn().id, 'Counter')).toEqual({ worth: 7 })
+    } finally {
+      FILES[path] = saved
+    }
   })
 
   it('spawns by path with behaviors running, destroys cleanly, and stays cheap for hundreds', async () => {

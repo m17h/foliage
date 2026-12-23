@@ -44,13 +44,14 @@ export interface Speech {
   /** The same for a paper on the screen, which tags step round too. */
   paper(owner: object, box: Box | null): void
 }
-const layers = new WeakMap<object, Speech>()
+const layers = new WeakMap<object, { talk: Speech; root: HTMLElement }>()
 const GAP = 6
 const meets = (a: Box, b: Box) => a.left < b.right + GAP && a.right > b.left - GAP && a.top < b.bottom + GAP && a.bottom > b.top - GAP
 
 export function speech(game: Game): Speech {
   const known = layers.get(game.scene)
-  if (known) return known
+  // Starting again takes everything off the screen, this layer too: then a new one is made.
+  if (known?.root.isConnected) return known.talk
   const root = game.addUI('<div style="position:absolute;inset:0;overflow:hidden;pointer-events:none"></div>')
   const css = document.createElement('style')
   css.textContent = STYLE.replace('__B__', game.url('assets/fonts/gaegu-700-normal.ttf'))
@@ -164,6 +165,6 @@ export function speech(game: Game): Speech {
       }
     },
   }
-  layers.set(game.scene, api)
+  layers.set(game.scene, { talk: api, root })
   return api
 }

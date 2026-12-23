@@ -114,6 +114,37 @@ interface Ctx {
   sized?: boolean
 }
 
+/** What the renderer itself sets on a widget's element: put back before it is used again in a new version of the document. */
+const PLACED_STYLES = ['position', 'left', 'right', 'top', 'bottom', 'transform', 'transformOrigin', 'maxWidth', 'maxHeight', 'boxSizing', 'width', 'minHeight', 'fontSize', 'textAlign', 'background', 'color', 'pointerEvents', 'display'] as const
+
+/** A widget drawn by game code, kept while the document around it changes (its drawing is the code's, not ours to redo). */
+interface KeptWidget {
+  key: string
+  render: WidgetRender
+  element: HTMLElement
+  cleanup: (() => void) | null
+  /** `PLACED_STYLES` as the code left them. */
+  placed: Record<string, string>
+}
+
+/** One top-level node as built: kept as it is while its part of the document stays the same. */
+interface BuiltTop {
+  source: string
+  scope: Scope
+  element: HTMLElement | null
+  elements: Map<string, HTMLElement>
+  /** Keys of the widgets in it. */
+  widgets: string[]
+}
+
+function dropWidget(w: KeptWidget): void {
+  try {
+    w.cleanup?.()
+  } catch {
+    // A widget's cleanup failing must not stop the rest.
+  }
+}
+
 const newScope = (): Scope => ({ items: [], updaters: [], cleanups: [] })
 
 const FOCUSABLE = new Set<string>(['button', 'toggle', 'slider', 'choice'])
@@ -210,6 +241,12 @@ export class UiDocView {
   readonly root: HTMLElement
   private doc: UiDoc
   private scope: Scope = newScope()
+  private tops: BuiltTop[] = []
+  /** Widgets shown now, by node (and list item). */
+  private widgets = new Map<string, KeptWidget>()
+  /** While the document is drawn again: the widgets of the version before, to take over. */
+  private spare: Map<string, KeptWidget> | null = null
+  private building: BuiltTop | null = null
   private focusId: string | null = null
   private readonly overrides = new Map<string, NodeOverride>()
   private readonly elements = new Map<string, HTMLElement>()
@@ -250,10 +287,17 @@ export class UiDocView {
     return this.doc.layer !== 'hud'
   }
 
-  /** A new version of the document (the editor or Claude changed it): drawn again, the pick kept. */
+  /**
+   * A new version of the document (the editor or Claude changed it), the pick kept. Only the
+   * top-level nodes that changed are drawn again: what game code drew into the others (a radar, a
+   * message it wrote) stays, which matters most in a paused game, where nothing would draw it again.
+   */
   setDoc(doc: UiDoc): void {
+    const before = this.doc
     this.doc = doc
-    this.layout(true)
+    const frame = (d: UiDoc) => JSON.stringify({ ...d, nodes: null })
+    if (frame(before) !== frame(doc)) this.layout(true)
+    else if (JSON.stringify(before.nodes) !== JSON.stringify(doc.nodes)) this.build(true)
   }
 
   /** The look, style or the view's size may have changed: draws again when anything did. */
@@ -278,11 +322,29 @@ export class UiDocView {
     this.build()
   }
 
-  private build(): void {
-    disposeScope(this.scope)
+  /** Draws the document; `changed`: only the top-level nodes that differ from what is drawn. */
+  private build(changed = false): void {
+    const kept = new Map(changed ? this.tops.map((t) => [t.source, t]) : [])
+    const wanted = new Set(this.doc.nodes.map((n) => JSON.stringify(n)))
+    this.spare = this.widgets
+    this.widgets = new Map()
+    for (const top of this.tops) {
+      if (kept.has(top.source) && wanted.has(top.source)) {
+        for (const id of top.widgets) {
+          const w = this.spare.get(id)
+          if (w) this.widgets.set(id, w)
+          this.spare.delete(id)
+        }
+        continue
+      }
+      kept.delete(top.source)
+      disposeScope(top.scope)
+      top.element?.remove()
+    }
+    this.tops = []
     this.scope = newScope()
     this.elements.clear()
-    clear(this.root)
+    if (!kept.size) clear(this.root)
     const t = this.theme
     const doc = this.doc
     const screen = doc.layer === 'screen'
@@ -295,8 +357,31 @@ export class UiDocView {
       imageRendering: t.pixel ? 'pixelated' : 'auto',
       background: screen ? backdropCss(doc.backdrop ?? '#0b0814') : '',
     })
-    const root: Ctx = { t, u: this.m.unit, px: t.pixel ? this.m.font : 0, read: this.host.read, scope: this.scope, shown: { on: true, parent: null }, inRow: false }
-    for (const node of doc.nodes) this.buildTop(node, root)
+    for (const node of doc.nodes) {
+      const source = JSON.stringify(node)
+      const same = kept.get(source)
+      if (same) {
+        kept.delete(source)
+        this.tops.push(same)
+        this.scope.items.push(same.scope)
+        if (same.element) {
+          same.element.remove()
+          this.root.appendChild(same.element)
+        }
+        for (const [id, e] of same.elements) if (!this.elements.has(id)) this.elements.set(id, e)
+        continue
+      }
+      const scope = newScope()
+      const top: BuiltTop = { source, scope, element: null, elements: new Map(), widgets: [] }
+      this.tops.push(top)
+      this.scope.items.push(scope)
+      this.building = top
+      const root: Ctx = { t, u: this.m.unit, px: t.pixel ? this.m.font : 0, read: this.host.read, scope, shown: { on: true, parent: null }, inRow: false }
+      top.element = this.buildTop(node, root)
+    }
+    this.building = null
+    for (const w of this.spare.values()) dropWidget(w)
+    this.spare = null
     this.update()
     const list = this.focusables()
     if (!list.some((f) => f.key === this.focusId)) this.focusId = (doc.focus && list.find((f) => f.node.id === doc.focus)?.key) || list.find((f) => f.enabled())?.key || null
@@ -325,7 +410,7 @@ export class UiDocView {
 
   // --- building ------------------------------------------------------------------------------
 
-  private buildTop(node: UiNode, ctx: Ctx): void {
+  private buildTop(node: UiNode, ctx: Ctx): HTMLElement | null {
     const place = { ...DEFAULT_UI_PLACE, ...node.place }
     const pixel = ctx.t.pixel
     const size = place.size
@@ -334,7 +419,7 @@ export class UiDocView {
     const home = { at: (place.at === 'auto' ? 'center' : place.at) as UiAnchor }
     const box = placeBox(home, { at: place.at, x: place.x, y: place.y, size }, { width: this.m.width, height: this.m.height, pad: this.m.pad, snap: pixel ? this.m.unit : 1 })
     const e = this.buildNode(node, { ...ctx, u, px }, null, true)
-    if (!e) return
+    if (!e) return null
     // Its own width (max-content, up to 94% of the view), never squeezed by where it is anchored (a box
     // at 50% from the left would otherwise wrap at half the view), as the kit's cards.
     Object.assign(e.style, { position: 'absolute', ...box, maxWidth: '94%', maxHeight: '96%', boxSizing: 'border-box', ...(node.width === undefined ? { width: 'max-content' } : {}) })
@@ -344,6 +429,7 @@ export class UiDocView {
     if (!pixel && (size !== 1 || own !== 1 || panelEm !== 1)) e.style.fontSize = `${+(size * own * panelEm).toFixed(3)}em`
     if (this.doc.layer !== 'screen' && this.takesInput) e.style.pointerEvents = 'auto'
     this.root.appendChild(e)
+    return e
   }
 
   /** A length as CSS: % of the view (as pixels), em, or a number of em; whole pixel units in the pixel look. */
@@ -382,6 +468,7 @@ export class UiDocView {
     if (!e) return null
     e.dataset.uiNode = node.id
     if (!this.elements.has(node.id)) this.elements.set(node.id, e)
+    if (this.building && !this.building.elements.has(node.id)) this.building.elements.set(node.id, e)
     if (ctx.t.pixel && ctx.px && (textSize !== 1 || top)) e.style.fontSize = `${ctx.px}px`
     else if (!ctx.t.pixel && textSize !== 1 && !top) e.style.fontSize = `${+textSize.toFixed(3)}em`
     if (merged?.align) e.style.textAlign = merged.align
@@ -890,15 +977,30 @@ export class UiDocView {
   }
 
   private widget(node: UiNode, ctx: Ctx): HTMLElement {
-    const e = el('div', {})
     const render = node.widget ? this.host.widget(node.widget) : null
     if (!render) {
+      const e = el('div', {})
       e.textContent = ''
       return e
     }
     const t = ctx.t
+    const theme = { font: t.font, text: t.text, sub: t.sub, accent: t.accent, panel: t.panel, pixel: t.pixel }
+    const at = `${node.id}${ctx.item ?? ''}`
+    const key = JSON.stringify([this.built, node.widget, node.text, node.props, theme])
+    if (this.building && !this.building.widgets.includes(at)) this.building.widgets.push(at)
+    const spare = this.spare?.get(at)
+    this.spare?.delete(at)
+    if (spare && (spare.key !== key || spare.render !== render)) dropWidget(spare)
+    else if (spare) {
+      this.widgets.set(at, spare)
+      this.dropWith(ctx.scope, at, spare)
+      Object.assign(spare.element.style, spare.placed)
+      return spare.element
+    }
+    const e = el('div', {})
+    let cleanup: (() => void) | null = null
     try {
-      const cleanup = render(
+      const done = render(
         e,
         { id: node.id, text: this.textNow(node, ctx), props: node.props ?? {} },
         {
@@ -907,14 +1009,27 @@ export class UiDocView {
             const parsed = parsePath(p)
             return parsed.ok ? ctx.read(parsed.value) : undefined
           },
-          theme: { font: t.font, text: t.text, sub: t.sub, accent: t.accent, panel: t.panel, pixel: t.pixel },
+          theme,
         },
       )
-      if (typeof cleanup === 'function') ctx.scope.cleanups.push(cleanup)
+      if (typeof done === 'function') cleanup = done
     } catch (error) {
       console.warn(`The widget "${node.widget}" in ${this.path} failed: ${error instanceof Error ? error.message : String(error)}`)
     }
+    const style = e.style as unknown as Record<string, string>
+    const made: KeptWidget = { key, render, element: e, cleanup, placed: Object.fromEntries(PLACED_STYLES.map((k) => [k, style[k] ?? ''])) }
+    this.widgets.set(at, made)
+    this.dropWith(ctx.scope, at, made)
     return e
+  }
+
+  /** A widget goes with the part it is in, unless that part is only being drawn again (it may be taken over). */
+  private dropWith(scope: Scope, at: string, w: KeptWidget): void {
+    scope.cleanups.push(() => {
+      if (this.spare?.get(at) === w) return
+      if (this.widgets.get(at) === w) this.widgets.delete(at)
+      dropWidget(w)
+    })
   }
 
   // --- each frame -----------------------------------------------------------------------------
@@ -922,7 +1037,7 @@ export class UiDocView {
   /** Follows the game: texts, bars and what shows (only what changed is touched). */
   update(): void {
     if (this.disposed) return
-    for (const u of this.scope.updaters) u()
+    for (const top of this.tops) for (const u of top.scope.updaters) u()
     // The pick never stays on something hidden or turned off.
     const f = this.current()
     if (this.focusId && (!f || !isShown(f.shown) || !f.enabled())) {

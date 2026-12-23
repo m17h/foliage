@@ -149,6 +149,22 @@ describe('backdrops: why a plain click goes through', () => {
     const hits = pickWorld(t.world, camera, 0, 0, { max: 8, backdrops: true })
     expect(pickHitOf(hits[0]!, t.world)).toMatchObject({ id: 'ground', backdrop: true, backdropWhy: 'marked' })
   })
+
+  it('what the camera holds counts by what is seen of it: a gun is clicked, a screen across the view is not', async () => {
+    const eye = { id: 'eye', name: 'Eye', transform: { position: [0, 0, 10] }, components: { camera: {} } }
+    const held = (id: string, transform: object) => ({ id, name: id, parent: 'eye', transform, components: { mesh: { shape: 'box' } } })
+    const { t, camera } = await scene([
+      eye,
+      // Long and slanted: the box around it holds the camera, the thing itself fills a corner.
+      held('gun', { position: [0.25, -0.4, -0.75], rotation: [35, 45, 0], scale: [0.08, 0.08, 2.2] }),
+      held('visor', { position: [0, 0, -0.5], scale: [4, 4, 0.01] }),
+      box('gun-on-floor', 0, { transform: { position: [0.25, -0.4, 9.25], rotation: [35, 45, 0], scale: [0.08, 0.08, 2.2] } }),
+    ])
+    const why = (id: string) => backdropWhy(t.world.getEntity(id)!, camera)
+    expect(why('gun-on-floor')).toBe('cover')
+    expect(why('gun')).toBeNull()
+    expect(why('visor')).toBe('cover')
+  })
 })
 
 // --- the game's UI ---------------------------------------------------------------------------------
@@ -191,6 +207,24 @@ describe('picking the game\x27s UI', () => {
     }
   })
 
+  it('says the words at the point, the thing clicked inside a layer that covers the view, and which shades only veil the world', () => {
+    const root = new FakeElement('div', { left: 0, top: 0, width: 800, height: 450 })
+    const layer = el(root, { uiOwner: 'cat', uiBehavior: 'DeskCat', uiIndex: '0' }, { left: 0, top: 0, width: 800, height: 450 })
+    const bubble = el(layer, {}, { left: 200, top: 100, width: 160, height: 60 })
+    const words = el(bubble, {}, { left: 210, top: 110, width: 140, height: 20 }, 'Not my sofa.')
+    const shade = el(root, { uiDoc: 'ui/hud.ui.json', uiNode: 'weapon' }, { left: 400, top: 200, width: 400, height: 250 })
+    const bar = el(root, { uiDoc: 'ui/hud.ui.json', uiNode: 'streak' }, { left: 10, top: 400, width: 100, height: 10 })
+    const fades = 'radial-gradient(at 72% 68%, rgba(8, 9, 10, 0.72), rgba(8, 9, 10, 0) 70%)'
+    const styles = new Map<FakeElement, UiStyleLike>([[bubble, { backgroundColor: '#fff' }], [shade, { backgroundImage: fades }], [bar, { backgroundImage: fades }]])
+
+    const said = pickUi(env(root, [words, bubble, layer, root], styles), 220, 120)!
+    expect(said).toMatchObject({ kind: 'code', behavior: 'DeskCat', said: ['Not my sofa.'], spot: { x: 200, y: 100, width: 160, height: 60 } })
+    expect(said.veil).toBeUndefined()
+    expect(pickUi(env(root, [shade, root], styles), 600, 300)).toMatchObject({ node: 'weapon', veil: true })
+    // A small bar that fades at its ends is a thing on the screen.
+    expect(pickUi(env(root, [bar, root], styles), 50, 405)!.veil).toBeUndefined()
+  })
+
   it('names a card\x27s button by its setting, code-made UI by its maker, a UI document\x27s node, and skips faded or untagged things', () => {
     const root = new FakeElement('div', { left: 100, top: 50, width: 800, height: 450 })
     const backdrop = el(root)
@@ -221,8 +255,10 @@ describe('picking the game\x27s UI', () => {
     const sell = el(panel, { uiNode: 'sell' }, { left: 300, top: 330, width: 50, height: 20 }, 'Sell')
     expect(pickUi(env(root, [sell, panel, shop, root], styles, names), 210, 285)).toMatchObject({ node: 'sell', outer: { node: 'panel', rect: { x: 180, y: 230, width: 200, height: 100 } } })
     expect(pickUi(env(root, [buy, shop, root], styles, names), 210, 255)!.outer).toBeUndefined()
-    // A piece that is not shown now has no box.
-    card.rect = { left: 0, top: 0, width: 0, height: 0 }
+    // A wrapper with no size of its own is as big as what is in it; a piece that is not shown now has no box.
+    card.rect = { left: 0, top: 0, width: 800, height: 0 }
+    expect(uiRectOf(root as unknown as UiElementLike, card as unknown as UiElementLike)).toEqual({ x: 350, y: 250, width: 100, height: 30 })
+    card.rect = start.rect = { left: 0, top: 0, width: 0, height: 0 }
     expect(uiRectOf(root as unknown as UiElementLike, card as unknown as UiElementLike)).toBeNull()
   })
 })

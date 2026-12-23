@@ -1,8 +1,8 @@
 /**
  * What a click on the paused game selects (design §1.3), pure so it is
  * tested without a game: the game's UI on top first; then the frontmost
- * object, with the editor's own rule for copies (a part selects the whole
- * copy first, a second click goes inside: `selectTargetFor`); Alt cycles to
+ * object, with the editor's own rule for things made of parts (a part selects
+ * the whole first, a second click goes inside: `selectTargetFor`); Alt cycles to
  * what is behind the current pick. Objects the game made while running are
  * not in the scene: they are shown, not selected in it.
  *
@@ -59,8 +59,10 @@ export function backdropReason(hit: PickHit): BackdropWhy | 'scene' {
 }
 
 export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[] }, ctx: ClickContext): ClickTarget {
-  if (answer.ui && !ctx.behind) return { kind: 'ui', ui: answer.ui }
   const all = answer.hits.filter((h) => !ctx.locked?.(h.id))
+  // A soft shade or a see-through screen over the world: the object behind it is what was meant.
+  const behindVeil = answer.ui?.veil && all.some((h) => !isBackdropHit(h, ctx.doc))
+  if (answer.ui && !ctx.behind && !behindVeil) return { kind: 'ui', ui: answer.ui }
   // A plain click goes through backdrops (unless one is selected already: it stays in reach).
   const through = ctx.behind ? [] : all.filter((h) => isBackdropHit(h, ctx.doc) && !ctx.selection.some((id) => h.chain.includes(id)) && h.id !== ctx.spawned)
   const hits = through.length ? all.filter((h) => !through.includes(h)) : all
@@ -74,7 +76,7 @@ export function clickTarget(answer: { ui: UiHit | null; hits: readonly PickHit[]
   }
   const id = sceneId(ctx.doc, hit)
   if (!id || !ctx.doc) return { kind: 'game', hit }
-  // Alt picks exactly what is behind; a plain click follows the copy rule (whole copy, then inside).
+  // Alt picks exactly what is behind; a plain click picks the whole thing first, then inside.
   const target = ctx.behind ? id : selectTargetFor(ctx.doc, ctx.selection, id)
   return { kind: 'scene', id: target, hit }
 }

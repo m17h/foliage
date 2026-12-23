@@ -30,6 +30,7 @@ import {
   type LiveValue,
   type LiveWriteResult,
 } from '@shared/live-numbers/format'
+import { wordsPattern } from '@shared/live-numbers/words'
 import type { HostMessage, LiveReadsKind } from '@shared/play'
 import type { LiveBuildInfo } from '@shared/live-numbers/format'
 import { toast } from '@/components/ui'
@@ -109,6 +110,8 @@ interface GameLink {
 let link: GameLink | null = null
 /** Values given to the running game this run (as the game reads them), by id. */
 let sent = new Map<string, LiveValue>()
+/** What words (and colors of the CSS) changed this run say on the screen now, by id (else: what the file says). */
+let said = new Map<string, string>()
 
 /** The play controller connects the running game (null: none). */
 export function connectLiveGame(next: GameLink | null): void {
@@ -118,6 +121,7 @@ export function connectLiveGame(next: GameLink | null): void {
 /** A game started (its bundle's live numbers) or stopped (null). */
 export function setLiveSession(info: LiveBuildInfo | null): void {
   sent = new Map()
+  said = new Map()
   useLiveNumbers.setState({ session: info ? { files: { ...info.files }, compatible: {} } : null, notes: {} })
 }
 
@@ -137,9 +141,21 @@ export function liveValuesOnly(running: LiveBuildInfo | null | undefined, next: 
   return changed || Object.keys(next.files).some((f) => next.files[f] !== running.files[f])
 }
 
-/** The running game now has this build's code (it only changed values it already had). */
+/**
+ * The running game now has this build's code (it only changed values it already had). A build may be
+ * a step behind what was written meanwhile: files the game already had the later values of stay known,
+ * or a change right after another would not reach the game.
+ */
 export function adoptLiveBuild(info: LiveBuildInfo): void {
-  useLiveNumbers.setState((s) => (s.session ? { session: { files: { ...info.files }, compatible: {} } } : {}))
+  useLiveNumbers.setState((s) => {
+    if (!s.session) return {}
+    const compatible: Record<string, string[]> = {}
+    for (const [file, hashes] of Object.entries(s.session.compatible)) {
+      const same = [s.session.files[file]!, ...hashes]
+      if (same.includes(info.files[file]!)) compatible[file] = same.slice(-50)
+    }
+    return { session: { files: { ...info.files }, compatible } }
+  })
 }
 
 export type GameState = 'running' | 'stale' | 'absent' | 'stopped'
@@ -159,9 +175,33 @@ function sendToGame(n: LiveNumber, value: LiveValue, report: boolean): GameState
   const game = gameStateOf(state.session, n.file, scan?.hash)
   if (game !== 'running') return game
   const v = runtimeValue(n, value)
-  if (!link?.post({ type: 'set-live-value', id: n.id, value: v, ...(report ? { report: true } : {}) })) return 'stopped'
+  const before = said.get(n.id) ?? n.value
+  const shown = n.css && before !== value ? { from: String(before), to: String(value), css: n.css } : n.words && before !== value ? { from: wordsPattern({ holes: n.holes }, String(before)), to: wordsPattern({ holes: n.holes }, String(value)) } : null
+  if (!link?.post({ type: 'set-live-value', id: n.id, value: v, ...(report ? { report: true } : {}), ...(shown ? { shown } : {}) })) return 'stopped'
   sent.set(n.id, v)
+  if (n.words || n.css) said.set(n.id, String(value))
   return 'running'
+}
+
+/** Whether a value in the code was changed by hand since that moment (history-stamp.ts). */
+export const liveChangedSince = (state: Pick<LiveNumbersState, 'past'>, since: number): boolean => state.past.some((s) => s.stamp > since)
+
+/** Shows the game the values changed since that moment as they were then, or as they are now (Compare); nothing is written. */
+export function showLiveOf(when: 'before' | 'now', since: number): void {
+  const first = new Map<string, LiveValue>()
+  for (const step of useLiveNumbers.getState().past) {
+    const id = `${step.file}#${step.anchor}`
+    if (step.stamp > since && !first.has(id)) first.set(id, step.before)
+  }
+  for (const [id, before] of first) {
+    const n = liveNumberById(id)
+    if (n) sendToGame(n, when === 'before' ? before : n.value, false)
+  }
+}
+
+/** Words set on an object changed: what the running game shows of them now says the new ones. False: no game runs. */
+export function swapWordsOnScreen(from: string, to: string): boolean {
+  return link?.post({ type: 'swap-words', from, to }) ?? false
 }
 
 /** The game said how it reads a value. */
@@ -276,7 +316,9 @@ export function liveFileChanged(event: { path: string; isDirectory?: boolean }):
   if (t) clearTimeout(t)
   reloads.set(file, setTimeout(() => {
     reloads.delete(file)
-    void loadLiveScan(file, true)
+    // Our own write under way brings the file's new scan with it, and knows that the game has it.
+    const reload = () => void loadLiveScan(file, true)
+    void (writing.get(file) ?? Promise.resolve()).then(reload, reload)
   }, RELOAD_DELAY_MS))
 }
 
@@ -305,6 +347,7 @@ export function resetLiveNumbers(): void {
   gesture = null
   changes = []
   sent = new Map()
+  said = new Map()
   useLiveNumbers.setState({ scans: {}, pending: {}, notes: {}, ranges: {}, session: null, past: [], future: [] })
 }
 

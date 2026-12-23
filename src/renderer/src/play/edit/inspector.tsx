@@ -11,7 +11,7 @@
  * - for a piece of the game's UI: its settings (Preview screens' own rows) or who made it.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Code2, Copy, Crosshair, Flame, FolderOpen, LayoutTemplate, MapPin, MousePointerClick, Move, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
+import { Code2, Copy, Crosshair, Flame, FolderOpen, LayoutTemplate, MapPin, MousePointerClick, Move, PencilRuler, RotateCcw, ScanSearch, Sparkles, SquareDashed } from 'lucide-react'
 import type { PickHit, UiHit } from '@shared/play'
 import { Badge, Button, Field, ICON_STROKE, IconButton, NumberField, Section, SectionBadges, Slider, Tooltip } from '@/components/ui'
 import { HelpButton } from '@/learn/HelpButton'
@@ -33,7 +33,14 @@ import { effectSetting, formatPoint, madeAt, makerLine, movedTo, ownSpawnedEffec
 import { isBuiltinEffect } from '@shared/effects/format'
 import { openOwnCopy } from '@/effects/actions'
 import { openEffectWorkbench } from '@/effects/workbench/store'
+import { CodeColorsCard, CodeWordsCard } from '@/live-numbers/WordsControls'
+import { inOriginal, isSettingWords } from '@/live-numbers/setting-words'
+import { useColorsOnScreen, useWordsOnScreen } from '@/live-numbers/words'
 import { getPauseEditHandle } from './handle'
+import { OriginalSettings } from './OriginalSettings'
+import { originalRootId, useOriginals } from '@/world/originals'
+import { editOriginal } from '@/world/actions'
+import { objectNameFromPath } from '@shared/objects/format'
 
 import { noteSaved, sceneName, usePauseEdit } from './store'
 import { makeOwnInGame, ownAndChange } from './own-in-game'
@@ -160,6 +167,9 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
     }
   }, [hit])
   const scene = useSceneStore((s) => s.path)
+  const doc = useSceneStore((s) => s.doc)
+  // The original's file was read, or changed.
+  useOriginals((s) => s.version)
   const otherScene = usePauseEdit((s) => s.gameScene)
   if (hit.inScene) {
     // An object of the scene the game is in, which is not the one open here.
@@ -180,7 +190,10 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
   if (spawnedEffect(hit)) return <EffectMadeWhilePlaying hit={hit} where={where} />
   const by = hit.madeBy?.by
   const template = hit.madeBy?.template
+  const original = template ? originalRootId(template) : null
+  const source = hit.madeBy?.clonedFrom && doc ? findEntity(doc, hit.madeBy.clonedFrom) : undefined
   return (
+    <>
     <Card title={hit.name} kind={hit.kind} badge="Made while playing" testId="pause-made">
       <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
         <span className="text-fg">{makerLine(hit).replace(/^./, (c) => c.toUpperCase())}</span>
@@ -188,11 +201,24 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
       </div>
       {template ? (
         <p className="text-xs leading-4 text-fg-subtle">
-          Made from <span className="text-fg">{template.replace(/\\/g, '/').split('/').pop()?.replace(/\.object\.json$/i, '')}</span> (reusable object). Change the original to change every one the game makes.
+          Made from <span className="text-fg">{objectNameFromPath(template)}</span> (reusable object). {original ? 'Its settings are below: change them and every one the game makes follows, this one too.' : 'Change the original to change every one the game makes.'}
         </p>
-      ) : null}
-      <p className="text-xs leading-4 text-fg-subtle">It is not part of the scene, so it has no handles: change what makes it, or ask the AI to.</p>
+      ) : (
+        <p className="text-xs leading-4 text-fg-subtle">{source ? <>A copy of <span className="text-fg">{source.name}</span>: change that one to change every copy the game makes.</> : 'It is not part of the scene, so it has no handles: change what makes it, or ask the AI to.'}</p>
+      )}
       <div className="flex flex-wrap gap-1.5">
+        {source ? (
+          <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(source.id, 'replace')} data-testid="pause-select-source">
+            Select {source.name}
+          </Button>
+        ) : null}
+        {template ? (
+          <Tooltip content="Open the original on its own, with handles for its parts">
+            <Button size="sm" variant="secondary" icon={PencilRuler} onClick={() => void editOriginal(template)} data-testid="pause-edit-original">
+              Edit original
+            </Button>
+          </Tooltip>
+        ) : null}
         {by ? (
           <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => selectMaker(hit)} data-testid="pause-select-maker">
             Select {by.entityName || 'its maker'}
@@ -209,6 +235,8 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
         {ask}
       </div>
     </Card>
+    {original ? <OriginalSettings key={hit.id} file={template!} part={hit.madeBy?.part ?? null} /> : null}
+    </>
   )
 }
 
@@ -301,24 +329,31 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
   const doc = useSceneStore((s) => s.doc)
   const infos = usePlayStore((s) => s.behaviors)
   const label = ui.label.charAt(0).toUpperCase() + ui.label.slice(1)
+  const words = useWordsOnScreen(ui)
+  const colors = useColorsOnScreen(ui)
   if (ui.kind === 'code') {
     const owner = ui.owner && doc ? findEntity(doc, ui.owner) : undefined
     const source = ui.behavior ? findBehavior(infos, ui.behavior)?.source : undefined
     const file = source && !source.startsWith('engine:') ? source : null
+    // A bubble in a layer everyone shares: the object whose words it shows is the one meant, not the one that made the layer.
+    const said = ui.spot ? words.find((w) => isSettingWords(w) && !inOriginal(w)) : undefined
+    const teller = said && isSettingWords(said) && doc ? findEntity(doc, said.entity) : undefined
+    const meant = teller ?? owner
     return (
       <div className="flex flex-col" data-testid="pause-ui-code">
-        <Card title={label} kind="UI made by game code" testId="pause-ui-code-head">
+        <Card title={ui.spot && ui.said?.[0] ? `“${ui.said[0]}”` : label} kind="Drawn by the game’s code" testId="pause-ui-code-head">
           <div className="flex flex-col gap-0.5 rounded-md bg-raised px-2 py-1.5 text-xs leading-4">
             <span className="text-fg">
-              Made by <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
+              {teller ? <>Said by <span className="font-medium">{teller.name}</span>, in a layer made by </> : ui.spot ? 'In a layer made by ' : 'Made by '}
+              <span className="font-medium">{ui.behavior ?? 'the game’s code'}</span>
               {owner ? <> on <span className="font-medium">{owner.name}</span></> : null}
             </span>
             {file ? <span className="truncate font-mono text-[11px] text-fg-muted">{file}</span> : null}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {owner ? (
-              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(owner.id, 'replace')}>
-                Select {owner.name}
+            {meant ? (
+              <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(meant.id, 'replace')}>
+                Select {meant.name}
               </Button>
             ) : null}
             {file ? (
@@ -329,7 +364,9 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
             {ask}
           </div>
         </Card>
-        {owner && ui.behavior && ui.index !== undefined ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
+        <CodeWordsCard found={words} />
+        <CodeColorsCard found={colors} />
+        {owner && ui.behavior && ui.index !== undefined && !ui.spot ? <CodePlaceFields owner={owner.id} keyName={uiPlaceKey(ui.behavior, ui.index)} /> : null}
       </div>
     )
   }
@@ -376,6 +413,7 @@ export function GameUiCard({ ui }: { ui: UiHit }) {
           {ask}
         </div>
       </Card>
+      <CodeWordsCard found={words} />
       <div className="flex flex-col gap-1 border-b border-line px-3 py-2 [--field-label-width:104px]">
         <PartSettingsBody screen={screen} part={part} look={previewLook(previewInputs(doc, {}, ''))} focusParam={inner ? ui.param : undefined} makeOwn={(kind) => madeOwnNote(kind, ui)} />
       </div>
@@ -400,6 +438,7 @@ function NodeCard({ ui, path, node, label }: { ui: UiHit; path: string; node: st
   })
   const error = useUiDocs((s) => s.docs[path]?.error ?? null)
   const loaded = useUiDocs((s) => !!s.docs[path]?.loaded)
+  const words = useWordsOnScreen(ui)
   return (
     <div className="flex flex-col" data-testid="pause-ui-node">
       <Card title={label} kind={`Part of ${name ?? 'a screen'} · ${path}`} testId="pause-ui-node-head">
@@ -410,10 +449,11 @@ function NodeCard({ ui, path, node, label }: { ui: UiHit; path: string; node: st
           {ask}
         </div>
       </Card>
+      <CodeWordsCard found={words} />
       {error ? <p className="border-b border-line px-3 py-2 text-xs text-danger">{path} can’t be read now: {error}</p> : null}
       {loaded ? (
         <Section title="Screen part" icon={LayoutTemplate} storageKey="inspector.ui-node">
-          <NodeSettings path={path} id={node} key={`${path}#${ui.node}`} />
+          <NodeSettings path={path} id={node} saidByCode={words.length > 0} key={`${path}#${ui.node}`} />
         </Section>
       ) : null}
     </div>

@@ -59,6 +59,7 @@ import { modelNameFromPath, ModelView } from '@runtime/render/models'
 import { editorModelAssets } from '@/lib/model-assets'
 import { modelPreviewStore } from '../model-preview'
 import { CharacterTryDriver, characterTryStore } from '../character-try'
+import { partUnderHandles } from '@/world/structure'
 import { addEntity, createEntity, descendantsOf, findEntity, topLevelOnly, updateEntity } from '@shared/scene-ops'
 import { DEFAULT_PIXELS_PER_UNIT, isImagePath } from '@shared/sprite'
 import { setSpritePixelSnap, SpriteView } from '@runtime/render/sprites'
@@ -149,6 +150,8 @@ interface PointerDrag {
   lastX: number
   lastY: number
   moved: boolean
+  /** When the press began (performance.now). */
+  at: number
   /** RMB drag became fly navigation (a fly key was pressed). */
   flying: boolean
   /** Entity under the pointer at press (flat view direct drag). */
@@ -181,6 +184,8 @@ interface DropPreview {
 }
 
 const CLICK_SLOP_PX = 4
+/** A press on the handles let go sooner than this, without moving, is a click on what they cover. */
+const HANDLE_CLICK_MS = 350
 /** Object snapping reach, CSS pixels. */
 const SNAP_PX = 6
 const FLY_KEYS: Record<string, [number, number, number]> = {
@@ -1728,6 +1733,7 @@ export class ViewportEngine implements ViewportHandle {
       lastX: x,
       lastY: y,
       moved: false,
+      at: performance.now(),
       flying: false,
       hitId,
       additive: e.shiftKey || e.ctrlKey || e.metaKey,
@@ -1874,10 +1880,17 @@ export class ViewportEngine implements ViewportHandle {
         this.finishJointDrag(false)
         break
       case 'gizmo':
-      case 'flatmove':
-        if (this.flatMove) this.finishFlatMove(false)
-        else this.finishGizmoDrag(false)
+      case 'flatmove': {
+        // The handles sit on the middle of the thing: a quick click there goes to the part inside, as anywhere else on it.
+        const click = drag.kind === 'gizmo' && !drag.moved && performance.now() - drag.at < HANDLE_CLICK_MS
+        if (this.flatMove) this.finishFlatMove(click)
+        else this.finishGizmoDrag(click)
+        const under = click ? this.pickEntity(x, y) : null
+        const { doc, selection, select } = sceneStore.getState()
+        const part = under && doc ? partUnderHandles(doc, selection, under.id) : null
+        if (part) select(part, 'replace')
         break
+      }
     }
     // A right click without dragging opens the object menu (3D too: dragging orbits or flies).
     const menu = drag.button === 2 && !drag.moved && !drag.flying

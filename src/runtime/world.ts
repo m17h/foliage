@@ -215,6 +215,8 @@ export class EntityImpl implements Entity, PhysicsEntity {
   destroyed = false
   /** What made it while the game ran (null: an object of the scene file, or one the editor added). */
   origin: SpawnOrigin | null = null
+  /** Which part of its reusable object it is a copy of (the id in the file); null for anything else. */
+  originalId: string | null = null
   private _enabled: boolean
   private _active = false
   private _name: string
@@ -634,10 +636,12 @@ export class SceneWorld {
   private createAll(list: readonly SceneEntity[], parentOverride: EntityImpl | null, options?: SpawnOptions, aliases?: ReadonlyMap<string, string>, origin?: SpawnOrigin, attachToExisting = false): EntityImpl[] {
     const created: EntityImpl[] = []
     const local = new Map<string, EntityImpl>()
+    const parts = origin?.template && aliases ? new Map([...aliases].map(([original, id]) => [id, original])) : null
     for (const source of list) {
       const entity = this.createEntity(source)
       // Before behaviors run: their setup may look at it.
       if (origin) entity.origin = origin
+      if (parts) entity.originalId = parts.get(source.id) ?? null
       created.push(entity)
       local.set(source.id, entity)
     }

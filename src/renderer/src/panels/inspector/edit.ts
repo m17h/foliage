@@ -2,6 +2,9 @@
  * Inspector editing plumbing: narrow selection subscriptions and helpers that
  * route every edit through the scene store as one undo step (commit) or one
  * gesture (scrub / drag: live updates, one undo step at the end).
+ *
+ * Ids can also name parts of a reusable object's own file (world/originals.ts):
+ * the same cards then change the original.
  */
 import { useRef } from 'react'
 import { useShallow } from 'zustand/react/shallow'
@@ -10,10 +13,11 @@ import { updateEntity } from '@shared/scene-ops'
 import type { EntityPatch } from '@shared/scene-ops'
 import { sceneStore, useSceneStore } from '@/store/scene'
 import type { SceneState } from '@/store/scene'
+import { commitOriginal, draftOriginal, dropDraft, isOriginalId, originalEntity, parseOriginalId, useOriginals } from '@/world/originals'
 import { getTreeIndex } from '../hierarchy/tree-model'
 
 export function entityById(doc: SceneDoc | null, id: string): Entity | undefined {
-  return doc ? getTreeIndex(doc.entities).byId.get(id) : undefined
+  return (doc ? getTreeIndex(doc.entities).byId.get(id) : undefined) ?? (isOriginalId(id) ? originalEntity(id) : undefined)
 }
 
 /**
@@ -24,6 +28,7 @@ export function entityById(doc: SceneDoc | null, id: string): Entity | undefined
 export function useEntitySlice<T>(ids: readonly string[], pick: (entity: Entity) => T): T[] {
   const pickRef = useRef(pick)
   pickRef.current = pick
+  useOriginals((s) => (isOriginalId(ids[0]) ? s.version : 0))
   return useSceneStore(
     useShallow((state: SceneState) => {
       const out: T[] = []
@@ -58,6 +63,8 @@ export function applyToEntities(doc: SceneDoc, ids: readonly string[], update: E
 /** One undo step. `label` is computed lazily so it uses current names. */
 export function commitEntities(label: string | (() => string), ids: readonly string[], update: EntityUpdater) {
   const text = typeof label === 'function' ? label() : label
+  const original = parseOriginalId(ids[0] ?? '')
+  if (original) return commitOriginal(original.file, text, (doc) => applyToEntities(doc, ids, update))
   sceneStore.getState().commit(text, (doc) => applyToEntities(doc, ids, update))
 }
 
@@ -77,9 +84,13 @@ export interface Gesture<V> {
 }
 
 export function makeGesture<V>(options: {
+  /** What it changes: needed where parts of a reusable object's file can be meant (world/originals.ts). */
+  ids?: readonly string[]
   label: () => string
   apply: (doc: SceneDoc, value: V) => SceneDoc
 }): Gesture<V> {
+  const original = parseOriginalId(options.ids?.[0] ?? '')
+  if (original) return originalGesture(original.file, options)
   const store = sceneStore
   return {
     begin() {
@@ -104,6 +115,33 @@ export function makeGesture<V>(options: {
     },
     commit(value) {
       store.getState().commit(options.label(), (doc) => options.apply(doc, value))
+    },
+  }
+}
+
+/** The same for a reusable object's own file: a draft while it goes on, the file written at its end. */
+function originalGesture<V>(file: string, options: { label: () => string; apply: (doc: SceneDoc, value: V) => SceneDoc }): Gesture<V> {
+  let start: string | null = null
+  const text = () => JSON.stringify(useOriginals.getState().drafts[file]?.entities ?? null)
+  return {
+    begin() {
+      draftOriginal(file, (doc) => doc)
+      start = text()
+    },
+    live(value) {
+      if (start === null) return commitOriginal(file, options.label(), (doc) => options.apply(doc, value))
+      draftOriginal(file, (doc) => options.apply(doc, value))
+    },
+    end(value) {
+      if (start === null) return
+      const before = start
+      start = null
+      draftOriginal(file, (doc) => options.apply(doc, value))
+      if (text() === before) dropDraft(file)
+      else commitOriginal(file, options.label(), (doc) => doc)
+    },
+    commit(value) {
+      commitOriginal(file, options.label(), (doc) => options.apply(doc, value))
     },
   }
 }

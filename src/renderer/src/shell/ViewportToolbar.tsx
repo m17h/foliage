@@ -58,6 +58,8 @@ import { sceneStore, useSceneStore } from '@/store/scene'
 import { getViewportHandle } from '@/viewport/handle'
 import { useTerrainStore, worldUndoTarget } from '@/terrain/store'
 import { useSlidersStore } from '@/sliders/store'
+import { useLiveNumbers } from '@/live-numbers/store'
+import { useUiDocs } from '@/ui-docs/store'
 import { SlidersToolbarButton } from '@/sliders/SlidersPanel'
 import { canRun, frameSelection, getCommand, runCommand, shortcutOf, type CommandId } from './commands'
 import { effectsPreview } from '@/effects/preview'
@@ -429,6 +431,8 @@ function HistoryButtons() {
   useSceneStore((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
   useTerrainStore((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
   useSlidersStore((s) => s.historyVersion)
+  useLiveNumbers((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
+  useUiDocs((s) => `${s.past.at(-1)?.stamp ?? 0}:${s.future.at(-1)?.stamp ?? 0}`)
   const history = worldUndoTarget()
   const { canUndo, canRedo, undoLabel, redoLabel } = history
   return (

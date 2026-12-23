@@ -21,6 +21,8 @@
  * the value is still what the editor saw before changing anything.
  */
 
+import { escapeText, wordsCode, wordsPattern, type WordHole } from './words'
+
 export type LiveKind = 'number' | 'color' | 'boolean' | 'text'
 export type LiveValue = number | string | boolean
 
@@ -68,6 +70,21 @@ export interface LiveNumber {
   max?: number
   step?: number
   unit?: string
+  /** Words people read (speech, hints, names on the screen): kept apart from the numbers. */
+  words?: true
+  /** Words with values in them (`Steer with ${keys.move}.` is "Steer with {move}."). */
+  holes?: WordHole[]
+  /** Words between the tags of HTML in the code, and the quote around that HTML. */
+  html?: true
+  quote?: string
+  /** The function it is written in ("Say line", "Update"), for telling a long file's values apart. */
+  place?: string
+  /** The comment beside or above it in the code, in the author's words. */
+  note?: string
+  /** A color in styling text (CSS in the code): its property and the rule or classes it is for. */
+  css?: { property: string; selector?: string }
+  /** The name of an easing curve (`ease: 'backOut'`): picked from the curves (shared/tween/ease.ts). */
+  ease?: true
   /** Parts of one vector (`new Vector3(0, 2, 0)`, `{ x: 1, y: 2 }`): shown as one x/y/z row. */
   vector?: { key: string; axis: number; size: number; label: string }
 }
@@ -77,6 +94,8 @@ export interface LiveScan {
   /** sha1 of the text the scan was made from (the running game's copy of a file is compared by it). */
   hash: string
   numbers: LiveNumber[]
+  /** Project files this one uses (`import … from '../lib/lines'`), project-relative. */
+  uses?: string[]
   /** The file could not be read as code (a syntax error): no values until it can. */
   error?: string
 }
@@ -92,9 +111,11 @@ export interface LiveBuildInfo {
 }
 
 export const MAX_LIVE_ID = 400
-export const MAX_LIVE_TEXT = 200
+export const MAX_LIVE_TEXT = 2000
 /** Values per file at most (the rest are left as they are). */
 export const MAX_LIVE_PER_FILE = 400
+/** Words per file at most (counted apart: a file of dialogue does not push its numbers out). */
+export const MAX_WORDS_PER_FILE = 600
 
 export function liveId(file: string, anchor: string): string {
   return `${file}#${anchor}`
@@ -180,18 +201,10 @@ export function formatNumber(value: number, step?: number): string {
 }
 
 function quoteLike(raw: string, text: string): string {
+  // A color inside a longer text (CSS) has no quotes of its own.
+  if (raw[0] === '#') return text
   const q = raw[0] === "'" ? "'" : '"'
-  let out = ''
-  for (const ch of text) {
-    if (ch === '\\') out += '\\\\'
-    else if (ch === q) out += `\\${q}`
-    else if (ch === '\n') out += '\\n'
-    else if (ch === '\r') out += '\\r'
-    else if (ch === '\t') out += '\\t'
-    else if (ch < ' ' || ch === ' ' || ch === ' ') out += `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
-    else out += ch
-  }
-  return `${q}${out}${q}`
+  return `${q}${escapeText(text, q)}${q}`
 }
 
 /** True when the literal's letters are upper case (0xFF8800, '#FF8800'): kept when written. */
@@ -202,7 +215,7 @@ const upperHex = (raw: string) => /[A-F]/.test(raw) && !/[a-f]/.test(raw.replace
  * (quotes, hex case, short hex, `0x`, rgb()). Throws when the value does not
  * fit the kind (the caller checks first).
  */
-export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 'step'>, value: LiveValue): string {
+export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 'step' | 'holes' | 'html' | 'quote'>, value: LiveValue): string {
   switch (n.kind) {
     case 'number': {
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Expected a number.')
@@ -213,7 +226,7 @@ export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 
       return value ? 'true' : 'false'
     case 'text':
       if (typeof value !== 'string') throw new Error('Expected text.')
-      return quoteLike(n.raw, value)
+      return wordsCode(n, value)
     case 'color': {
       if (!isHexColor(value)) throw new Error('Expected a color like "#aabbcc".')
       const hex = value.slice(1).toLowerCase()
@@ -232,7 +245,7 @@ export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 
           return quoteLike(n.raw, `#${cased(short ? `${hex[0]}${hex[2]}${hex[4]}` : hex)}`)
         }
         case 'hex-alpha': {
-          const inner = n.raw.slice(1, -1)
+          const inner = n.raw[0] === '#' ? n.raw : n.raw.slice(1, -1)
           return quoteLike(n.raw, `#${cased(hex)}${inner.slice(7, 9)}`)
         }
         default:
@@ -243,12 +256,13 @@ export function literalText(n: Pick<LiveNumber, 'kind' | 'raw' | 'colorStyle' | 
 }
 
 /** The value as the game reads it (a `0x` color is a number there, a string color stays a string). */
-export function runtimeValue(n: Pick<LiveNumber, 'kind' | 'colorStyle' | 'raw'>, value: LiveValue): LiveValue {
+export function runtimeValue(n: Pick<LiveNumber, 'kind' | 'colorStyle' | 'raw' | 'holes' | 'html'>, value: LiveValue): LiveValue {
+  if (n.kind === 'text' && typeof value === 'string') return wordsPattern(n, value)
   if (n.kind !== 'color' || typeof value !== 'string') return value
   if (n.colorStyle === 'number') return parseInt(value.slice(1), 16)
   // The same text the code would have: what `literalText` writes, without its quotes.
   const text = literalText({ kind: 'color', raw: n.raw, colorStyle: n.colorStyle }, value)
-  return text.slice(1, -1)
+  return n.raw[0] === '#' ? text : text.slice(1, -1)
 }
 
 /** Whether `value` is something this live number can take. */

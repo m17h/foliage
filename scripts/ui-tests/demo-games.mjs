@@ -21,7 +21,7 @@ export const demoGameScenarios = GAMES.map((game) => ({
     await settledShot(app, 'editor')
 
     const rules = `window.__game.world.${game.rules}.get('GameRules').state`
-    const songs = await app.eval("Object.values(window.__foliageSound.songs.getState().songs).filter((s) => s.rendering || s.ms).length")
+    const songs = await app.eval("Object.values(window.__foliage.songs.getState().songs).filter((s) => s.rendering || s.ms).length")
     expect(!songs, 'The demo does not come with its music as it is now (npm run demo-music).')
     await app.click({ text: 'Play', selector: PLAY })
     await app.waitForGame(`${rules} === 'title'`, 'the title card', 60_000)

@@ -103,10 +103,10 @@ export const earlyPlayScenario = {
     const play = async (song) => {
       mkdirSync(join(folder, 'music'), { recursive: true })
       writeFileSync(join(folder, path), JSON.stringify(song))
-      await app.waitFor(`window.__foliageSound.songs.getState().songs['${path}']?.rendering`, 'the song to be on its way')
+      await app.waitFor(`window.__foliage.songs.getState().songs['${path}']?.rendering`, 'the song to be on its way')
       await app.click({ text: 'Play', selector: '[role=group][aria-label="Play controls"] button' })
       await app.waitForGame('window.__game?.totalFrames > 5', 'the game to run', 60_000)
-      const early = await app.eval(`window.__foliageSound.songs.getState().songs['${path}'].rendering`)
+      const early = await app.eval(`window.__foliage.songs.getState().songs['${path}'].rendering`)
       const silent = await app.gameEval(`${position} === null`)
       await app.waitForGame(`${position} !== null && ${music}.rms > -50`, 'the music to come in by itself', 60_000)
       const seconds = await app.gameEval("[...window.__game.soundSystem.engine.voices].find((v) => v.sound.song).sound.duration")

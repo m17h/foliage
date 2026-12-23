@@ -40,7 +40,7 @@ import { startBakeSync } from './bake/controller'
 import { startUiDocsSync } from './ui-docs/sync'
 import { startGameDataSync } from './game-data/sync'
 import { startSoundFiles } from './sounds-page/sync'
-import { startSongs } from './music/service'
+import { songsSettled, startSongs, useSongs } from './music/service'
 import { startWorldBuilding } from './world'
 import { installBakeDevHook } from './bake/dev'
 import { paletteStore, startPaletteSync } from './palette/store'
@@ -147,13 +147,15 @@ declare global {
       experiments?: typeof experimentsStore & { api: typeof experimentsApi }
       /** The game palette (palette/store.ts). */
       palette?: typeof paletteStore
+      /** Every song's render (music/service.ts), and whether all were looked at and none is being made. */
+      songs?: typeof useSongs & { settled: typeof songsSettled }
     }
   }
 }
 const experimentsApi = { moveToExperiment, viewExperiment, discardExperiment, renameExperiment, refreshExperiments }
 if (DEV_HOOKS) {
   window.__foliageOpenProject = (path) => projectStore.getState().open(path)
-  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, agentUi: useAgentUi, tags: tagsDev, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }), palette: paletteStore }
+  window.__foliage = { scene: sceneStore, editor: editorStore, project: projectStore, agent: agentStore, agentUi: useAgentUi, tags: tagsDev, play: playStore, controls: controlsStore, boards: boardsStore, shell: shellStore, sprites: useSpriteEditor, rigs: rigsStore, pixel: pixelStore, bake: bakeStore, characters: characterStore, newCharacter: useNewCharacterDialog, motion: useMotionBrowser, sequences: useSequenceView, pauseEdit: pauseEditDev, experiments: Object.assign(experimentsStore, { api: experimentsApi }), palette: paletteStore, songs: Object.assign(useSongs, { settled: songsSettled }) }
   installBakeDevHook()
 }
 

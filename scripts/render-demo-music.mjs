@@ -33,8 +33,8 @@ for (const id of readdirSync(demos)) {
     const opened = await app.eval(`window.bridge.invoke('project:copyDemo', ${JSON.stringify(id)}).then((r) => r.ok ? r.value.path : Promise.reject(new Error(r.error)))`, 60_000)
     await app.eval(`window.__foliage.project.getState().open(${JSON.stringify(opened)})`, 60_000)
     // Every song and sound is looked at once; then nothing is being rendered any more.
-    await app.waitFor('window.__foliageSound?.songsSettled()', 'the music to be rendered', 180_000)
-    const failed = await app.eval('Object.entries(window.__foliageSound.songs.getState().songs).filter(([, s]) => s.error).map(([path, s]) => path + ": " + s.error)')
+    await app.waitFor('window.__foliage.songs?.settled()', 'the music to be rendered', 180_000)
+    const failed = await app.eval('Object.entries(window.__foliage.songs.getState().songs).filter(([, s]) => s.error).map(([path, s]) => path + ": " + s.error)')
     if (failed.length) throw new Error(failed.join('\n'))
     await app.quit()
     const made = join(opened, '.foliage', 'music')

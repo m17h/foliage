@@ -16,7 +16,7 @@ import { previewPlayer, previewSound, stopPreview, useSoundSettings } from './pr
 import { openSoundPicker } from './SoundPicker'
 import { addSoundObject, attachSound, makeOwnSound, turnSceneSoundOn } from './actions'
 import { soundHandlers } from './sound-handlers'
-import { songsSettled, useSongs } from '@/music/service'
+import { useSongs } from '@/music/service'
 
 /** Renders `voices` placed, filtered, panned loops for `seconds` offline: how long the audio thread would work. */
 async function offlineCost(voices: number, seconds: number, sound: string): Promise<{ voices: number; seconds: number; renderMs: number; realtimeShare: number }> {
@@ -85,7 +85,6 @@ export function installSoundDevHooks(): void {
     settings: useSoundSettings,
     /** Every song's render: what Play uses, how long it took, why it failed. */
     songs: useSongs,
-    songsSettled,
     /** What the editor plays now, newest last. */
     heard: () => [...(previewPlayer()?.engine.voices ?? [])].at(-1) ?? null,
     /** The running game's audio (voices, rms/peak dBFS at the output, state, music, ambience). */

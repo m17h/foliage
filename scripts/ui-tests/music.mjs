@@ -113,7 +113,7 @@ export const earlyPlayScenario = {
       await app.call('tool:play_game', { mode: 'stop' })
       return { early, silent, seconds }
     }
-    await app.eval(`window.__foliage.scene.getState().commit('Music', d => ({ ...d, environment: { ...d.environment, music: '${path}' } }))`)
+    await app.eval(`window.__foliage.scene.getState().commit('Music', d => ({ ...d, environment: { ...d.environment, sound: { ...d.environment.sound, music: '${path}' } } }))`)
     const first = await play(MILL_SONG)
     expect(first.early && first.silent, 'Play came too late to show anything: ' + JSON.stringify(first))
     // 8 bars of 4 beats: at another tempo the song has another length.

@@ -730,6 +730,12 @@ function teardown(target: PlaySession): void {
   connectCompare(null)
   forgetShownSettings()
   settle(target, { ok: false, error: 'Play was stopped.' })
+  for (const [id, waiting] of [...hands]) {
+    if (waiting.session !== target) continue
+    hands.delete(id)
+    clearTimeout(waiting.timer)
+    waiting.resolve({ ok: false, said: 'The game was stopped.' })
+  }
   // A game that stopped talking (and was not paused) is stuck; its process must not be reused.
   const hung = playStore.getState().status !== 'paused' && now() - target.lastMessageAt > HUNG_AFTER_MS
   const source = target.frame.contentWindow

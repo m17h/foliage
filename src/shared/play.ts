@@ -495,6 +495,8 @@ export type HandsAsk =
   | { do: 'run'; code: string }
   /** Answers once the code returns something true, or after `ms`. */
   | { do: 'until'; code: string; ms: number }
+  /** Answers once the game has run for `ms`: time it stood still in one long frame does not count. */
+  | { do: 'pass'; ms: number }
   | { do: 'mouse'; at?: GamePointAt; to?: GamePointAt; button?: 'left' | 'right' | 'middle'; wheel?: number; ms: number; aspect?: number }
   /** Keeps turning the view onto something until `let-go`. */
   | { do: 'aim'; at: GamePointAt }

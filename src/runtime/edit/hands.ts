@@ -45,6 +45,9 @@ const BUTTON_BITS = [1, 4, 2] as const
 const text = (e: Element) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()
 const CLICKABLE = 'button, a, input, select, textarea, label, [role="button"], [data-screen-choice]'
 
+/** A frame longer than this stood still: only so much of it counts as time the game ran. */
+const LONGEST_FRAME_MS = 100
+
 export class PlayHands {
   private at: { x: number; y: number } | null = null
   private over: Element | null = null
@@ -53,6 +56,7 @@ export class PlayHands {
   private follow: { at: GamePointAt; to?: GamePointAt; from: { x: number; y: number } | null; started: number; ms: number; aspect: number } | null = null
   private aim: { at: GamePointAt; perX: number; perY: number; last: { yaw: number; pitch: number; dx: number; dy: number } | null; sent: number; turned: number; off: number } | null = null
   private polls: { test: () => unknown; until: number; busy: boolean; answer(value: unknown, timedOut: boolean): void }[] = []
+  private passing: { left: number; last: number; answer(): void }[] = []
   private patched = false
 
   constructor(private readonly ctx: HandsContext) {}
@@ -67,6 +71,7 @@ export class PlayHands {
         answer(turned)
       } else if (ask.do === 'mouse') answer(this.mouse(ask))
       else if (ask.do === 'aim') answer(this.lookAt(ask.at))
+      else if (ask.do === 'pass') this.passing.push({ left: ask.ms, last: performance.now(), answer: () => answer('') })
       else if (ask.do === 'run') void this.run(ask.code).then((fn) => fn()).then((value) => answer(describeValue(value)), fail)
       else void this.run(ask.code).then((test) => {
         const started = performance.now()
@@ -96,6 +101,14 @@ export class PlayHands {
 
   /** Once per frame, before the game reads its input. */
   frame(): void {
+    const now = performance.now()
+    for (const pass of [...this.passing]) {
+      pass.left -= Math.min(LONGEST_FRAME_MS, now - pass.last)
+      pass.last = now
+      if (pass.left > 0) continue
+      this.passing = this.passing.filter((p) => p !== pass)
+      pass.answer()
+    }
     for (const poll of [...this.polls]) {
       if (poll.busy) continue
       poll.busy = true

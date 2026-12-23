@@ -245,7 +245,8 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>, joine
       }
       if (step.until !== undefined) await Promise.all([ask(i, { do: 'until', code: step.until, ms: Math.max(ms, 50) }, ms + 10_000), turning()])
       else if (look) await turning()
-      else if (ms > 0) await sleep(ms)
+      // By the game's clock: a key held while the game stands still in one long frame would do nothing.
+      else if (ms > 0 && !(await askHands({ do: 'pass', ms }, ms + 10_000)).ok) await sleep(0)
       if (params.hold && i === params.steps.length - 1) break
       if ((held || target !== null) && alive()) {
         send([

@@ -128,6 +128,8 @@ export class ProgramGate {
   /** How the driver keeps up: whether programs are in the making, the longest it was at one of them, and when it has caught up. */
   private busy = false
   private longest = 0
+  /** It was slow the last time: then nothing new is drawn while it is at work, however shortly. */
+  private slow = false
   private quietAt = -Infinity
   private lookedAt = -Infinity
   /** Until then no other new program is used: one was this frame, and it took its time. */
@@ -384,7 +386,7 @@ export class ProgramGate {
   private quiet(): boolean {
     const now = performance.now()
     this.look(now)
-    return this.busy ? this.longest <= SLOW_MS : now >= this.quietAt
+    return this.busy ? !this.slow && this.longest <= SLOW_MS : now >= this.quietAt
   }
 
   /** Sees which programs became ready. */
@@ -402,7 +404,8 @@ export class ProgramGate {
       } else fresh.ready = true
     }
     if (making) return
-    if (this.longest > SLOW_MS) this.quietAt = now + Math.min(QUIET_MOST_MS, this.longest * QUIET_TIMES)
+    this.slow = this.longest > SLOW_MS
+    if (this.slow) this.quietAt = now + Math.min(QUIET_MOST_MS, this.longest * QUIET_TIMES)
     this.busy = false
     this.longest = 0
   }

@@ -352,6 +352,8 @@ export class LightRoom {
     const most = next.urgent ? URGENT_AT_ONCE : CALM_AT_ONCE
     while (next.look.length && performance.now() < end) this.look(next, next.look.splice(-32))
     let making = gate.settle(next.urgent ? URGENT_MS / 2 : CALM_MS / 2)
+    // Something on its way to the screen waits for its own shader: what may be needed later waits for that.
+    if (!next.urgent && gate.held) return
     if (next.queue.length) {
       const stage = this.stage(next.room)
       gate.ahead = true

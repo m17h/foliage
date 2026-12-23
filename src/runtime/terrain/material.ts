@@ -32,6 +32,7 @@ import {
 } from 'three'
 import { MAX_LAYERS } from '@shared/terrain/format'
 import { GRID } from './lod'
+import { LATTICE_HASH } from '../render/lattice-hash'
 import { injectWorldFog } from '../render/world/fog'
 
 export const MAX_LOD_LEVELS = 16
@@ -142,17 +143,15 @@ uniform vec3 uBrushB;
 varying vec2 vTerrainUv;
 varying vec3 vTerrainLocal;
 
-float terrainHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
+${LATTICE_HASH}
 float terrainValueNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = terrainHash(i);
-  float b = terrainHash(i + vec2(1.0, 0.0));
-  float c = terrainHash(i + vec2(0.0, 1.0));
-  float d = terrainHash(i + vec2(1.0, 1.0));
+  float a = latticeHash(i);
+  float b = latticeHash(i + vec2(1.0, 0.0));
+  float c = latticeHash(i + vec2(0.0, 1.0));
+  float d = latticeHash(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
@@ -265,7 +264,7 @@ const MAP_FRAGMENT = /* glsl */ `
   float cliffK = smoothstep(0.45, 0.8, 1.0 - terrainLocalNormal.y) * (1.0 - smoothstep(60.0, 220.0, dist)) * terrainStrata;
   if (cliffK > 0.0) {
     float yb = vTerrainLocal.y / 2.6 + terrainValueNoise(vTerrainLocal.xz / 23.0) * 2.2 + terrainValueNoise(vTerrainLocal.xz / 6.0) * 0.35;
-    float bed = terrainHash(vec2(floor(yb), 3.7));
+    float bed = fract(sin(dot(vec2(floor(yb), 3.7), vec2(127.1, 311.7))) * 43758.5453); // (Only ever its own bed's: no seams.)
     float t = fract(yb);
     float seam = smoothstep(0.07, 0.0, t) + smoothstep(0.93, 1.0, t) * 0.5;
     // Beds break off along the face (not endless stripes).

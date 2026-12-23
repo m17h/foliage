@@ -34,6 +34,7 @@ import {
   type DataTexture,
 } from 'three'
 import type { Water } from '@shared/terrain/format'
+import { latticeHashGlsl } from '../render/lattice-hash'
 import { injectWorldFog } from '../render/world/fog'
 import { sceneWindUniform } from '../effects/wind'
 import { sharedSurfaceUniforms } from '../render/surfaces/features'
@@ -82,7 +83,7 @@ float waterGround(vec2 local) {
   float d = texelFetch(tHeight, min(i + ivec2(1, 1), m), 0).r;
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-float waterHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.7); }
+${latticeHashGlsl('waterHash', 41.3, 289.1, 15731.7)}
 float waterNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
@@ -152,7 +153,7 @@ vec2 waterRain(vec2 p, float time) {
     vec2 f = fract(q);
     float h = waterHash(cell);
     float t = fract(time * 0.9 + h);
-    vec2 c = vec2(waterHash(cell + 3.7), waterHash(cell + 9.1)) * 0.5 + 0.25;
+    vec2 c = vec2(waterHash(cell + 3.0), waterHash(cell + 9.0)) * 0.5 + 0.25;
     vec2 d = f - c;
     float r = length(d);
     float ring = r - t * 0.3;

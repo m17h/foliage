@@ -23,16 +23,25 @@ describe('compact tools: the call is checked against the full schema', () => {
   it('names the fields an op allows when one is wrong, and changes nothing', async () => {
     invoke.mockClear()
     const draw = find(pixelTools(invoke), 'pixel_draw')
-    const result = await draw.handler({ doc: 'art/a.pixel.json', ops: [{ op: 'rect', x: 1, y: 1, w: 4, h: 4, colour: 'red' }] }, {})
+    const result = await draw.handler({ doc: 'art/a.pixel.json', ops: [{ op: 'rect', x: 1, y: 1, w: 4, h: 4, glow: 'red' }] }, {})
     expect(result.isError).toBe(true)
     expect(invoke).not.toHaveBeenCalled()
     const message = text(result)
     expect(message).toContain('nothing was changed')
     expect(message).toContain('ops[0]')
-    expect(message).toMatch(/colour/)
+    expect(message).toMatch(/glow/)
     // What a rect takes, so the next call can be right.
     expect(message).toMatch(/Allowed here: \{ op: "rect".*\bcolor\b.*\bfill\?/)
     expect(message).toContain('engine_reference("pixel-ops")')
+  })
+
+  it('reads a field that is plainly meant, and says so', async () => {
+    invoke.mockClear()
+    const draw = find(pixelTools(invoke), 'pixel_draw')
+    const result = await draw.handler({ doc: 'art/a.pixel.json', ops: [{ op: 'rect', x: 1, y: 1, w: 4, h: 4, colour: 'red' }] }, {})
+    expect(result.isError).toBeFalsy()
+    expect(invoke).toHaveBeenCalledWith('pixel.apply', expect.objectContaining({ ops: [expect.objectContaining({ color: 'red' })] }))
+    expect(text(result)).toContain('read "colour" as "color"')
   })
 
   it('lists the op names for an unknown op', async () => {
@@ -60,7 +69,7 @@ describe('compact tools: the call is checked against the full schema', () => {
     expect(text(await edit.handler({ doc: 'a', ops: [{ op: 'addLayer', title: 'x' }] }, {}))).toMatch(/Allowed here: \{ op: "addLayer", name: string/)
 
     const character = find(rigTools(invoke), 'edit_character')
-    const c = text(await character.handler({ character: 'a.rig.json', edit: { addParts: [{ name: 'head', pivt: [1, 1] }] } }, {}))
+    const c = text(await character.handler({ character: 'a.rig.json', edit: { addParts: [{ spin: [1, 1] }] } }, {}))
     expect(c).toContain('edit.addParts[0]')
     expect(c).toMatch(/Allowed here: .*\bpivot\?/)
     expect(c).toContain('engine_reference("character-edit")')
@@ -69,7 +78,7 @@ describe('compact tools: the call is checked against the full schema', () => {
     expect(text(await board.handler({ board: 'b', edit: { add: [{ name: 'x' }] } }, {}))).toMatch(/edit\.add\[0\].*title/)
 
     const bake = find(bakeTools(invoke), 'model_to_pixel_art')
-    const b = text(await bake.handler({ recipe: 'r.bake.json', settings: { heigth: 32 } }, {}))
+    const b = text(await bake.handler({ recipe: 'r.bake.json', settings: { stretch: 32 } }, {}))
     expect(b).toMatch(/Allowed here: .*\bheight\?/)
   })
 })
@@ -119,7 +128,7 @@ describe('helpers', () => {
       $schema: 'x', type: 'object',
       properties: { s: { type: 'string', minLength: 1, maxLength: 9, pattern: '^a' }, n: { type: 'integer', minimum: -9007199254740991, maximum: 9007199254740991 }, m: { type: 'number', minimum: 0, maximum: 1 }, r: { type: 'object', propertyNames: { type: 'string' }, additionalProperties: {} } },
     })
-    expect(slim).toEqual({ type: 'object', properties: { s: { type: 'string', pattern: '^a' }, n: { type: 'integer' }, m: { type: 'number', minimum: 0, maximum: 1 }, r: { type: 'object' } } })
+    expect(slim).toEqual({ type: 'object', properties: { s: { type: 'string' }, n: { type: 'integer' }, m: { type: 'number', maximum: 1 }, r: { type: 'object' } } })
   })
 })
 

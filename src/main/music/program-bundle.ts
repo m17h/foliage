@@ -5,6 +5,7 @@
 import { SourceMap } from 'node:module'
 import type { Plugin } from 'esbuild'
 import { importCandidates } from '@shared/program/code'
+import { packageFile } from '@shared/program/packages'
 
 export interface BundledProgram {
   /** Statements that leave the module's exports in `__foliageProgram`. */
@@ -23,7 +24,7 @@ function inMemory(files: Record<string, string>): Plugin {
         if (kind === 'entry-point') return { path, namespace: 'project' }
         const found = importCandidates(importer, path).find((c) => Object.hasOwn(files, c))
         if (found) return { path: found, namespace: 'project' }
-        return { errors: [{ text: /^\.{0,2}\//.test(path) || /\.(?:js|mjs|ts|json)$/.test(path) ? `there is no "${path}" in the project` : `"${path}" is not a file of the project. A program can import the project's own files only; packages from npm and Node's modules are not there` }] }
+        return { errors: [{ text: /^\.{0,2}\//.test(path) || /\.(?:js|mjs|ts|json)$/.test(path) ? `there is no "${path}" in the project` : `there is no "${path}" in the project${path.startsWith('node:') || !packageFile(path) ? '. A program runs without Node\'s own modules' : `. If it is an npm package, install it there first: npm install ${path.split('/').slice(0, path.startsWith('@') ? 2 : 1).join('/')}`}` }] }
       })
       build.onLoad({ filter: /.*/, namespace: 'project' }, ({ path }) => ({ contents: files[path]!, loader: LOADERS[path.split('.').pop()!.toLowerCase() as keyof typeof LOADERS] ?? 'js' }))
     },

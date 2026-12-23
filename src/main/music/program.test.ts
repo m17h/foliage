@@ -120,7 +120,7 @@ describe('a program', () => {
     await expect(wrong('export const x = 1')).rejects.toThrow(/exports no function/)
     await expect(wrong('export default (audio) => new Float32Array(audio.length)', { samples: null })).rejects.toThrow(/write "length"/)
     await expect(wrong('export default (audio) => audio.recording("nothing-here")')).rejects.toThrow(/There is no recording/)
-    await expect(wrong('import x from "tone"\nexport default () => x')).rejects.toThrow(/sounds\/x\.js:1: .*not a file of the project/)
+    await expect(wrong('import x from "tone"\nexport default () => x')).rejects.toThrow(/sounds\/x\.js:1: .*npm install tone/)
     await expect(wrong('export default () => {\n  const a = ;\n}')).rejects.toThrow(/sounds\/x\.js:2:/)
     const nan = await runHere(job('export default (audio) => { audio.sliders.gone; return [NaN, 0.5, 0.5] }'))
     expect(nan.faults.join()).toMatch(/not a number/)

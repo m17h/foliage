@@ -12,6 +12,8 @@ import type { SnapshotEntity } from '../../shared/play'
 import type { EngineInvoker } from './types'
 import { PLACEMENT_HINT } from '../../shared/placement'
 import { reachText } from '../../shared/reach'
+import { PLAYER_VIEW } from '../../shared/player-view'
+import { gameSnippet } from './snippet'
 
 type Content = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 
@@ -149,6 +151,25 @@ export async function playStarted(invoke: EngineInvoker, params: { scene?: strin
   }
 }
 
+/** What a step does, in a few words. */
+export function stepText(step: GameInputStep): string {
+  const at = (point: unknown) => (typeof point === 'string' ? `"${point}"` : JSON.stringify(point))
+  const { mouse, look } = step
+  return [
+    step.run !== undefined ? 'run' : '',
+    step.actions ? Object.entries(step.actions).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ') : '',
+    step.keys?.join('+') ?? '',
+    look ? ('at' in look ? `look at ${at(look.at)}` : `look ${look.dx},${look.dy}`) : '',
+    mouse ? [`mouse${mouse.button ? ` ${mouse.button} button` : ''}`, mouse.at !== undefined ? at(mouse.at) : '', mouse.to !== undefined ? `to ${at(mouse.to)}` : '', mouse.wheel ? `wheel ${mouse.wheel}` : ''].filter(Boolean).join(' ') : '',
+    step.until !== undefined ? 'until' : '',
+  ].filter(Boolean).join(' ') || 'wait'
+}
+
+/** The step with its code made ready for the game page. */
+export async function withSnippets(step: GameInputStep): Promise<GameInputStep> {
+  return { ...step, ...(step.run !== undefined ? { run: await gameSnippet(step.run) } : {}), ...(step.until !== undefined ? { until: await gameSnippet(step.until) } : {}) }
+}
+
 /**
  * Runs the test: optionally starts the game (play), then each step with a
  * state line after it, then console, picture and stop as asked.
@@ -161,11 +182,18 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
   // Each report's console holds only lines new since its call, so error lines count once;
   // the rise in errorCount also catches errors that fell outside the console limit.
   const errorTexts: string[] = []
+  const notes: string[] = []
   let errorLines = 0
   let baseErrors: number | null = null
   let lastErrors = 0
   const targets = options.watch?.length ? { watch: options.watch } : {}
   let latest: GameStateReport['snapshot'] = null
+  let held = false
+  let at = 0
+  const shape = options.size === 'panel' ? null : (options.size ?? PLAYER_VIEW)
+  const aspect = shape ? shape.width / shape.height : undefined
+  // The step of a `picture` stays held while it is taken; the next step lets go by itself.
+  const letGo = async () => { held = false; await invoke('game.input', { steps: [], consoleLimit: 0 }) }
   const seen = (r: GameStateReport) => {
     const errors = r.console.filter((l) => l.level === 'error')
     errorLines += errors.length
@@ -180,13 +208,15 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     if (started && options.watch?.length) {
       if (!latest) failures.push('the watched objects could not be seen (the game did not answer)')
       else {
-        const missing = missingWatched(latest.entities, options.watch).map((m) => `"${m}"`).join(', ')
-        if (missing) failures.push(latest.truncated
+        const gone = missingWatched(latest.entities, options.watch)
+        const missing = gone.map((m) => `"${m}"`).join(', ')
+        // Something that is not there yet, or no more, is news, not a failed test. None of them there: most likely a wrong name.
+        if (missing) (gone.length === options.watch.length ? failures : notes).push(latest.truncated
           ? `could not verify ${missing} in a partial snapshot. Watch individual ids.`
-          : `watched ${missing} not in the running game`)
+          : `watched ${missing} not in the running game${gone.length === options.watch.length ? '' : ' now'}`)
       }
     }
-    const text = [...failures.map((f) => `FAILED: ${f}`), ...out].join('\n')
+    const text = [...failures.map((f) => `FAILED: ${f}`), ...notes, ...out].join('\n')
     return { content: [{ type: 'text' as const, text }, ...content], ...(failures.length ? { isError: true } : {}) }
   }
   try {
@@ -202,15 +232,24 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
       if (!options.steps?.length && played.console.length) out.push(consoleText(played))
     }
     let last: GameStateReport | null = null
-    for (const [i, step] of (options.steps ?? []).entries()) {
-      last = await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30, ...targets })
+    for (const [i, asked] of (options.steps ?? []).entries()) {
+      at = i + 1
+      const { picture, ...step } = await withSnippets(asked)
+      const played: GameStateReport & { said?: string[] } = last = await invoke('game.input', { steps: [step], consoleLimit: options.consoleLimit ?? 30, ...targets, ...(aspect && (step.mouse || step.look) ? { aspect } : {}), ...(picture ? { hold: true } : {}) })
+      held = picture === true
+      if (picture) {
+        const shot = (await invoke('game.capture', { ...(options.maxSize ? { maxSize: options.maxSize } : {}), ...(options.size ? { size: options.size } : {}) })) as EngineCapture
+        content.push({ type: 'text', text: `picture during step ${i + 1}:` }, { type: 'image', data: shot.base64, mimeType: shot.mimeType })
+      }
       seen(last)
-      const what = [step.actions ? Object.entries(step.actions).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ') : '', step.keys?.join('+') ?? '', step.look ? `look ${step.look.dx},${step.look.dy}` : ''].filter(Boolean).join(' ') || 'wait'
-      out.push(`after step ${i + 1} (${what}, ${step.ms} ms): ${stateText(last, options.watch).split('\n').slice(1).join('; ') || 'no watched objects'}`)
+      const report = stateText(last, options.watch).split('\n').slice(1).join('; ')
+      out.push(`after step ${i + 1} (${stepText(asked)}, ${asked.ms} ms): ${report || 'no watched objects'}`)
+      for (const line of played.said ?? []) out.push(`  ${line}`)
       if (last.console.length) out.push(consoleText(last))
       const happened = eventsText(last.events, 8)
       if (happened) out.push(happened)
     }
+    if (held) await letGo()
     if (last) out.push(`end: ${stateText(last, options.watch).split('\n')[0]}`)
     if (options.frames) {
       const strip = await frameStrip(invoke, options.frames, options.maxSize, undefined, options.size)
@@ -227,7 +266,9 @@ export async function playTest(invoke: EngineInvoker, start: { scene?: string; r
     if (reach) out.push(reach)
   } catch (error) {
     started = false
-    failures.push(error instanceof Error ? error.message : String(error))
+    // Steps are played one call each: the step meant is this one.
+    failures.push((error instanceof Error ? error.message : String(error)).replace(/^Step \d+: /, `Step ${at}: `))
+    if (held) await letGo().catch(() => undefined)
   } finally {
     if (options.stop) {
       try { await invoke('game.stop', {}); out.push('stopped') } catch { /* already stopped */ }

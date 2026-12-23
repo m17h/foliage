@@ -10,20 +10,22 @@ import type {
   GamePickReport,
   GamePlayReport,
   GameStateReport,
+  ViewPoint,
 } from '@shared/engine-rpc'
+import { bridge } from '@/lib/bridge'
 import { sharedMoment } from './replay/share'
 import { waitForPlayState as until } from './wait-for-state'
 import { frameAdvice } from '@shared/performance-help'
-import { PICK_MAX, type ConsoleEntry, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
+import { PICK_MAX, type ConsoleEntry, type HandsAsk, type PlayStatus, type SpawnOrigin, type SyntheticInput } from '@shared/play'
 import type { Transform, Vec3 } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { playStore } from '@/store/play'
-import { projectStore } from '@/store/project'
+import { projectStore, whySceneDidNotOpen } from '@/store/project'
 import { sceneStore } from '@/store/scene'
 import { formatLocation, isTypeEntry } from './console'
-import { behaviorsSettled, captureGameCanvas, captureSubjects, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
+import { askHands, behaviorsSettled, captureGameCanvas, captureSubjects, compareGameQuality, currentSession, flushConsole, nextConsoleId, playRunToken, placementLines, startReplay, tryGameTransition } from './controller'
 import { useHudStore } from '@/sliders/hud'
-import { DEFAULT_TRANSITION, isTransitionKind } from '@shared/transition/format'
+import { DEFAULT_TRANSITION, transitionLook } from '@shared/transition/format'
 import { cardTransition } from '@/transitions/preview'
 import { playFrameRect } from './frames'
 import { pictureSizeNow, withUi } from './picture'
@@ -115,6 +117,7 @@ async function stateReport(options: { consoleLimit?: number; sinceConsoleId?: nu
   })
   return {
     status: state.status,
+    ...(pausedByAgent && state.status === 'paused' ? { pausedByAgent: true as const } : {}),
     scene: state.scene,
     build: buildSummary(),
     errorCount: state.errorCount,
@@ -138,15 +141,17 @@ export async function playGame(params: EngineRpcParams<'game.play'>, by: 'claude
   if (!projectStore.getState().project) throw new Error('No project is open.')
   if (params.scene && params.scene !== sceneStore.getState().path) {
     const opened = await projectStore.getState().openScene(params.scene)
-    if (!opened) throw new Error(`Could not open the scene "${params.scene}". ${projectStore.getState().error ?? ''}`.trim())
+    if (!opened) throw new Error(whySceneDidNotOpen())
   }
   const firstEntry = nextConsoleId()
   const store = playStore.getState()
   // Agent tests keep a separate save. Reusable checks always start fresh.
   if (by === 'check' && store.status !== 'stopped') throw new Error('Stop Play before running a check.')
+  // Files written a moment ago count, also when the file watcher has not told yet.
+  if (by === 'claude' && params.restart !== false) await bridge.invoke('game:build', { force: true }).catch(() => undefined)
   const result = by === 'check' && replaySeed !== undefined ? await startReplay(replaySeed)
     : store.status !== 'stopped' && params.restart === false ? { ok: true } : store.status !== 'stopped' ? await store.restart(by) : await store.start(by)
-  if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 10_000)))
+  if (result.ok) await sleep(Math.max(0, Math.min(params.waitMs ?? 1500, 60_000)))
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: 40, fromStart: true, watch: params.watch })
   // The placement lint (things floating, stuck in walls, off the map), measured on the scene as its file has it.
   const placement = result.ok && by !== 'check' ? await placementLines() : null
@@ -172,35 +177,59 @@ export async function gameState(params: EngineRpcParams<'game.state'>): Promise<
   return report
 }
 
+/** Something is still held from a call that asked to (`hold`): the next one lets go first. */
+let holding: number | null = null
+
 /** A recorded chord can change while some keys remain down. Only check
  * playback supplies this callback. Ordinary input steps remain separate taps. */
-export async function sendGameInput(params: EngineRpcParams<'game.input'>, joinedStep?: (offset: number) => void, speed = 1): Promise<GameStateReport & { inputMs: number }> {
+export async function sendGameInput(params: EngineRpcParams<'game.input'>, joinedStep?: (offset: number) => void, speed = 1): Promise<GameStateReport & { inputMs: number; said?: string[] }> {
+  // A game that is still starting (or loading its next scene) gets its input once it runs.
+  if (currentSession() && playStore.getState().status === 'starting') await until(() => playStore.getState().status !== 'starting' || !currentSession(), 30_000)
   const session = currentSession()
-  if (!session || !session.started) throw new Error('The game is not running. Start it with play_game first.')
-  if (playStore.getState().status === 'paused') throw new Error('The game is paused. Continue it with play_game({pause: false}) first (it can go in the same call as input).')
+  if (!session || !session.started) throw new Error(`The game is not running. ${playStore.getState().build?.errors.length ? 'Its code does not build: check_game_code. ' : ''}Start it with play_game mode "start".`)
+  if (playStore.getState().status === 'paused') {
+    // What the agent paused itself goes on by itself; what the user paused stays theirs.
+    if (!pausedByAgent) throw new Error('The user paused the game. Continue it with play_game({pause: false}) first (it can go in the same call as input).')
+    await pauseGame({ pause: false })
+  }
   const firstEntry = nextConsoleId()
   const firstEvent = lastEventSeq()
   const started = performance.now()
   const send = (events: SyntheticInput[]) => playStore.getState().sendInput(events)
   const token = playRunToken()
   const alive = () => playRunToken() === token && playStore.getState().status === 'playing'
+  const said: string[] = []
+  const ask = async (step: number, what: HandsAsk, wait?: number): Promise<void> => {
+    const answer = await askHands(what, wait)
+    if (!answer.ok) throw new Error(`Step ${step + 1}: ${answer.said}`)
+    if (answer.said) said.push(answer.said)
+  }
+  if (holding === token) send([{ kind: 'release-all' }])
+  holding = null
+  let done = false
   try {
     for (const [i, step] of params.steps.entries()) {
       if (!alive()) throw new Error('The game stopped while input was being sent.')
       if (i) joinedStep?.(i)
+      if (step.run !== undefined) await ask(i, { do: 'run', code: step.run }, 30_000)
       const previous = joinedStep ? params.steps[i - 1]?.keys : undefined
       const next = joinedStep ? params.steps[i + 1]?.keys : undefined
       const keys = [...new Set(step.keys ?? [])]
       const actions = Object.entries(step.actions ?? {})
-      const held = keys.length > 0 || actions.length > 0
+      const mouse = step.mouse && Object.keys(step.mouse).length ? step.mouse : null
+      const held = keys.length > 0 || actions.length > 0 || !!mouse
       const ms = (held ? Math.max(MIN_KEY_MS, step.ms) : step.ms) / speed
+      if (mouse) await ask(i, { do: 'mouse', ...mouse, ms, ...(params.aspect ? { aspect: params.aspect } : {}) })
+      const target = step.look && 'at' in step.look ? step.look.at : null
+      if (target !== null) await ask(i, { do: 'aim', at: target })
       const press: SyntheticInput[] = [
         ...actions.map(([id, value]): SyntheticInput => ({ kind: 'action', id, value })),
         ...keys.filter((code) => !previous?.includes(code)).map((code): SyntheticInput => ({ kind: 'key', code, down: true })),
       ]
       if (press.length) send(press)
-      const look = step.look && (step.look.dx !== 0 || step.look.dy !== 0) ? step.look : null
-      if (look) {
+      const look = step.look && 'dx' in step.look && (step.look.dx !== 0 || step.look.dy !== 0) ? step.look : null
+      const turning = async () => {
+        if (!look) return
         const parts = Math.max(1, Math.ceil(ms / LOOK_INTERVAL_MS))
         let sentX = 0
         let sentY = 0
@@ -213,21 +242,28 @@ export async function sendGameInput(params: EngineRpcParams<'game.input'>, joine
           if (i < parts) await sleep(ms / parts)
         }
         if (parts === 1) await sleep(ms)
-      } else if (ms > 0) await sleep(ms)
-      if (held && alive()) {
+      }
+      if (step.until !== undefined) await Promise.all([ask(i, { do: 'until', code: step.until, ms: Math.max(ms, 50) }, ms + 10_000), turning()])
+      else if (look) await turning()
+      else if (ms > 0) await sleep(ms)
+      if (params.hold && i === params.steps.length - 1) break
+      if ((held || target !== null) && alive()) {
         send([
           ...actions.map(([id]): SyntheticInput => ({ kind: 'action', id, value: false })),
           ...keys.filter((code) => !next?.includes(code)).map((code): SyntheticInput => ({ kind: 'key', code, down: false })),
         ])
+        if (mouse || target !== null) await ask(i, { do: 'let-go' })
       }
     }
+    done = true
   } finally {
-    if (playRunToken() === token && currentSession()) send([{ kind: 'release-all' }])
+    if (done && params.hold && alive()) holding = token
+    else if (playRunToken() === token && currentSession()) send([{ kind: 'release-all' }])
   }
   if (playRunToken() !== token) throw new Error('The game stopped while input was being sent.')
   const inputMs = Math.round(performance.now() - started)
   const report = await stateReport({ sinceConsoleId: firstEntry - 1, consoleLimit: params.consoleLimit ?? 30, eventsSince: firstEvent, watch: params.watch })
-  return { ...report, inputMs }
+  return { ...report, inputMs, ...(said.length ? { said } : {}) }
 }
 
 export async function gameCanvasCapture(params: { maxSize?: number; size?: ViewSize }) {
@@ -259,14 +295,22 @@ function requirePausedEditing(): void {
   if (playStore.getState().status !== 'paused' || !pauseEditStore.getState().editing) throw new Error(NOT_PAUSED)
 }
 
+/** The pause now is one an agent asked for (else the user's: it is not ended for them). */
+let pausedByAgent = false
+playStore.subscribe((state, before) => { if (state.status !== before.status && state.status !== 'paused') pausedByAgent = false })
+
 /** play_game pause: true pauses (the user can click and change things), false continues. */
 export async function pauseGame({ pause }: { pause: boolean }): Promise<{ status: PlayStatus; note?: string }> {
   const store = playStore.getState()
   if (!currentSession() || store.status === 'stopped') throw new Error(NOT_RUNNING)
   // Pausing waits for the game to have started (a play_game start just before).
   if (pause && store.status === 'starting') await until(() => playStore.getState().status !== 'starting', 10_000)
-  if (pause && playStore.getState().status === 'playing') playStore.getState().pause()
+  if (pause && playStore.getState().status === 'playing') {
+    playStore.getState().pause()
+    pausedByAgent = true
+  }
   if (!pause && playStore.getState().status === 'paused') playStore.getState().resume()
+  if (!pause) pausedByAgent = false
   const status = playStore.getState().status
   if (pause && status !== 'paused') throw new Error(`The game could not be paused (it is ${status}).`)
   return pause
@@ -284,18 +328,17 @@ export async function playGameTransition({ transition }: { transition: boolean |
   if (!currentSession() || store.status === 'stopped') throw new Error(NOT_RUNNING)
   if (store.status === 'starting') await until(() => playStore.getState().status !== 'starting', 10_000)
   if (transition === false || transition === 'none') throw new Error('A cut has nothing to play: give true (the scene’s own transition) or a kind: fade, dissolve, iris, wipe, pixelate, shutter.')
-  if (typeof transition === 'string' && !isTransitionKind(transition)) throw new Error(`There is no transition "${transition}". Kinds: fade, dissolve, iris, wipe, pixelate, shutter (or true: the scene’s own).`)
   // The editor's scene settings tell the times (the game itself plays its own scene's).
-  const spec = cardTransition(sceneStore.getState().doc, playStore.getState().behaviors, transition === true ? 'auto' : transition) ?? { ...DEFAULT_TRANSITION, kind: typeof transition === 'string' && isTransitionKind(transition) ? transition : 'fade' }
+  const spec = cardTransition(sceneStore.getState().doc, playStore.getState().behaviors, transition === true ? 'auto' : transition) ?? { ...DEFAULT_TRANSITION, ...(transitionLook(transition) ?? {}) }
   if (!tryGameTransition(transition === true ? true : transition)) throw new Error(NOT_RUNNING)
   const r2 = (n: number) => Math.round(n * 100) / 100
   const clear = spec.out + 0.35 + spec.in
   return {
-    kind: spec.kind,
+    kind: typeof transition === 'string' ? transition : (spec.picture ?? spec.own ?? spec.kind),
     out: r2(spec.out),
     in: r2(spec.in),
     color: spec.color,
-    note: `Playing now: covered after ${r2(spec.out)} s, held 0.35 s, clear again after ${r2(clear)} s (real time; it plays while paused too). Take frames now to see it.`,
+    note: `Playing now: covered after ${r2(spec.out)} s, held 0.35 s, clear again after ${r2(clear)} s (real time; it plays while paused too). Take frames now to see it.${typeof transition === 'string' && !transitionLook(transition) ? ` "${transition}" is not a built-in kind or a picture: unless the game's code added it (game.transition.add), it fades, and the game's console says so.` : ''}`,
   }
 }
 
@@ -351,24 +394,48 @@ export async function pickInGame({ x, y }: { x: number; y: number }): Promise<Ga
   return { paused: playStore.getState().status === 'paused', ui, objects, ...(notes.length ? { note: notes.join(' ') } : {}) }
 }
 
+/** How long the paused game gets to load its edit side and say where its camera is (a big scene, a busy or covered window). */
+const VIEW_READY_MS = 12_000
+
 /** Paused game: Look around to a view for a picture (or off again). */
-export async function viewPausedGame(params: { at: Vec3; from?: Vec3 } | { off: true }): Promise<{ wasLookingAround: boolean }> {
-  requirePausedEditing()
-  const handle = getPauseEditHandle()
-  if (!handle) throw new Error('The paused game is not shown in the editor right now.')
-  const wasLookingAround = handle.lookingAround
+export async function viewPausedGame(params: EngineRpcParams<'game.view'>): Promise<{ wasLookingAround: boolean }> {
   if ('off' in params) {
-    handle.setLookAround(false)
+    requirePausedEditing()
+    const handle = getPauseEditHandle()
+    const wasLookingAround = handle?.lookingAround === true
+    handle?.setLookAround(false)
     await until(() => !pauseEditStore.getState().view?.free, 500)
     return { wasLookingAround }
   }
-  handle.viewFrom(params.at, params.from)
-  // The game draws from that camera once it says so (edit-view free), then a frame or two more to show it.
-  let frames = 0
-  const ready = await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
-  if (!ready || getPauseEditHandle() !== handle) {
-    if (!wasLookingAround && getPauseEditHandle() === handle) handle.setLookAround(false)
-    throw new Error('The paused camera did not reach the requested view. Wait for the scene to finish loading and try again.')
+  // Right after a pause the overlay opens, the game loads its edit side and reports its camera: only then can one start from it.
+  // (Asking before that was silently nothing, and the most common failed call of the 2026-12-22 builds.)
+  const open = () => pauseEditStore.getState().editing && pauseEditStore.getState().view !== null && getPauseEditHandle() !== null
+  if (!currentSession()) throw new Error(NOT_RUNNING)
+  if (playStore.getState().status !== 'paused') throw new Error(NOT_PAUSED)
+  if (!(await until(open, VIEW_READY_MS))) throw new Error('The paused game does not answer (it may have stopped on an error). play_game({mode: "running"}) reports its state.')
+  const names = [params.at, params.from].filter((p): p is string => typeof p === 'string')
+  const there = names.length ? await playStore.getState().snapshot(names) : null
+  const point = (p: ViewPoint): Vec3 => {
+    if (typeof p !== 'string') return p
+    const found = there?.entities.find((e) => e.id === p) ?? there?.entities.find((e) => e.name === p) ?? there?.entities.find((e) => e.name.toLowerCase() === p.toLowerCase())
+    if (!found) throw new Error(`There is no object "${p}" in the running game (ids and names: play_game({mode: "running"})). A point works too: [x, y, z].`)
+    return found.position
+  }
+  const at = point(params.at)
+  const from = params.from === undefined ? undefined : point(params.from)
+  const handle = getPauseEditHandle()!
+  const wasLookingAround = handle.lookingAround
+  // The first try can fall into the moment the overlay takes the game's camera over: asked again until it holds.
+  const end = performance.now() + VIEW_READY_MS
+  let ready = false
+  while (!ready && performance.now() < end && playStore.getState().status === 'paused') {
+    getPauseEditHandle()?.viewFrom(at, from)
+    let frames = 0
+    ready = await until(() => pauseEditStore.getState().view?.free === true && ++frames > 2, 1500)
+  }
+  if (!ready) {
+    if (!wasLookingAround) getPauseEditHandle()?.setLookAround(false)
+    throw new Error('The paused game did not draw from there within 12 s (its window may be covered or minimized). capture_viewport({view}) shows the same place in the editor.')
   }
   return { wasLookingAround }
 }

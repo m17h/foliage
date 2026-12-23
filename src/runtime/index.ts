@@ -9,6 +9,8 @@
  * forward.
  */
 export { defineBehavior, defineGame } from './behaviors'
+// The same three.js as `import * as THREE from 'three'`, for code that asks the engine for it.
+export * as THREE from 'three'
 // The engine's 2D characters' movement and animation helpers (builtin/PlatformerCharacter, TopDownCharacter...).
 export * from './character2d'
 // The gameplay kit: health, damage, teams, fighting, the enemy brain, path finding, inventory, links, HUD (builtin/Health, Enemy, Pickup...).
@@ -16,6 +18,7 @@ export * from './gameplay'
 // Scene transitions from a behavior's "Scene change" settings (builtin/GameRules).
 export { sceneChangeTransition, type SceneChangeParams } from './transition/rules'
 // Cameras that keep their view inside something, while a picture of the game is taken at another size (builtin/FollowCamera2D).
+export type { DrawFrame, DrawRect } from './own-draw'
 export { homeViewOf } from './picture'
 export type {
   ActionKind,
@@ -70,6 +73,7 @@ export type {
   VolumeGroup,
   SceneLoadOptions,
   ScreenTransition,
+  TransitionMoment,
   TransitionName,
   TransitionOptions,
   SceneMode,

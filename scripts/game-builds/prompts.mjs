@@ -10,4 +10,8 @@ export const PROMPTS = [
     text: 'side view 2D game, hand painted look, NOT pixel art. I pilot a small old submarine through a flooded city, grab things with a mechanical arm and bring them back up before my air runs out. moody but beautiful' },
   { id: 'storm', view: 'one of a kind', template: '3d',
     text: "I want a game where I AM a little thunderstorm. I float over a tiny island that sits on somebody's desk, I rain on things that need it and zap things with lightning, and I get bigger or smaller depending on what I do. the tiny people should react to me. charming and a bit weird" },
+  { id: 'lighthouse', view: '2D, aimed with the mouse', template: '2d',
+    text: "a 2D game where I guard a lighthouse on a rocky island at night and aim the lamp with my mouse. sea creatures come out of the dark from everywhere, the light slows them down and burns them if I hold it on them, and I click to fire flares. waves get harder and I pick upgrades between them. I want it to look really good, moody and beautiful, and feel great to play" },
+  { id: 'fold', view: 'one of a kind', template: '3d',
+    text: "a puzzle game about a tiny paper world that I can fold. I grab an edge of the page and fold it over so places that were far apart touch, and a little ink person walks across the crease to get where they need to go. should feel like real paper, a few good levels that teach it bit by bit, and something sad and sweet about it" },
 ]

@@ -126,7 +126,8 @@ ${EXAMPLE_SOUND.code}\`\`\`
 
 ### The program
 
-\`export default function (audio, dsp)\`, async if you like; it may import project files. Return a Float32Array, [left, right], an
+\`export default function (audio, dsp)\`, async if you like; it may import project files and npm packages
+installed in the project (\`npm install tonal\`; plain JavaScript, no Node modules; credited by themselves). Return a Float32Array, [left, right], an
 AudioBuffer, a node, or an object of those by part name (so the person can set each level). Your levels stay: only a whole
 over full scale is turned down, and the answer says so.
 - \`audio\`: a Web Audio context (every usual node; \`OfflineAudioContext\` too), 48 kHz, and \`seconds\` and \`length\` (samples) of one round,

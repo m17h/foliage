@@ -362,11 +362,22 @@ async function cpuProfile(window: BrowserWindow, p: { on?: boolean; file?: strin
 /** Calls engine tools through the MCP server's own tools/call handler (SDK input validation included). */
 async function toolCaller(): Promise<ToolCaller> {
   const { createEngineServer } = await import('./agent/engine-tools')
-  const server = createEngineServer((method, params) => invokeEngine(method, params)) as unknown as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<{ content: ToolContent[]; isError?: boolean }>> } } }
-  const call = server.instance.server._requestHandlers.get('tools/call')
-  if (!call) throw new Error('The engine MCP server has no tools/call handler.')
+  const { packageTool } = await import('./agent/package-tool')
+  const { paintTool } = await import('./pictures/tool')
+  const { getCurrentProject } = await import('./project/state')
+  type Call = (request: unknown, extra: unknown) => Promise<{ content: ToolContent[]; isError?: boolean }>
+  let made: { root: string; call: Call } | null = null
+  // The tools work in one project's folder, as a conversation's do: another project gets its own.
+  const callFor = (root: string): Call => {
+    if (made?.root === root) return made.call
+    const server = createEngineServer((method, params) => invokeEngine(method, params), [packageTool(root, new AbortController().signal), paintTool(root)]) as unknown as { instance: { server: { _requestHandlers: Map<string, Call> } } }
+    const call = server.instance.server._requestHandlers.get('tools/call')
+    if (!call) throw new Error('The engine MCP server has no tools/call handler.')
+    made = { root, call }
+    return call
+  }
   let id = 0
-  return (name, args) => call({ method: 'tools/call', params: { name, arguments: args } }, {
+  return (name, args) => callFor(getCurrentProject()?.path ?? '.')({ method: 'tools/call', params: { name, arguments: args } }, {
     signal: new AbortController().signal, requestId: ++id, sendNotification: async () => {}, sendRequest: async () => { throw new Error('not supported') },
   })
 }

@@ -13,10 +13,10 @@ import type { PaintRunResult } from '@shared/pixel/rpc'
 
 export const SCRIPT_LIMITS = {
   defaultTimeoutMs: 5000,
-  maxTimeoutMs: 20_000,
+  maxTimeoutMs: 60_000,
   /** Working set of the sandbox process (the worker lives in it). */
   memoryLimitMb: 1024,
-  maxSourceLength: 200_000,
+  maxSourceLength: 2_000_000,
   maxOutputBytes: 96 * 1024 * 1024,
 } as const
 

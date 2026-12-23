@@ -39,6 +39,8 @@ function another(field: ParticleField, value: unknown): unknown {
       return value === '#123456' ? '#654321' : '#123456'
     case 'text':
       return 'Renamed'
+    case 'code':
+      return 'vec4 particle(vec2 uv, float life, float random, float age) { return vec4(1.0); }'
     case 'curve':
       return [0, 0.5, 1]
     case 'gradient':

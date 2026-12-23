@@ -4,6 +4,7 @@
  * they render immediately, autosave, and land in the user's undo history.
  */
 import type { EngineRpcMethods, EngineRpcRequest, RendererEngineRpcMethod } from '@shared/engine-rpc'
+import { takeReadNotes } from '@shared/repair-input'
 import { bridge } from '@/lib/bridge'
 import { sceneStore, waitForGestureEnd } from '@/store/scene'
 import { runAsAi } from '@/store/ai-edits'
@@ -37,6 +38,15 @@ function stillValid(request: EngineRpcRequest, at: ReturnType<typeof landing>): 
   const now = landing()
   if (now.project !== at.project) throw new Error('Not done: another project was opened while this call waited. Nothing was changed.')
   if (now.scene !== at.scene) throw new Error(`Not done: the open scene changed (${at.scene ?? 'none'} to ${now.scene ?? 'none'}) while this call waited. Nothing was changed; check with describe_scene.`)
+}
+
+/** The answer with what was read differently from how it was written. */
+function withRead(result: unknown, note: string): unknown {
+  if (!note || !result || typeof result !== 'object' || Array.isArray(result)) return result
+  const said = result as { text?: unknown; summary?: unknown }
+  if (typeof said.text === 'string') return { ...result, text: `${said.text}\n${note}` }
+  if (typeof said.summary === 'string') return { ...result, summary: `${said.summary}\n${note}` }
+  return { ...result, note }
 }
 
 async function dispatch(request: EngineRpcRequest): Promise<void> {
@@ -79,7 +89,7 @@ async function dispatch(request: EngineRpcRequest): Promise<void> {
       const text = (result as { text?: unknown } | null)?.text
       if (notes.length && typeof text === 'string') result = { ...(result as object), text: [...notes, text].join('\n') } as typeof result
     }
-    outcome = { ok: true, result }
+    outcome = { ok: true, result: withRead(result, takeReadNotes()) }
   } catch (err) {
     outcome = { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

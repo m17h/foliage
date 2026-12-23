@@ -189,7 +189,10 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
   }
   if (spawnedEffect(hit)) return <EffectMadeWhilePlaying hit={hit} where={where} />
   const by = hit.madeBy?.by
-  const template = hit.madeBy?.template
+  const from = hit.madeBy?.template
+  // Part of another scene the game added beside this one (game.addScene): that scene is where it is changed.
+  const added = from?.endsWith('.scene.json') ? from : null
+  const template = added ? null : from
   const original = template ? originalRootId(template) : null
   const source = hit.madeBy?.clonedFrom && doc ? findEntity(doc, hit.madeBy.clonedFrom) : undefined
   return (
@@ -204,9 +207,14 @@ export function MadeWhilePlaying({ hit }: { hit: PickHit }) {
           Made from <span className="text-fg">{objectNameFromPath(template)}</span> (reusable object). {original ? 'Its settings are below: change them and every one the game makes follows, this one too.' : 'Change the original to change every one the game makes.'}
         </p>
       ) : (
-        <p className="text-xs leading-4 text-fg-subtle">{source ? <>A copy of <span className="text-fg">{source.name}</span>: change that one to change every copy the game makes.</> : 'It is not part of the scene, so it has no handles: change what makes it, or ask the AI to.'}</p>
+        <p className="text-xs leading-4 text-fg-subtle">{added ? `It belongs to the scene ${sceneName(added)}, which the game added here. Open that scene to change it.` : source ? <>A copy of <span className="text-fg">{source.name}</span>: change that one to change every copy the game makes.</> : 'It is not part of the scene, so it has no handles: change what makes it, or ask the AI to.'}</p>
       )}
       <div className="flex flex-wrap gap-1.5">
+        {added ? (
+          <Button size="sm" variant="secondary" onClick={() => void projectStore.getState().openScene(added)} data-testid="pause-open-added">
+            Open {sceneName(added)}
+          </Button>
+        ) : null}
         {source ? (
           <Button size="sm" variant="secondary" icon={Crosshair} onClick={() => useSceneStore.getState().select(source.id, 'replace')} data-testid="pause-select-source">
             Select {source.name}

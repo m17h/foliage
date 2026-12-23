@@ -50,6 +50,14 @@ describe('scene transitions in the kit', () => {
     expect(transitionFor(t.game, 'dissolve')).toMatchObject({ kind: 'dissolve', out: DEFAULT_TRANSITION.out })
   })
 
+  it("a picture of the project's own, and one drawn by the game's code, are settings like any other", async () => {
+    t = await createTestGame(scene({ transition: 'art/swirl.png' }))
+    t.step(1)
+    expect(sceneTransition(t.game)).toMatchObject({ kind: 'picture', picture: 'art/swirl.png' })
+    t.game.transition.add('ink', () => {})
+    expect(transitionFor(t.game, 'ink')).toMatchObject({ kind: 'own', own: 'ink' })
+  })
+
   it('game code can cover the view and uncover it', async () => {
     t = await createTestGame(scene(null))
     await t.game.transition.out('iris')

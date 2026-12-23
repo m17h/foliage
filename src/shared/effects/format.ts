@@ -29,6 +29,7 @@
  * degrees. Y is up.
  */
 import { z } from 'zod'
+import { parseLenient } from '../repair-input'
 import { formatField } from '../naming'
 import { BUILTIN_PALETTES } from '../pixel/palettes'
 import { BUILTIN_PICTURE_NAMES, builtinPicture, isBuiltinPicture } from './builtin-pictures'
@@ -79,16 +80,16 @@ export type Range = z.infer<typeof RangeSchema>
 /** A curve over life: evenly spaced values, or [time 0..1, value] pairs. */
 export const CurveSchema = z.union([
   finite,
-  z.array(finite).min(1).max(32),
-  z.array(z.tuple([z.number().min(0).max(1), finite])).min(1).max(32),
+  z.array(finite).min(1).max(500),
+  z.array(z.tuple([z.number().min(0).max(1), finite])).min(1).max(500),
 ])
 export type Curve = z.infer<typeof CurveSchema>
 
 /** Colors over life: one color, evenly spaced colors, or [time 0..1, color] pairs. */
 export const GradientSchema = z.union([
   HexColor,
-  z.array(HexColor).min(1).max(16),
-  z.array(z.tuple([z.number().min(0).max(1), HexColor])).min(1).max(16),
+  z.array(HexColor).min(1).max(256),
+  z.array(z.tuple([z.number().min(0).max(1), HexColor])).min(1).max(256),
 ])
 export type Gradient = z.infer<typeof GradientSchema>
 
@@ -97,7 +98,7 @@ export const Vec3 = z.tuple([finite, finite, finite])
 export const EmitterShapeSchema = z.strictObject({
   type: z.enum(EMITTER_SHAPES).default('point'),
   /** sphere, cone, disc, circle: radius in meters. */
-  radius: z.number().min(0).max(1000).default(0.5),
+  radius: z.number().min(0).max(100_000).default(0.5),
   /** box: full size; line: length along X (first value). */
   size: Vec3.default([1, 1, 1]),
   /** cone: half angle in degrees (0 a straight jet, 90 a half sphere). */
@@ -107,7 +108,7 @@ export const EmitterShapeSchema = z.strictObject({
   /** Offset of the shape from the object, local meters. */
   offset: Vec3.default([0, 0, 0]),
   /** picture: art pixels per particle side (1 every pixel; 2 blocks of 2 x 2). Omitted: 1 for pixel art, bigger for painted art and when the picture has more pixels than the part's `max`. */
-  chunk: z.number().int().min(1).max(16).optional(),
+  chunk: z.number().int().min(1).max(256).optional(),
   /** picture: how much particles fly out from the picture's middle (1) rather than along `direction` (0). */
   outward: z.number().min(0).max(1).optional(),
   /** picture: the whole picture breaks off over this many seconds, in the order the sprite dissolves (crumbling); omitted: as rate and bursts say. */
@@ -118,11 +119,11 @@ export type EmitterShape = z.infer<typeof EmitterShapeSchema>
 export const BurstSchema = z.strictObject({
   /** Seconds into the effect's cycle. */
   time: z.number().min(0).default(0),
-  count: z.number().int().min(1).max(5000),
+  count: z.number().int().min(1).max(100_000),
   /** Repeat this many times... */
-  cycles: z.number().int().min(1).max(100).default(1),
+  cycles: z.number().int().min(1).max(10_000).default(1),
   /** ...this many seconds apart. */
-  interval: z.number().min(0.01).max(60).default(0.1),
+  interval: z.number().min(0.001).max(600).default(0.1),
   /** 0..1: chance that this burst happens each cycle. */
   chance: z.number().min(0).max(1).default(1),
 })
@@ -139,7 +140,7 @@ export const ForcesSchema = z.strictObject({
   /** Air resistance: how fast particles lose speed (per second). */
   drag: z.number().min(0).max(100).default(0),
   /** How much the scene's wind carries them (0 not at all, 1 like a leaf). */
-  wind: z.number().min(0).max(4).default(0),
+  wind: z.number().min(0).max(100).default(0),
   /** Swirling noise (a number for strength, or { strength, scale, speed }). */
   turbulence: TurbulenceSchema.default(0),
   /** Pull toward a point (local to the object): positive pulls in, negative pushes out. */
@@ -159,27 +160,27 @@ export const CollideSchema = z.strictObject({
   /** Particles end when they touch the ground (rain drops). */
   die: z.boolean().default(false),
   /** Extra height above the ground that counts as touching it (meters). */
-  offset: z.number().min(-10).max(10).default(0),
+  offset: z.number().min(-1000).max(1000).default(0),
 })
 
 export const TrailSchema = z.strictObject({
   /** Seconds of motion the ribbon follows behind each particle. */
-  length: z.number().min(0.02).max(5).default(0.4),
+  length: z.number().min(0.02).max(60).default(0.4),
   /** Width at the particle (meters); it narrows to nothing at the tail. */
   width: z.number().min(0.001).max(10).default(0.05),
   /** Points per ribbon (more is smoother). */
-  points: z.number().int().min(3).max(24).default(10),
+  points: z.number().int().min(3).max(128).default(10),
   color: GradientSchema.optional(),
 })
 
 /** Forks off a beam (lightning). */
 export const BeamBranchesSchema = z.strictObject({
   /** Forks on each beam. */
-  count: z.number().int().min(0).max(8).default(2),
+  count: z.number().int().min(0).max(32).default(2),
   /** How long a fork is, as a share of the beam (0..1). */
   length: z.number().min(0.02).max(1).default(0.3),
   /** Degrees a fork turns away from the beam. */
-  spread: z.number().min(0).max(90).default(35),
+  spread: z.number().min(0).max(180).default(35),
 })
 
 /**
@@ -194,9 +195,9 @@ export const BeamSchema = z.strictObject({
   /** Where it ends when nothing else sets a target: a point from the object (local meters). [0, 4, 0] stands straight up (loot beams). */
   to: Vec3.default([0, 3, 0]),
   /** Straight pieces along it: more pieces bend in more places. */
-  segments: z.number().int().min(1).max(64).default(16),
+  segments: z.number().int().min(1).max(256).default(16),
   /** How far it strays sideways at most (meters): 0 straight (lasers), 0.2-0.6 lightning. */
-  jag: z.number().min(0).max(20).default(0),
+  jag: z.number().min(0).max(1000).default(0),
   /** A new jagged shape this many times a second (lightning flicker; 0 keeps one shape for its life). */
   rejag: z.number().min(0).max(60).default(0),
   /** Forks off the beam (lightning). */
@@ -206,9 +207,9 @@ export const BeamSchema = z.strictObject({
   /** Colors along it, from the object to the target (multiplied with the colors over life). */
   colorOverLength: GradientSchema.optional(),
   /** A soft glow around the core, times its width (0 none). Pixel art draws it as a darker rim. */
-  glow: z.number().min(0).max(8).default(1.5),
+  glow: z.number().min(0).max(100).default(1.5),
   /** Seconds it takes to reach the target from the object (0 at once): zaps, loot beams rising. */
-  grow: z.number().min(0).max(10).default(0),
+  grow: z.number().min(0).max(100).default(0),
 })
 export type Beam = z.infer<typeof BeamSchema>
 
@@ -220,9 +221,9 @@ export type Beam = z.infer<typeof BeamSchema>
  */
 export const RibbonSchema = z.strictObject({
   /** Seconds of the object's path it keeps (a longer trail). */
-  length: z.number().min(0.02).max(10).default(0.3),
+  length: z.number().min(0.02).max(600).default(0.3),
   /** Points along it (more is smoother; fast swings want more). */
-  points: z.number().int().min(3).max(64).default(24),
+  points: z.number().int().min(3).max(1024).default(24),
   /** It draws only while the object moves at least this fast (m/s): a dash shows, walking does not. */
   minSpeed: z.number().min(0).max(500).default(0),
   /** A band from the object to this point (local meters) instead of a line: a sword's blade, [0, 0.9, 0]. */
@@ -268,21 +269,26 @@ export const RenderSchema = z.strictObject({
   shape: z.enum(PARTICLE_SHAPES).default('soft'),
   /** The project's own picture instead of `shape` (shape stays the fallback while it loads or if it is missing). */
   picture: PictureSchema.optional(),
+  /**
+   * A shader of its own instead of `shape`: GLSL with `vec4 particle(vec2 uv, float life, float random, float age)`,
+   * color (times the color over life) and opacity at a point of the particle (uv 0..1, life 0..1, age in seconds).
+   */
+  glsl: z.string().min(1).max(100_000).optional(),
   /** `add` glows (fire, sparks, magic); `normal` covers (smoke, dust, leaves). */
   blend: z.enum(BLEND_MODES).default('add'),
   align: z.enum(PARTICLE_ALIGNS).default('camera'),
   /** With align velocity: seconds of motion a particle stretches over (rain ~0.03). */
-  stretch: z.number().min(0).max(2).default(0.04),
+  stretch: z.number().min(0).max(60).default(0.04),
   /** Shaded by the scene's light (smoke and dust take the sun's and the sky's color). */
   lit: z.boolean().default(false),
   /** Fades out within this many meters of the ground instead of cutting into it. */
-  soft: z.number().min(0).max(20).default(0.25),
+  soft: z.number().min(0).max(1000).default(0.25),
   /** Flipbook speed for animated shapes (smoke, flame): plays this many times over a particle's life. */
-  frames: z.number().min(0).max(20).default(1),
+  frames: z.number().min(0).max(1000).default(1),
   /** Ribbons behind each particle. */
   trail: TrailSchema.optional(),
   /** Draw order among effects that overlap (higher is drawn later, on top). */
-  order: z.number().int().min(-100).max(100).default(0),
+  order: z.number().int().min(-100_000).max(100_000).default(0),
 })
 export type Render = z.infer<typeof RenderSchema>
 
@@ -302,16 +308,16 @@ export const EmitterSchema = z.strictObject({
   name: z.string().min(1).max(60).default('main'),
   shape: EmitterShapeSchema.default(EmitterShapeSchema.parse({})),
   /** Particles per second while the effect plays. */
-  rate: z.number().min(0).max(20_000).default(10),
+  rate: z.number().min(0).max(100_000).default(10),
   /** Extra particles per meter the object moves (trails behind moving things). */
   ratePerMeter: z.number().min(0).max(1000).default(0),
-  bursts: z.array(BurstSchema).max(16).default([]),
+  bursts: z.array(BurstSchema).max(500).default([]),
   /** Seconds into each cycle before this emitter starts. */
   delay: z.number().min(0).max(600).default(0),
   /** Seconds it emits in each cycle (omitted: the whole cycle). */
   duration: z.number().min(0).max(600).optional(),
   /** Most particles alive at once. */
-  max: z.number().int().min(1).max(20_000).default(500),
+  max: z.number().int().min(1).max(100_000).default(500),
   /** Seconds a particle lives. */
   lifetime: RangeSchema.default([1, 1.5]),
   /** Start speed along the emission direction (m/s). */
@@ -329,20 +335,20 @@ export const EmitterSchema = z.strictObject({
   /** Size multiplier over life. */
   sizeOverLife: CurveSchema.default(1),
   /** Width / height of a particle (1 square, 2 twice as wide). */
-  aspect: z.number().min(0.05).max(20).default(1),
+  aspect: z.number().min(0.001).max(1000).default(1),
   /** Start rotation (degrees) and spin (degrees per second). */
   rotation: RangeSchema.default([0, 360]),
   spin: RangeSchema.default(0),
   /** Color over life. */
   color: GradientSchema.default('#ffffff'),
   /** Each particle picks one of these colors (multiplied with the color over life): confetti, autumn leaves. */
-  palette: z.array(HexColor).min(1).max(16).optional(),
+  palette: z.array(HexColor).min(1).max(256).optional(),
   /** Randomly mixes each particle's color toward this one (0..1 of the way, per particle). */
   colorVariation: z.strictObject({ color: HexColor, amount: z.number().min(0).max(1).default(1) }).optional(),
   /** Opacity over life. */
   opacity: CurveSchema.default([0, 1, 1, 0]),
   /** Multiplies the color: above 1 glows through bloom (fire, magic). */
-  brightness: z.number().min(0).max(100).default(1),
+  brightness: z.number().min(0).max(10_000).default(1),
   /** Rapid on/off twinkle (0..1). */
   flicker: z.number().min(0).max(1).default(0),
   forces: ForcesSchema.default(ForcesSchema.parse({})),
@@ -351,7 +357,7 @@ export const EmitterSchema = z.strictObject({
   /** `world`: particles stay where they were born when the object moves (smoke behind a torch); `local`: they move with it. */
   space: z.enum(SPACES).default('world'),
   render: RenderSchema.default(RenderSchema.parse({})),
-  subEmitters: z.array(SubEmitterSchema).max(6).default([]),
+  subEmitters: z.array(SubEmitterSchema).max(64).default([]),
   /** This part draws beams from the object to a target instead of particles. */
   beam: BeamSchema.optional(),
   /** This part draws the object's own path as a trail instead of particles. */
@@ -371,9 +377,9 @@ export type EmitterInput = z.input<typeof EmitterSchema>
 export const EffectLightSchema = z.strictObject({
   color: HexColor.default('#ffffff'),
   /** Brightness (like a point light's intensity). */
-  intensity: z.number().min(0).max(1000).default(4),
+  intensity: z.number().min(0).max(100_000).default(4),
   /** Reach in meters. */
-  range: z.number().min(0.1).max(500).default(6),
+  range: z.number().min(0.01).max(100_000).default(6),
   /** 0 steady, 1 flickers strongly (fire). */
   flicker: z.number().min(0).max(1).default(0),
   /** Light follows how much the emitters emit: on for bursts (explosions flash then fade). */
@@ -389,7 +395,7 @@ export const PixelVariantSchema = z.strictObject({
   /** Particle size multiplier in pixel art. */
   size: z.number().min(0.05).max(20).default(1),
   /** Colors per gradient in pixel art (the gradient's stops, at most this many). */
-  colors: z.number().int().min(2).max(8).default(4),
+  colors: z.number().int().min(2).max(64).default(4),
   /** Pixels per meter of the art (omitted: the scene's camera, else 16). */
   pixelsPerUnit: z.number().min(1).max(512).optional(),
   /** Stepped motion: particles move and animate at this many frames per second, like hand-drawn effects (12 is classic; omitted: every frame). */
@@ -402,7 +408,7 @@ export const PixelVariantSchema = z.strictObject({
 export const IMPACT_WHEN = ['start', 'bursts'] as const
 export type ImpactWhen = (typeof IMPACT_WHEN)[number]
 
-/** Longest hit-stop (milliseconds): a freeze longer than this reads as a stutter, not a hit. */
+/** Longest hit-stop (milliseconds): a freeze longer than this reads as a stutter, not a hit (game code slows time itself for a longer one). */
 export const MAX_HIT_STOP_MS = 250
 
 /**
@@ -414,7 +420,7 @@ export const ImpactSchema = z.strictObject({
   /** Screen shake strength, 0 none .. 1 a big explosion. */
   shake: z.number().min(0).max(1).default(0),
   /** Seconds the shake lasts. */
-  shakeTime: z.number().min(0.02).max(2).default(0.25),
+  shakeTime: z.number().min(0.02).max(30).default(0.25),
   /** A flash of the whole screen: its color and strength (0..1). */
   flash: z.strictObject({ color: HexColor.default('#ffffff'), strength: z.number().min(0).max(1).default(0.4) }).optional(),
   /** Hit-stop: the game freezes this many milliseconds (0 none; at most MAX_HIT_STOP_MS). */
@@ -467,7 +473,7 @@ export const EffectFieldsSchema = z.strictObject({
   color: HexColor.default('#ffffff'),
   /** How big the effect is (meters across), for placing and previews. */
   extent: z.number().min(0.05).max(1000).default(1.5),
-  emitters: z.array(EmitterSchema).min(1).max(12),
+  emitters: z.array(EmitterSchema).min(1).max(64),
   light: EffectLightSchema.optional(),
   /** Scenery it comes with in 3D (the component's `props: false` hides it). */
   props: z.array(z.enum(EFFECT_PROPS)).max(4).default([]),
@@ -538,7 +544,7 @@ export type EffectComponent = z.infer<typeof EffectComponentSchema>
 
 // --- parsing -----------------------------------------------------------------------------
 
-export type EffectParseResult = { ok: true; doc: EffectDoc; warnings: string[] } | { ok: false; error: string }
+export type EffectParseResult = { ok: true; doc: EffectDoc; warnings: string[]; /** readEffect: what the file says, put right. */ input?: unknown } | { ok: false; error: string }
 
 function issues(error: z.ZodError): string {
   return error.issues
@@ -620,13 +626,35 @@ function firstValue(curve: Curve): number {
   return Array.isArray(first) ? first[1] : (first ?? 1)
 }
 
+/** `render.shape` naming a file is the project's own picture: written where pictures go. */
+function ownPictures(value: unknown): unknown {
+  const doc = value as { emitters?: unknown } | null
+  if (!doc || !Array.isArray(doc.emitters)) return value
+  const file = (shape: unknown) => typeof shape === 'string' && (shape.startsWith('builtin:') || /\.(?:png|jpe?g|webp|gif|json)$/i.test(shape))
+  if (!doc.emitters.some((e) => file((e as { render?: { shape?: unknown } } | null)?.render?.shape))) return value
+  return { ...doc, emitters: doc.emitters.map((e: { render?: { shape?: unknown; picture?: unknown } }) => {
+    if (!file(e?.render?.shape)) return e
+    const { shape, ...render } = e.render!
+    return { ...e, render: { ...render, picture: render.picture ?? { file: shape } } }
+  }) }
+}
+
 /** Validates an already parsed value as an effect. Errors name the field and what is allowed. */
 export function validateEffect(value: unknown): EffectParseResult {
-  const parsed = EffectDocSchema.safeParse(value)
-  if (!parsed.success) return { ok: false, error: issues(parsed.error) }
+  return checked(value, (doc) => EffectDocSchema.safeParse(doc))
+}
+
+/** The same for a file someone wrote: one slip must not cost the whole effect, so it is read as it was meant, and said. */
+export function readEffect(value: unknown): EffectParseResult {
+  return checked(value, (doc) => parseLenient(EffectDocSchema, doc))
+}
+
+function checked(value: unknown, parse: (doc: unknown) => { success: true; data: EffectDoc; notes?: string[]; input?: unknown } | { success: false; error: z.ZodError }): EffectParseResult {
+  const parsed = parse(ownPictures(value))
+  if (!parsed.success) return { ok: false, error: issues(parsed.error) + (parsed.error.issues.some((i) => i.path.join('.').endsWith('render.shape')) ? '\nA look of your own: render.picture {file: "assets/petal.png"} or render.glsl (a shader).' : '') }
   const { error, warnings } = integrity(parsed.data)
   if (error) return { ok: false, error }
-  return { ok: true, doc: parsed.data, warnings }
+  return { ok: true, doc: parsed.data, warnings: [...(parsed.notes ?? []), ...warnings], ...(parsed.input !== undefined ? { input: parsed.input } : {}) }
 }
 
 /** Parses effect file text. Never throws. */
@@ -637,7 +665,7 @@ export function parseEffect(text: string): EffectParseResult {
   } catch (err) {
     return { ok: false, error: `Invalid JSON: ${(err as Error).message}` }
   }
-  return validateEffect(raw)
+  return readEffect(raw)
 }
 
 export function isEffectPath(path: string): boolean {

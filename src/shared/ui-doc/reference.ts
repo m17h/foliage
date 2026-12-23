@@ -38,9 +38,12 @@ writing the file (the file check answers mistakes, and lost hand-set values).
 
 - layer: hud (under menus, takes no input), screen (whole view, dims the game with backdrop,
   takes keys; pauses by default), panel (part of the view, takes keys). look: game (the project's)
-  or pixel | clean | storybook. style (document or node, inherited): font, fontFile (document),
+  or pixel | clean | storybook. style (document or node, inherited): font, fontFile,
   textSize (×), textColor, panelColor, accentColor (titles, the picked button), panelOpacity
-  (0..1), rounding, border, shadow (ScreenStyle's words), align (left|center|right), background.
+  (0..1), rounding, border, shadow (ScreenStyle's words), align (left|center|right), background,
+  css: any look the words above can't give. On a node: declarations and nested rules ("background:
+  linear-gradient(#fff3c4, #e8a33d); border-image: url(assets/frame.png) 24 fill / 1.5em; letter-spacing: .1em;
+  &:hover { filter: brightness(1.2) } &[data-ui-focus] { scale: 1.05 }", the picked button); on the document: a stylesheet, "#buy" being the node buy, with @keyframes.
 - Top-level nodes have place {at: ${UI_DOC_ANCHORS.join('|')}, x, y (% of the view, y up),
   size (×)}; inside containers they flow. width/height: "40%" of the view, "12em", or a number (em).
 - Every node: id (unique), type, name?, place?, width?, height?, visible? (a condition), style?.

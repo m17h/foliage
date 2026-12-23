@@ -32,10 +32,10 @@ import { isGameDataPath, rowTitle, type DataTable } from '@shared/game-data/form
 import { isLiveStep, liveChangesSince } from '@/live-numbers/store'
 import { pauseEditStore } from '@/play/edit/store'
 import { snapBackLines } from '@/play/edit/snap-backs'
-import { isAiEdit } from './ai-edits'
 import { isAiStamp } from './history-stamp'
 import { sceneStore, type SceneState } from './scene'
 import { editorSteps } from './turn-edits'
+import { userChange } from './user-change'
 import { openedWayLines } from './way-outs'
 
 /** Lines told at most (the last says how many more there were). */
@@ -172,22 +172,6 @@ function note(window: Window, path: string, changes: readonly Noted[], paused = 
 }
 
 // --- following the scene -----------------------------------------------------
-
-/** Whether the change from `prev` to `next` is the user's (null: not an edit at all, a scene loaded). */
-export function userChange(next: SceneState, prev: SceneState): boolean | null {
-  if (next.doc === prev.doc || !next.doc || !prev.doc || next.path !== prev.path) return null
-  // A scene (re)loaded: its history starts over.
-  if (next.past !== prev.past && next.past.length === 0 && next.future.length === 0) return null
-  const top = next.past.at(-1)
-  if (top && top !== prev.past.at(-1) && top.id === top.stamp && next.future.length === 0) {
-    // A new step (an undone or redone one keeps its id under a new stamp).
-    if (top.label === 'External change') return false
-    return !isAiStamp(top.stamp)
-  }
-  // Live updates of a drag are the user's; anything else (undo, redo) is whoever is acting now.
-  if (prev.gestureBase && next.gestureBase) return true
-  return !isAiEdit()
-}
 
 function followScene(next: SceneState, prev: SceneState): void {
   if (!windows.size) return

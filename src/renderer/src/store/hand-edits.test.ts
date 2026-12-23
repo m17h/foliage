@@ -190,6 +190,10 @@ describe('what the user changed by hand since the last message', () => {
     // Told once (the next message's window opens later).
     await new Promise((resolve) => setTimeout(resolve, 3))
     expect(send()).toEqual([])
+    // Moved by an AI call or a rewritten file: nobody says the person moved it.
+    snaps.noteMovers(['e1'], false)
+    snaps.noteSnapBack({ type: 'snapped-back', entityId: 'e1', entityName: 'Enemy', behavior: 'Drifter', restarted: true })
+    expect(send()).toEqual([])
     snaps.forgetSnapBacks()
   })
 })

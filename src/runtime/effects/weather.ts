@@ -48,6 +48,7 @@ import {
 } from 'three'
 import type { Quality } from '@shared/look/schema'
 import { WEATHER_QUALITY, type Weather, type WeatherKind } from '@shared/effects/weather'
+import type { EffectPictures } from './pictures'
 import { worldFogUniforms } from '../render/world/fog'
 import { effectDepth, effectLighting, particleAtlasTexture, SOFT_DEPTH_GLSL } from './material'
 import { ATLAS_COLUMNS, ATLAS_ROWS, SHAPE_TILES } from './shapes'
@@ -86,7 +87,26 @@ const LOOKS: Partial<Record<WeatherKind, KindLook>> = {
   dust: { tile: SHAPE_TILES.streak.tile, box: [22, 6, 22], fall: -0.05, size: [0.025, 0.05], stretch: 0.09, color: [0.85, 0.72, 0.52], alpha: 0.75, wobble: 0.4, windK: 1, spin: 0, budget: 'snow', share: 0.4 },
 }
 
+const rgb01 = (hex: string): [number, number, number] => {
+  const c = new Color(hex)
+  return [c.r, c.g, c.b]
+}
+
 // --- the 3D falling layer ------------------------------------------------------------------
+
+// A picture of the project's own instead of the engine's shapes: its frames, one per piece.
+const OWN_PICTURE_GLSL = /* glsl */ `
+uniform vec4 uOwn; // columns, rows, frames, on
+vec2 weatherUv( vec2 uv, float tile, float pick ) {
+  if ( uOwn.w > 0.5 ) {
+    float frame = min( floor( pick * uOwn.z ), uOwn.z - 1.0 );
+    vec2 cell = vec2( mod( frame, uOwn.x ), floor( frame / uOwn.x ) );
+    return ( cell + vec2( uv.x, 1.0 - uv.y ) ) / uOwn.xy;
+  }
+  vec2 cell = vec2( mod( tile, ${ATLAS_COLUMNS}.0 ), floor( tile / ${ATLAS_COLUMNS}.0 ) );
+  return ( cell + vec2( uv.x, 1.0 - uv.y ) ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 );
+}
+`
 
 const fallVertex = /* glsl */ `
 #include <common>
@@ -106,6 +126,7 @@ uniform sampler2D uTerrain;
 uniform vec4 uSurfaceArea; // center x, z, size, on
 uniform float uScreenH;
 uniform float uNearBoost;
+uniform float uAspect;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vTint;
@@ -165,7 +186,7 @@ void main() {
     right = ( camRight * c + camUp * s ) * size;
     up = ( -camRight * s + camUp * c ) * size;
   }
-  vec3 world = p + right * position.x + up * position.y;
+  vec3 world = p + right * position.x * uAspect + up * position.y;
   vUv = position.xy + 0.5;
   vTint = fract( seed.x * 13.7 + seed.z * 7.1 );
   vec4 mvPosition = viewMatrix * vec4( world, 1.0 );
@@ -191,10 +212,10 @@ varying float vTint;
 varying float vViewZ;
 varying float vSize;
 ${SOFT_DEPTH_GLSL}
+${OWN_PICTURE_GLSL}
 void main() {
-  vec2 cell = vec2( mod( uTile, ${ATLAS_COLUMNS}.0 ), floor( uTile / ${ATLAS_COLUMNS}.0 ) );
   vec2 inset = clamp( vUv, 0.02, 0.98 );
-  vec4 tex = texture2D( uAtlas, ( cell + vec2( inset.x, 1.0 - inset.y ) ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 ) );
+  vec4 tex = texture2D( uAtlas, weatherUv( inset, uTile, vTint ) );
   vec3 color = uColor;
   if ( uPalette > 0.5 ) {
     // Autumn leaves: a few browns, oranges and yellows.
@@ -341,7 +362,10 @@ uniform vec2 uPixel; // on, pixels per unit
 varying vec2 vUv;
 varying float vAlpha;
 varying float vDepth;
+varying float vPick;
+uniform float uAspect;
 void main() {
+  vPick = fract( seed.x * 13.7 + seed.w * 7.1 );
   if ( float( gl_InstanceID ) >= uCount ) { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); return; }
   // Two depths: far layers are smaller, slower and fainter (parallax).
   float depth = seed.z < 0.6 ? 0.55 : 1.0;
@@ -363,7 +387,7 @@ void main() {
     size = max( 1.0, floor( size * ppu + 0.5 ) ) / ppu;
     len = max( size, floor( len * ppu + 0.5 ) / ppu );
   }
-  vec2 world = uStretch > 0.0 ? p + right * position.x * size + dir * position.y * len : p + vec2( position.x, position.y ) * size;
+  vec2 world = uStretch > 0.0 ? p + right * position.x * size * uAspect + dir * position.y * len : p + vec2( position.x * uAspect, position.y ) * size;
   vUv = position.xy + 0.5;
   vAlpha = depth;
   gl_Position = projectionMatrix * viewMatrix * vec4( world, uZ, 1.0 );
@@ -380,14 +404,16 @@ uniform float uPalette;
 varying vec2 vUv;
 varying float vAlpha;
 varying float vDepth;
+varying float vPick;
+${OWN_PICTURE_GLSL}
 void main() {
-  vec2 cell = vec2( mod( uTile, ${ATLAS_COLUMNS}.0 ), floor( uTile / ${ATLAS_COLUMNS}.0 ) );
   vec2 inset = clamp( vUv, 0.02, 0.98 );
-  vec2 atlasUv = ( cell + vec2( inset.x, 1.0 - inset.y ) ) / vec2( ${ATLAS_COLUMNS}.0, ${ATLAS_ROWS}.0 );
+  vec2 atlasUv = weatherUv( inset, uTile, vPick );
   // Pixel art reads the shape sharp (a one-pixel drop would otherwise get a blurred, faint mip level).
-  vec4 tex = uPixel.x > 0.5 ? texture2D( uAtlas, atlasUv, -4.0 ) : texture2D( uAtlas, atlasUv );
+  vec4 tex = uPixel.x > 0.5 && uOwn.w < 0.5 ? texture2D( uAtlas, atlasUv, -4.0 ) : texture2D( uAtlas, atlasUv );
   float alpha = tex.a * uAlpha * vAlpha;
   vec3 color = uColor * mix( 0.75, 1.0, vDepth );
+  if ( uOwn.w > 0.5 ) color *= tex.rgb;
   if ( uPalette > 0.5 ) color = vDepth < 0.8 ? vec3( 0.62, 0.32, 0.14 ) : vec3( 0.86, 0.52, 0.18 );
   // Pixel art: the shape decides which pixels are drawn (not its opacity, or faint rain would draw none), solid.
   if ( uPixel.x > 0.5 ) alpha = tex.a * vAlpha > 0.3 ? uAlpha * ( vDepth < 0.8 ? 0.6 : 1.0 ) : 0.0;
@@ -592,6 +618,8 @@ export class WeatherView {
   private key = ''
   private weather: Weather | null = null
   private capacity = 0
+  /** Where the project's own pictures come from (weather.picture). */
+  pictures: EffectPictures | null = null
 
   constructor() {
     this.object.name = 'Weather'
@@ -618,6 +646,36 @@ export class WeatherView {
 
   get kind(): WeatherKind {
     return this.weather?.kind ?? 'none'
+  }
+
+  /** The weather's own piece picture, color, size and speed, over its kind's. Returns the picture to draw, if it is in. */
+  private dress(u: Record<string, { value: unknown }>, look: KindLook, pixel: boolean): void {
+    const w = this.weather!
+    const entry = w.picture && this.pictures ? this.pictures.picture({ file: w.picture, columns: w.columns ?? 1, rows: w.rows ?? 1 }) : null
+    const texture = entry?.texture(pixel) ?? null
+    const own = u.uOwn!.value as Vector4
+    if (texture && entry?.data) {
+      const d = entry.data
+      u.uAtlas!.value = texture
+      own.set(d.columns, d.rows, d.frames, 1)
+      u.uAspect!.value = d.frameWidth / d.frameHeight
+    } else {
+      u.uAtlas!.value = particleAtlasTexture()
+      own.set(1, 1, 1, 0)
+      u.uAspect!.value = 1
+    }
+    if (w.tint) u.uColor!.value = (u.uColor!.value as Vector3).set(...rgb01(w.tint))
+    else if (texture) (u.uColor!.value as Vector3).set(1, 1, 1)
+    else if (!this.flat) (u.uColor!.value as Vector3).set(...look.color)
+    if (texture) {
+      u.uAlpha!.value = 1
+      if (!this.flat) u.uStretch!.value = 0
+    }
+    u.uPalette!.value = w.kind === 'leaves' && !texture && !w.tint ? 1 : 0
+    const size = w.size ?? 1
+    // A picture reads as one from about a hand's size; the engine's drops and flakes are far smaller.
+    const [least, most] = texture ? [Math.max(0.08, look.size[0]), Math.max(0.14, look.size[1])] : look.size
+    if (!this.flat) (u.uSize!.value as Vector2).set(least * size, most * size)
   }
 
   private clear(): void {
@@ -650,6 +708,8 @@ export class WeatherView {
         fragmentShader: flatFragment,
         uniforms: {
           uAtlas: { value: atlas },
+          uOwn: { value: new Vector4(1, 1, 1, 0) },
+          uAspect: { value: 1 },
           uTile: { value: kind === 'mist' ? SHAPE_TILES.smoke.tile : (look?.tile ?? 0) },
           uTime: { value: 0 },
           uView: { value: new Vector4() },
@@ -685,6 +745,8 @@ export class WeatherView {
         uniforms: {
           ...fogUniforms(),
           uAtlas: { value: atlas },
+          uOwn: { value: new Vector4(1, 1, 1, 0) },
+          uAspect: { value: 1 },
           uTile: { value: look.tile },
           uTime: { value: 0 },
           uBox: { value: new Vector3(...look.box) },
@@ -757,6 +819,8 @@ export class WeatherView {
         uniforms: {
           ...fogUniforms(),
           uAtlas: { value: atlas },
+          uOwn: { value: new Vector4(1, 1, 1, 0) },
+          uAspect: { value: 1 },
           uTile: { value: SHAPE_TILES.smoke.tile },
           uTime: { value: 0 },
           uBox: { value: new Vector3(kind === 'mist' ? 50 : 60, kind === 'mist' ? 2.5 : 6, kind === 'mist' ? 50 : 60) },
@@ -819,12 +883,21 @@ export class WeatherView {
         u.uColor!.value.set(0.9, 0.92, 0.96)
         u.uAlpha!.value = 0.12 * amount
       } else if (look) {
-        u.uVelocity!.value.set(windX * look.windK, -look.fall * scale * (look.stretch > 0 ? 1.4 : 1))
+        u.uVelocity!.value.set(windX * look.windK, -look.fall * (weather.fall ?? 1) * scale * (look.stretch > 0 ? 1.4 : 1))
         u.uSize!.value.set(look.size[0] * scale * (look.stretch > 0 ? 3 : 1.6), look.size[1] * scale * (look.stretch > 0 ? 3 : 1.6))
         u.uStretch!.value = look.stretch * 1.6
         u.uWobble!.value = look.wobble * 0.6 * scale
         u.uColor!.value.set(...(kind === 'rain' || kind === 'heavy-rain' ? [0.7, 0.78, 0.92] : look.color))
         u.uAlpha!.value = look.stretch > 0 ? 0.55 : look.alpha
+        this.dress(u, look, frame.pixelsPerUnit > 0)
+        const size = weather.size ?? 1
+        if ((u.uOwn!.value as Vector4).w > 0.5) {
+          u.uStretch!.value = 0
+          const data = this.pictures!.picture({ file: weather.picture!, columns: weather.columns ?? 1, rows: weather.rows ?? 1 }).data!
+          // About a twentieth of the view; small pixel art keeps its own pixels (a big picture is no bigger there).
+          const height = frame.pixelsPerUnit > 0 ? Math.min(data.frameHeight / frame.pixelsPerUnit, 0.8 * scale) : 0.6 * scale
+          u.uSize!.value.set(height * size * (frame.pixelsPerUnit > 0 ? 1 : 0.6), height * size)
+        } else u.uSize!.value.multiplyScalar(size)
       }
       u.uCount!.value = Math.round(this.capacity * amount)
       u.uPixel!.value.set(frame.pixelsPerUnit > 0 ? 1 : 0, Math.max(1, frame.pixelsPerUnit))
@@ -869,7 +942,10 @@ export class WeatherView {
     if (this.fall && look) {
       setCommon(this.fall)
       const u = this.fall.material.uniforms
-      u.uVelocity!.value.set(frame.wind.x * windK, -look.fall, frame.wind.z * windK)
+      u.uStretch!.value = look.stretch
+      u.uAlpha!.value = look.alpha
+      this.dress(u, look, frame.pixelsPerUnit > 0)
+      u.uVelocity!.value.set(frame.wind.x * windK, -look.fall * (weather.fall ?? 1), frame.wind.z * windK)
       u.uCount!.value = Math.round(this.capacity * amount)
       // The box is lifted a little: more falls ahead and above the camera than below it.
       u.uCenter!.value.y += look.box[1] * 0.12

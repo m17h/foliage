@@ -312,6 +312,17 @@ describe('a new version of a document (a hand edit in the paused game)', () => {
     expect(view.element('score')!.textContent).toBe('2')
   })
 
+  it('a part that stays keeps the rules of its own CSS, and a changed one gets its new ones', () => {
+    const glow = (id: string, color: string) => ({ ...score('1'), id, style: { css: `&:hover { color: ${color} }` } }) as UiNode
+    const { view, root } = open([glow('a', 'gold'), glow('b', 'red')])
+    const sheets = () => root.children.filter((c) => c.tagName.toLowerCase() === 'style').map((c) => c.textContent)
+    view.setDoc(doc([glow('a', 'gold'), glow('b', 'blue')]))
+    expect(sheets()).toHaveLength(1)
+    expect(sheets()[0]).toContain('gold')
+    expect(sheets()[0]).toContain('blue')
+    expect(sheets()[0]).not.toContain('red')
+  })
+
   it('a widget that is moved keeps what code drew in it; other props draw it anew; closing cleans it once', () => {
     const { view, log } = open([radar, score('1')])
     const before = view.element('radar')

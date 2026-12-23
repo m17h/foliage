@@ -31,22 +31,20 @@ export function registerLocalEngineMethod<M extends MainEngineRpcMethod>(method:
   localHandlers.set(method, handler as unknown as LocalHandler<MainEngineRpcMethod>)
 }
 
-/** Play-mode calls build, start a game and wait for it, so they get longer than the default 15 s. */
+/** Long enough that a big scene on a busy computer finishes: a timeout leaves the agent not knowing whether it happened. */
+const DEFAULT_TIMEOUT = 45_000
+/** Calls that build, start a game, bake or render get longer than that. */
 const DEFAULT_TIMEOUTS: Partial<Record<EngineRpcMethod, number>> = {
   'game.play': 90_000,
   'game.runCheck': 105_000,
-  'game.input': 40_000,
-  'game.listBehaviors': 30_000,
   // A scene that has just opened reads its materials and makes its shaders first.
   'viewport.capture': 105_000,
-  'game.state': 20_000,
   // A dressed start (a village with its river and props) can take longer on a busy machine; a timeout leaves its outcome unknown.
   'tilemap.create': 60_000,
   // The first 3D character may load a rig, retarget a pack and render a preview.
   'character.setup': 60_000,
   'rig.fromImage': 60_000,
-  'rig.view': 30_000,
-  'rig.create': 30_000,
+  'pixel.script': 90_000,
   'bake.create': 120_000,
   'bake.update': 120_000,
   'bake.preview': 60_000,
@@ -94,8 +92,15 @@ export function setEngineRouter(next: EngineRouter | null): void {
   router = next
 }
 /** How long a call may take in the editor (its own limit, or the method's). */
-export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number): number =>
-  Number.isFinite(timeoutMs) ? Math.max(1, Math.min(timeoutMs!, 120_000)) : DEFAULT_TIMEOUTS[method] ?? 15_000
+export const engineTimeout = (method: EngineRpcMethod, timeoutMs?: number, params?: unknown): number => {
+  if (Number.isFinite(timeoutMs)) return Math.max(1, Math.min(timeoutMs!, 600_000))
+  const own = DEFAULT_TIMEOUTS[method] ?? DEFAULT_TIMEOUT
+  if (method === 'game.play') return Math.min(180_000, own + (Number((params as { waitMs?: number } | undefined)?.waitMs) || 0))
+  // Input takes as long as its steps, plus code run in the game and the report after it.
+  if (method !== 'game.input') return own
+  const steps = (params as { steps?: { ms?: number }[] } | undefined)?.steps
+  return own + (Array.isArray(steps) ? steps.reduce((sum, step) => sum + (Number(step?.ms) || 0), 0) : 0)
+}
 
 /** Tells the editor main no longer waits for request `id` (it refuses the call if it has not changed anything yet). */
 function cancelInEditor(id: number): void {
@@ -113,7 +118,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
   options: EngineCallOptions = {},
 ): Promise<EngineRpcResult<M>> {
   if (options.project && router) {
-    const routed = router(method, params, { ...options, timeoutMs: engineTimeout(method, options.timeoutMs) })
+    const routed = router(method, params, { ...options, timeoutMs: engineTimeout(method, options.timeoutMs, params) })
     if (routed) return routed.then((value) => (value === ROUTED_TO_WINDOW ? invokeEngine(method, params, { ...options, project: undefined }) : value)) as Promise<EngineRpcResult<M>>
   }
   const local = localHandlers.get(method)
@@ -165,7 +170,7 @@ export function invokeEngine<M extends EngineRpcMethod>(
       signal?.removeEventListener('abort', onAbort)
       cancelInEditor(id)
       reject(new Error(`The editor did not answer "${method}" in time. ${ENGINE_TIMEOUT_HINT}`))
-    }, engineTimeout(method, options.timeoutMs))
+    }, engineTimeout(method, options.timeoutMs, params))
 
     pending.set(id, {
       resolve: settle(resolve as (value: unknown) => void),

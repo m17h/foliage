@@ -99,23 +99,39 @@ export async function planAnimator(model: string, template: ModelTemplate, wante
 export async function copyPackClips(model: string, clips: readonly ClipCandidate[], timeoutMs = 20000): Promise<string[]> {
   const copied: string[] = []
   const names: string[] = []
+  const libraries = new Set<string>()
   for (const c of clips) {
     if (!c.source?.startsWith('pack:')) continue
     const result = await bridge.invoke('motion:useClip', { ref: c.source, model })
     if (!result.ok) throw new Error(result.error)
     names.push(result.value.clip)
+    libraries.add(result.value.library)
     if (result.value.added) copied.push(result.value.clip)
   }
+  if (names.length) await clipsLoaded(model, names, [...libraries], timeoutMs)
+  return copied
+}
+
+/**
+ * Waits until a model can play clips just written to its libraries. It reads the files again itself: the word of a
+ * changed file can come late (a busy disk) or arrive before the file was whole, and the wait was then for nothing.
+ */
+export async function clipsLoaded(model: string, names: readonly string[], libraries: readonly string[], timeoutMs = 20000): Promise<void> {
   const assets = editorModelAssets()
   const deadline = Date.now() + timeoutMs
-  for (;;) {
-    await assets.whenSettled([model])
-    const data = assets.get(model).data
-    if (data && names.every((n) => data.hasClip(n))) break
-    if (Date.now() > deadline) throw new Error(`The clips were copied, but "${model}" did not pick them up in time.`)
-    await new Promise((resolve) => setTimeout(resolve, 100))
+  const missing = () => names.filter((n) => !assets.get(model).data?.hasClip(n))
+  await assets.whenSettled([model])
+  for (let round = 0; missing().length; round++) {
+    if (Date.now() > deadline) {
+      const { error } = assets.get(model)
+      throw new Error(`The clips are in the project (${libraries.join(', ')}), but "${model}" does not show ${missing().join(', ')} yet${error ? `: ${error}` : '. They come with its next reload: go on, and check with inspect_model later'}.`)
+    }
+    if (round % 10 === 0) {
+      for (const path of libraries) assets.invalidate(path)
+      assets.invalidate(model)
+      await assets.whenSettled([model])
+    } else await new Promise((resolve) => setTimeout(resolve, 100))
   }
-  return copied
 }
 
 /** A situation's choice by description: a clip the model or a pack has by name, a pack reference, or words to search for. */

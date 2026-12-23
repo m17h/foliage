@@ -370,6 +370,22 @@ src/test-projects  Small projects only the tests open; never shipped
   interface keeps its size. In the game, `src/runtime/picture.ts` keeps cameras
   from easing back afterwards. `pick` reads its point in the last picture. A
   window that is not drawn gives the game's canvas at the same size, without HTML.
+- **An agent can step outside every system.** Its own shaders, passes, physics, npm
+  packages and input always worked in game code; these make the common ways out
+  short, and keep what they make changeable by hand. `game.onDraw` draws the
+  frame itself (split screen, a pass of its own; `src/runtime/own-draw.ts`),
+  `game.addScene` puts another scene's objects beside the running ones
+  (`src/runtime/scene-add.ts`; paused, their card opens that scene), `game.preload` makes
+  what code will use later ready before it is first seen (`src/runtime/preload.ts`), a UI document
+  takes its own CSS and fonts, a particle part its own shader or picture, weather
+  a picture, a scene change a gray picture or `game.transition.add(name, draw)`.
+  `paint_pictures` runs a canvas script in a sandbox without network
+  (`src/main/pictures`) and saves its pictures as ordinary images beside it.
+  `play_game` `input` steps move, click and drag the mouse, turn the view, wait for a
+  condition and take pictures on the way. Tool input is read as it was meant
+  (`src/shared/repair-input.ts`): what was read differently is said, only the
+  ambiguous is refused. What each limit protects:
+  `docs/research/2026-12-22-what-held-agents-back.md`.
 - **Pause and change (BUILD-PLAN 4g).** Pausing is changing: F6 (forwarded
   by the main process, so it works while the game has the keyboard), the
   toolbar's Pause or Claude's `play_game({pause: true})` freezes the game (and

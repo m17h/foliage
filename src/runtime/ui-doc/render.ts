@@ -14,11 +14,12 @@
  * (with sample values).
  */
 import { evalCondition, fillTemplate, hasBindings, parseCondition, parseNumberSource, parsePath, parseTemplate, readNumber, type BindPath, type BindReader, type Condition, type TemplatePart } from '@shared/ui-doc/bind'
-import { actionList, DEFAULT_UI_PLACE, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
+import { actionList, DEFAULT_UI_PLACE, walkNodes, type UiAction, type UiDoc, type UiLength, type UiNode, type UiStyle } from '@shared/ui-doc/format'
 import type { HelpControl, HudLook } from '../gameplay/ui'
 import { fontEmOf, placeBox, rgba, type Theme, type UiAnchor, type UiStyle as ScreenStyle } from '../gameplay/ui-style'
 import { bossBarHtml, cardChoiceCss, cardChoicePadding, cardFrameCss, cardTitleCss, controlsRowHtml, counterPillHtml, escapeHtml, healthBarHtml, heartsHtml, iconArtHtml, keyCapHtml, panelBoxStyle, pillBoxCss, rowBarHtml, statusPillHtml } from '../gameplay/ui-widgets'
-import { docTheme, overlayTheme } from './theme'
+import { docFontFace, docTheme, overlayTheme } from './theme'
+import { applyOwnCss, documentSheet, loadDocFont } from './own-css'
 import { ensurePixelFont } from '../gameplay/pixel-font'
 
 /** What a widget's render function gets (a widget is drawn by game code: `game.screens.widget`). */
@@ -135,6 +136,8 @@ interface BuiltTop {
   elements: Map<string, HTMLElement>
   /** Keys of the widgets in it. */
   widgets: string[]
+  /** Style rules its nodes' own CSS needs in the document's stylesheet. */
+  rules: string[]
 }
 
 function dropWidget(w: KeptWidget): void {
@@ -250,6 +253,8 @@ export class UiDocView {
   private focusId: string | null = null
   private readonly overrides = new Map<string, NodeOverride>()
   private readonly elements = new Map<string, HTMLElement>()
+  /** The stylesheet of this document's own CSS (its nodes' nested rules, then the document's). */
+  private sheet: HTMLElement | null = null
   private m: Measure = { width: 960, height: 540, unit: 3, font: 15, pad: '2.5%' }
   private built = ''
   private look: HudLook = 'pixel'
@@ -318,6 +323,9 @@ export class UiDocView {
     // As the kit measures its own UI (gameplay/ui.ts), so a document and a built-in card are the same size.
     const font = pixel ? Math.max(4, Math.round(unit * 5 * textSize)) : Math.round(Math.round(Math.max(13, Math.min(30, short * 0.032)) * this.host.style.textSize) * (this.doc.style?.textSize ?? 1) * 100) / 100
     this.m = { width, height, unit, font, pad: pixel ? `${unit * 4}px` : '2.5%' }
+    const load = (file: string | undefined) => { if (file) loadDocFont(file, docFontFace(file), (path) => resolveUrl(path, this.host.url)) }
+    load(this.doc.style?.fontFile)
+    walkNodes(this.doc.nodes, (node) => load(node.style?.fontFile))
     this.theme = docTheme(look, this.host.style, this.doc.style)
     this.build()
   }
@@ -372,7 +380,7 @@ export class UiDocView {
         continue
       }
       const scope = newScope()
-      const top: BuiltTop = { source, scope, element: null, elements: new Map(), widgets: [] }
+      const top: BuiltTop = { source, scope, element: null, elements: new Map(), widgets: [], rules: [] }
       this.tops.push(top)
       this.scope.items.push(scope)
       this.building = top
@@ -382,6 +390,7 @@ export class UiDocView {
     this.building = null
     for (const w of this.spare.values()) dropWidget(w)
     this.spare = null
+    this.writeSheet()
     this.update()
     const list = this.focusables()
     if (!list.some((f) => f.key === this.focusId)) this.focusId = (doc.focus && list.find((f) => f.node.id === doc.focus)?.key) || list.find((f) => f.enabled())?.key || null
@@ -428,6 +437,7 @@ export class UiDocView {
     const panelEm = node.type === 'panel' ? fontEmOf(ctx.t.font) : 1
     if (!pixel && (size !== 1 || own !== 1 || panelEm !== 1)) e.style.fontSize = `${+(size * own * panelEm).toFixed(3)}em`
     if (this.doc.layer !== 'screen' && this.takesInput) e.style.pointerEvents = 'auto'
+    this.ownCss(node, e)
     this.root.appendChild(e)
     return e
   }
@@ -489,10 +499,42 @@ export class UiDocView {
       shown.on = on
       const repaint = repaints.get(e)
       if (repaint) repaint()
-      else e.style.display = on ? display : 'none'
+      else {
+        e.style.display = on ? display : 'none'
+        // A display of its own (grid, flex) comes back with it.
+        if (on && !top) this.ownCss(node, e)
+      }
     })
+    if (!top) this.ownCss(node, e)
     if (parent) parent.appendChild(e)
     return e
+  }
+
+  /** The node's `style.css`, over everything the look and its place gave it. */
+  private ownCss(node: UiNode, e: HTMLElement): void {
+    const css = this.overrides.get(node.id)?.style?.css ?? node.style?.css
+    if (!css) return
+    const rules = applyOwnCss(e, css, `[data-ui-doc=${JSON.stringify(this.path)}] [data-ui-node="${node.id}"]`, (path) => resolveUrl(path, this.host.url))
+    if (!rules) return
+    // Drawn after the stylesheet was written (a list's new rows): it goes to the top-level node it is in.
+    const top = this.building ?? this.tops[this.doc.nodes.findIndex((n) => { let inside = false; walkNodes([n], (m) => (inside ||= m.id === node.id)); return inside })]
+    if (!top || top.rules.includes(rules)) return
+    top.rules.push(rules)
+    if (!this.building) this.writeSheet()
+  }
+
+  /** The document's own CSS on the page: what its nodes need now, those that were kept too. */
+  private writeSheet(): void {
+    const { style, nodes } = this.doc
+    const rules = [...new Set(this.tops.flatMap((top) => top.rules))]
+    if (style?.css) {
+      const ids = new Set<string>()
+      walkNodes(nodes, (node) => ids.add(node.id))
+      rules.push(documentSheet(style.css, this.path, ids, (path) => resolveUrl(path, this.host.url)))
+    }
+    this.sheet?.remove()
+    this.sheet = rules.length ? el('style', {}, this.root) : null
+    if (this.sheet) this.sheet.textContent = rules.join('\n')
   }
 
   private make(node: UiNode, ctx: Ctx, style: UiStyle | undefined): HTMLElement | null {
@@ -784,6 +826,10 @@ export class UiDocView {
         ? `display:${ctx.inRow ? 'inline-block' : 'block'};min-width:${ctx.inRow ? '6em' : ctx.sized ? `min(calc(9em + 2 * ${padX}), 100%)` : `calc(9em + 2 * ${padX})`};text-align:center;white-space:nowrap`
         : `display:flex;align-items:center;justify-content:space-between;gap:1.2em;text-align:left;width:${node.width === undefined ? '100%' : e.style.width};min-width:min(22em, ${Math.round(this.m.width * 0.8)}px)`
       painted = applyCss(e, `cursor:${enabled ? 'pointer' : 'default'};padding:${tile ? `${t.pixel ? ctx.u : 3}px` : pad};${layout};${base}${ground};opacity:${enabled ? '' : '0.45'}${ctx.shown.on ? '' : ';display:none'}`, painted)
+      // Its own CSS stays on top, focused or not; "&[data-ui-focus] { … }" is its look while picked.
+      e.toggleAttribute?.('data-ui-focus', focused && enabled)
+      this.ownCss(node, e)
+      if (!ctx.shown.on) e.style.setProperty?.('display', 'none', 'important')
     }
     const key = `${node.id}${ctx.item ?? ''}`
     const focusable: Focusable = {
@@ -944,7 +990,7 @@ export class UiDocView {
     let key: string | null = null
     const draw = () => {
       const value = items ? ctx.read(items) : null
-      const list = Array.isArray(value) ? value.slice(0, 100) : []
+      const list = Array.isArray(value) ? value.slice(0, 2000) : []
       const next = JSON.stringify(list)
       if (next === key) {
         for (const u of child.updaters) u()

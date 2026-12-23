@@ -71,7 +71,7 @@ export default defineBehavior({
   it('gives check_game_code the errors and play_game one line', async () => {
     const summary = await checkTypesForBuild(root, { ok: true, errors: [], warnings: [] })
     expect(summary).toMatchObject({ checked: true, count: 1, errors: [{ file: 'behaviors/Hero.ts', line: 6 }] })
-    expect(await playTypeNote()).toMatch(/^Type check: 1 error in game code \(the game ran anyway\), first: behaviors\/Hero\.ts:6 Property 'jumpHieght'.*check_game_code lists them\.$/)
+    expect(await playTypeNote()).toMatch(/^Type check: 1 error in game code \(they don't stop Play\), first: behaviors\/Hero\.ts:6 Property 'jumpHieght'.*check_game_code lists them\.$/)
   })
 
   it('stays quiet when turned off', async () => {

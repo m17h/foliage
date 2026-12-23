@@ -60,7 +60,7 @@ export const bakeToolSchemas = {
     stability: z.boolean().optional().describe('Look: also the frames without the anti-flicker pass (top) vs as baked (bottom)'),
     gear: z.record(z.string(), z.string()).optional().describe('Look wearing items: { slot: "table/id" } (worn models baked as layers): every animation, and the chosen one in every direction. engine_reference("gear")'),
     frame: z.number().int().min(0).max(255).optional().describe('Touch-up: drawing index within the animation (0-based, left to right on the contact sheet)'),
-    pixels: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()])).max(4096).optional().describe('Touch-up: [x, y, "#rrggbb"] (or "" to erase), frame coordinates from the top-left'),
+    pixels: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0), z.string()])).max(65_536).optional().describe('Touch-up: [x, y, "#rrggbb"] (or "" to erase), frame coordinates from the top-left'),
     clear: z.boolean().optional().describe('Touch-up: remove this drawing\'s touch-ups instead'),
   },
 }

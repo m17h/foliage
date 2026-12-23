@@ -111,7 +111,8 @@ name as a piece of art over the game's own scene.
 ### Making art with code
 Programs make large, coherent art and are easy to change and run again: one
 palette and a few shared functions (shade by the key light, outline, noise,
-scatter) at the top, then each piece built from them. Use \`pixel_script\`, a
+scatter) at the top, then each piece built from them. Use \`pixel_script\`,
+\`paint_pictures\` (a canvas: full-color pictures, textures, icons), a
 Node script in the project (\`art/src/*.mjs\`, a small PNG writer with zlib,
 then \`*.sprite.json\` / \`*.tileset.json\` beside the pictures; say in
 \`art/README.md\` how to run it) or \`run_blender\`.

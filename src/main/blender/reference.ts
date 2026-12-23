@@ -49,7 +49,7 @@ Common arguments: \`location=(x, y, z), rotation=(x, y, z) degrees, scale, mater
 - \`foliage.place(obj, location=None, rotation=None, scale=None)\`, \`foliage.apply_transform(obj)\`
 - \`foliage.join([objs], name)\` -> one mesh (keeps materials, UVs and bone weights)
 - \`foliage.set_origin(obj, "base" | "center" | (x, y, z))\`, \`foliage.bounds(objs)\` -> (min, max, size)
-- \`foliage.objects(kind=None)\`, \`foliage.clear()\` (done before your script), \`foliage.import_file(path)\`
+- \`foliage.objects(kind=None)\`, \`foliage.clear()\` (done before your script; call it between the models of one script: materials and palettes stay), \`foliage.import_file(path)\`
 - \`foliage.inputs\`: names of objects imported from the call's \`imports\`
 
 ## Characters

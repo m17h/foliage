@@ -8,6 +8,8 @@ import { playTypeNote } from '../game/type-report'
 // The type check of game code needs an open project; here it reports what each test says.
 vi.mock('../game/type-report', () => ({ playTypeNote: vi.fn(async () => null) }))
 
+/** What game.input and game.play answer: a whole report. */
+const report = (status = 'playing') => ({ ok: true, status, build: { errors: [], warnings: [] }, errorCount: 0, warningCount: 0, console: [], consoleOmitted: 0, snapshot: null })
 /** An editor where no game runs yet (game.state says stopped) and every other method answers `result`. */
 const whenStopped = (result: unknown) => vi.fn(async (method: string) => (method === 'game.state' ? { status: 'stopped' } : result)) as unknown as EngineInvoker
 
@@ -57,18 +59,18 @@ describe('engine MCP tools', () => {
     const input = { safeParse: (v: { steps: unknown }) => play.safeParse({ mode: 'running', input: v.steps }) }
     expect(input.safeParse({ steps: [{ keys: ['KeyW', 'Space', 'Mouse0', 'ShiftLeft'], ms: 500 }, { look: { dx: 40, dy: -10 }, ms: 200 }, { ms: 100 }] }).success).toBe(true)
     expect(input.safeParse({ steps: [] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ keys: ['w'], ms: 100 }] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ keys: ['Mouse3'], ms: 100 }] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ ms: 16000 }] }).success).toBe(false)
+    // Written the way people say it: names, a map of held keys, one step without a list, no time.
+    expect(play.parse({ input: { keys: { Enter: true, w: true } } }).input).toEqual([{ keys: ['Enter', 'KeyW'], ms: 0 }])
+    expect(play.parse({ input: [{ keys: 'w+space', ms: 100 }] }).input).toEqual([{ keys: ['KeyW', 'Space'], ms: 100 }])
+    expect(input.safeParse({ steps: [{ mouse: { at: [0.5, 0.5], to: 'Boss', button: 'left' }, ms: 100 }, { look: { at: [1, 2, 3] } }, { run: 'game.score', until: 'game.over', picture: true, ms: 5000 }] }).success).toBe(true)
+    expect(input.safeParse({ steps: [{ keys: ['the big red one'], ms: 100 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: [{ ms: 61_000 }] }).success).toBe(false)
+    expect(input.safeParse({ steps: Array(6).fill({ ms: 60_000 }) }).success).toBe(false)
     expect(input.safeParse({ steps: [{ ms: 100, extra: 1 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { move: [0, 1], jump: true, throttle: -0.5 }, ms: 1000 }] }).success).toBe(true)
-    expect(input.safeParse({ steps: [{ actions: { Space: true }, ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { move: [0, 2] }, ms: 100 }] }).success).toBe(false)
     expect(input.safeParse({ steps: [{ actions: { jump: 'press' }, ms: 100 }] }).success).toBe(false)
-    expect(input.safeParse({ steps: [{ actions: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`a${i}`, true])), ms: 100 }] }).success).toBe(false)
-    expect(play.safeParse({ scene: 'scenes/main.scene.json', restart: false, waitMs: 500 }).success).toBe(true)
-    expect(play.safeParse({ waitMs: 60_000 }).success).toBe(false)
-    expect(play.safeParse({ mode: 'running', consoleLimit: 500 }).success).toBe(false)
+    expect(play.safeParse({ scene: 'scenes/main.scene.json', restart: false, waitMs: 30_000 }).success).toBe(true)
     expect(play.safeParse({ mode: 'pause' }).success).toBe(false)
   })
   it('runs saved checks alone and reports the one-based failing step', async () => {
@@ -150,7 +152,7 @@ describe('engine MCP tools', () => {
   })
 
   it('play_game start: one line about type errors in the game code, after the report; none in other modes', async () => {
-    const line = "Type check: 2 errors in game code (the game ran anyway), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
+    const line = "Type check: 2 errors in game code (they don't stop Play), first: behaviors/Hero.ts:12 Property 'plya' does not exist on type 'Sprite'. check_game_code lists them."
     vi.mocked(playTypeNote).mockResolvedValue(line)
     try {
       const invoke = whenStopped({ ok: true, status: 'playing', console: [] })
@@ -175,8 +177,8 @@ describe('engine MCP tools', () => {
     const invoke = vi.fn(async (method: string) => {
       calls.push(method)
       if (method === 'game.capture') return shot
-      if (method === 'game.play') return { ok: true, status: 'playing', console: [] }
-      return { status }
+      if (method === 'game.play') return report()
+      return { ...report(), status }
     }) as unknown as EngineInvoker
     const text = (r: { content: unknown[] }) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' | ')
     // The reviewer's case: a picture of the paused game is the paused game, not a new one.
@@ -210,19 +212,29 @@ describe('engine MCP tools', () => {
 
   it('play_game refuses fields that do not fit the mode, saying what the mode takes', async () => {
     const invoke = vi.fn() as unknown as EngineInvoker
-    expect(await playGame(invoke, { mode: 'stop', capture: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('only stops the game (got capture)') }] })
     expect(await playGame(invoke, { mode: 'running', scene: 'scenes/a.scene.json' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('start a game') }] })
-    expect(await playGame(invoke, { mode: 'running', watch: ['player'] })).toMatchObject({ isError: true })
     expect(invoke).not.toHaveBeenCalled()
   })
 
+  it('play_game does what an odd mix of fields can only mean, and says so', async () => {
+    const calls: string[] = []
+    const invoke = (async (method: string) => { calls.push(method); return method === 'game.capture' ? { base64: 'jpg', mimeType: 'image/jpeg' } : report() }) as unknown as EngineInvoker
+    const stopped = await playGame(invoke, { mode: 'stop', capture: true })
+    expect(calls).toEqual(['game.capture', 'game.stop'])
+    expect(stopped.isError).toBeFalsy()
+    expect(JSON.stringify(stopped.content)).toContain('then stop it')
+    calls.length = 0
+    expect(JSON.stringify((await playGame(invoke, { mode: 'running', waitMs: 400 })).content)).toContain('played on for 400 ms')
+    expect(calls).toEqual(['game.input', 'game.reach'])
+  })
+
   it('play_game ignores report fields that do not apply, with a note naming only the fields given (the pilot refusals)', async () => {
-    const invoke = whenStopped({ status: 'playing' })
+    const invoke = whenStopped(report())
     const text = (r: { content: unknown[] }) => (r.content as { text?: string }[]).map((c) => c.text ?? '').join(' | ')
     // The pilot: input with entities: false (refused before, naming sinceConsoleId it never passed).
     const withInput = await playGame(invoke, { mode: 'running', input: [{ ms: 10 }], entities: false })
     expect(withInput.isError).toBeFalsy()
-    expect(invoke).toHaveBeenCalledWith('game.input', { steps: [{ ms: 10 }], consoleLimit: undefined })
+    expect(invoke).toHaveBeenCalledWith('game.input', { steps: [{ ms: 10 }], consoleLimit: 30 })
     expect(text(withInput)).toContain('Ignored entities:')
     expect(text(withInput)).not.toContain('sinceConsoleId')
     // The pilot: mode start with waitMs and entities: false (its capture is played by playTest, tested on its own).
@@ -231,7 +243,7 @@ describe('engine MCP tools', () => {
     expect(text(started)).toContain('Ignored entities:')
     expect(text(started)).not.toContain('sinceConsoleId')
     const start = await playGame(invoke, { sinceConsoleId: 3 })
-    expect(invoke).toHaveBeenLastCalledWith('game.play', expect.anything())
+    expect(invoke).toHaveBeenCalledWith('game.play', expect.anything())
     expect(text(start)).toContain('Ignored sinceConsoleId:')
     const stopped = await playGame(invoke, { mode: 'stop', maxSize: 600 })
     expect(invoke).toHaveBeenLastCalledWith('game.stop', {})
@@ -251,11 +263,11 @@ describe('engine MCP tools', () => {
     const calls: [string, unknown][] = []
     let lookingAround = false
     const invoke = vi.fn(async (method: string, params: unknown) => {
-      calls.push([method, params])
+      if (method !== 'game.state') calls.push([method, params])
       if (method === 'game.capture') return shot
       if (method === 'game.view') return { wasLookingAround: lookingAround }
       if (method === 'game.pick') return { paused: true, ui: null, objects: [{ id: 'crate', name: 'Crate', kind: 'Shape', inScene: true, at: [1, 0, 2] }] }
-      return { status: 'paused' }
+      return report('paused')
     }) as unknown as EngineInvoker
     const types = (r: { content: unknown[] }) => (r.content as { type: string }[]).map((c) => c.type)
 
@@ -283,18 +295,27 @@ describe('engine MCP tools', () => {
     // Continue, then input in the same call.
     calls.length = 0
     await playGame(invoke, { pause: false, input: [{ ms: 10 }] })
-    expect(calls.map(([m]) => m)).toEqual(['game.pause', 'game.input', 'game.reach'])
+    expect(calls.map(([m]) => m).slice(0, 3)).toEqual(['game.pause', 'game.input', 'game.reach'])
   })
 
   it('play_game view without capture is a picture from there: that is all view can mean', async () => {
     const calls: string[] = []
+    let status = 'paused'
     const invoke = (async (method: string) => {
+      if (method === 'game.state') return { status }
       calls.push(method)
       return method === 'game.capture' ? { mimeType: 'image/png', data: 'AA' } : { wasLookingAround: false }
     }) as unknown as EngineInvoker
     const result = await playGame(invoke, { view: { at: [0, 1, 0] } })
     expect(result.isError).toBeFalsy()
     expect(calls).toEqual(['game.view', 'game.capture', 'game.view'])
+    // A game that runs is held for the picture and goes on.
+    status = 'playing'
+    calls.length = 0
+    const held = await playGame(invoke, { view: { at: [0, 1, 0] } })
+    expect(held.isError).toBeFalsy()
+    expect(calls).toEqual(['game.pause', 'game.view', 'game.capture', 'game.view', 'game.pause'])
+    expect(JSON.stringify(held.content)).toContain('goes on')
   })
 
   it('size reaches every picture and the pick that belongs to it: a phone, or the panel as the user sees it', async () => {
@@ -306,27 +327,41 @@ describe('engine MCP tools', () => {
     await playGame(invoke, { capture: true, size: '390x844' })
     await playGame(invoke, { capture: true, size: 'panel' })
     await playGame(invoke, { capture: true })
-    await playGame(invoke, { pick: { x: 0.5, y: 0.5 }, size: '390x844' })
+    await playGame(invoke, { pause: true, pick: { x: 0.5, y: 0.5 }, size: '390x844' })
     expect(sizes).toEqual([
-      ['game.capture', { width: 390, height: 844 }], ['game.capture', 'panel'], ['game.capture', undefined], ['game.pick', { width: 390, height: 844 }],
+      ['game.capture', { width: 390, height: 844 }], ['game.capture', 'panel'], ['game.capture', undefined], ['game.pause', undefined], ['game.pick', { width: 390, height: 844 }],
     ])
   })
 
-  it('play_game refuses pause, pick and view where they cannot work, and stops at the first error', async () => {
-    const invoke = vi.fn() as unknown as EngineInvoker
-    expect(await playGame(invoke, { mode: 'start', pause: true })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('running game') }] })
+  it('play_game plays first, then pauses and looks, whatever the order of the fields; a failed look is told and the game goes on', async () => {
+    let status = 'stopped'
+    let blind = false
+    const calls: string[] = []
+    const invoke = (async (method: string, params: { pause?: boolean }) => {
+      if (method === 'game.state') return { status }
+      calls.push(method)
+      if (method === 'game.view' && blind) throw new Error('did not draw from there')
+      if (method === 'game.play') { status = 'playing'; return report() }
+      if (method === 'game.pause') status = params.pause ? 'paused' : 'playing'
+      return method === 'game.capture' ? { mimeType: 'image/png', base64: 'AA' } : method === 'game.view' ? { wasLookingAround: false } : report(status)
+    }) as unknown as EngineInvoker
+    expect((await playGame(invoke, { mode: 'start', pause: true, view: { at: [0, 0, 0] } })).isError).toBeFalsy()
+    expect(calls).toEqual(['game.play', 'game.reach', 'game.pause', 'game.view', 'game.capture', 'game.view'])
+    calls.length = 0
+    await playGame(invoke, { pause: true, input: [{ ms: 10 }] })
+    expect(calls).toEqual(['game.pause', 'game.input', 'game.reach', 'game.pause'])
+    expect(status).toBe('paused')
+    // Paused, view with pause: false: the picture, then on.
+    calls.length = 0
+    await playGame(invoke, { pause: false, view: { at: [0, 0, 0] } })
+    expect(calls).toEqual(['game.view', 'game.capture', 'game.view', 'game.pause'])
+    calls.length = 0
+    blind = true
+    const failed = await playGame(invoke, { view: { at: [0, 0, 0] } })
+    expect(failed.isError).toBe(true)
+    expect(status).toBe('playing')
     expect(await playGame(invoke, { mode: 'stop', pick: { x: 0, y: 0 } })).toMatchObject({ isError: true })
     expect(await playGame(invoke, { capture: true, size: 'wide' })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('1280x720') }] })
-    expect(await playGame(invoke, { pause: true, input: [{ ms: 10 }] })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: false') }] })
-    expect(await playGame(invoke, { pause: false, view: { at: [0, 0, 0] }, capture: true })).toMatchObject({ isError: true })
-    expect(invoke).not.toHaveBeenCalled()
-    const notPaused = vi.fn(async (method: string) => {
-      if (method === 'game.view') throw new Error('The game is not paused. Pause it with play_game({pause: true}) first.')
-      return { status: 'playing' }
-    }) as unknown as EngineInvoker
-    const refused = await playGame(notPaused, { capture: true, view: { at: [0, 0, 0] }, stop: true })
-    expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('pause: true') }] })
-    expect(notPaused).toHaveBeenCalledTimes(1)
   })
 
   it('update_entity fromGame: one or per item, a patch optional with it; without either, refused before any call', async () => {

@@ -7,17 +7,17 @@ import { applyDirection } from '@/palette/direction'
 import { applyPaletteInput } from '@/palette/store'
 import { PaletteInputSchema } from '@shared/kit2d/palette'
 import {
-  ACTION_ID_PATTERN,
-  GAME_INPUT_LIMITS,
-  KEY_CODE_PATTERN,
   WATCH_LIMITS,
   type EngineCapture,
+  type ViewPoint,
   type EngineRpcMethods,
   type EntitySummary,
   type RendererEngineRpcMethod,
 } from '@shared/engine-rpc'
+import { GameInputSteps } from '@shared/play-input'
 import { EnvironmentSchema, EntitySchema, Vec3Schema, type Entity, type SceneDoc, type Transform } from '@shared/scene'
 import { patchEnvironment } from '@shared/look/patch'
+import { parseMeant } from '@shared/repair-input'
 import { findMood, sceneTimeOfDay } from '@shared/look/moods'
 import { QUALITY_LEVELS } from '@shared/look/schema'
 import { z } from 'zod'
@@ -32,6 +32,7 @@ import {
   updateEntity,
 } from '@shared/scene-ops'
 import { sceneStore } from '@/store/scene'
+import { worldPosition } from '@/world/transforms'
 import { projectStore } from '@/store/project'
 import { getViewportHandle } from '@/viewport/handle'
 import { reachForAgent } from '@/play/reach'
@@ -117,14 +118,10 @@ function matchesFind(entity: Entity, words: string[]): boolean {
 
 /** Validates an entity after an agent edit so bad data never enters the scene. */
 function validated(entity: Entity): Entity {
-  const parsed = EntitySchema.safeParse(entity)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    throw new Error(`Invalid entity data at ${issue?.path.join('.') ?? '(root)'}: ${issue?.message ?? 'unknown'}`)
-  }
-  const camera = parsed.data.components.camera
+  const read = parseMeant(EntitySchema, entity, entity.name || entity.id)
+  const camera = read.components.camera
   if (camera && camera.near >= camera.far) throw new Error('Camera near must be less than far.')
-  return parsed.data
+  return read
 }
 
 /** List parameters the AI sends must fit their declared item shape (a wrong row would silently read as the default). */
@@ -335,7 +332,7 @@ export const handlers: Handlers = {
     return { selection: sceneStore.getState().selection }
   },
 
-  async 'viewport.capture'({ maxSize, view, colliders, size }) {
+  async 'viewport.capture'({ maxSize, view: asked, colliders, size }) {
     const viewport = getViewportHandle()
     if (!viewport) throw new Error('The viewport is not visible right now.')
     // Judged as a player sees it, whatever the shape of the panel, unless asked for the panel or another size.
@@ -347,9 +344,10 @@ export const handlers: Handlers = {
       const note = `Screen filters (${hidden.join(', ')}) are not in this picture: the editing view leaves them out unless the user turns on View › Show screen filters. play_game capture shows them.`
       return { ...shot, note: shot.note ? `${shot.note}\n${note}` : note }
     }
+    const view = asked ? { ...asked, at: placeInScene(asked.at), from: asked.from === undefined ? undefined : placeInScene(asked.from) } : null
     if (!view) return withNote(await viewport.capture(maxSize ?? 1280, options))
     // A picture from elsewhere: the user's camera is put back afterwards (and not borrowed while its shaders are made).
-    await viewport.prepareCapture?.({ view, ...(options.size ? { size: options.size } : {}) })
+    await viewport.prepareCapture?.({ view: { at: view.at, ...(view.from ? { from: view.from } : {}), ...(view.distance !== undefined ? { distance: view.distance } : {}) }, ...(options.size ? { size: options.size } : {}) })
     const saved = viewport.saveCamera?.()
     viewport.viewFrom?.(view.at, view.from, view.distance)
     try {
@@ -404,24 +402,16 @@ export const handlers: Handlers = {
   ...editorHandlers,
 }
 
-const axis = z.number().finite().min(-1).max(1)
-const actionValue = z.union([z.boolean(), axis, z.tuple([axis, axis])])
-const inputStep = z.strictObject({
-  actions: z.record(z.string().regex(ACTION_ID_PATTERN), actionValue)
-    .refine((actions) => Object.keys(actions).length <= GAME_INPUT_LIMITS.maxActions, `At most ${GAME_INPUT_LIMITS.maxActions} actions per step.`)
-    .optional(),
-  keys: z.array(z.string().regex(KEY_CODE_PATTERN)).max(GAME_INPUT_LIMITS.maxKeys).optional(),
-  look: z.strictObject({
-    dx: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
-    dy: z.number().finite().min(-GAME_INPUT_LIMITS.maxLook).max(GAME_INPUT_LIMITS.maxLook),
-  }).optional(),
-  ms: z.number().finite().min(0).max(GAME_INPUT_LIMITS.maxStepMs),
-})
-const inputSteps = z.array(inputStep).min(1).max(GAME_INPUT_LIMITS.maxSteps).refine(
-  (steps) => steps.reduce((total, step) => total + step.ms, 0) <= GAME_INPUT_LIMITS.maxTotalMs,
-  `The steps may last at most ${GAME_INPUT_LIMITS.maxTotalMs} ms in total.`,
-)
-
+/** A point, or an object by id or name. */
+const ViewPointSchema = z.union([Vec3Schema, z.string().min(1).max(200)])
+function placeInScene(point: ViewPoint): [number, number, number] {
+  if (typeof point !== 'string') return point
+  const doc = sceneStore.getState().doc
+  const found = doc && (findEntity(doc, point) ?? doc.entities.find((e) => e.name === point) ?? doc.entities.find((e) => e.name.toLowerCase() === point.toLowerCase()))
+  if (!doc || !found) throw new Error(`There is no object "${point}" in the open scene (describe_scene lists them). A point works too: [x, y, z].`)
+  const { x, y, z } = worldPosition(doc, found.id)
+  return [x, y, z]
+}
 const viewSize = z.strictObject({ width: z.number().min(16).max(4096), height: z.number().min(16).max(4096) })
 
 const id = z.string().min(1)
@@ -466,13 +456,13 @@ export const schemas = {
     artDirection: GuidePatchSchema.optional(),
   }) }),
   'editor.select': z.strictObject({ ids, focus: z.boolean().optional(), ui: z.string().min(1).max(300).optional() }),
-  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional(), size: z.union([z.literal('panel'), viewSize]).optional() }),
+  'viewport.capture': z.strictObject({ maxSize: z.number().int().min(1).max(4096).optional(), view: z.strictObject({ at: ViewPointSchema, from: ViewPointSchema.optional(), distance: z.number().positive().max(100_000).optional() }).optional(), colliders: z.union([z.boolean(), z.literal('objects')]).optional(), size: z.union([z.literal('panel'), viewSize]).optional() }),
   'game.listBehaviors': z.strictObject({}),
   'game.reach': z.strictObject({}),
   'game.play': z.strictObject({
     scene: z.string().min(1).max(500).optional(),
     restart: z.boolean().optional(),
-    waitMs: z.number().int().min(0).max(10_000).optional(),
+    waitMs: z.number().int().min(0).max(60_000).optional(),
     watch,
   }),
   'game.runCheck': z.strictObject({ path: z.string().max(260).regex(/^tests\/(?!\.)[^\\/:\x00-\x1f]+\.playcheck\.json$/) }),
@@ -480,11 +470,11 @@ export const schemas = {
   'game.state': z.strictObject({
     compareQuality: z.boolean().optional(),
     replayFrame: z.string().uuid().optional(),
-    consoleLimit: z.number().int().min(0).max(200).optional(),
+    consoleLimit: z.number().int().min(0).max(1000).optional(),
     sinceConsoleId: z.number().int().min(0).optional(),
     entities: z.boolean().optional(),
   }),
-  'game.input': z.strictObject({ steps: inputSteps, consoleLimit: z.number().int().min(0).max(200).optional(), watch }),
+  'game.input': z.strictObject({ steps: GameInputSteps, consoleLimit: z.number().int().min(0).max(1000).optional(), watch, hold: z.boolean().optional(), aspect: z.number().positive().optional() }),
   'game.viewRect': z.strictObject({}),
   'game.canvasCapture': z.strictObject({ maxSize: z.number().int().min(16).max(4096).optional(), size: viewSize.optional() }),
   'game.pictureBegin': z.strictObject({ size: viewSize.optional(), still: z.string().startsWith('data:image/').optional() }),
@@ -494,8 +484,8 @@ export const schemas = {
   'game.navmesh': z.strictObject({ on: z.boolean() }),
   'game.pause': z.strictObject({ pause: z.boolean() }),
   'game.pickHere': z.strictObject({ x: z.number().finite().min(0).max(1), y: z.number().finite().min(0).max(1) }),
-  'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(40)]) }),
-  'game.view': z.union([z.strictObject({ at: Vec3Schema, from: Vec3Schema.optional() }), z.strictObject({ off: z.literal(true) })]),
+  'game.transition': z.strictObject({ transition: z.union([z.boolean(), z.string().min(1).max(500)]) }),
+  'game.view': z.union([z.strictObject({ at: ViewPointSchema, from: ViewPointSchema.optional() }), z.strictObject({ off: z.literal(true) })]),
   ...boardSchemas,
   ...pixelSchemas,
   ...pixelCraftSchemas,

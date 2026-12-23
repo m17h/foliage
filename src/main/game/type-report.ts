@@ -8,8 +8,9 @@
  */
 import type { BuildMessage } from '@shared/play'
 import { getCurrentProject } from '../project/state'
+import { apiIndex } from './api-lookup'
 import { getEnginePaths } from './engine-paths'
-import { formatTypeErrors, isGameCodePath, prepareProjectTypes, typeCheckProject, type TypeCheckResult, type TypesOptions } from './type-check'
+import { engineTypesFolder, formatTypeErrors, isGameCodePath, prepareProjectTypes, typeCheckProject, type TypeCheckResult, type TypesOptions } from './type-check'
 
 let enabled = false
 let cacheRoot: string | undefined
@@ -27,6 +28,25 @@ function typesOptions(): TypesOptions | null {
   if (!enabled) return null
   const engine = getEnginePaths()
   return engine ? { engine, ...(cacheRoot ? { cacheRoot } : {}) } : null
+}
+
+/** What the engine's types say about these names, and names near to those not found; null when the types cannot be read. */
+export async function lookUpApi(names: readonly string[]): Promise<{ found: Map<string, string>; near: Map<string, string[]> } | null> {
+  const options = typesOptions()
+  if (!options) return null
+  try {
+    const index = await apiIndex(await engineTypesFolder(options))
+    const found = new Map<string, string>()
+    const near = new Map<string, string[]>()
+    for (const name of names) {
+      const text = index.find(name)
+      if (text) found.set(name, text)
+      else near.set(name, index.near(name))
+    }
+    return { found, near }
+  } catch {
+    return null
+  }
 }
 
 /** Rewrites the project's copy of the engine types when the engine changed (project open). Never blocks or fails the open. */
@@ -108,7 +128,7 @@ export async function playTypeNote(): Promise<string | null> {
     const first = result.errors[0]!
     const where = first.file ? `${first.file}${first.line ? `:${first.line}` : ''} ` : ''
     const n = result.errors.length
-    return `Type check: ${n} error${n === 1 ? '' : 's'} in game code (the game ran anyway), first: ${where}${first.text} check_game_code lists them.`
+    return `Type check: ${n} error${n === 1 ? '' : 's'} in game code (they don't stop Play), first: ${where}${first.text} check_game_code lists them.`
   } catch {
     return null
   }

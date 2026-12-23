@@ -29,7 +29,7 @@ import { saveAsReusable, editOriginal } from '@/world/actions'
 import { sceneStore } from '@/store/scene'
 import { playStore } from '@/store/play'
 import { clearSavedProgress } from '@/play/controller'
-import { projectStore } from '@/store/project'
+import { projectStore, whySceneDidNotOpen } from '@/store/project'
 import { worldUndoTarget } from '@/terrain/store'
 import { isAiStamp } from '@/store/history-stamp'
 import { openPixelStudio } from '@/panels/pixel/studio-store'
@@ -136,7 +136,7 @@ async function openFile(args: Record<string, unknown>): Promise<void> {
   const path = projectPath(args.path)
   const lower = path.toLowerCase()
   if (lower.endsWith(SCENE_FILE_SUFFIX)) {
-    if (!(await projectStore.getState().openScene(path))) throw new Error(`Could not open the scene "${path}".`)
+    if (!(await projectStore.getState().openScene(path))) throw new Error(whySceneDidNotOpen())
   } else if (isBoardPath(lower)) await boardHandlers['board.show']({ board: path })
   else if (isBakeRecipePath(lower)) await openBakeScreen({ recipePath: path })
   else if (lower.endsWith('.pixel.json')) openPixelStudio(path)

@@ -12,18 +12,18 @@ const rect = z.tuple([z.number(), z.number(), z.number(), z.number()])
 
 export const worldRpcSchemas = {
   'world.place': z.strictObject({
-    source: z.union([z.string().min(1).max(500), z.array(z.string().min(1).max(500)).min(1).max(20)]).optional()
+    source: z.union([z.string().min(1).max(500), z.array(z.string().min(1).max(500)).min(1).max(200)]).optional()
       .describe('.object.json, .glb or a Shape name; in 2D also a .sprite.json or an image; several mix'),
-    points: z.array(xz).max(500).optional().describe('[x, z] spots (2D: [x, y]; as many as sources: paired in order)'),
+    points: z.array(xz).max(5000).optional().describe('[x, z] spots (2D: [x, y]; as many as sources: paired in order)'),
     scatter: z.strictObject({
       center: xz.optional(),
       radius: z.number().positive().max(5000).optional(),
       rect: rect.optional().describe('[x0, z0, x1, z1] (2D: [x0, y0, x1, y1]) instead of center and radius'),
-      count: z.number().int().min(1).max(500),
+      count: z.number().int().min(1).max(5000),
       spacing: z.number().positive().max(500).optional(),
       seed: z.number().int().optional(),
     }).refine((s) => s.rect || (s.center && s.radius), 'scatter needs rect, or center and radius').optional(),
-    avoid: z.array(z.union([rect, z.strictObject({ at: xz, radius: z.number().positive().max(5000) }), z.string().min(1)])).max(300).optional()
+    avoid: z.array(z.union([rect, z.strictObject({ at: xz, radius: z.number().positive().max(5000) }), z.string().min(1)])).max(3000).optional()
       .describe('Keep scattered things out of these: [x0, z0, x1, z1] rectangles, {at, radius} discs or entity ids (their footprint)'),
     solid: z.boolean().optional().describe('2D: give each a static collider (top-down: its base; side view: its frame)'),
     layer: z.string().min(1).optional().describe('2D layer id'),
@@ -32,7 +32,7 @@ export const worldRpcSchemas = {
     lean: z.boolean().optional(),
     parent: z.string().min(1).optional(),
     arrange: z.strictObject({
-      ids: z.array(z.string().min(1)).min(1).max(1000),
+      ids: z.array(z.string().min(1)).min(1).max(5000),
       do: z.enum(['ground', 'align', 'distribute', 'save', 'unlink', 'split']),
       axis: z.enum(['x', 'y', 'z']).optional(),
       edge: z.enum(['min', 'center', 'max']).optional(),

@@ -83,9 +83,9 @@ describe('main Engine RPC lifecycle', () => {
   it('gives play calls a longer default timeout', async () => {
     const pending = invokeEngine('game.play', {})
     const rejected = expect(pending).rejects.toThrow('in time')
-    await vi.advanceTimersByTimeAsync(15_000)
+    await vi.advanceTimersByTimeAsync(45_000)
     expect(vi.getTimerCount()).toBe(1)
-    await vi.advanceTimersByTimeAsync(75_000)
+    await vi.advanceTimersByTimeAsync(45_000)
     await rejected
   })
 })

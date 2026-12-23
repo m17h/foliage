@@ -334,7 +334,7 @@ export class EffectPlayback implements EffectPlayer {
     if (!Number.isFinite(n) || n < 0) throw new RangeError('effect.burst(count) needs a count of 0 or more.')
     if (!this.view) return
     this.anchor.updateWorldMatrix(true, false)
-    this.context.host.burst(this.view, Math.min(5000, n))
+    this.context.host.burst(this.view, Math.min(100_000, n))
   }
 
   /** Changes the component's settings (game code or a hot reload). */

@@ -7,6 +7,7 @@ import { getCurrentProject } from '../project/state'
 import { handSound, playInstrument, programRuntime, runProgramJob, shutdownInstrumentSandbox } from './instrument-sandbox'
 import { keepRuns } from './program-runs'
 import { projectSoundUses } from './sound-uses'
+import { readPackage } from './packages'
 import { pruneSongRenders, saveSongRender } from './song-cache'
 import { openTrackStore } from './track-store'
 
@@ -43,6 +44,10 @@ export function registerMusic(): void {
   const programs = keepRuns(runProgramJob, programRuntime, tracks)
   handle('song:runProgram', (job, fresh) => programs.run(job, fresh === true))
   handle('song:programPart', (key, index) => programs.part(String(key), Number(index)))
+  handle('song:package', async (file) => {
+    const project = getCurrentProject()
+    return project ? readPackage(project.path, String(file)) : null
+  })
   handle('project:soundUses', async () => {
     const project = getCurrentProject()
     return project ? projectSoundUses(project.path) : { uses: [], behaviors: [], unclear: [] }

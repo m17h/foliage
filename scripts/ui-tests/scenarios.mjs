@@ -4270,3 +4270,5 @@ import { compareScenario } from './compare.mjs'
 scenarios.push(compareScenario)
 import { momentScenario, outsideSoundScenario, programSongScenario, programSoundScenario } from './programs.mjs'
 scenarios.push(programSongScenario, programSoundScenario, outsideSoundScenario, momentScenario)
+import { agentPlayScenario } from './agent-play.mjs'
+scenarios.push(agentPlayScenario)

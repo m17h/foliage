@@ -82,3 +82,9 @@ it('says which parts and notes sound there, and turns one down just there', () =
   expect(withGain(once, { from: 22, to: 23 }, -4, 2)).toEqual([{ from: 12, to: 12.5, gain: -4 }])
   expect(withGain(once, { from: 22, to: 23 }, 0, 2)).toBeNull()
 })
+
+it('reads a time signature the way people write it', () => {
+  expect(read({ timeSignature: '3/4' }).timeSignature).toEqual([3, 4])
+  expect(read({ timeSignature: [6, 8] }).timeSignature).toEqual([6, 8])
+  expect(() => read({ timeSignature: '3/99' })).toThrow()
+})

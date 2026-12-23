@@ -40,7 +40,7 @@ export const TILEMAPS_DIR = 'tilemaps'
 export const CHUNK = 32
 export const MAX_TILEMAP_SIZE = 4096
 export const MIN_TILEMAP_SIZE = 4
-export const MAX_LAYERS = 8
+export const MAX_LAYERS = 32
 /** Terrains a map can use (cell values 1..255). */
 export const MAX_TERRAINS = 255
 /** Explicit tiles a map can use (cell values 256..4095). */
@@ -93,6 +93,8 @@ export const MapTerrainSchema = z.object({
   cost: z.number().min(0.1).max(100).optional(),
   /** 2D shadows: false lets light through its solid tiles (fences, glass). Omitted: solid tiles block light. */
   blocksLight: z.boolean().optional(),
+  /** Your own 47-piece sets seen from above: steps of one cell are drawn as straight diagonals (tilemap/diagonals.ts). Omitted: as the set's file says. */
+  diagonals: z.boolean().optional(),
 })
 export type MapTerrain = z.infer<typeof MapTerrainSchema>
 

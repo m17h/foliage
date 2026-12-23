@@ -24,6 +24,7 @@
  * Pure: the runtime, the editor and the file check read it the same way.
  */
 import { z } from 'zod'
+import { parseLenient } from '../repair-input'
 import { parseCondition, parseNumberSource, parsePath, parseTemplate, WRITABLE_ROOTS } from './bind'
 
 export const UI_DOC_FORMAT = 'foliage.ui'
@@ -64,24 +65,24 @@ const Color = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8
 /** Where a top-level node sits: an anchor, a shift in % of the view (x right, y up) and a size (1: as it is). ScreenStyle's `PartPlace`. */
 export const UiPlaceSchema = z.object({
   at: z.enum(['auto', ...UI_DOC_ANCHORS]).default('center'),
-  x: z.number().min(-50).max(50).default(0),
-  y: z.number().min(-50).max(50).default(0),
-  size: z.number().min(0.2).max(5).default(1),
+  x: z.number().min(-200).max(200).default(0),
+  y: z.number().min(-200).max(200).default(0),
+  size: z.number().min(0.05).max(20).default(1),
 })
 export type UiPlace = z.infer<typeof UiPlaceSchema>
 export const DEFAULT_UI_PLACE: Readonly<UiPlace> = Object.freeze({ at: 'center', x: 0, y: 0, size: 1 })
 
 /** A length: "40%" of the view, "12em" (text sizes), or a number (em). */
-export const UiLengthSchema = z.union([z.number().min(0).max(200), z.string().regex(/^\d+(?:\.\d+)?(?:%|em)$/, 'a length like "40%" (of the view) or "12em"')])
+export const UiLengthSchema = z.union([z.number().min(0).max(1000), z.string().regex(/^\d+(?:\.\d+)?(?:%|em)$/, 'a length like "40%" (of the view) or "12em"')])
 export type UiLength = z.infer<typeof UiLengthSchema>
 
 /** A look over the project's (ScreenStyle's) for a document or a node and what is in it. */
 export const UiStyleSchema = z.object({
   font: z.enum(UI_DOC_FONTS).optional(),
-  /** A font file in the project (document style only). */
+  /** A font file in the project. */
   fontFile: z.string().max(300).optional(),
   /** All text in it, 1: as it is. */
-  textSize: z.number().min(0.3).max(5).optional(),
+  textSize: z.number().min(0.05).max(40).optional(),
   textColor: Color.optional(),
   panelColor: Color.optional(),
   /** Titles, the picked button, bars' highlights. */
@@ -95,6 +96,8 @@ export const UiStyleSchema = z.object({
   align: z.enum(['left', 'center', 'right']).optional(),
   /** A background of its own (a color) or none. */
   background: z.union([Color, z.literal('none')]).optional(),
+  /** CSS of its own, over everything else (runtime/ui-doc/own-css.ts): declarations and "&:hover { }" on a node, a whole stylesheet on the document. */
+  css: z.string().max(100_000).optional(),
 })
 export type UiStyle = z.infer<typeof UiStyleSchema>
 export const UI_STYLE_KEYS = Object.keys(UiStyleSchema.shape) as (keyof UiStyle)[]
@@ -137,7 +140,7 @@ export const UiActionSchema = z.discriminatedUnion('do', [
 export type UiAction = z.infer<typeof UiActionSchema>
 export type UiActionName = UiAction['do']
 export const UI_ACTIONS = UiActionSchema.options.map((o) => o.shape.do.value) as UiActionName[]
-const Actions = z.union([UiActionSchema, z.array(UiActionSchema).max(8)])
+const Actions = z.union([UiActionSchema, z.array(UiActionSchema).max(100)])
 export type UiActions = z.infer<typeof Actions>
 
 /** The actions as a list. */
@@ -263,13 +266,13 @@ export const UiNodeSchema: z.ZodType<UiNode> = z.lazy(() =>
     height: UiLengthSchema.optional(),
     visible: z.string().max(300).optional(),
     style: UiStyleSchema.optional(),
-    children: z.array(UiNodeSchema).max(100).optional(),
-    gap: z.number().min(0).max(20).optional(),
+    children: z.array(UiNodeSchema).max(1000).optional(),
+    gap: z.number().min(0).max(100).optional(),
     align: z.enum(['start', 'center', 'end', 'stretch']).optional(),
-    padding: z.number().min(0).max(20).optional(),
-    columns: z.number().int().min(1).max(12).optional(),
+    padding: z.number().min(0).max(100).optional(),
+    columns: z.number().int().min(1).max(200).optional(),
     frame: z.enum(['panel', 'card', 'pill', 'none']).optional(),
-    text: z.string().max(2000).optional(),
+    text: z.string().max(50_000).optional(),
     role: z.enum(TEXT_ROLES).optional(),
     action: Actions.optional(),
     disabled: z.string().max(300).optional(),
@@ -277,7 +280,7 @@ export const UiNodeSchema: z.ZodType<UiNode> = z.lazy(() =>
     max: Source.optional(),
     min: z.number().optional(),
     step: z.number().positive().optional(),
-    options: z.array(OptionSchema).max(40).optional(),
+    options: z.array(OptionSchema).max(500).optional(),
     image: z.string().max(500).optional(),
     icon: z.string().max(300).optional(),
     fit: z.enum(['contain', 'cover']).optional(),
@@ -286,12 +289,12 @@ export const UiNodeSchema: z.ZodType<UiNode> = z.lazy(() =>
     empty: z.string().max(500).optional(),
     key: z.string().max(60).optional(),
     health: z.enum(['hearts', 'bar']).optional(),
-    perHeart: z.number().min(0.01).max(1000).optional(),
-    counters: z.array(z.string().min(1).max(60)).max(12).optional(),
+    perHeart: z.number().min(0.001).max(1_000_000).optional(),
+    counters: z.array(z.string().min(1).max(60)).max(100).optional(),
     totals: z.boolean().optional(),
     showNames: z.boolean().optional(),
     widget: z.string().min(1).max(60).optional(),
-    props: z.record(z.string(), z.union([z.string().max(500), z.number(), z.boolean()])).optional(),
+    props: z.record(z.string(), z.union([z.string().max(100_000), z.number(), z.boolean()])).optional(),
   }),
 )
 
@@ -312,7 +315,7 @@ export const UiDocSchema = z.object({
   focus: z.string().max(64).optional(),
   /** What Esc or a controller's B does (default: close; HUD documents take no keys). */
   back: Actions.optional(),
-  nodes: z.array(UiNodeSchema).max(100),
+  nodes: z.array(UiNodeSchema).max(1000),
   /** Made-up values for previews without a game ({"inventory.gold": 12, "rules.lives": 3}). */
   sample: z.record(z.string(), z.unknown()).optional(),
   /** Fields the user set by hand, per node id ("@doc" for the document's own; "style.textSize" a key of one): Claude keeps these. */
@@ -434,14 +437,15 @@ export type UiDocResult = { ok: true; doc: UiDoc; warnings: string[] } | { ok: f
 export function readUiDoc(raw: unknown): UiDocResult {
   const up = upgradeUiDoc(raw)
   if (!up.ok) return up
-  const parsed = UiDocSchema.safeParse(up.value)
+  // One slip in a file written by hand must not cost the whole screen: read as it was meant, and said.
+  const parsed = parseLenient(UiDocSchema, up.value)
   if (!parsed.success) {
     const issues = parsed.error.issues.slice(0, 4).map((i) => `${pathText(i.path, up.value)}: ${i.message}`)
     return { ok: false, error: issues.join('; ') }
   }
   const { errors, warnings } = checkUiDoc(parsed.data)
   if (errors.length) return { ok: false, error: errors.slice(0, 5).join('; ') }
-  return { ok: true, doc: parsed.data, warnings }
+  return { ok: true, doc: parsed.data, warnings: [...parsed.notes, ...warnings] }
 }
 
 /** A zod issue path in words: node ids instead of indexes ("nodes "buy" action"). */

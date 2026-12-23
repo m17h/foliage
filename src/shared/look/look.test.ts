@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { takeReadNotes } from '../repair-input'
 import { createEmptyScene, parseScene, serializeScene, type SceneDoc } from '../scene'
 import { computeSkyTable, fogColorsFor, horizonColor, lightAdaptation, phaseMie, phaseRayleigh, skyRadiance, sunTransmittance } from './atmosphere'
 import { applyMood, clearMood, DEFAULT_MOOD_ID, findSunEntity, MOODS, sceneTimeOfDay, setTimeOfDay } from './moods'
@@ -197,7 +198,10 @@ describe('patchEnvironment', () => {
     expect(chunky.environment.pixels).toMatchObject({ height: 180, shades: 4, outline: 0.45 })
     expect(patchEnvironment(chunky, { mood: 'none' }).environment.pixels).toMatchObject({ height: 180 })
     expect(patchEnvironment(chunky, { pixels: null }).environment.pixels).toBeUndefined()
-    expect(() => patchEnvironment(on, { pixels: { height: 20 } })).toThrow(/pixels\.height/)
+    // A near miss is brought in (and said); far off is refused.
+    expect(patchEnvironment(on, { pixels: { height: 12 } }).environment.pixels).toMatchObject({ height: 16 })
+    expect(takeReadNotes()).toContain('pixels: height: 12')
+    expect(() => patchEnvironment(on, { pixels: { height: 90_000 } })).toThrow(/pixels\.height/)
     expect(() => patchEnvironment(on, { pixels: { size: 3 } })).toThrow(/pixels: unknown field size\. Allowed: height, outline, edges, shades, texture/)
   })
 
@@ -207,7 +211,7 @@ describe('patchEnvironment', () => {
 
   it('explains bad fields with what is allowed', () => {
     expect(() => patchEnvironment(sceneWithSun(), { sky: { cloudiness: 1 } })).toThrow(/sky: unknown field cloudiness\. Allowed: kind, timeOfDay/)
-    expect(() => patchEnvironment(sceneWithSun(), { look: { bloom: 3 } })).toThrow(/look\.bloom/)
+    expect(() => patchEnvironment(sceneWithSun(), { look: { bloom: 300 } })).toThrow(/look\.bloom/)
     expect(() => patchEnvironment(sceneWithSun(), { mood: 'sunny' })).toThrow(/Moods: clear-day/)
   })
 
@@ -217,7 +221,7 @@ describe('patchEnvironment', () => {
     const night = patchEnvironment(on, { sound: { ambience: 'night', volume: 0.5 }, mood: 'night' })
     expect(night.environment.sound).toMatchObject({ automatic: true, ambience: 'night', volume: 0.5 })
     expect(patchEnvironment(night, { sound: null }).environment.sound).toBeUndefined()
-    expect(() => patchEnvironment(on, { sound: { loud: true } })).toThrow(/sound: unknown field loud/)
+    expect(() => patchEnvironment(on, { sound: { rockets: true } })).toThrow(/sound: unknown field rockets/)
   })
 })
 

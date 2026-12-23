@@ -73,6 +73,8 @@ export interface GameBuildSummary {
 
 export interface GameStateReport {
   status: PlayStatus
+  /** Paused by an agent's own call, not by the person. */
+  pausedByAgent?: true
   /** Scene being played; null when stopped. */
   scene: string | null
   build: GameBuildSummary
@@ -115,10 +117,21 @@ export interface GameInputStep {
   actions?: Record<string, GameInputActionValue>
   /** `KeyboardEvent.code` values ("KeyW", "Space", "ShiftLeft", "ArrowUp") or "Mouse0".."Mouse2". */
   keys?: string[]
-  /** Relative mouse movement in pixels, spread over the step. */
-  look?: { dx: number; dy: number }
+  /** Relative mouse movement in pixels, spread over the step; or `at`: keeps turning the view so this is in its middle. */
+  look?: { dx: number; dy: number } | { at: GamePointAt }
+  /** The pointer: goes to `at`, glides to `to` over the step; `button` is held for the step (released at its end: a click); `wheel` in pixels. */
+  mouse?: { at?: GamePointAt; to?: GamePointAt; button?: 'left' | 'right' | 'middle'; wheel?: number }
+  /** JavaScript run inside the game before the step's input: `{game, THREE, engine, entity, input}`; what it returns is reported. */
+  run?: string
+  /** The step ends early once this JavaScript is true (checked every frame, at most `ms`). */
+  until?: string
+  /** A picture at the end of the step, with everything still held. Taken by the main process. */
+  picture?: boolean
   ms: number
 }
+
+/** A UI text or piece, an object's id or name; [x, y, z] in the world; [x, y] as shares (0..1) of the picture. */
+export type GamePointAt = string | [number, number] | [number, number, number]
 
 export interface EngineCapture {
   mimeType: 'image/png' | 'image/jpeg'
@@ -248,7 +261,7 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   /** Picture of the scene from the user's current camera, in the player's view shape (`size`: another one, or "panel", as the user sees it). */
   'viewport.capture': {
     /** view: picture from here (the user's camera is put back after): look at \`at\` from \`from\`, or at \`distance\`. */
-    params: { maxSize?: number; view?: { at: [number, number, number]; from?: [number, number, number]; distance?: number }; colliders?: CaptureColliders; size?: PictureSize }
+    params: { maxSize?: number; view?: { at: ViewPoint; from?: ViewPoint; distance?: number }; colliders?: CaptureColliders; size?: PictureSize }
     result: EngineCapture
   }
 
@@ -286,8 +299,15 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
   }
   /** Plays the steps, releases everything, then reports the state. */
   'game.input': {
-    params: { steps: GameInputStep[]; consoleLimit?: number; watch?: string[] }
-    result: GameStateReport & { inputMs: number }
+    params: {
+      steps: GameInputStep[]; consoleLimit?: number; watch?: string[]
+      /** Keep what the last step holds (a picture follows); the next call, also one without steps, lets go. */
+      hold?: boolean
+      /** Width over height of the picture [x, y] points are read in (default: the player's view). */
+      aspect?: number
+    }
+    /** `said`: what `run` returned, where the mouse went, how long `until` took; one line each. */
+    result: GameStateReport & { inputMs: number; said?: string[] }
   }
   /** Where the game is shown, in CSS pixels of the editor page. Used by `game.capture`. */
   'game.viewRect': {
@@ -360,10 +380,13 @@ export interface EngineRpcMethods extends BoardRpcMethods, PixelRpcMethods, Pixe
    * or `off` (the game's own camera again). Answers whether Look around was on before.
    */
   'game.view': {
-    params: { at: [number, number, number]; from?: [number, number, number] } | { off: true }
+    params: { at: ViewPoint; from?: ViewPoint } | { off: true }
     result: { wasLookingAround: boolean }
   }
 }
+
+/** A place to look at or from: a point, or an object by id or name (its middle). */
+export type ViewPoint = [number, number, number] | string
 
 /** Methods implemented by the main process itself instead of the editor renderer. */
 export const MAIN_ENGINE_METHODS = ['game.check', 'game.capture', 'game.pick', 'blender.run', 'blender.status', 'editor.capture', 'game.export'] as const
@@ -372,13 +395,13 @@ export type RendererEngineRpcMethod = Exclude<EngineRpcMethod, MainEngineRpcMeth
 
 export type EngineRpcMethod = keyof EngineRpcMethods
 
-export const KEY_CODE_PATTERN = /^(?:Mouse[0-2]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})$/
+export const KEY_CODE_PATTERN = /^(?:Mouse[0-4]|(?!Mouse)[A-Z][A-Za-z0-9]{0,31})$/
 /** Input action ids are camelCase starting with a lowercase letter (see controls.ts). */
 export const ACTION_ID_PATTERN = /^[a-z][A-Za-z0-9]{0,39}$/
 /** Limits of `game.input`. */
-export const GAME_INPUT_LIMITS = { maxSteps: 50, maxStepMs: 15000, maxTotalMs: 15000, maxKeys: 8, maxActions: 8, maxLook: 5000 } as const
+export const GAME_INPUT_LIMITS = { maxSteps: 500, maxStepMs: 60_000, maxTotalMs: 300_000, maxKeys: 32, maxLook: 100_000 } as const
 /** Watch targets can be either the id or the name, each capped at 200 in a play snapshot. */
-export const WATCH_LIMITS = { count: 12, length: 200 } as const
+export const WATCH_LIMITS = { count: 100, length: 200 } as const
 export type EngineRpcParams<M extends EngineRpcMethod> = EngineRpcMethods[M]['params']
 export type EngineRpcResult<M extends EngineRpcMethod> = EngineRpcMethods[M]['result']
 

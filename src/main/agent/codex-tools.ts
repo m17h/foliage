@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { explainIssues, slimSchema } from './compact-tools'
+import { explainIssues, readArguments, slimSchema } from './compact-tools'
 import { engineTools } from './engine-tools'
 import type { EngineInvoker } from './types'
 
@@ -26,8 +26,10 @@ export function codexTools(invoke: EngineInvoker, extra: ReturnType<typeof engin
     const entry = tools.get(name)
     if (!entry) return refused('Unknown editor tool.')
     if (signal.aborted) return refused('Reply stopped.')
-    const parsed = entry.schema.safeParse(input)
-    if (!parsed.success) return refused(explainIssues(parsed.error, entry.schema, input))
+    const read = readArguments(entry.schema, input)
+    if (read.error) return refused(read.error)
+    const parsed = entry.schema.safeParse(read.args)
+    if (!parsed.success) return refused(explainIssues(parsed.error, entry.schema, read.args))
     const denial = await authorize?.(parsed.data)
     if (denial !== undefined && denial !== null) return refused(denial)
     if (signal.aborted) return refused('Reply stopped.')
@@ -39,6 +41,7 @@ export function codexTools(invoke: EngineInvoker, extra: ReturnType<typeof engin
         contentItems.push({ type: 'inputImage', imageUrl: 'data:' + part.mimeType + ';base64,' + part.data })
       }
     }
+    if (read.note) contentItems.push({ type: 'inputText', text: read.note })
     return { success: !result.isError, contentItems }
   }
   return { definitions, call }

@@ -25,6 +25,7 @@ import { PathFieldSchema } from './path/format'
 import { JointFieldSchema } from './joint/format'
 import { SequenceFieldSchema } from './sequence/format'
 import { withoutRemovedComponents } from './removed-features'
+import { parseLenient } from './repair-input'
 import { SpriteDissolveSchema } from './sprite-dissolve'
 import { ColorCyclesSchema } from './color-cycle'
 import { SpriteSwaySchema } from './sway'
@@ -441,7 +442,8 @@ export type SceneDoc = z.infer<typeof SceneDocSchema>
 
 // --- parse / serialize ------------------------------------------------------
 
-export type SceneParseResult = { ok: true; doc: SceneDoc } | { ok: false; error: string }
+/** `warnings`: what was read differently from how it was written (repair-input.ts). */
+export type SceneParseResult = { ok: true; doc: SceneDoc; warnings?: string[] } | { ok: false; error: string }
 
 /** Validates structural rules the schema cannot express (ids, parents, cycles). */
 function checkIntegrity(doc: SceneDoc): string | null {
@@ -489,8 +491,12 @@ function formatZodError(error: z.ZodError): string {
 export function validateScene(value: unknown): SceneParseResult {
   try {
     // Parts of features Foliage no longer has (removed-features.ts).
-    const parsed = SceneDocSchema.safeParse(withoutRemovedComponents(value))
+    const written = withoutRemovedComponents(value)
+    const strict = SceneDocSchema.safeParse(written)
+    // A slip in one field does not keep a whole scene closed; another version of the format does.
+    const parsed = strict.success || (written as { version?: unknown } | null)?.version !== 1 ? strict : parseLenient(SceneDocSchema, written)
     if (!parsed.success) return { ok: false, error: formatZodError(parsed.error) }
+    const warnings = 'notes' in parsed ? parsed.notes : []
     const integrity = checkIntegrity(parsed.data)
     if (integrity) return { ok: false, error: integrity }
     const layers = checkLayers(parsed.data)
@@ -499,7 +505,7 @@ export function validateScene(value: unknown): SceneParseResult {
     if (!z.json().safeParse(parsed.data).success) return { ok: false, error: 'Scene data must contain only finite JSON values.' }
     // A JSON clone rejects cycles and breaks sibling default aliases too;
     // structuredClone would preserve those aliases within the document.
-    return { ok: true, doc: JSON.parse(JSON.stringify(parsed.data)) as SceneDoc }
+    return { ok: true, doc: JSON.parse(JSON.stringify(parsed.data)) as SceneDoc, ...(warnings.length ? { warnings } : {}) }
   } catch {
     return { ok: false, error: 'Scene data must be finite, acyclic JSON values within supported nesting limits.' }
   }

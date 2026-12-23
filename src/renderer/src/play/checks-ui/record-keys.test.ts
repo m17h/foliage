@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { parsePlayCheck, type CheckStep } from '@shared/play-checks'
+import { CHECK_LIMITS, parsePlayCheck, type CheckStep } from '@shared/play-checks'
 import { playStore } from '@/store/play'
 import { recordKeys } from './record-keys'
 
@@ -73,7 +73,7 @@ it('releases on blur and keeps two fast taps distinct, even at the same timestam
   expect(fake.send).toHaveBeenCalledWith([{ kind: 'release-all' }])
 })
 
-it('uses only the remaining time and splits long holds without an invalid short final step', async () => {
+it('uses only the remaining time and keeps a long hold as one step', async () => {
   const previous: CheckStep[] = [15_000, 15_000, 14_980].map((ms) => ({ kind: 'wait', ms }))
   const c = await start(previous)
   expect(c.budget).toBe(15_020)
@@ -81,16 +81,13 @@ it('uses only the remaining time and splits long holds without an invalid short 
   vi.advanceTimersByTime(c.budget)
   const { steps, note } = await c.outcome
   expect(note).toContain('limit')
-  expect(steps).toEqual([
-    { kind: 'keys', keys: ['KeyD'], ms: 14_970, join: true },
-    { kind: 'keys', keys: ['KeyD'], ms: 50 },
-  ])
+  expect(steps).toEqual([{ kind: 'keys', keys: ['KeyD'], ms: 15_020 }])
   expect(parsePlayCheck({ name: 'Long', steps: [...previous, ...steps] }).ok).toBe(true)
   expect(fake.stop).toHaveBeenCalledOnce()
 })
 
 it('stops at the step limit, ignoring invalid keys and clicks', async () => {
-  const previous: CheckStep[] = Array(49).fill({ kind: 'score', value: 1 })
+  const previous: CheckStep[] = Array(CHECK_LIMITS.steps - 1).fill({ kind: 'score', value: 1 })
   const c = await start(previous)
   vi.advanceTimersByTime(500)
   c.key('Mouse0', true)

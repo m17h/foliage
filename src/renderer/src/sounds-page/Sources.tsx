@@ -66,7 +66,7 @@ function Sources({ found, what }: { found: SongSources; what: 'song' | 'sound' }
             <span className="truncate">{s.name}</span>
             <ExternalLink size={11} strokeWidth={ICON_STROKE} aria-hidden className="shrink-0 text-fg-faint group-hover/source:text-accent" />
           </a>
-          <p className="text-xs text-fg-subtle">Recorded by {s.by}</p>
+          <p className="text-xs text-fg-subtle">{s.id.startsWith('npm:') ? `Package by ${s.by} · licence: ${s.licence}` : `Recorded by ${s.by}`}</p>
           <p className={cn('text-xs', s.credit ? 'text-warning' : 'text-fg-subtle')}>{s.credit ? `Needs a credit: “${s.credit}”` : 'No credit needed'}</p>
         </div>
       ))}

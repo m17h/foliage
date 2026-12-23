@@ -17,7 +17,7 @@ import { DEFAULT_CONTROLS, type ControlsDoc } from '@shared/controls'
 import { BEHAVIORS_KEY, type SceneDoc } from '@shared/scene'
 import type { GameBuildInfo, GameTypesInfo } from '@shared/ipc'
 import type { QualityComparison } from '@shared/performance-help'
-import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HostMessage, type SnapshotReading, type SyntheticInput, type UiBox } from '@shared/play'
+import { GAME_ORIGIN, type GameMessage, type GameSnapshot, type HandsAsk, type HostMessage, type SnapshotReading, type SyntheticInput, type UiBox } from '@shared/play'
 import type { ViewSize } from '@shared/player-view'
 import { isImagePath, isSpriteSheetPath } from '@shared/sprite'
 import { isTerrainPath } from '@shared/terrain/format'
@@ -35,6 +35,7 @@ import { drawableFilters, filtersStore } from '@/filters/store'
 import { playStore, type PlayActions, type PlayStartResult } from '@/store/play'
 import { projectStore } from '@/store/project'
 import { sceneStore } from '@/store/scene'
+import { userChange } from '@/store/user-change'
 import { flushPendingSave } from '@/store/persistence'
 import { describeUnsaved, flushEditorSaves } from '@/store/flush-editor'
 import { uiDocsStore } from '@/ui-docs/store'
@@ -47,7 +48,7 @@ import { addTrace, beginTraceRun } from './trace-store'
 import { setWalkableForCapture, useWalkableView, walkableWanted } from './walkable-view'
 import { bindEditSession, bridge as liveBridge, editFromGame, endEditing, setGameScene, startEditing, stopSession, watchHistory } from './edit/session'
 import { pauseEditStore } from './edit/store'
-import { noteSnapBack } from './edit/snap-backs'
+import { noteMovers, noteSnapBack } from './edit/snap-backs'
 import { clearPlaySave, MAX_PLAY_SAVE, playSaveOwner, setPlaySaveOwner, type PlaySaveOwner, MAX_PLAY_SETTINGS, readPlaySave, readPlaySettings, setPlaySettingValue, setSavedProgressProject, writePlaySave, writePlaySettings } from './saved-progress'
 import { playSettingChanged } from './shaking'
 import { isObjectPath } from '@shared/objects/format'
@@ -594,6 +595,15 @@ function handlePlayMessage(current: PlaySession, data: unknown): void {
       }
       break
     }
+    case 'hands': {
+      const waiting = hands.get(message.requestId)
+      if (waiting && waiting.session === current) {
+        hands.delete(message.requestId)
+        clearTimeout(waiting.timer)
+        waiting.resolve({ ok: message.ok, said: message.said })
+      }
+      break
+    }
     case 'reach': {
       const waiting = reaches.get(message.requestId)
       if (waiting && waiting.session === current) {
@@ -1108,6 +1118,23 @@ export function placementLines(): Promise<string[] | null> {
   })
 }
 
+const hands = new Map<number, { session: PlaySession; resolve: (answer: { ok: boolean; said: string }) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** Asks the running game's hands for something (runtime/edit/hands.ts): the pointer, turning the view, code run in the game. */
+export function askHands(ask: HandsAsk, timeoutMs = 15_000): Promise<{ ok: boolean; said: string }> {
+  const current = running()
+  if (!current) return Promise.resolve({ ok: false, said: 'The game is not running.' })
+  const requestId = ++snapshotId
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      hands.delete(requestId)
+      resolve({ ok: false, said: `The game did not answer within ${Math.round(timeoutMs / 1000)} s (it may still be busy with it).` })
+    }, timeoutMs)
+    hands.set(requestId, { session: current, resolve, timer })
+    post(current, { type: 'hands', requestId, ask })
+  })
+}
+
 const reaches = new Map<number, { session: PlaySession; resolve: (facts: ReachFacts | null) => void; timer: ReturnType<typeof setTimeout> }>()
 
 /** What a person can't reach by hand in the running game (runtime/reach.ts); null when none runs or it did not answer. */
@@ -1433,6 +1460,10 @@ export function startController(): { actions: PlayActions; stop: () => void } {
     }
     if (state.path !== gameScene || !current.started || !state.doc || !previous.doc) return
     // Objects, transforms and components (play/edit/bridge.ts); also the end of a drag, which changes no document.
+    if (state.doc.entities !== previous.doc.entities) {
+      const was = new Map(previous.doc.entities.map((e) => [e.id, e.transform]))
+      noteMovers(state.doc.entities.filter((e) => was.get(e.id) !== e.transform).map((e) => e.id), userChange(state, previous) !== false)
+    }
     liveBridge.sceneChanged(previous.doc, state.doc, state.gestureBase !== null, previous.gestureBase !== null)
     if (state.doc !== previous.doc) sendSettings(current, previous.doc, state.doc)
   }))

@@ -24,7 +24,7 @@ import bootstrapSource from './python/bootstrap.py?raw'
 import previewSource from './python/preview.py?raw'
 import buildersSource from './python/builders.py?raw'
 
-export const RUN_LIMITS = { defaultSeconds: 120, maxSeconds: 600, maxScriptBytes: 200_000, maxImports: 8 } as const
+export const RUN_LIMITS = { defaultSeconds: 120, maxSeconds: 1800, maxScriptBytes: 1_000_000, maxImports: 64 } as const
 const IMPORTABLE = /\.(glb|gltf|fbx|obj|stl|ply|usd|usda|usdc|usdz)$/i
 /** Engine files a script must never write, even new ones (with their names from before the rename to Foliage). */
 const PROTECTED = [...PROJECT_MANIFEST_FILES, ...PROJECT_DATA_DIRS, '.git']

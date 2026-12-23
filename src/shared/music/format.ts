@@ -85,6 +85,12 @@ export const SongSectionSchema = z.object({ name: label, bars: z.number().int().
 export type SongSection = z.infer<typeof SongSectionSchema>
 export const SongLayerSchema = z.object({ name: label, on: z.boolean().optional() })
 
+/** Beats of a bar and which note is one beat: [3, 4], or as people write it, "3/4". */
+export const TimeSignatureSchema = z.preprocess((v) => {
+  const written = typeof v === 'string' ? /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(v) : null
+  return written ? [Number(written[1]), Number(written[2])] : v
+}, z.tuple([z.number().int().min(1).max(16), z.number().int().min(1).max(16)]))
+
 export const SongDocSchema = z.object({
   format: formatField(SONG_FORMAT),
   version: z.literal(SONG_VERSION).default(SONG_VERSION),
@@ -95,7 +101,7 @@ export const SongDocSchema = z.object({
   key: z.string().max(40).optional(),
   /** Moves every pitched track by semitones: how "Key" is changed by hand without rewriting notes. */
   transpose: z.number().int().min(-24).max(24).optional(),
-  timeSignature: z.tuple([z.number().int().min(1).max(16), z.number().int().min(1).max(16)]).optional(),
+  timeSignature: TimeSignatureSchema.optional(),
   swing: z.number().min(0).max(1).optional(),
   /** false: plays once and rings out (a win or lose stinger). */
   loop: z.boolean().default(true),

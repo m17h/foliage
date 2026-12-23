@@ -6,6 +6,7 @@ import { isModelPath } from '@shared/scene'
 import { findEntity } from '@shared/scene-ops'
 import { bridge } from '@/lib/bridge'
 import { editorModelAssets } from '@/lib/model-assets'
+import { clipsLoaded } from '@/panels/animator/animator-plan'
 import { sceneStore } from '@/store/scene'
 
 type Handlers = { [M in keyof ModelRpcMethods]: (params: ModelRpcMethods[M]['params']) => Promise<ModelRpcMethods[M]['result']> }
@@ -116,14 +117,7 @@ export const modelHandlers: Handlers = {
       library = result.value.library
       copied = result.value.added
       // The model reloads with the library listed in its sidecar.
-      const deadline = Date.now() + 10000
-      for (;;) {
-        await assets.whenSettled([model])
-        const data = assets.get(model).data
-        if (data?.hasClip(name) && data.motion?.sourceOf(name)?.path === library) break
-        if (Date.now() > deadline) throw new Error(`"${name}" was copied to ${library}, but "${model}" did not pick it up (is ${sidecarPathFor(model)} valid?).`)
-        await new Promise((resolve) => setTimeout(resolve, 100))
-      }
+      await clipsLoaded(model, [name], [library])
     }
     const template = assets.get(model).data
     if (!template) throw new Error(assets.get(model).error ?? `Model "${model}" did not load.`)

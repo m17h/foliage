@@ -143,6 +143,8 @@ export interface IpcInvokeMap extends ExperimentInvokeMap {
   /** Runs a program that makes a sound or song, or finds the run it made before (main/music/program-runs.ts). `fresh`: not one from before. */
   'song:runProgram': { args: [job: import('./program/job').ProgramJob, fresh?: boolean]; result: import('./program/job').ProgramAnswer }
   /** One part of a run by its key; null when it is gone (run it again). */
+  /** An npm package of the open project as one script (main/music/packages.ts); null: not installed. */
+  'song:package': { args: [file: string]; result: string | null }
   'song:programPart': { args: [key: string, index: number]; result: import('./music/code/rpc').PlayedAudio | null }
   /** Where the project's sounds are used (the Sounds page). */
   'project:soundUses': { args: []; result: import('./sound/usage').SoundUses }
@@ -381,6 +383,7 @@ export const IPC_INVOKE_CHANNELS = [
   'song:playInstrument',
   'song:handSound',
   'song:runProgram',
+  'song:package',
   'song:programPart',
   'project:soundUses',
   'project:reveal',

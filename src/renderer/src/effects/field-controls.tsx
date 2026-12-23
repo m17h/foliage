@@ -19,6 +19,7 @@ import { Plus, Trash2, X } from 'lucide-react'
 import type { Curve, EffectDoc, Emitter, Gradient, Range } from '@shared/effects/format'
 import { pairToRange, rangeToPair } from '@shared/effects/edit'
 import { Button, Checkbox, ColorField, ColorPicker, Field, FieldRow, IconButton, NumberField, Popover, PopoverContent, PopoverTrigger, SegmentedControl, Select, Slider, Switch, VectorField } from '@/components/ui'
+import { CodeInput } from '@/components/CodeInput'
 import { CommitInput } from '@/panels/inspector/EntityHeader'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
 import { CurveField, GradientField } from './LifeControls'
@@ -129,6 +130,8 @@ export function FieldControl({ field, value, gesture, part }: { field: ParticleF
       return <ColorField value={String(value ?? '#ffffff')} aria-label={field.label} className="flex-1" {...(live as object)} />
     case 'text':
       return <CommitInput value={String(value ?? '')} aria-label={field.label} className="flex-1" onCommit={(v) => (field.id === 'name' ? v.trim() && gesture.commit(v.trim()) : gesture.commit(v.trim()))} />
+    case 'code':
+      return <CodeInput value={String(value ?? '')} label={field.label} placeholder={c.placeholder} onCommit={(v) => gesture.commit(v)} />
     case 'curve':
       return <CurveField value={value as Curve} max={c.max} aria-label={field.label} className="flex-1" {...(live as object)} />
     case 'gradient':
@@ -290,7 +293,7 @@ function ColorList({ value, label, gesture }: { value: readonly string[]; label:
 export function FieldRowFor({ resolve, effect, field, doc, emitter, accessory }: { resolve: ResolveEffect; effect: string; field: ParticleField; doc: EffectDoc; emitter: Emitter; accessory?: ReactNode }) {
   const gesture = useFieldGesture(resolve, field, emitter.name)
   const value = fieldValue(field, doc, emitter)
-  const tall = field.control.kind === 'curve' || field.control.kind === 'gradient' || field.control.kind === 'flags' || field.control.kind === 'tags'
+  const tall = field.control.kind === 'curve' || field.control.kind === 'gradient' || field.control.kind === 'flags' || field.control.kind === 'tags' || field.control.kind === 'code'
   const view = useContext(EffectViewContext)
   // Pixel art draws a part's own picture at its own pixels: the size only varies it around that.
   const pictureSized = field.id === 'size' && view.pixel && !!emitter.render.picture

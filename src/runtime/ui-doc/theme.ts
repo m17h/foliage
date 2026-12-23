@@ -16,7 +16,7 @@ export function docFontFace(file: string): string {
 /** `t` with a style over it (field by field). */
 export function overlayTheme(t: Theme, look: HudLook, s: UiStyle | undefined): Theme {
   if (!s) return t
-  const keys = Object.keys(s).filter((k) => (s as Record<string, unknown>)[k] !== undefined && k !== 'align' && k !== 'background' && k !== 'textSize')
+  const keys = Object.keys(s).filter((k) => (s as Record<string, unknown>)[k] !== undefined && k !== 'align' && k !== 'background' && k !== 'textSize' && k !== 'css')
   if (!keys.length) return t
   const out: Theme = { ...t, set: { ...t.set } }
   if (s.font || s.fontFile) {

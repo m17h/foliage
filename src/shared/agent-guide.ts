@@ -411,9 +411,10 @@ components, \`tags\`, \`hasTag\`, \`addTag\`, \`removeTag\`. \`behaviors\` (name
 - \`ui\`: HTML layer over the game; \`addUI(html | element)\` adds to it. It
   ignores the mouse; set \`pointer-events: auto\` on buttons.
 - \`camera\`, \`setCamera(entity | THREE camera)\`, \`scene\` (THREE.Scene),
-  \`renderer\`, \`loadScene(path, { transition: 'iris' | true | { kind, color, out, in, ... } }?)\`
+  \`renderer\`, \`onDraw((frame) => { frame.view(camera?, rect?) ... })\` to draw the
+  frame yourself (split screen, minimaps, portals, own render passes or a whole renderer of your own), \`loadScene(path, { transition: 'iris' | true | { kind, color, out, in, ... } }?)\`
   (the scene's own transition with another kind, or options; \`{ fade: true }\` still works; the new scene
-  shows once built; topic \`gameplay\` "Scene transitions"), \`transition.out(kind?)\` / \`in()\` to cover
+  shows once built; topic \`gameplay\` "Scene transitions"; a gray picture's path or your own drawing works as a kind too), \`await addScene(path, { position }?)\` (another scene's objects beside the running ones, under one returned object to \`destroy()\`: rooms and chunks that stream in), \`preload(names)\` (effects, objects, pictures, sounds your code will make by name, ready before first use: no stall), \`transition.out(kind?)\` / \`in()\` to cover
   the view yourself, \`url('assets/x.glb')\` for loaders,
   \`physics\`, \`projectName\`, \`scenePath\`, \`sceneMode\` ('3d' | '2d'),
   \`pointerToWorld(v?, planeZ = 0)\` (the world point under the pointer on the

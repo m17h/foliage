@@ -66,6 +66,10 @@ export interface ProjectState {
   clearError(): void
 }
 
+/** Why the last scene asked for did not open. `error` in the store is shown to the person and cleared at once; a caller reads this. */
+let sceneRefusal: string | null = null
+export const whySceneDidNotOpen = (): string => sceneRefusal ?? 'The editor was busy with another scene; try again.'
+
 export const useProjectStore = create<ProjectState>((set, get) => {
   let sceneRequest = 0
   const flush = async () => {
@@ -85,6 +89,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     const project = get().project
     let previous: ReturnType<typeof sceneStore.getState> | null = null
     const request = ++sceneRequest
+    sceneRefusal = null
     try {
       await flush()
       if (request !== sceneRequest || get().project !== project) return false
@@ -97,6 +102,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
       sceneStore.getState().load(result.doc, relativePath, result.text)
       return true
     } catch (err) {
+      if (request === sceneRequest) sceneRefusal = err instanceof Error ? err.message : String(err)
       if (request === sceneRequest && get().project === project) {
         if (previous) sceneStore.setState(previous)
         set({ error: String(err) })

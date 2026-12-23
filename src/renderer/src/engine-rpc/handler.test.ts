@@ -61,7 +61,7 @@ describe('untrusted Engine RPC', () => {
     ['game.play', { scene: 5 }],
     ['game.play', { watch: [''] }],
     ['game.play', { watch: Array(13).fill('player') }],
-    ['game.state', { consoleLimit: 201 }],
+    ['game.state', { consoleLimit: 1001 }],
     ['game.state', { extra: true }],
     ['game.input', { steps: [] }],
     ['game.input', { steps: [{ ms: 1 }], watch: ['a'.repeat(201)] }],

@@ -146,7 +146,10 @@ export function paramShown(spec: ParamSpec, params: Record<string, ParamSpec>, o
     const other = params[key]
     if (!other) continue
     const value = resolveParam(other, overrides?.[key])
-    if (!(values as readonly unknown[]).includes(value)) return false
+    const list = values as readonly unknown[]
+    // '*': a value of the project's own, not one of the options (a transition's picture).
+    const own = other.type === 'select' && list.includes('*') && !selectOptions(other).some((o) => o.value === value)
+    if (!own && !list.includes(value)) return false
   }
   return true
 }

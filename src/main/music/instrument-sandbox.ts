@@ -17,6 +17,7 @@ import type { CodeJob, HandedSound, PlayedInstrument } from '@shared/music/code/
 import { SANDBOX_HANDED, SANDBOX_ORIGIN } from '../pixel/policy'
 import { createSandbox } from '../pixel/sandbox'
 import { PROGRAM_LIMITS } from '@shared/program/format'
+import { isPackage } from '@shared/program/packages'
 import type { ProgramJob, RunInfo } from '@shared/program/job'
 import { bundleProgram, type BundledProgram } from './program-bundle'
 import { programScript, readRun } from './program-policy'
@@ -224,7 +225,7 @@ export async function runProgramJob(job: ProgramJob, take: (index: number, part:
   let bundled: BundledProgram
   try {
     const { files, file } = job
-    const length = Object.values(files).reduce((sum, text) => sum + text.length, 0)
+    const length = Object.entries(files).reduce((sum, [path, text]) => sum + (isPackage(path) ? 0 : text.length), 0)
     if (length > PROGRAM_LIMITS.codeLength) throw new Error(`${file} and what it imports are too long (over ${PROGRAM_LIMITS.codeLength} characters).`)
     bundled = await bundleProgram(file, files)
   } catch (error) {

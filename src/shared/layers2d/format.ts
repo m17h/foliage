@@ -175,7 +175,7 @@ export const Layer2DSchema = z.object({
 })
 export type Layer2D = z.infer<typeof Layer2DSchema>
 
-export const LayersSchema = z.array(Layer2DSchema).max(32)
+export const LayersSchema = z.array(Layer2DSchema).max(200)
 
 /** Objects without a layer of their own are in this layer when the scene has it, else in the first. */
 export const DEFAULT_LAYER_ID = 'world'
@@ -305,7 +305,7 @@ export const SpriteLayeringShape = {
   /** Recolors the art by brightness. */
   gradientMap: GradientMapSchema.optional(),
   /** More images drawn with this one. */
-  stack: z.array(StackImageSchema).max(8).optional(),
+  stack: z.array(StackImageSchema).max(64).optional(),
   /** Gives off light and a halo; not darkened by 2D light itself. */
   glow: SpriteGlowSchema.optional(),
   /** `none`: 2D light does not change this sprite (it shows as drawn in a lit layer). */

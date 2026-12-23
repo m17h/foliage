@@ -4,7 +4,7 @@ import { tilemapSummary } from '@shared/tilemap/summary'
 import { cellInfo } from '@shared/tilemap/query'
 import { checkPlacesReach } from '@shared/tilemap/reach'
 import type { SideFinishReport } from '@shared/tilemap/generate-side'
-import { loadedResolver } from '@runtime/tilemap/sheets'
+import { loadedResolver, sheetProblems } from '@runtime/tilemap/sheets'
 import { readProjectBytes } from '@/tilemap/views'
 import { startInfo } from '@shared/tilemap/generate'
 import type { TilemapOp } from '@shared/tilemap/ops'
@@ -135,6 +135,9 @@ Added ${gameRulesLine(made.rules.goal)} (on "${made.rules.on}"; its card sets th
       lines.push(`populate: ${r.placed.length} of ${r.asked} placed${r.placed.length ? ` (${[...new Set(r.placed.map((x) => x.name))].slice(0, 8).join(', ')})` : r.asked ? '' : ' (no matching places)'}${r.missing.length ? `; could not place ${r.missing.slice(0, 6).join('; ')}` : ''}`)
     }
     const map = getTilemap(t.map.path)!
+    // A tile set that can't be read draws nothing: said here, not left to be found in a picture.
+    await loadedResolver(map.doc, readProjectBytes)
+    for (const problem of sheetProblems(map.doc)) lines.push(`Not drawn: ${problem}`)
     return { summary: tilemapSummary(t.name, t.id, map.path, map.doc, map.data, t.origin, 30), lines, map: p.view ? (await picture(map)).map : null }
   },
 
@@ -148,6 +151,6 @@ Added ${gameRulesLine(made.rules.goal)} (on "${made.rules.on}"; its card sets th
       const flags = ['blocks', 'oneWay', 'ladder', 'water', 'hazard'].filter((k) => info[k as 'blocks'])
       return `${x},${y}: ${info.layers.map((l) => `${l.layer} ${l.terrain}`).join(', ') || 'empty'}${flags.length ? ` (${flags.join(', ')})` : ''}`
     })
-    return { summary: tilemapSummary(t.name, t.id, t.map.path, t.map.doc, t.map.data, t.origin), caption, map, probes }
+    return { summary: tilemapSummary(t.name, t.id, t.map.path, t.map.doc, t.map.data, t.origin), caption: [caption, ...sheetProblems(t.map.doc).map((problem) => `Not drawn: ${problem}`)].join('\n'), map, probes }
   },
 }

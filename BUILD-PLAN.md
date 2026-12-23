@@ -1520,9 +1520,14 @@ Codex, with far more control.
   3 s (its loading screen from 8 to 13 s). Fire, smoke and mist show in the pixel look and on Low quality.
 - [ ] M8 follow-ups: a tile that is wet only at a corner still blocks walking and starts "Tiles: water" as a whole; a cold editor stalls
   1.4 to 3 s when a project opens; other graphics cards and macOS not tried; shorten the loading screen.
-- [ ] **M9 Nothing holds the agent back** (owner, 2026-12-22: agents can make amazing assets, levels and games now; Foliage must not restrict
-  them, but give better tools). Go through every limit, refusal and narrow choice an agent can meet, with the six builds' transcripts as
-  evidence: remove what protects nobody, and add what they had to do without (a mouse in play tests first).
+- [x] **M9 Nothing holds the agent back** (2026-12-22; owner, same day: agents can make amazing assets, levels and games now; Foliage must not
+  restrict them, but give better tools). Every limit an agent can meet was asked what it protects; about 45 were raised or lifted. Play tests
+  have a mouse, waits, code and views from anywhere; near-miss input is read as meant; particles, weather, UI and scene changes take the
+  agent's own pictures, shaders and CSS. New: `paint_pictures`, any name in `engine_reference`, `game.preload`, `game.onDraw`,
+  `game.addScene`. `docs/research/2026-12-22-what-held-agents-back.md`.
+- [ ] M9 follow-ups: failures per call did not go down yet in two new games (fixes came after; try again with fresh agents); lights that come
+  and go in 2D stall the game; one broken behavior keeps every scene from playing; corner tile sets get no diagonals; agents still read up to
+  318k characters; the owner decides whether games may use `eval`.
 - [x] **M10 Deep in the weeds** (2026-12-22; owner, same day: developers must be able to make real manual changes and go deep). 56 changes
   tried in seven agent-made games: 19 were easy, 16 clumsy, 21 not possible; now 51, 3 and 2. A click takes the whole thing first and the
   part next; words and bubble colors that code draws are clicked and changed; things the game made show the settings of their original;

@@ -99,6 +99,7 @@ export function toolLabel(name: string, input: unknown, cwd: string): { kind: Ag
       ...editorToolLabels(p),
       ...exportToolLabels(p),
       import_pixellab_art: `Bring in PixelLab art ${JSON.stringify(p.name ?? '')}`,
+      paint_pictures: `Paint pictures · ${String(p.script_path ?? '').split('/').at(-1)}`,
       run_blender: blenderToolTitle(p), blender_reference: '3D model · Read the helper reference',
       other_conversations: typeof p.message === 'string' ? `Pass on to “${String(p.to ?? '')}”: ${p.message}` : typeof p.plan === 'string' ? `Tell the other conversations: ${p.plan}` : 'Look at the other conversations',
       install_packages: packagesTitle(p),

@@ -332,7 +332,7 @@ export const BoardEditSchema = z.strictObject({
     section: z.string().max(200).nullable().optional(),
     feedback: Text(10_000).nullable().optional(),
     note: Text(10_000).nullable().optional(),
-    links: z.array(z.string().min(1).max(400)).max(50).nullable().optional(),
+    links: z.array(z.string().min(1).max(400)).max(500).nullable().optional(),
   })).max(500).optional(),
   remove: z.array(CardRef).max(500).optional(),
   connect: z.array(z.strictObject({ from: CardRef, to: CardRef, label: Text(200).nullable().optional() })).max(1000).optional(),

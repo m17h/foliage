@@ -139,6 +139,13 @@ export class RuntimeObjects implements ObjectSource {
     return spec
   }
 
+  /** The root and parts of a reusable object (`game.preload`). */
+  parts(path: string): SceneEntity[] {
+    this.spec(path)
+    const template = this.context.template({ file: normalizeObjectPath(path) })
+    return 'error' in template ? [] : template.parts.map((p) => p.entity)
+  }
+
   get loaded(): number {
     return this.docs.size
   }

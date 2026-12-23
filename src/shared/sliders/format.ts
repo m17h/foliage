@@ -37,8 +37,8 @@ import { slidersWithoutRemovedTargets } from '../removed-features'
 export const SLIDERS_FILE = 'sliders.json'
 export const SLIDERS_FORMAT = 'foliage.sliders'
 export const SLIDERS_VERSION = 1
-export const MAX_SLIDERS = 64
-export const MAX_TARGETS = 24
+export const MAX_SLIDERS = 300
+export const MAX_TARGETS = 200
 
 export const SLIDER_KINDS = ['number', 'switch', 'color', 'choice', 'text', 'button'] as const
 /** Longest value a text control holds (a title, a message). */
@@ -132,7 +132,7 @@ export const SliderSchema = z.object({
   step: z.number().positive().optional(),
   unit: z.string().max(12).optional(),
   /** choice: the options. */
-  options: z.array(z.string().min(1).max(40)).min(2).max(12).optional(),
+  options: z.array(z.string().min(1).max(40)).min(2).max(60).optional(),
   /** Where "Reset" goes. Omitted: the value when the slider was made. */
   default: SliderValueSchema.optional(),
   /** The value (buttons have none: it is always false). */

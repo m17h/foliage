@@ -11,6 +11,7 @@
  *   age-game://game/project/<relative path>             files of the open project (read only)
  */
 import type { ReachFacts } from './reach'
+import type { GamePointAt } from './engine-rpc'
 import type { QualityComparison } from './performance-help'
 import type { BehaviorInfo } from './behavior'
 import type { ControlsDoc } from './controls'
@@ -426,6 +427,8 @@ export type GameMessage =
   | { type: 'placement'; requestId: number; lines: string[] }
   /** Answer to `reach`: what in the running game a person can't reach by hand (runtime/reach.ts). */
   | { type: 'reach'; requestId: number; facts: ReachFacts }
+  /** Answer to `hands`: what happened, in words (or what the code returned); `ok` false: why it could not be done. */
+  | { type: 'hands'; requestId: number; ok: boolean; said: string }
   /** Play in the editor: the game saved its progress (JSON text, runtime/save.ts), or cleared it (null). The editor keeps it per project. */
   | { type: 'save'; data: string | null }
   /** Play in the editor: the player's settings changed (JSON text, runtime/settings.ts: volumes, keys). The editor keeps them per project, apart from the save. */
@@ -473,7 +476,19 @@ export type SyntheticInput =
   /** Releases every key, button and action held through synthetic input. */
   | { kind: 'release-all' }
 
+/** What an agent's hands do in the running game (runtime/edit/hands.ts). */
+export type HandsAsk =
+  /** `code` is the body of a function of `{game, THREE, engine, entity, input}`. */
+  | { do: 'run'; code: string }
+  /** Answers once the code returns something true, or after `ms`. */
+  | { do: 'until'; code: string; ms: number }
+  | { do: 'mouse'; at?: GamePointAt; to?: GamePointAt; button?: 'left' | 'right' | 'middle'; wheel?: number; ms: number; aspect?: number }
+  /** Keeps turning the view onto something until `let-go`. */
+  | { do: 'aim'; at: GamePointAt }
+  | { do: 'let-go' }
+
 export type HostMessage =
+  | { type: 'hands'; requestId: number; ask: HandsAsk }
   | { type: 'pause' }
   | { type: 'resume' }
   /** While paused: advance the game by one fixed step. */

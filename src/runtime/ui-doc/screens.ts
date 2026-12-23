@@ -512,7 +512,8 @@ export class ScreensImpl implements Screens {
       }
       case 'event': {
         const info: ScreenEvent = { file: entry.path, node: node.id, ...(action.payload !== undefined ? { payload: action.payload } : {}) }
-        game.events.emit(action.name, info)
+        const here = this.listeners.get(action.name)?.size ?? 0
+        ;(game.events as { emit(name: string, payload?: unknown, others?: number): void }).emit(action.name, info, here)
         this.emit(action.name, info)
         return
       }

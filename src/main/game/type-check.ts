@@ -142,6 +142,9 @@ function currentPack(options: TypesOptions, refresh: boolean): Promise<EngineTyp
   return pack
 }
 
+/** Where the engine's types are on this computer (made when missing). */
+export const engineTypesFolder = async (options: TypesOptions): Promise<string> => (await currentPack(options, false)).dir
+
 /**
  * Writes the engine's types and the tsconfig files into a project when they
  * are missing or from another engine version. `refresh`: look at the engine's

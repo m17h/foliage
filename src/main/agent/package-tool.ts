@@ -8,8 +8,8 @@ export const PACKAGE_TOOL = 'install_packages'
 export function packageTool(cwd: string, signal: AbortSignal) {
   return tool(PACKAGE_TOOL,
     'Add or remove npm packages the game\'s code imports. Works without Node or npm on the computer; don\'t use npm itself. Only packages that run in a browser work in a game. Without names: downloads what package.json lists.', {
-      packages: z.array(z.string().min(1).max(200)).max(20).optional().describe('npm names to add, a version optional: "simplex-noise", "simplex-noise@4"'),
-      remove: z.array(z.string().min(1).max(200)).max(20).optional(),
+      packages: z.array(z.string().min(1).max(200)).max(100).optional().describe('npm names to add, a version optional: "simplex-noise", "simplex-noise@4"'),
+      remove: z.array(z.string().min(1).max(200)).max(100).optional(),
     }, async ({ packages: add, remove }) => {
       try {
         const { packages, notes } = await changePackages(cwd, { add, remove }, { signal })

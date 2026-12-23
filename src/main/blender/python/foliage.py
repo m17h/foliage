@@ -54,12 +54,15 @@ def warn(message):
 
 # --- scene -------------------------------------------------------------------
 
-def clear():
-    """Empties the scene completely (objects, meshes, materials, images, actions). Runs automatically before your script."""
+def clear(everything=False):
+    """Empties the scene (objects, meshes, actions), for the next model of the same script. Materials, palettes and
+    images stay, so the ones your script holds keep working (only what a model uses is exported); clear(True) removes
+    them too. Runs automatically before your script."""
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob, do_unlink=True)
-    for coll in (bpy.data.meshes, bpy.data.materials, bpy.data.armatures, bpy.data.actions, bpy.data.images,
-                 bpy.data.curves, bpy.data.cameras, bpy.data.lights, bpy.data.node_groups, bpy.data.textures):
+    looks = (bpy.data.materials, bpy.data.images, bpy.data.node_groups, bpy.data.textures)
+    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.actions, bpy.data.curves, bpy.data.cameras,
+                 bpy.data.lights) + (looks if everything else ()):
         for block in list(coll):
             try:
                 coll.remove(block)
@@ -165,6 +168,8 @@ def rgb(color):
         h = color.strip().lstrip("#")
         if len(h) == 3:
             h = "".join(ch * 2 for ch in h)
+        if len(h) == 8:
+            h = h[:6]
         if len(h) != 6:
             raise ValueError(f"Not a color: {color!r} (use '#rrggbb')")
         return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
@@ -639,20 +644,18 @@ BONE_ALIASES = {
 }
 
 
-class Rig:
-    """An armature and where its bones are. `rig.head("thigh_l")` / `rig.tail(...)` / `rig.mid(...)`
+class Rig(bpy.types.Object):
+    """An armature object (Blender's own: use it wherever Blender takes an object, as a parent or a modifier's
+    object) that also knows where its bones are. `rig.head("thigh_l")` / `rig.tail(...)` / `rig.mid(...)`
     are world positions to build body parts around; `rig.length(bone)`."""
 
-    def __init__(self, obj):
-        self.obj = obj
-        self.name = obj.name
+    # Blender keeps its own things as this type when it is made from one: Rig(armature_object).
+    __slots__ = ()
 
-    def __getattr__(self, attr):
-        # Anything else is the armature object's own (rig.pose.bones, rig.data, rig.animation_data), so code
-        # written for the Blender object works on the rig too (it failed with "'Rig' object has no attribute 'pose'").
-        if attr == "obj":
-            raise AttributeError(attr)
-        return getattr(self.obj, attr)
+    @property
+    def obj(self):
+        """The armature object (the rig itself is one too; scripts from before that use this)."""
+        return bpy.data.objects[self.name]
 
     @property
     def bones(self):
@@ -1093,6 +1096,22 @@ def _finalize(objs):
             o.data.validate(clean_customdata=False)
 
 
+def _tidy_material_names(objs):
+    """A second model made after clear() finds the first one's materials still there, so its own "Wood" was named
+    "Wood.001": the model being exported gets the plain names back."""
+    used = {m for o in objs if getattr(o, "data", None) is not None for m in (getattr(o.data, "materials", None) or ()) if m}
+    names = {m.name for m in used}
+    for m in used:
+        base, dot, number = m.name.rpartition(".")
+        if not base or len(number) != 3 or not number.isdigit() or base in names:
+            continue
+        other = bpy.data.materials.get(base)
+        if other is not None:
+            other.name = base + " (before)"
+        m.name = base
+        names.add(base)
+
+
 def _gltf_options(op):
     try:
         return set(op.get_rna_type().properties.keys())
@@ -1118,6 +1137,7 @@ def export_glb(path=None, objects=None, animations=True, check_model=True):
     if check_model:
         check(objs)
     _finalize(objs)
+    _tidy_material_names(objs)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     view_layer = bpy.context.view_layer
     for o in view_layer.objects:

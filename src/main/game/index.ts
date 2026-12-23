@@ -115,7 +115,20 @@ interface Taken {
   note?: string
 }
 
-async function captureGameView({ maxSize = 1280, size = PLAYER_VIEW, more }: CaptureOptions): Promise<EngineCapture> {
+const NO_PICTURE = 'The game could not be captured. Is the editor window minimized or hidden?'
+
+/** A busy computer can miss a picture it gives a moment later: asked twice. */
+async function captureGameView(options: CaptureOptions): Promise<EngineCapture> {
+  try {
+    return await captureOnce(options)
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== NO_PICTURE) throw error
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    return captureOnce(options)
+  }
+}
+
+async function captureOnce({ maxSize = 1280, size = PLAYER_VIEW, more }: CaptureOptions): Promise<EngineCapture> {
   const window = getMainWindow()
   if (!window) throw new Error('The editor window is not available.')
   const limit = Math.max(16, Math.min(MAX_CAPTURE, Math.floor(maxSize)))
@@ -130,7 +143,7 @@ async function captureGameView({ maxSize = 1280, size = PLAYER_VIEW, more }: Cap
     const subjects = taken?.subjects
     const canvas = await invokeEngine('game.canvasCapture', { maxSize: limit, ...(asked === 'panel' ? {} : { size: asked }) }).catch(() => null)
     if (canvas) return { ...canvas, note: ['The editor window is not drawing (covered, minimized or busy), so this is the picture the game renders, without HTML it draws over it (HUD, menus).', compositionNote(subjects)].filter(Boolean).join(' ') }
-    if (!taken || taken.image.isEmpty()) throw new Error('The game could not be captured. Is the editor window minimized or hidden?')
+    if (!taken || taken.image.isEmpty()) throw new Error(NO_PICTURE)
   }
   let { image } = taken
   const whole = image.getSize()

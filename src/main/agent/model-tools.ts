@@ -15,7 +15,7 @@ import type { EngineInvoker } from './types'
 export const modelToolSchemas = {
   describe_model: { path: z.string().min(1).max(500).describe('Project-relative .glb or .gltf path, e.g. "assets/hero.glb"; an .fbx/.obj/.dae is converted to .glb through Blender first') },
   search_motion: {
-    query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(16)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
+    query: z.union([z.string().max(500), z.array(z.string().max(500)).min(1).max(200)]).describe('What the motion should look like, in plain words: "heavy two-handed swing", "walk left", "idle loop", "death fall backward"; or a list (every clip a character needs) searched in one call'),
     model: z.string().min(1).max(500).optional().describe('The character model (project path) the clip is for: its animation libraries are searched too'),
     category: z.enum(['idle', 'locomotion', 'jump', 'combat', 'reaction', 'interaction', 'emote', 'pose', 'other']).optional(),
     limit: z.number().int().min(1).max(50).optional().describe('Most results per query (default 12; 4 for a list)'),
@@ -23,7 +23,7 @@ export const modelToolSchemas = {
   },
   use_motion: {
     model: z.string().min(1).max(500).describe('Project path of the character model, e.g. "assets/knight.glb"'),
-    clip: z.union([z.string().min(1).max(700), z.array(z.string().min(1).max(700)).min(1).max(40)]).describe('The "clip" value from search_motion (a clip name the model has, or a pack reference pack:<id>/<file>#<clip>), or several at once (walk, run, idle...)'),
+    clip: z.union([z.string().min(1).max(700), z.array(z.string().min(1).max(700)).min(1).max(200)]).describe('The "clip" value from search_motion (a clip name the model has, or a pack reference pack:<id>/<file>#<clip>), or several at once (walk, run, idle...)'),
     entities: z.array(z.string().min(1)).max(200).optional().describe('Entity ids (showing this model) whose model component should play the (first) clip'),
   },
 }

@@ -141,7 +141,7 @@ export type Indoor = z.infer<typeof IndoorSchema>
  */
 export const PixelLookSchema = z.object({
   /** Art pixels from the top to the bottom of the picture: fewer = chunkier pixels. */
-  height: z.number().int().min(90).max(1080).default(270),
+  height: z.number().int().min(16).max(2160).default(270),
   /** Dark outlines around shapes (where something stands in front of what is behind it): 0 none, 1 strong. */
   outline: unit(0.45),
   /** Light lines along creases and edges inside shapes (roof ridges, box corners): 0 none, 1 strong. */

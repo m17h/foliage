@@ -43,6 +43,7 @@ import { withoutCredited } from '../../shared/music/sources'
 import { Effect, SynthInstrument } from '../../shared/music/engine/spec/schema'
 import { MAKING_GUIDE, SYSTEMS_GUIDE } from '../../shared/agent-core'
 import { creditFreeOnly } from '../music/credit-free'
+import { lookUpApi } from '../game/type-report'
 import { answerQuestion, sectionsOf, type Section } from './reference-search'
 
 /** Tool topics: name -> text (built on first use). */
@@ -131,16 +132,31 @@ export function topicsInOneAnswer(topics: Iterable<string>, max = ANSWER_MAX): {
   return { parts, later }
 }
 
+/** Names that are no topic: what the engine's types say, else what the reference says about them. */
+async function namesAnswer(names: readonly string[], supplied: ReadonlySet<string>): Promise<string[]> {
+  const api = await lookUpApi(names)
+  let size = 0
+  return names.map((name) => {
+    const text = api?.found.get(name) ?? `"${name}" is not in the engine's API${api?.near.get(name)?.length ? ` (near: ${api.near.get(name)!.join(', ')})` : ''}. The reference says:\n${referenceAnswer(name, supplied)}`
+    size += text.length
+    return size > ANSWER_MAX && size > text.length ? `Not in this answer, which was getting long: ${name}. Ask for it when you need it.` : text
+  })
+}
+
 export function referenceTool() {
   const topics = REFERENCE_TOPICS
   return tool(
     'engine_reference',
-    'Read the engine reference: topics by name (the index in your instructions; tools with large inputs name theirs, e.g. pixel-ops), several in one call, or a question in plain words ("how do I make a top-down character attack?") answered with the sections that cover it.',
-    { topics: z.array(z.enum(topics as [string, ...string[]])).max(6).optional(), question: z.string().min(3).max(800).optional() },
+    'Read the engine reference: topics by name (the index in your instructions; tools with large inputs name theirs, e.g. pixel-ops), the exact types of anything in the engine\'s API ("Mover", "Entity.data", "game.sound.play"), several in one call, or a question in plain words ("how do I make a top-down character attack?") answered with the sections that cover it.',
+    { topics: z.array(z.string().max(200)).max(30).optional().describe('Topic or API names'), question: z.string().min(3).max(800).optional() },
     async ({ topics: asked, question }) => {
-      const unique = new Set(asked)
+      const wanted = (asked ?? []).map((t) => t.trim()).filter(Boolean)
+      const topicOf = (name: string) => topics.find((t) => t === name || t === name.toLowerCase().replaceAll(/[\s_]+/g, '-'))
+      const unique = new Set(wanted.flatMap((t) => topicOf(t) ?? []))
       const { parts, later } = topicsInOneAnswer(unique)
       for (const topic of later) unique.delete(topic)
+      const names = [...new Set(wanted.filter((t) => !topicOf(t)))]
+      if (names.length) parts.push(...(await namesAnswer(names, unique)))
       if (question) parts.push(referenceAnswer(question, unique))
       if (later.length) parts.push(`Not in this answer, which was getting long: ${later.join(', ')}. Ask for them when you need them.`)
       const all = parts.join('\n\n')

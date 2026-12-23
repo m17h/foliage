@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { ColorCyclesSchema } from '../color-cycle'
 import type { AtlasPic, AtlasSlot, TerrainPics, TileAtlas } from './art/atlas'
 import { BLOB_MASKS, reduceMask } from './art/shapes'
+import { DIAGONAL_COUNT, diagonalTile, type TilePixels } from './diagonals'
 import type { TilemapLook, TilemapView } from './format'
 import type { TerrainSpec } from './terrains'
 
@@ -36,6 +37,8 @@ export const TilesetFileSchema = z.object({
   hazard: z.boolean().optional(),
   oneWay: z.boolean().optional(),
   surface: z.string().max(20).optional(),
+  /** blob47 seen from above: steps of one cell are drawn as straight diagonals, cut and dressed from the set's own edges. */
+  diagonals: z.boolean().optional(),
   tiles: z.array(z.object({ id: z.number().int().min(0), mask: z.number().int().min(0).max(255).optional(), corners: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(), variantOf: z.number().int().optional(), background: z.boolean().optional() })).default([]),
   variants: z.record(z.string(), z.array(z.number().int())).default({}),
   /**
@@ -76,7 +79,9 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
   const count = columns * rows
   // Pack: one row of slots per sheet row, with gutters.
   const width = columns * (tw + 2 * GUTTER)
-  const height = rows * (th + 2 * GUTTER)
+  // Below the sheet: the pictures of its diagonals.
+  const cuts = file?.type === 'autotile' && file.rule === 'blob47' && options.view === 'top' && tw === th ? DIAGONAL_COUNT : 0
+  const height = (rows + Math.ceil(cuts / columns)) * (th + 2 * GUTTER)
   const pixels = new Uint8ClampedArray(width * height * 4)
   const slots: AtlasSlot[] = []
   const pics: AtlasPic[] = []
@@ -99,6 +104,29 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     }
     slots.push({ x: dx0, y: dy0, w: tw, h: th })
     pics.push({ frames: [i], fps: 0, w: 1, h: 1, below: 1 })
+  }
+  /** Cuts the set's diagonals into slots of their own. */
+  const addDiagonals = (blob: Int32Array, full: number): number[] => {
+    const tile = (mask: number): TilePixels => {
+      const slot = slots[blob[mask]! >= 0 ? blob[mask]! : full]!
+      return (x, y) => {
+        const i = ((slot.y + y) * width + slot.x + x) * 4
+        return [pixels[i]!, pixels[i + 1]!, pixels[i + 2]!, pixels[i + 3]!]
+      }
+    }
+    return Array.from({ length: cuts }, (_, k) => {
+      const art = diagonalTile(k, tw, tile)
+      const i = count + k
+      const dx0 = (i % columns) * (tw + 2 * GUTTER) + GUTTER
+      const dy0 = Math.floor(i / columns) * (th + 2 * GUTTER) + GUTTER
+      for (let y = -GUTTER; y < th + GUTTER; y++) for (let x = -GUTTER; x < tw + GUTTER; x++) {
+        const si = (Math.max(0, Math.min(th - 1, y)) * tw + Math.max(0, Math.min(tw - 1, x))) * 4
+        pixels.set(art.subarray(si, si + 4), ((dy0 + y) * width + dx0 + x) * 4)
+      }
+      slots.push({ x: dx0, y: dy0, w: tw, h: th })
+      pics.push({ frames: [i], fps: 0, w: 1, h: 1, below: 1 })
+      return i
+    })
   }
   const terrains = new Map<string, TerrainPics>()
   const corners = new Map<number, readonly number[]>()
@@ -142,9 +170,20 @@ export function importedAtlas(path: string, sheet: RgbaSheet, file: TilesetFile 
     // A pattern lays the whole tiles out by position (period = its size); otherwise period 1 and the
     // variants are picked per cell (autotile.ts).
     const pattern = file.pattern && file.pattern.tiles.length === file.pattern.size ** 2 && file.pattern.tiles.every((v) => v < count) ? file.pattern : null
-    terrains.set(spec.id, { id: spec.id, spec, period: pattern ? pattern.size : 1, full: pattern ? [...pattern.tiles] : variants, blob, blobs: [blob], face: [], links: [], variants: [], single: full })
+    terrains.set(spec.id, { id: spec.id, spec, period: pattern ? pattern.size : 1, full: pattern ? [...pattern.tiles] : variants, blob, blobs: edgeVariants(file, blob, count), face: [], links: [], variants: [], single: full, ...(cuts && full >= 0 ? { diagonals: { pics: addDiagonals(blob, full), on: file.diagonals === true } } : {}) })
   }
   return { look: options.look, view: options.view, tile: tw, width, height, pixels, normals: flatNormals(width, height), slots, pics, terrains, buildMs: 0, ...(corners.size ? { corners } : {}), ...(file?.cycles?.length ? { cycles: file.cycles } : {}) }
+}
+
+/** The edge pictures, and the other drawings of them the file lists (`variants`): one is picked per cell. */
+function edgeVariants(file: TilesetFile, blob: Int32Array, count: number): Int32Array[] {
+  const others = (pic: number) => (file.variants[String(pic)] ?? []).filter((v) => v < count)
+  let most = 0
+  for (let m = 0; m < 255; m++) if (blob[m]! >= 0 && blob[m] !== blob[255]) most = Math.max(most, others(blob[m]!).length)
+  return [blob, ...Array.from({ length: Math.min(7, most) }, (_, k) => blob.map((pic, m) => {
+    const list = m === 255 || pic < 0 ? [] : others(pic)
+    return list.length ? list[k % list.length]! : pic
+  }))]
 }
 
 function flatNormals(width: number, height: number): Uint8ClampedArray {

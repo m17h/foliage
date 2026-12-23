@@ -12,11 +12,12 @@ import { SOUND_HASH, songSoundFiles, withSongSounds } from '@shared/music/code/s
 import { validateSong } from '@shared/music/format'
 import { songSources, type SoundSource } from '@shared/music/sources'
 import { SONG_CACHE_FILE, SONG_CACHE_FOLDER, songAudioKey, songCodeFiles, songRenderId, withSongCode } from '@shared/music/rendered'
-import { programCode, readProgram, supply, programSoundFiles } from '@shared/program/code'
+import { programCode, supply, programSoundFiles } from '@shared/program/code'
 import { isProgram } from '@shared/program/format'
 import { programAudioKey } from '@shared/program/frame'
 import { isAnyRender, renderFiles, renderOf, type AnyRender } from '@shared/program/rendered'
 import { programSources } from '@shared/program/sources'
+import { readInside, readProgramFiles } from './packages'
 
 export interface SongAudioFile {
   name: string
@@ -64,14 +65,6 @@ export async function pruneSongRenders(projectRoot: string, songs: readonly stri
   }
 }
 
-/** A file of the project; null when it is missing or outside. */
-async function readInside(projectRoot: string, file: string): Promise<Buffer | null> {
-  const absolute = resolve(projectRoot, file)
-  const inside = relative(projectRoot, absolute)
-  if (!inside || inside.startsWith('..') || isAbsolute(inside)) return null
-  return readFile(absolute).catch(() => null)
-}
-
 /** A song with the code of its instruments and a hash of the sound files that code plays: its audio depends on both. */
 async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
   const code = new Map<string, string>()
@@ -91,7 +84,7 @@ async function withCode(projectRoot: string, song: unknown): Promise<unknown> {
 /** The frame of a program with its code, what that imports, and a hash of every sound file it plays. */
 async function withProgram(projectRoot: string, frame: object): Promise<unknown> {
   const entry = programCode(frame)
-  const code = entry ? await readProgram(entry, async (file) => (await readInside(projectRoot, file))?.toString('utf8') ?? null) : {}
+  const code = entry ? await readProgramFiles(projectRoot, entry) : {}
   const sounds = new Map<string, string>()
   for (const file of programSoundFiles({ ...frame, $code: code })) {
     const bytes = await readInside(projectRoot, file)

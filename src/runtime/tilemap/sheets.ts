@@ -13,6 +13,13 @@ import { tilePixels, type TilemapDoc } from '@shared/tilemap/format'
 export type ReadBytes = (path: string) => Promise<Uint8Array | null>
 
 const cache = new Map<string, Promise<TileAtlas | null>>()
+/** Why a sheet the map names doesn't draw, in words. */
+const problems = new Map<string, string>()
+
+/** What is wrong with the sheets a map uses (those tried so far), a line each. */
+export function sheetProblems(doc: Pick<TilemapDoc, 'terrains' | 'tiles'>): string[] {
+  return sheetsOf(doc.terrains, doc.tiles).flatMap((path) => (problems.has(path) ? [`${path}: ${problems.get(path)!}`] : []))
+}
 
 function dirOf(path: string): string {
   const i = path.lastIndexOf('/')
@@ -24,24 +31,30 @@ export function loadSheet(path: string, doc: Pick<TilemapDoc, 'look' | 'view'>, 
   const key = `${path}|${doc.look}|${doc.view}`
   let p = cache.get(key)
   if (!p) {
+    problems.delete(path)
+    const wrong = (why: string): null => {
+      problems.set(path, why)
+      console.warn(`Tile set "${path}" is not drawn: ${why}`)
+      return null
+    }
     p = (async () => {
       try {
         let file: TilesetFile | null = null
         let image = path
         if (path.toLowerCase().endsWith('.tileset.json')) {
           const bytes = await read(path)
-          if (!bytes) return null
+          if (!bytes) return wrong('there is no such file')
           const parsed = TilesetFileSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)))
-          if (!parsed.success) return null
+          if (!parsed.success) return wrong(parsed.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'the file'}: ${i.message}`).join('; '))
           file = parsed.data
           image = tilesetImagePath(path, file.image)
         }
         const png = await read(image)
-        if (!png) return null
+        if (!png) return wrong(`its picture "${image}" is not there`)
         const decoded = decodePng(png)
         return importedAtlas(path, decoded, file, { tile: tilePixels(doc.look), look: doc.look, view: doc.view })
-      } catch {
-        return null
+      } catch (error) {
+        return wrong(error instanceof Error ? error.message : String(error))
       }
     })()
     cache.set(key, p)

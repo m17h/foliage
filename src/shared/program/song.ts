@@ -9,7 +9,7 @@ import { formatField } from '../naming'
 import { codeJobs } from '../music/code/jobs'
 import type { CodeSong } from '../music/code/play'
 import { songLength } from '../music/compile'
-import { issueLines, MAX_SONG_SECONDS, parseSong, partSections, SONG_FORMAT, SONG_VERSION, SongLayerSchema, SongPartSchema, SongSectionSchema, unknownFields, validateSong, type SongDoc, type SongParseResult, type SongPart } from '../music/format'
+import { issueLines, MAX_SONG_SECONDS, parseSong, partSections, SONG_FORMAT, SONG_VERSION, SongLayerSchema, SongPartSchema, SongSectionSchema, TimeSignatureSchema, unknownFields, validateSong, type SongDoc, type SongParseResult, type SongPart } from '../music/format'
 import { parseKey } from '../music/engine/music/theory'
 import { CodeFileSchema, HandSchema, isProgram, PROGRAM_LIMITS, programProblems, ScriptFileSchema, SoundPartSchema, SoundSlidersSchema, TuningSchema } from './format'
 import type { ProgramJob } from './job'
@@ -54,7 +54,7 @@ export const ProgramSongSchema = z.object({
   tempo: z.number().min(20).max(400).optional(),
   key: z.string().max(40).optional(),
   transpose: z.number().int().min(-24).max(24).optional(),
-  timeSignature: z.tuple([z.number().int().min(1).max(16), z.number().int().min(1).max(16)]).optional(),
+  timeSignature: TimeSignatureSchema.optional(),
   swing: z.number().min(0).max(1).optional(),
   humanize: z.object({ timing: z.number().min(0).max(60).optional(), velocity: z.number().min(0).max(1).optional() }).optional(),
   bars: z.number().int().min(1).max(512).optional(),

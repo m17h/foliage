@@ -20,6 +20,20 @@ export interface SnapBack {
 }
 
 let noted: SnapBack[] = []
+/**
+ * Objects last moved by an AI call or another program (a scene file rewritten while the game is paused
+ * reaches the game as moves too): the engine restarts their behaviors the same way, but nobody is told that
+ * the person moved something.
+ */
+const othersMoved = new Set<string>()
+
+/** The open scene moved objects of the running game: by the person's hand, or not. */
+export function noteMovers(ids: readonly string[], byHand: boolean): void {
+  for (const id of ids) {
+    if (byHand) othersMoved.delete(id)
+    else othersMoved.add(id)
+  }
+}
 let noteId = 0
 
 /** The words of the quiet note. */
@@ -31,6 +45,7 @@ export function snapBackText(s: Pick<SnapBack, 'entityName' | 'behavior' | 'rest
 
 /** The game reported a behavior that ignored a hand move. */
 export function noteSnapBack(message: SnappedBack): void {
+  if (othersMoved.has(message.entityId)) return
   const entry: SnapBack = {
     entityId: message.entityId,
     entityName: message.entityName,
@@ -56,4 +71,5 @@ export function snapBackLines(since: number): string[] {
 
 export function forgetSnapBacks(): void {
   noted = []
+  othersMoved.clear()
 }

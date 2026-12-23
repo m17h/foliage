@@ -40,7 +40,7 @@ export interface RepeatOptions {
 
 /** Offsets (world XZ, Y 0) of each copy from the original, and the turn each copy gets (circle: facing outward). */
 export function repeatOffsets(options: RepeatOptions): { offset: Vec3; turn: number }[] {
-  const count = Math.max(0, Math.min(500, Math.floor(options.count)))
+  const count = Math.max(0, Math.min(5000, Math.floor(options.count)))
   const spacing = Math.max(0.01, options.spacing)
   const heading = ((options.heading ?? 0) * Math.PI) / 180
   const ax: [number, number] = [Math.cos(heading), -Math.sin(heading)]

@@ -170,7 +170,7 @@ export const BoardCardSchema = z.object({
   /** What was built for this card and where (written by the agent). */
   note: z.string().max(10_000).optional(),
   /** What was built, as link strings (see `parseLink`). */
-  links: z.array(z.string().min(1).max(400)).max(50).optional(),
+  links: z.array(z.string().min(1).max(400)).max(500).optional(),
 })
 export type BoardCard = z.infer<typeof BoardCardSchema>
 

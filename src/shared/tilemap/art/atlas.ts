@@ -49,6 +49,8 @@ export interface TerrainPics {
   edgeDensity?: number[]
   /** Painted land only: foam to draw over water, by edge variant and neighbour mask. */
   foam?: number[][]
+  /** Pictures of steps drawn as straight diagonals (tilemap/diagonals.ts: `diagonalOf`), and whether the set wants them. */
+  diagonals?: { pics: number[]; on: boolean }
   /** Walls and cliffs: face pictures [row][col: single, left end, middle, right end]. */
   face: number[][]
   /** Fences: per NESW bit set (16). */

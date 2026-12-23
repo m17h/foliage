@@ -225,6 +225,7 @@ export class EffectView {
         picture: !!picture && picture.state !== 'error',
         palette: this.paletteOn,
         brightness,
+        ...(def.render.glsl ? { glsl: def.render.glsl } : {}),
         // Pixel art on a palette, or a picture in its own colors: drawn exactly (like sprites).
         exact: this.pixel > 0 && (this.paletteOn || (!!picture && !def.render.picture!.tint)),
       }

@@ -36,6 +36,7 @@ import { setSurfaceQuality } from './render/surfaces/settings'
 import { setSpritePixelSnap, SpriteAssets } from './render/sprites'
 import { ArtMotion } from './render/sprites/art-motion'
 import { createModelDecoders, ModelAssets, type DisposableModelDecoders } from './render/models'
+import { sceneSpec } from './scene-add'
 import { currentOwner, EventBus, Scope, setFallbackOwner, Timers, withOwner } from './scope'
 import { Tweens } from './tween'
 import { Sequences } from './sequence'
@@ -49,6 +50,7 @@ import { PictureLayout } from './picture'
 import { ReachWatch } from './reach'
 import type { ReachFacts } from '@shared/reach'
 import { projectSubjects } from './capture-subjects'
+import type { HandsContext, PlayHands } from './edit/hands'
 import { isEditMessage, type CreateEditHost, type EditContext, type EditHostApi } from './edit-link'
 import { applyUiPlace, placeCodeUi, tagCodeUi } from './gameplay/ui-place'
 import { uiPlaceKey, uiPlaceOf } from '@shared/gameplay/ui-place'
@@ -66,7 +68,8 @@ import { swayWindOf } from '@shared/sway'
 import { effectRef, EffectsManager } from './effects/runtime'
 import { WaterSystem } from './water/system'
 import { waterMovers } from './water/movers'
-import { sceneWarmList } from './warm'
+import { preloadPlan, type PreloadPlan } from './preload'
+import { sceneWarmList, type WarmList } from './warm'
 import type { Terrain } from './terrain/api'
 import { RuntimeObjects } from './objects'
 import { followOriginal } from './follow-original'
@@ -94,6 +97,7 @@ import { measureQuality } from './perf/quality-comparison'
 import { placementReport } from './placement'
 import { tilePits, tileReachability } from './placement-reach'
 import { OutlineOverlay } from './render/outline-overlay'
+import { OwnDrawing, type DrawFunction } from './own-draw'
 import { colliderLines } from './physics/debug-lines'
 import { startTrace, traceOf } from './trace'
 import type { LiveTable } from './live'
@@ -344,6 +348,7 @@ export class GameRuntime implements Game {
       },
       renderNow: () => this.render(),
       sceneTransition: () => sceneTransition(this),
+      url: projectUrl,
       warn: (message) => this.warn(message),
     })
     if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
@@ -464,7 +469,7 @@ export class GameRuntime implements Game {
     this.world.recordContacts = options.replay === true
     if (options.editor && options.replay && options.fixedReplay) this.replayClock = new ReplayClock()
     this.view.scene.add(this.world.root)
-    effectContext.host = this.effectsHost = new EffectsHost(this.world.root)
+    effectContext.host = this.effectsHost = new EffectsHost(this.world.root, this.effectAssets.pictures)
     // 2D particles land on what physics knows is solid (tiles and fixed objects).
     this.effectsHost.solidSpans = this.physics.solidSpans
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
@@ -519,6 +524,23 @@ export class GameRuntime implements Game {
       },
       gameSet: (id, value) => this.host.post({ type: 'slider-set', id, value }),
       fought: (id, target, note) => this.host.post({ type: 'slider-fought', id, target, note }),
+    })
+    this.ownDrawing = new OwnDrawing({
+      renderer: () => this.view.renderer,
+      scene: () => this.scene,
+      camera: () => this.active,
+      size: () => ({ width: this.view.width, height: this.view.height }),
+      draw: (camera, first) => {
+        this.extraView = !first
+        try {
+          this.view.render(camera, this.prepareRender)
+        } finally {
+          this.artMotion.restore()
+          this.extraView = false
+        }
+      },
+      persistent: this.persistent,
+      changed: () => (this.needsRender = true),
     })
     // Screen filters: a filter that does not compile is skipped and said once (in the editor, the editor says it for the project's files).
     this.look = new FilterRegistry({
@@ -771,6 +793,10 @@ export class GameRuntime implements Game {
     }
   }
 
+  onDraw(draw: DrawFunction): () => void {
+    return this.ownDrawing.add(draw)
+  }
+
   private useCamera(camera: PerspectiveCamera | OrthographicCamera, component: CameraComponent | undefined, entity: EntityImpl | null): void {
     this.active = camera
     this.activeComponent = component
@@ -924,6 +950,62 @@ export class GameRuntime implements Game {
     this.transitions.uncoverAfterFrames(transition)
   }
 
+  private async sceneText(path: string): Promise<string> {
+    try {
+      const response = await fetch(projectUrl(path))
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error(`HTTP ${response.status}`)
+      }
+      return await response.text()
+    } catch (error) {
+      throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
+    }
+  }
+
+  /** Another scene's objects beside what is running, under one new object (scene-add.ts). */
+  async addScene(path: string, options?: SpawnOptions): Promise<Entity> {
+    if (typeof path !== 'string' || !path.endsWith('.scene.json')) throw new Error(`game.addScene(path) needs a scene file path like "scenes/room.scene.json" (got ${JSON.stringify(path)}).`)
+    const running = this.sceneDoc
+    const owner = currentOwner()
+    const parsed = parseScene(await this.sceneText(path))
+    if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
+    const doc = await this.objects.expandScene(parsed.doc)
+    await this.world.preload(doc)
+    if (this.sceneDoc !== running) throw new Error(`game.addScene("${path}"): the game went on to another scene while it was read, so it was not added.`)
+    const make = () => this.world.spawn(sceneSpec(doc, (id) => !!this.world.getEntity(id), (name) => this.options.registry.byName.get(name)?.info.params), options, { template: path })
+    return owner ? withOwner(owner, make) : make()
+  }
+
+  /** What game code will make later, ready before it is first seen (preload.ts). */
+  async preload(names: string | readonly string[]): Promise<void> {
+    const plan = preloadPlan(typeof names === 'string' ? [names] : names, (path) => this.objects.parts(path))
+    if (this.loading) {
+      // Asked for while the scene is built: made ready with what the scene names itself, before the first frame.
+      return new Promise((done) => this.asked.push({ plan, done }))
+    }
+    await this.makeReady([plan])
+    this.effects.endWarm()
+  }
+
+  private asked: { plan: PreloadPlan; done: () => void }[] = []
+
+  private async makeReady(plans: readonly PreloadPlan[], more: WarmList = { effects: [], sounds: [] }): Promise<number> {
+    const entities = plans.flatMap((p) => p.entities)
+    const used = sceneWarmList({ entities }, (name) => this.options.registry.byName.get(name)?.info, { effects: 1000, sounds: 1000 })
+    const effects = [...new Set([...more.effects, ...plans.flatMap((p) => p.effects), ...used.effects])]
+    if (entities.length) await this.world.preload({ entities } as SceneDoc)
+    await this.effects.warm(effects).catch(() => undefined)
+    const carried = effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
+    const sounds = [...new Set([...more.sounds, ...plans.flatMap((p) => p.sounds), ...used.sounds, ...carried])]
+    const heard = this.soundSystem.preload(sounds).catch(() => undefined)
+    if (!this.loading) {
+      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
+      await heard
+    }
+    return sounds.length
+  }
+
   private async doLoad(path: string): Promise<void> {
     // Let the current frame finish before tearing the scene down.
     await Promise.resolve()
@@ -936,17 +1018,7 @@ export class GameRuntime implements Game {
       this.world.destroyAll()
       this.effectsHost.invalidate()
       this.activeEntity = null
-      let text: string
-      try {
-        const response = await fetch(projectUrl(path))
-        if (!response.ok) {
-          await response.body?.cancel()
-          throw new Error(`HTTP ${response.status}`)
-        }
-        text = await response.text()
-      } catch (error) {
-        throw new Error(`Could not read scene "${path}": ${errorParts(error).message}. Check that the file exists.`)
-      }
+      const text = await this.sceneText(path)
       const t0 = performance.now()
       const parsed = parseScene(text)
       if (!parsed.ok) throw new Error(`Scene "${path}" is not valid:\n${parsed.error}`)
@@ -978,20 +1050,20 @@ export class GameRuntime implements Game {
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
       // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).
-      await this.effects.warm(warm.effects).catch(() => undefined)
-      const carried = warm.effects.map((e) => this.soundSystem.effectSoundRef(effectRef(e))).filter((s): s is string => !!s)
-      void this.soundSystem.preload([...new Set([...warm.sounds, ...carried])]).catch(() => undefined)
+      // So is what game code asked for (`game.preload`).
+      const sounds = await this.makeReady(this.asked.map((a) => a.plan), warm)
       const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
       const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms)).catch(() => undefined)
       if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
       this.effects.endWarm()
-      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds: warm.sounds.length + carried.length }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
+      this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
     } catch (error) {
       this.report(error, undefined, true)
       throw error
     } finally {
       this.loading = false
+      for (const { done } of this.asked.splice(0)) done()
     }
   }
 
@@ -1259,7 +1331,15 @@ export class GameRuntime implements Game {
         break
       }
       case 'input':
-        if (Array.isArray(message.events)) this.input.applySynthetic(message.events)
+        if (Array.isArray(message.events)) {
+          this.input.applySynthetic(message.events)
+          if (message.events.some((event) => event?.kind === 'release-all')) this.hands?.letGo()
+        }
+        break
+      case 'hands':
+        void this.playHands().then((hands) => hands.ask(message.requestId, message.ask)).catch((error) => {
+          this.host.post({ type: 'hands', requestId: message.requestId, ok: false, said: errorParts(error).message })
+        })
         break
       case 'compare-quality':
         this.host.post({ type: 'quality-comparison', requestId: message.requestId, result: this.compareQuality() })
@@ -1448,6 +1528,21 @@ export class GameRuntime implements Game {
       })
   }
 
+  private hands: PlayHands | null = null
+  private handsLoading: Promise<PlayHands> | null = null
+
+  /** What agents test the game with (runtime/edit/hands.ts): loaded in the editor on the first call. */
+  private playHands(): Promise<PlayHands> {
+    this.handsLoading ??= (async () => {
+      const load = this.options.loadEditHost
+      if (!this.options.editor || typeof load !== 'function') throw new Error('Only in the editor.')
+      const create = (await load()).createPlayHands as (context: HandsContext) => PlayHands
+      this.hands = create({ game: this, input: this.input, canvas: this.view.canvas, ui: this.ui, camera: () => this.active, post: (message) => this.host.post(message) })
+      return this.hands
+    })()
+    return this.handsLoading
+  }
+
   private editContext(): EditContext {
     return {
       world: this.world,
@@ -1627,6 +1722,7 @@ ${error}`)
       plan = clock.singleStep()
     }
     if (!this.options.replay) this.input.updateGamepads(pollGamepads())
+    this.hands?.frame()
     if (!runFrame(this, plan, this.isLoading)) return
     // Hit-stops end and flashes fade on real time.
     this.impact.frame(clock.unscaledDelta)
@@ -1656,10 +1752,13 @@ ${error}`)
     this.surfaces.prepare()
     this.prepareEffects(camera, this.comparing)
     // Sound is placed with the final camera of this frame.
-    if (!this.comparing) this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
+    if (!this.comparing && !this.extraView) this.soundSystem.update(Math.min(0.1, this.clock.unscaledDelta))
   }
 
   private comparing = false
+  /** A second view of the same frame (`game.onDraw`): sound stays with the first. */
+  private extraView = false
+  private readonly ownDrawing: OwnDrawing
 
   /** The game thread cannot advance between the two pictures. Never run game
    * code, transition callbacks, edit overlays or audio updates for redraws. */
@@ -1727,7 +1826,8 @@ ${error}`)
       // An effect's shake when no follow camera shakes by itself (not while looking around).
       if (!this.editCamera) this.impact.beforeDraw(camera)
       try {
-        this.view.render(camera, this.prepareRender)
+        // The project may draw the frame itself (own-draw.ts); looking around in the paused game always shows the scene.
+        if (this.editCamera || !this.ownDrawing.run()) this.view.render(camera, this.prepareRender)
       } finally {
         this.artMotion.restore()
         this.impact.afterDraw()

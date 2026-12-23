@@ -20,9 +20,9 @@ import { z } from 'zod'
 import { Vec3Schema } from './scene'
 
 /** Most items a list may hold (the inspector stays usable, scene files stay small). */
-export const LIST_MAX_ITEMS = 200
+export const LIST_MAX_ITEMS = 2000
 /** Most fields a record (table row) may have. */
-export const RECORD_MAX_FIELDS = 12
+export const RECORD_MAX_FIELDS = 40
 
 const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
 const selectOption = z.union([z.string(), z.object({ value: z.string(), label: z.string().max(80) })])
@@ -46,7 +46,7 @@ export const ListItemSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('boolean'), default: z.boolean().optional(), ...itemCommon }),
   z.object({ type: z.literal('string'), default: z.string().optional(), multiline: z.boolean().optional(), ...itemCommon }),
-  z.object({ type: z.literal('select'), default: z.string().optional(), options: z.array(selectOption).min(1).max(100), ...itemCommon }),
+  z.object({ type: z.literal('select'), default: z.string().optional(), options: z.array(selectOption).min(1).max(1000), ...itemCommon }),
   z.object({ type: z.literal('color'), default: hex.optional(), ...itemCommon }),
   z.object({ type: z.literal('vec3'), default: Vec3Schema.optional(), ...itemCommon }),
   z.object({ type: z.literal('entity'), default: z.null().optional(), ...itemCommon }),

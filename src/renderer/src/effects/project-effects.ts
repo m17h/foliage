@@ -8,7 +8,7 @@
  * ("My campfire") from them, as the workbench does, not its file name.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { isBuiltinEffect, isEffectPath, validateEffect, type EffectDoc } from '@shared/effects/format'
+import { isBuiltinEffect, isEffectPath, readEffect, type EffectDoc } from '@shared/effects/format'
 import { effectDisplayName, effectRefOf } from '@shared/effects/refs'
 import { bridge } from '@/lib/bridge'
 import { readProjectText } from '@/lib/project-files'
@@ -76,7 +76,7 @@ export function readProjectEffect(path: string): Promise<ProjectEffectRead> {
     (text): ProjectEffectRead => {
       if (text === null) return { path, text, doc: null, error: 'The file was not found.' }
       try {
-        const checked = validateEffect(JSON.parse(text))
+        const checked = readEffect(JSON.parse(text))
         return checked.ok ? { path, text, doc: checked.doc, error: null } : { path, text, doc: null, error: checked.error }
       } catch (error) {
         return { path, text, doc: null, error: (error as Error).message }

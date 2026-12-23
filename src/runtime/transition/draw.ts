@@ -8,10 +8,12 @@
  *     whole art pixels and soft edges are dithered, never see-through.
  *   - Elsewhere: smooth shapes (a circle, a gradient edge, stripes), and the
  *     dissolve as fine grain.
+ *   - A picture transition covers a project image's dark parts first (its
+ *     brightness read once per size); one drawn by game code draws itself.
  *   - Pixelate shrinks a picture of the view into blocks and tints it.
  */
-import { covered, maskFor, pixelateBlock, pixelateTint, SHUTTER_STRIPES, shutterCover, type TransitionPhase } from '@shared/transition/math'
-import type { TransitionSpec } from '@shared/transition/format'
+import { covered, maskBrightness, maskFor, pictureCover, pixelateBlock, pixelateTint, SHUTTER_STRIPES, shutterCover, type TransitionPhase } from '@shared/transition/math'
+import { OWN_TRANSITIONS, type TransitionKind, type TransitionSpec } from '@shared/transition/format'
 
 export interface TransitionFrame {
   spec: TransitionSpec
@@ -29,6 +31,8 @@ export interface TransitionFrame {
   point: { x: number; y: number } | null
   /** Pixelate: a picture of the view (null: the tint only). */
   picture?: CanvasImageSource | null
+  /** A picture transition's image (null: not loaded or unreadable, so it fades). */
+  mask?: ImageBitmap | null
   /** Pixelate: the view height its blocks are sized for (default the canvas height; small previews pass more so blocks read). */
   blockHeight?: number
 }
@@ -81,18 +85,94 @@ export function drawTransition(context: CanvasRenderingContext2D, f: TransitionF
     return
   }
   const kind = f.spec.kind
-  if (kind === 'fade') {
+  const fade = () => {
     context.fillStyle = rgba(rgb, p)
     context.fillRect(0, 0, W, H)
-    return
   }
+  if (kind === 'fade') return fade()
+  if (kind === 'own') return drawOwn(context, f, W, H, p) ? undefined : fade()
+  if (kind === 'picture') return f.mask && drawPicture(context, f, f.mask, W, H, p, rgb) ? undefined : fade()
   if (kind === 'pixelate') return drawPixelate(context, f, W, H, p, rgb)
-  if (f.artPixel > 0 || kind === 'dissolve') return drawCells(context, f, W, H, p, rgb)
+  if (f.artPixel > 0 || kind === 'dissolve') return drawCells(context, f, kind, W, H, p, rgb)
   drawSmooth(context, f, W, H, p, rgb)
 }
 
+/** Names already said to have failed (once each). */
+const failed = new Set<string>()
+
+/** A transition the game's code draws. False: there is none by that name, or it threw (then it fades). */
+function drawOwn(context: CanvasRenderingContext2D, f: TransitionFrame, W: number, H: number, p: number): boolean {
+  const name = f.spec.own ?? ''
+  const draw = OWN_TRANSITIONS.get(name)
+  if (!draw) return false
+  context.save()
+  try {
+    draw(context, { phase: f.phase, p, width: W, height: H, scale: f.scale, artPixel: f.artPixel, color: f.spec.color, x: f.point?.x ?? W / 2, y: f.point?.y ?? H / 2, view: f.picture ?? null })
+    return true
+  } catch (error) {
+    if (!failed.has(name)) console.error(`The transition "${name}" failed while drawing, so it fades:`, error)
+    failed.add(name)
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, W, H)
+    return false
+  } finally {
+    context.restore()
+  }
+}
+
+/** Brightness of each cell of a mask picture that fills the view (cropped to its shape), 0..1; kept per picture. */
+const brightness = new WeakMap<object, { w: number; h: number; values: Float32Array }>()
+function brightnessOf(mask: ImageBitmap, w: number, h: number, smooth: boolean): Float32Array | null {
+  const known = brightness.get(mask)
+  if (known && known.w === w && known.h === h) return known.values
+  const s = scratchOf('mask', w, h)
+  if (!s) return null
+  const fit = Math.max(w / mask.width, h / mask.height)
+  s.context.imageSmoothingEnabled = smooth || fit < 1
+  s.context.imageSmoothingQuality = 'high'
+  // See-through parts count as white: covered last.
+  s.context.fillStyle = '#fff'
+  s.context.fillRect(0, 0, w, h)
+  s.context.drawImage(mask, (w - mask.width * fit) / 2, (h - mask.height * fit) / 2, mask.width * fit, mask.height * fit)
+  const values = maskBrightness(s.context.getImageData(0, 0, w, h).data)
+  brightness.set(mask, { w, h, values })
+  return values
+}
+
+/** The longest side a smooth picture transition is worked out at (scaled up smoothly to the view). */
+const PICTURE_CELLS = 960
+
+/** A picture's dark parts are covered first (and shown last coming in): in art pixels, or smoothly. */
+function drawPicture(context: CanvasRenderingContext2D, f: TransitionFrame, image: ImageBitmap, W: number, H: number, p: number, rgb: [number, number, number]): boolean {
+  const pixel = f.artPixel > 0
+  const cell = pixel ? Math.max(1, Math.round(f.artPixel)) : Math.max(1, Math.max(W, H) / PICTURE_CELLS)
+  const startX = pixel ? ((W / 2) % cell) - cell : 0
+  const startY = pixel ? ((H / 2) % cell) - cell : 0
+  const gw = Math.ceil((W - startX) / cell)
+  const gh = Math.ceil((H - startY) / cell)
+  const values = brightnessOf(image, gw, gh, !pixel)
+  const s = scratchOf('picture', gw, gh)
+  if (!values || !s) return false
+  s.data ??= s.context.createImageData(gw, gh)
+  const words = new Uint32Array(s.data.data.buffer)
+  const color = (rgb[2] << 16) | (rgb[1] << 8) | rgb[0]
+  const soft = f.spec.edge === 'soft'
+  const cover = pictureCover(p, soft ? 0.12 : pixel ? 0 : 0.01)
+  for (let y = 0; y < gh; y++) {
+    const row = y * gw
+    for (let x = 0; x < gw; x++) {
+      const v = cover(values[row + x]!)
+      words[row + x] = pixel ? (covered(v, x, y) ? ((255 << 24) | color) >>> 0 : 0) : ((Math.round(v * 255) << 24) | color) >>> 0
+    }
+  }
+  s.context.putImageData(s.data, 0, 0)
+  context.imageSmoothingEnabled = !pixel
+  context.drawImage(s.canvas, 0, 0, gw, gh, startX, startY, gw * cell, gh * cell)
+  return true
+}
+
 /** Every kind worked out per cell (an art pixel, or a few screen pixels for the dissolve), scaled up crisply. */
-function drawCells(context: CanvasRenderingContext2D, f: TransitionFrame, W: number, H: number, p: number, rgb: [number, number, number]): void {
+function drawCells(context: CanvasRenderingContext2D, f: TransitionFrame, kind: TransitionKind, W: number, H: number, p: number, rgb: [number, number, number]): void {
   const pixel = f.artPixel > 0
   const cell = pixel ? Math.max(1, Math.round(f.artPixel)) : Math.max(1, Math.round(2 * f.scale))
   // A cell boundary through the middle of the view (as the pixel-perfect camera has its art pixels).
@@ -106,7 +186,7 @@ function drawCells(context: CanvasRenderingContext2D, f: TransitionFrame, W: num
   const words = new Uint32Array(s.data.data.buffer)
   const on = (255 << 24) | (rgb[2] << 16) | (rgb[1] << 8) | rgb[0]
   const point = f.point ?? { x: W / 2, y: H / 2 }
-  const mask = maskFor(f.spec.kind, f.phase, p, {
+  const mask = maskFor(kind, f.phase, p, {
     w: gw,
     h: gh,
     px: (point.x - startX) / cell,

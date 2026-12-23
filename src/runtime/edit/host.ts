@@ -357,6 +357,8 @@ export class EditHost implements EditHostApi {
   }
 }
 
+export { createPlayHands } from './hands'
+
 /** Made by the running game on the first edit message (runtime/edit-link.ts). */
 export function createEditHost(context: EditContext): EditHost {
   return new EditHost(context)

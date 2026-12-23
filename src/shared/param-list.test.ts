@@ -45,7 +45,7 @@ describe('list parameter declarations', () => {
   it('rejects lists of lists, bad field names and too many fields', () => {
     expect(parse({ a: { type: 'list', item: { type: 'list', item: { type: 'number' } } } }).success).toBe(false)
     expect(parse({ a: { type: 'list', fields: { 'two words': { type: 'number' } } } }).success).toBe(false)
-    const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`f${i}`, { type: 'number' }]))
+    const many = Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`f${i}`, { type: 'number' }]))
     expect(parse({ a: { type: 'list', fields: many } }).success).toBe(false)
   })
 

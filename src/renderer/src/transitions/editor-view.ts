@@ -10,6 +10,7 @@ import type { TransitionPhase } from '@shared/transition/math'
 import { TransitionPlayer, type TransitionView } from '@runtime/transition/player'
 import { getViewportHandle } from '@/viewport/handle'
 import { sceneStore } from '@/store/scene'
+import { editorMasks } from './preview'
 import { playStore } from '@/store/play'
 import { tryGameTransition } from '@/play/controller'
 import { DEV_HOOKS } from '@/lib/dev-hooks'
@@ -46,6 +47,7 @@ export function pixelArtOf(doc: Pick<SceneDoc, 'mode' | 'entities'> | null | und
 export function editorView(): TransitionView {
   const scale = () => (window.devicePixelRatio > 0 ? window.devicePixelRatio : 1)
   return {
+    masks: editorMasks,
     artPixel() {
       const art = pixelArtOf(sceneStore.getState().doc)
       const handle = getViewportHandle()
@@ -103,6 +105,8 @@ export async function tryTransition(spec: TransitionSpec | null): Promise<void> 
   }
   if (!layer) return
   player ??= new TransitionPlayer(layer, editorView(), 5, 'transitionPreview')
+  // The picture may have been repainted since.
+  if (spec.picture) editorMasks.forget(spec.picture)
   picture = spec.kind === 'pixelate' ? await viewPicture() : null
   await player.cover(spec)
   await new Promise((resolve) => setTimeout(resolve, 350))
@@ -118,8 +122,8 @@ export function showSequenceCover(cover: { amount: number; color: string; style?
     return
   }
   player ??= new TransitionPlayer(layer, editorView(), 5, 'transitionPreview')
-  const kind = cover.style as TransitionSpec['kind']
-  player.show({ ...DEFAULT_TRANSITION, kind, color: cover.color }, cover.amount, 'out')
+  const spec = transitionOf(cover.style, { ...DEFAULT_TRANSITION, color: cover.color })
+  if (spec) player.show(spec, cover.amount, 'out')
 }
 
 // Scripted checks (scripts/shot.mjs, UI tests): window.__foliageTransitions.try(spec) plays one; `inGame` in the running game.

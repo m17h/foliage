@@ -26,6 +26,7 @@ import type { WorldLook } from '../render/world/world-look'
 import type { GroundFn } from './sim'
 import { ground2dMode, PlaneGroundCache, type SolidSpans } from './plane'
 import { tileSpans } from './tile-ground'
+import type { EffectPictures } from './pictures'
 
 const _p = new Vector3()
 const _c = new Color()
@@ -80,7 +81,8 @@ export class EffectsHost {
   topDown = false
   private readonly tiles: ReturnType<typeof tileSpans>
 
-  constructor(private readonly root: Object3D) {
+  constructor(private readonly root: Object3D, pictures: EffectPictures | null = null) {
+    this.weather.pictures = pictures
     this.ground = new SceneGround(root)
     this.tiles = tileSpans(root)
     this.pass = new EffectsPass({

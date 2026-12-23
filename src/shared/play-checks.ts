@@ -1,14 +1,14 @@
 /** Editable Play checks. Bounded, data-only steps shared by the editor and its tools. */
 import { z } from 'zod'
-import { GAME_INPUT_LIMITS, KEY_CODE_PATTERN, WATCH_LIMITS } from './engine-rpc'
+import { KEY_CODE_PATTERN, WATCH_LIMITS } from './engine-rpc'
 import { ID_PATTERN, splitItemRef } from './game-data/format'
 
 export const CHECK_LIMITS = {
   name: 80,
-  steps: GAME_INPUT_LIMITS.maxSteps,
-  maxKeys: GAME_INPUT_LIMITS.maxKeys,
+  steps: 500,
+  maxKeys: 32,
   minKeyMs: 50,
-  maxStepMs: GAME_INPUT_LIMITS.maxStepMs,
+  maxStepMs: 60_000,
   maxTotalMs: 60_000,
 } as const
 

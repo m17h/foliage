@@ -304,7 +304,7 @@ function countTake(p: Planner, rand: () => number, amount: number): boolean {
       part = put(p, { emitter: e.name, path: ['bursts'] }, next, list) || part
     }
     // More particles need room: the most alive at once grows with them (never shrinks).
-    if (f > 1 && part) put(p, { emitter: e.name, path: ['max'] }, Math.min(20_000, Math.ceil(e.max * f)), e.max)
+    if (f > 1 && part) put(p, { emitter: e.name, path: ['max'] }, Math.min(100_000, Math.ceil(e.max * f)), e.max)
     changed = changed || part
   }
   if (changed) p.words.push(direction > 0 ? 'more' : 'fewer')

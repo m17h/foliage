@@ -9,6 +9,8 @@ import { songCodeFiles, withSongCode } from '@shared/music/rendered'
 import { inSixteenBits } from '@shared/music/code/rpc'
 import { gatherProgram, programCode, programSoundFiles, supply } from '@shared/program/code'
 import { isProgram } from '@shared/program/format'
+import { isPackage } from '@shared/program/packages'
+import { bridge } from '@/lib/bridge'
 import { projectFileUrl, readProjectText } from '@/lib/project-files'
 
 const files = new Map<string, string | null>()
@@ -24,6 +26,9 @@ export function forgetSongCode(file: string | null): void {
     hashes.delete(file)
   }
 }
+
+/** The text of a code file as it is now; an npm package comes as one script (null: not there). */
+export const readCode = (file: string): Promise<string | null> => (isPackage(file) ? bridge.invoke('song:package', file) : readProjectText(file))
 
 /** What a code file says now, in place of what was read before. */
 export const rememberCode = (file: string, text: string | null): void => void files.set(file, text)
@@ -76,7 +81,7 @@ const hashOf = async (bytes: ArrayBuffer): Promise<string> =>
 /** The song with the code and sounds of its instruments, read when they have not been yet. `code`: files as they were in that version. */
 export async function loadSongCode<T>(song: T, code: Record<string, string> = {}): Promise<T> {
   if (isProgram(song)) {
-    for (let more = programFiles(song, code).unread; more.length; more = programFiles(song, code).unread) for (const file of more) files.set(file, await readProjectText(file))
+    for (let more = programFiles(song, code).unread; more.length; more = programFiles(song, code).unread) for (const file of more) files.set(file, await readCode(file))
   } else for (const file of songCodeFiles(song)) if (!files.has(file)) files.set(file, await readProjectText(file))
   for (const file of isProgram(song) ? programSoundFiles(songVersion(song, code)) : songSoundFiles(songVersion(song, code))) {
     if (hashes.has(file)) continue

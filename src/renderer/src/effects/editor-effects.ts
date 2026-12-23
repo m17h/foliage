@@ -68,7 +68,7 @@ export class EditorEffects {
   constructor(root: Object3D, private readonly options: EditorEffectsOptions) {
     this.assets = new EffectAssets({ url: options.url, warn: (message) => console.warn(message), onChange: () => options.onChange(), pictures: editorPictures })
     this.unsubscribePictures = editorPictures.subscribe(() => options.onChange())
-    this.host = new EffectsHost(root)
+    this.host = new EffectsHost(root, editorPictures)
     this.host.snapWetness = true
     this.context = {
       assets: this.assets,

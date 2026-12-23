@@ -20,8 +20,8 @@ const common = {
   group: z.string().max(60).optional(),
   /** Id of a project slider (sliders.json) this parameter follows: while it exists, its value is the parameter's. */
   slider: z.string().max(40).optional(),
-  /** Shown on the card only while other parameters have one of these values: . */
-  when: z.record(z.string().max(60), z.array(z.union([z.string(), z.boolean(), z.number()])).max(20)).optional(),
+  /** Shown on the card only while other parameters have one of these values ('*': a value that is not one of its options, as a transition's own picture). */
+  when: z.record(z.string().max(60), z.array(z.union([z.string(), z.boolean(), z.number()])).max(200)).optional(),
 }
 
 const hex = z.string().regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/)
@@ -45,8 +45,8 @@ export const ParamSpecSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('boolean'), default: z.boolean(), ...common }),
   z.object({ type: z.literal('string'), default: z.string(), multiline: z.boolean().optional(), ...common }),
-  /** `picker: 'transition'`: the card shows scene transitions as moving pictures (renderer/transitions). */
-  z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(100), picker: z.enum(['transition']).optional(), ...common }),
+  /** `picker: 'transition'`: the card shows scene transitions as moving pictures (renderer/transitions); its value may also be a picture's path or the name of one drawn by code. */
+  z.object({ type: z.literal('select'), default: z.string(), options: z.array(selectOption).min(1).max(1000), picker: z.enum(['transition']).optional(), ...common }),
   z.object({ type: z.literal('color'), default: hex, ...common }),
   z.object({ type: z.literal('vec3'), default: Vec3Schema, ...common }),
   /** Reference to another entity in the scene, stored as its id. */
@@ -143,15 +143,15 @@ export const BehaviorInfoSchema = z.object({
       body: z.record(z.string(), z.unknown()).optional(),
       collider: z.record(z.string(), z.unknown()).optional(),
       /** Other behaviors that come with it (Enemy brings Health). */
-      behaviors: z.array(z.string().min(1).max(80)).max(8).optional(),
+      behaviors: z.array(z.string().min(1).max(80)).max(40).optional(),
     })
     .default({}),
   /** Where the inspector's Add list puts it: Characters, Enemies, Things, Rules, HUD (else with the project's own). */
   category: z.string().max(40).optional(),
   /** Things that happen to it that other objects can be linked to ("pulled", "opened", "defeated"). */
-  events: z.array(LinkPointSchema).max(24).optional(),
+  events: z.array(LinkPointSchema).max(200).optional(),
   /** Things it can be told to do by a link ("open", "toggle", "heal"). */
-  actions: z.array(LinkPointSchema).max(24).optional(),
+  actions: z.array(LinkPointSchema).max(200).optional(),
 })
 export type BehaviorInfo = z.infer<typeof BehaviorInfoSchema>
 
@@ -183,7 +183,7 @@ export function resolveParam(spec: ParamSpec, stored: unknown): ParamValueByType
       return typeof stored === 'string' ? stored : spec.default
     case 'select': {
       const values = spec.options.map((option) => (typeof option === 'string' ? option : option.value))
-      return typeof stored === 'string' && values.includes(stored) ? stored : spec.default
+      return typeof stored === 'string' && (values.includes(stored) || (spec.picker === 'transition' && !!stored.trim())) ? stored : spec.default
     }
     case 'color':
       return typeof stored === 'string' && hex.safeParse(stored).success ? stored : spec.default

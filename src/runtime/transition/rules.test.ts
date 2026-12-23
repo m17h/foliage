@@ -26,6 +26,8 @@ describe("a behavior's Scene change settings", () => {
       }),
     ).toEqual({ kind: 'wipe', color: '#ffffff', out: 0.3, in: 0.5, ease: 'steps', edge: 'hard', angle: 225, at: 'player' })
     expect(sceneChangeTransition({ transition: 'iris', transitionTime: 0.8, transitionAt: { id: 'door', destroyed: false } as never })?.at).toEqual({ object: 'door' })
+    // The project's own picture, straight from the card's setting.
+    expect(sceneChangeTransition({ transition: 'art/swirl.png', transitionTime: 0.5 })).toMatchObject({ kind: 'picture', picture: 'art/swirl.png' })
     // A kind a newer project saved and an older engine doesn't know: a fade.
     expect(sceneChangeTransition({ transition: 'swirl', transitionTime: 0.5 })?.kind).toBe('fade')
   })

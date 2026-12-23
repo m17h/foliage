@@ -17,6 +17,7 @@ import { sceneStore, useSceneStore } from '@/store/scene'
 import { useEditorStore } from '@/store/editor'
 import { DEFAULT_TILE_SWAY } from '@shared/tilemap/sway'
 import { dressPlaces, resizeTilemapEdges, setTilemapLayerVisible, setTilemapLiquidFront, setTilemapSway, setTilemapTileLight, setTilemapTileLightReach, type MapEdges } from './actions'
+import { DiagonalFields } from './DiagonalFields'
 import { tileTools, useTileTools } from './painter'
 import { useTilemapStore } from './store'
 import { TilemapCyclesField } from './TilemapCyclesField'
@@ -175,6 +176,7 @@ export function TilemapSection({ id }: { id: string }) {
               </Field>
             </>
           ) : null}
+          {map ? <DiagonalFields file={map.path} doc={map.doc} /> : null}
           {map ? <TilemapShadowFields file={map.path} doc={map.doc} /> : null}
           <Checkbox
             checked={component.collider !== false}

@@ -84,6 +84,29 @@ interface PadTrack {
 
 const isActionName = (name: string) => /^[a-z]/.test(name)
 
+/** Names people write for a key or button, as its code. */
+const CODE_NAMES: Record<string, string> = {
+  MouseLeft: 'Mouse0', LeftMouse: 'Mouse0', MouseMiddle: 'Mouse1', MiddleMouse: 'Mouse1', MouseRight: 'Mouse2', RightMouse: 'Mouse2',
+  Shift: 'ShiftLeft', Control: 'ControlLeft', Ctrl: 'ControlLeft', Alt: 'AltLeft', Meta: 'MetaLeft', Esc: 'Escape', Return: 'Enter', Spacebar: 'Space', ' ': 'Space',
+}
+const CODE = /^(?:Key[A-Z]|Digit\d|F\d{1,2}|Arrow(?:Up|Down|Left|Right)|Mouse[0-4]|(?:Gamepad|Numpad|Bracket|Browser|Audio|Media|Intl|Launch|Lang)\w+|(?:Shift|Control|Alt|Meta)(?:Left|Right)|Space|Enter|Escape|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|ContextMenu|Minus|Equal|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Fn|Power|Sleep|WakeUp|Convert|NonConvert|KanaMode)$/
+
+/** The code for `name`: a code itself, "MouseLeft", "Shift", or a letter or digit as typed ("e", "1"). Null: none. */
+export function rawCode(name: string): string | null {
+  let code = codes.get(name)
+  if (code === undefined && codes.size < 500) codes.set(name, (code = findCode(name)))
+  return code ?? null
+}
+
+const codes = new Map<string, string | null>()
+function findCode(name: string): string | null {
+  if (CODE.test(name)) return name
+  if (Object.hasOwn(CODE_NAMES, name)) return CODE_NAMES[name]!
+  if (/^[a-z]$/i.test(name)) return `Key${name.toUpperCase()}`
+  if (/^\d$/.test(name)) return `Digit${name}`
+  return null
+}
+
 /** Platform-independent input state. The DOM binding feeds it; tests drive it directly. */
 export class InputState implements Input, InputSource {
   /** Codes held by real devices. */
@@ -275,7 +298,14 @@ export class InputState implements Input, InputSource {
 
   /** Resolves a button query: an action id or a raw code. Null when invalid (already warned). */
   private buttonName(name: string, caller: string): string | null {
-    if (typeof name === 'string' && name && !isActionName(name)) return name
+    if (typeof name === 'string' && name && !this.controls.byId.has(name)) {
+      const code = rawCode(name)
+      if (code) return code
+      if (!isActionName(name)) {
+        this.warnOnce(`input.${caller}("${name}"): no key or button is called that. Keys are "KeyE", "Digit1", "Space", "ArrowUp"; the mouse "Mouse0" (left), "Mouse1" (middle), "Mouse2" (right).`)
+        return null
+      }
+    }
     return this.lookup(name, 'button', caller) ? name : null
   }
 
@@ -290,7 +320,7 @@ export class InputState implements Input, InputSource {
   }
 
   private notePause(name: string): void {
-    if (this.menuReads === 0 && PAUSE_KEYS.has(name)) this.readsPauseKeys = true
+    if (this.menuReads === 0 && typeof name === 'string' && PAUSE_KEYS.has(name.length > 1 ? rawCode(name) ?? name : name)) this.readsPauseKeys = true
     this.noteRead(name)
   }
 

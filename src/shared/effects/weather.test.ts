@@ -52,6 +52,17 @@ describe('weather', () => {
     expect(again.ok && again.doc.environment.weather).toMatchObject({ kind: 'rain', amount: 0.4, wind: 0.5, windDirection: 90 })
   })
 
+  it('takes a picture, color, size and speed of its own, and null takes one off again', () => {
+    const own = patchEnvironment(createEmptyScene('a'), { weather: { kind: 'snow', picture: 'art/petal.png', tint: '#ff8040', size: 2, fall: -0.5 } })
+    expect(own.environment.weather).toMatchObject({ kind: 'snow', picture: 'art/petal.png', tint: '#ff8040', size: 2, fall: -0.5 })
+    const again = parseScene(serializeScene(own))
+    expect(again.ok && again.doc.environment.weather).toEqual(own.environment.weather)
+    const usual = patchEnvironment(own, { weather: { picture: null, tint: null } as never }).environment.weather!
+    expect(usual).toMatchObject({ kind: 'snow', size: 2 })
+    expect(usual.picture).toBeUndefined()
+    expect(usual.tint).toBeUndefined()
+  })
+
   it('wind points where it blows, stronger with strength', () => {
     const east = windVector(WeatherSchema.parse({ wind: 1, windDirection: 90 }))
     expect(east[0]).toBeCloseTo(MAX_WIND)

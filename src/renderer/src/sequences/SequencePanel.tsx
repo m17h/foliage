@@ -60,6 +60,9 @@ import {
   Input,
   NumberField,
   PanelHeader,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
   SegmentedControl,
   Select,
   Tooltip,
@@ -89,7 +92,8 @@ import { capturePointer } from '@/panels/character/model/capture'
 import { EntityPicker } from '@/panels/inspector/EntityPicker'
 import { ActionPicker } from '@/panels/controls/ActionPicker'
 import { SoundParamPicker } from '@/sound/SoundParamPicker'
-import { TRANSITION_INFO, TRANSITION_KINDS, type TransitionKind } from '@shared/transition/format'
+import { TRANSITION_INFO, TRANSITION_KINDS, isTransitionKind, isTransitionPicture } from '@shared/transition/format'
+import { ImagePicker } from '@/panels/sprites/ImagePicker'
 import { beginKeyDrag, editSequence, keyValue } from './actions'
 import { EaseIcon, easeLabel, EasePicker, EASES } from './eases'
 import { keepPending, keyNow, putBackPending, startSequencePreview, togglePlay, usePreviewInfo } from './controller'
@@ -745,7 +749,7 @@ function KeyDetails({ id, seq, refKey, byId }: { id: string; seq: SequenceCompon
 
 /** The screen fade track's color and how it covers (as a scene transition does: dissolve, iris, wipe...). */
 function CoverFields({ id, index, track }: { id: string; index: number; track: SequenceTrack }) {
-  const setTrack = (label: string, fields: { color?: string; style?: TransitionKind }) =>
+  const setTrack = (label: string, fields: { color?: string; style?: string }) =>
     editSequence(id, label, (s) => ({
       ...s,
       tracks: s.tracks.map((t, i) => {
@@ -756,6 +760,9 @@ function CoverFields({ id, index, track }: { id: string; index: number; track: S
         return next
       }),
     }))
+  const [choosing, setChoosing] = useState(false)
+  // A picture of the project's own (its dark parts are covered first), or one the game's code draws, by name.
+  const own = track.style && !isTransitionKind(track.style) ? track.style : null
   return (
     <>
       <label className="flex shrink-0 items-center gap-1.5">
@@ -767,13 +774,36 @@ function CoverFields({ id, index, track }: { id: string; index: number; track: S
       <label className="flex shrink-0 items-center gap-1.5">
         <span className="text-xs text-fg-subtle">Covers as</span>
         <div className="flex w-32 min-w-0">
-          <Select
-            size="sm"
-            value={track.style ?? 'fade'}
-            options={TRANSITION_KINDS.map((k) => ({ value: k, label: TRANSITION_INFO[k].label }))}
-            onValueChange={(v) => setTrack(`Cover as ${TRANSITION_INFO[v as TransitionKind]?.label.toLowerCase() ?? v}`, { style: v as TransitionKind })}
-            aria-label="How the screen is covered"
-          />
+          <Popover open={choosing} onOpenChange={setChoosing}>
+            <PopoverAnchor asChild>
+              <div className="flex min-w-0 flex-1">
+                <Select
+                  size="sm"
+                  value={track.style ?? 'fade'}
+                  options={[
+                    ...TRANSITION_KINDS.map((k) => ({ value: k as string, label: TRANSITION_INFO[k].label })),
+                    ...(own ? [{ value: own, label: own.slice(own.lastIndexOf('/') + 1) }] : []),
+                    { value: 'picture', label: 'My picture…' },
+                  ]}
+                  onValueChange={(v) => (v === 'picture' ? setChoosing(true) : setTrack(`Cover as ${isTransitionKind(v) ? TRANSITION_INFO[v].label.toLowerCase() : v}`, { style: v }))}
+                  aria-label="How the screen is covered"
+                />
+              </div>
+            </PopoverAnchor>
+            <PopoverContent padded={false} align="start" className="w-[min(340px,calc(100vw-32px))]">
+              {choosing ? (
+                <ImagePicker
+                  value={isTransitionPicture(own) ? own : null}
+                  sheets={false}
+                  aria-label="Pictures that cover the screen"
+                  onPick={(path) => {
+                    setChoosing(false)
+                    if (path) setTrack('Cover with my picture', { style: path })
+                  }}
+                />
+              ) : null}
+            </PopoverContent>
+          </Popover>
         </div>
       </label>
     </>

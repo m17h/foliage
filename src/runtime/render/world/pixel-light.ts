@@ -19,6 +19,7 @@
  * scene draws (begin/end), so thumbnails, bakes and other scenes are untouched.
  */
 import { ShaderChunk, Vector4 } from 'three'
+import { needExtra, shaderHas } from '../extras'
 
 /** x: tones (0 off); y: painted texture amount (0 off); z: meters per art pixel (ortho) or per meter of depth (perspective); w: 1 ortho. */
 export const worldPixelLightUniforms = {
@@ -182,9 +183,10 @@ export function installPixelLight(): void {
 
 installPixelLight()
 
-/** Hands a shader the pixel-light uniform and turns the code on (fog.ts's default onBeforeCompile and injectWorldFog call it). */
+/** Hands a shader the pixel-light uniform and, where the look is used (extras.ts), turns the code on (fog.ts's default onBeforeCompile and injectWorldFog call it). */
 export function injectPixelLight(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string; vertexShader?: string }): void {
   Object.assign(shader.uniforms, worldPixelLightUniforms)
+  if (!shaderHas(shader, 'pixels')) return
   const define = '#define WORLD_PIXEL_LIGHT\n'
   if (!shader.fragmentShader.includes(define)) shader.fragmentShader = define + shader.fragmentShader
   if (typeof shader.vertexShader === 'string' && !shader.vertexShader.includes(define)) shader.vertexShader = define + shader.vertexShader
@@ -214,6 +216,7 @@ export function setPixelLight(frame: PixelLightFrame | null): void {
     worldPixelLightUniforms.worldPixelCrisp.value = 0
     return
   }
+  needExtra('pixels')
   worldPixelLightUniforms.worldPixelRound.value = Math.max(0, Math.min(1, frame.round ?? 0))
   worldPixelLightUniforms.worldPixelCrisp.value = Math.max(0, Math.min(1, frame.crisp ?? 0))
   v.set(Math.max(0, Math.round(frame.tones)), Math.max(0, Math.min(1, frame.texture)), Math.max(1e-5, frame.pixelSize), frame.ortho ? 1 : 0)

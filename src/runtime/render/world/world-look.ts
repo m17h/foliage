@@ -69,7 +69,7 @@ import { setScatterQuality } from '../../terrain/quality'
 import { sharedSurfaceUniforms } from '../surfaces/features'
 import { Flat2DRenderer, type Flat2DScene } from '../layers2d'
 import { frameProfile, GPU } from '../../perf/profile'
-import { compileObjects } from '../warmup'
+import { compileObjects, ProgramGate } from '../warmup'
 
 export interface WorldLookOptions {
   /** URL of a project file (sky images). */
@@ -196,6 +196,8 @@ export class WorldLook {
     private readonly scene: Scene,
     private readonly options: WorldLookOptions,
   ) {
+    // The gate also gives lit materials the extras in use (extras.ts), whoever draws with this look.
+    ProgramGate.of(renderer)
     this.sky = new SkyDome()
     this.flat2d = new Flat2DRenderer(renderer, scene)
     this.flat2d.water = this.water

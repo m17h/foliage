@@ -28,6 +28,7 @@
  * would wait for it again.
  */
 import { stalls } from '../perf/stalls'
+import { applyExtras } from './extras'
 import { programChange, standInDistance } from './program-key'
 import { BackSide, DoubleSide, type BufferGeometry, type Camera, type Material, type Mesh, type Object3D, type Texture, type WebGLRenderer } from 'three'
 
@@ -156,6 +157,7 @@ export class ProgramGate {
     const draw = target.renderBufferDirect
     if (typeof draw !== 'function') return
     target.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      applyExtras(material)
       const holding = this.holding
       this.object = object
       this.material = material
@@ -556,6 +558,10 @@ export function compileObjects(renderer: WebGLRenderer, objects: readonly Object
   if (typeof renderer.compile !== 'function') return
   // `compile` only walks what it is given: a list does as well as a tree.
   const gate = ProgramGate.of(renderer)
+  for (const o of objects) {
+    const material = (o as Mesh).material as Material | Material[] | undefined
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) applyExtras(m)
+  }
   const list = {
     traverse: (visit: (object: Object3D) => void) => objects.forEach((o) => !materialLoading((o as Mesh).material) && !gate.full() && visit(o)),
     traverseVisible: () => {},

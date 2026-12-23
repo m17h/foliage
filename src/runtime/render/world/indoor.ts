@@ -50,6 +50,7 @@ import {
   type WebGLRenderer,
 } from 'three'
 import type { Indoor, Quality } from '@shared/look/schema'
+import { needExtra, shaderHas } from '../extras'
 import { matrixVersion } from '../scan'
 import {
   BOUNCE_SOFT,
@@ -178,10 +179,10 @@ export function installIndoorLight(): void {
 
 installIndoorLight()
 
-/** Hands a shader the indoor uniforms and turns the code on (fog.ts's default onBeforeCompile and injectWorldFog call it). */
+/** Hands a shader the indoor uniforms and, where it is used (extras.ts), turns the code on (fog.ts's default onBeforeCompile and injectWorldFog call it). */
 export function injectIndoorLight(shader: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }): void {
   Object.assign(shader.uniforms, worldIndoorUniforms)
-  if (!shader.fragmentShader.includes('#define WORLD_INDOOR\n')) shader.fragmentShader = '#define WORLD_INDOOR\n' + shader.fragmentShader
+  if (shaderHas(shader, 'indoor') && !shader.fragmentShader.includes('#define WORLD_INDOOR\n')) shader.fragmentShader = '#define WORLD_INDOOR\n' + shader.fragmentShader
 }
 
 // --- the cover map ----------------------------------------------------------------------
@@ -303,7 +304,8 @@ export class IndoorLight {
     this.settings = next
     this.quality = quality
     this.values.fromArray(indoorValues(next))
-    if (!next) this.release()
+    if (next) needExtra('indoor')
+    else this.release()
   }
 
   /** Cover moved or the scene changed: draw again before the next frame. */

@@ -37,6 +37,11 @@ describe('a program that draws in the place of another for a moment', () => {
     expect(standInDistance(wanted, key({ numPointLights: 2, mapUv: 'uv', numDirLights: 1 }), false)).toBe(1)
     expect(standInDistance(wanted, key({ numPointLights: 1, numDirLights: 1 }), false)).toBe(2)
   })
+  it('may lack the extras something just brought up (extras.ts)', () => {
+    const wet = key({ mapUv: 'uv' }, { head: 'physical,STANDARD,,WORLD_EXTRAS,4' })
+    expect(standInDistance(wet, key({ mapUv: 'uv' }), false)).toBe(1)
+    expect(programChange(wet, [key({ mapUv: 'uv' })])).toBe('wet weather, indoor light or the pixel look')
+  })
   it('may not read what is not there, or feed on another shape', () => {
     expect(standInDistance(wanted, key({ numPointLights: 4, mapUv: 'uv' }), false)).toBeNull()
     expect(standInDistance(wanted, key({ mapUv: 'uv', normalMapUv: 'uv' }), false)).toBeNull()

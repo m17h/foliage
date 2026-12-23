@@ -12,9 +12,11 @@
  *   setSurfaceWetness(0.4)                // after the rain: damp, a few puddles
  *
  * One value per page (the editor's viewport and a running game each have
- * their own). Changing it costs nothing: no shader rebuilds.
+ * their own). Changing it costs nothing; only the very first time anything
+ * gets wet, the shaders with it are made in the background (extras.ts).
  */
 import type { Vector4 } from 'three'
+import { needExtra } from '../extras'
 import { sharedSurfaceUniforms } from './features'
 
 const weather = () => sharedSurfaceUniforms.uSurfWeather!.value as Vector4
@@ -23,6 +25,7 @@ const weather = () => sharedSurfaceUniforms.uSurfWeather!.value as Vector4
 export function setSurfaceWetness(amount: number, options: { rain?: number } = {}): void {
   const w = weather()
   w.x = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 0))
+  if (w.x > 0) needExtra('wet')
   if (options.rain !== undefined) w.z = Math.min(1, Math.max(0, Number.isFinite(options.rain) ? options.rain : 0))
 }
 

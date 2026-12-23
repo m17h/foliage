@@ -17,6 +17,7 @@
  * `onBeforeCompile` (`patchMaterial`).
  */
 import { Vector3, Vector4, type Material, type WebGLProgramParametersWithUniforms } from 'three'
+import { shaderHas } from '../extras'
 import { SURF_FRAGMENT_PARS, SURF_VERTEX_MAIN, SURF_VERTEX_PARS } from './shader'
 
 /** One object's ground blending: its values and the terrain under it (each object can stand on a different one). */
@@ -314,12 +315,14 @@ if ( surfStandingWater > 0.001 ) {
 
 /** Patches decals and ground blending into a compiled program's source. */
 export function injectSurfaceFeatures(shader: WebGLProgramParametersWithUniforms, features: SurfaceFeatures | undefined): void {
-  if (!features || (!features.decals && !features.ground && !features.wet)) return
+  // Wet weather only once there is some (extras.ts).
+  const wet = !!features?.wet && shaderHas(shader, 'wet')
+  if (!features || (!features.decals && !features.ground && !wet)) return
   if (!shader.fragmentShader.includes(BEFORE_LIGHTS)) return
   ensureSurfaceVaryings(shader)
   let pars = ''
   let apply = ''
-  if (features.decals || features.wet) {
+  if (features.decals || wet) {
     Object.assign(shader.uniforms, pick(['uSurfWeather']))
     pars += WEATHER_PARS
   }
@@ -333,11 +336,11 @@ export function injectSurfaceFeatures(shader: WebGLProgramParametersWithUniforms
     pars += DECAL_PARS
     apply += DECAL_APPLY
   }
-  if (features.wet) apply += WET_APPLY
+  if (wet) apply += WET_APPLY
   shader.fragmentShader = shader.fragmentShader
     .replace('void main() {', `${pars}\nvoid main() {`)
     .replace(BEFORE_LIGHTS, `${apply}\n${BEFORE_LIGHTS}`)
-  if (features.decals || features.wet) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', STANDING_WATER)
+  if (features.decals || wet) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', STANDING_WATER)
 }
 
 function pick(names: string[]): SharedSurfaceUniforms {

@@ -137,4 +137,51 @@ Tried in scratch projects with real calls, each looked at in pictures. All work.
 
 Both providers get the same tools and the tool budget test still passes.
 
-@@BUILDS@@
+## Two games by fresh agents afterwards
+
+One message each, nothing said afterwards. Kept in `%LOCALAPPDATA%\Foliage\benchmarks\2026-12-22-free-agents\`
+("Look here.html" shows the pictures).
+
+| | Six games before | Skerrylight (2D, aimed with the mouse) | Small Enough to Post (fold a paper world) |
+| --- | --- | --- | --- |
+| Tool calls | 153 to 373, together 1,492 | 258 | 142 |
+| Failed | 0 to 14, together 44 | 11 | 12 |
+| of these Foliage's fault | 20 (13 in 1,000 calls) | 9 | 3 (together 30 in 1,000) |
+| Reference read, characters | 220,000 to 380,000 | 318,000 | 121,000, the least so far |
+| Pictures made; stock art | | 106; none | 126; none |
+| Time | | 79 min | 50 min |
+| Web copy, errors in the browser | | 0 | 0 |
+
+**The number of failures did not go down.** None of the old walls came back, but the new tools brought their own,
+and both agents used them a lot. Two games are also too few to compare rates. What failed because of Foliage:
+
+| Failure | Times | Now |
+| --- | --- | --- |
+| `paint_pictures` could not find pictures whose names the code puts together | 3 | finds them, seen from the project or from the script |
+| It refused `../ui/title.png` as a place to save | 1 | saves it, relative to the script |
+| `game.state` refused 300 console lines | 1 | up to 1,000 |
+| Play test code: the game did not answer, or its code did not load | 3 | loads again when the game is busy; a wait always answers, and says when no frame was drawn |
+| `eval` in play test code | 1 | still refused; the message says what to do instead |
+| `timeSignature: "3/4"` refused | 2 | **open**: `src/shared/music/format.ts` is the sound work's file |
+| A picture of the game could not be captured | 1 | asked for again after a moment |
+
+These fixes came after both games and were tried with real calls, not by another fresh agent. The other 11 failures
+were the agents' own: scripts with mistakes, a sound that is not in the library, buttons not on screen yet
+(5 times; the answer now lists the buttons that are there).
+
+**How they look.** Both are well above what stock parts would give. Skerrylight: a painted night sea lit by the beam,
+its own lettering, a moon that crosses the sky as a clock. Small Enough to Post: a letter on a wooden desk that bends
+and folds like paper, the grandchild's crayon drawings on the back completing the grandfather's roads. Only the first
+hour of the one and the first two letters of the other were played by script; later waves, upgrades and letters are
+known from the agents' own tests. Nobody has heard their sound.
+
+## Still left
+
+1. `timeSignature` as `"3/4"` (sound work's file).
+2. `eval` in games: a decision for the owner.
+3. Lights that come and go in a 2D scene make sprites rebuild their shader in the middle of the game, a visible
+   stall. Skerrylight's agent kept 12 dark lights in reserve instead. `game.preload` does not cover this.
+4. A code mistake in one behavior keeps every scene from playing, also scenes that don't use it.
+5. Own tile sets drawn with corner pieces (corner16) get no diagonals, and what blocks the player stays square.
+6. A saved play check is limited to 60 s in all.
+7. Reading: 318,000 characters for Skerrylight is no better than before.

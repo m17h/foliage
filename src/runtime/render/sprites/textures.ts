@@ -8,9 +8,7 @@
  *           texels, so on a sheet with several frames every frame is copied
  *           into a padded atlas whose gutters repeat the frame's edge texels
  *           (clean for the first mip levels), and frames are sampled half a
- *           texel inside their edges. Fully transparent texels get the color
- *           of their nearest visible neighbours ("alpha dilation") so the
- *           filter does not blend dark fringes into soft edges.
+ *           texel inside their edges.
  *
  * Color images are sRGB; normal maps are linear data. Canvas work needs a DOM;
  * without one (tests) images are used as they are.
@@ -96,6 +94,40 @@ export interface PreparedSheet {
   normalTexture: Texture | null
   /** Texture coordinates of every frame in `texture`. */
   uvs: FrameUv[]
+}
+
+/** Files of images the browser has not unpacked yet, and their pixels once it did. */
+const files = new WeakMap<object, Blob>()
+const decoded = new WeakMap<object, ImageBitmap>()
+
+/** Remembers the file an image came from, so that it can be unpacked off the page's own thread. */
+export function rememberFile(image: object, file: Blob): void {
+  files.set(image, file)
+}
+
+/**
+ * Unpacks images before they are drawn into a sheet. A big picture takes 50 to 100 ms, and the browser would do
+ * it at the first use, in the middle of a frame of the game.
+ */
+export async function unpack(images: readonly (SpriteImage | null)[]): Promise<void> {
+  if (typeof createImageBitmap !== 'function') return
+  await Promise.all(images.map(async (image) => {
+    const file = image && files.get(image)
+    if (!file) return
+    files.delete(image)
+    // What cannot be (a drawing without a size of its own) is drawn as it is.
+    const bitmap = await createImageBitmap(file).catch(() => null)
+    if (bitmap && bitmap.width === image.width && bitmap.height === image.height) decoded.set(image, bitmap)
+  }))
+}
+
+/** The unpacked pixels are not needed any more. */
+export function forgetUnpacked(images: readonly (SpriteImage | null)[]): void {
+  for (const image of images) {
+    if (!image) continue
+    decoded.get(image)?.close()
+    decoded.delete(image)
+  }
 }
 
 function canvasAvailable(): boolean {
@@ -208,19 +240,15 @@ export function prepareSheet(image: SpriteImage, normal: SpriteImage | null, fra
   const build = (source: SpriteImage, isNormal: boolean): HTMLCanvasElement | null => {
     try {
       const canvas = plan ? makeCanvas(plan.width, plan.height) : makeCanvas(width, height)
+      // (In memory, not on the graphics card: that rounds see-through colors otherwise.)
       const ctx = canvas.getContext('2d', { willReadFrequently: !isNormal })
       if (!ctx) return null
+      const drawn = decoded.get(source) ?? source
       ctx.imageSmoothingEnabled = false
-      if (plan) frames.forEach((f, i) => blitPadded(ctx, source as CanvasImageSource, f, plan.placements[i]!, ATLAS_PADDING))
-      else ctx.drawImage(source as CanvasImageSource, 0, 0)
-      if (!isNormal) {
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height)
-        dilateAlpha(pixels.data, canvas.width, canvas.height)
-        ctx.putImageData(pixels, 0, 0)
-      }
+      if (plan) frames.forEach((f, i) => blitPadded(ctx, drawn as CanvasImageSource, f, plan.placements[i]!, ATLAS_PADDING))
+      else ctx.drawImage(drawn as CanvasImageSource, 0, 0)
       return canvas
     } catch {
-      // A cross-origin image cannot be read back; use it unprocessed.
       return null
     }
   }

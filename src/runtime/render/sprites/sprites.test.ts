@@ -22,6 +22,7 @@ import {
   type SortItem,
   type SpriteAssetIO,
 } from './index'
+import { forgetUnpacked, rememberFile, unpack } from './textures'
 
 it('uploads generated pixel sheets without a staging canvas and keeps picking aligned', () => {
   const canvas = { getContext: () => ({ putImageData: vi.fn() }) }
@@ -179,6 +180,32 @@ describe('texture preparation', () => {
       expect(a.y + 20 + 4).toBeLessThanOrEqual(plan.height)
     }
     expect(planPaddedAtlas([{ width: 5000, height: 10 }], 4)).toBeNull()
+  })
+
+  it('draws a smooth sheet from pixels unpacked beforehand, and lets go of them after', async () => {
+    const bitmap = { width: 8, height: 8, close: vi.fn() }
+    const drawn: unknown[] = []
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap))
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage: (source: unknown) => drawn.push(source) }) }) })
+    try {
+      const image = { width: 8, height: 8 }
+      const frames = [{ x: 0, y: 0, width: 8, height: 8, pivot: [0.5, 0.5] as [number, number] }]
+      rememberFile(image, new Blob())
+      await unpack([image, null])
+      prepareSheet(image, null, frames, 'smooth')
+      forgetUnpacked([image, null])
+      expect(bitmap.close).toHaveBeenCalledTimes(1)
+      prepareSheet(image, null, frames, 'smooth')
+      expect(drawn).toEqual([bitmap, image])
+      // A file that unpacks to another size (a drawing without one of its own) is drawn as it is.
+      const other = { width: 9, height: 8 }
+      rememberFile(other, new Blob())
+      await unpack([other])
+      prepareSheet(other, null, [{ ...frames[0]!, width: 9 }], 'smooth')
+      expect(drawn.at(-1)).toBe(other)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('spreads colors into fully transparent texels without touching alpha', () => {

@@ -51,6 +51,47 @@ export function initPhysics(): Promise<void> {
   return rapierReady
 }
 
+let warmed = false
+
+/**
+ * The first step of a page's first physics world takes 50 to 100 ms: the browser compiles Rapier's code as it is
+ * first used. A small world used once while the scene's files are read takes that out of the first frame played.
+ */
+export function warmPhysics(): boolean {
+  if (warmed || !rapierReady) return false
+  warmed = true
+  try {
+    const world = new RAPIER.World({ x: 0, y: -10, z: 0 })
+    const events = new RAPIER.EventQueue(true)
+    const { ColliderDesc } = RAPIER
+    world.createCollider(ColliderDesc.cuboid(20, 0.5, 20))
+    world.createCollider(ColliderDesc.trimesh(new Float32Array([-9, 0.6, -9, 9, 0.6, -9, 0, 0.6, 9]), new Uint32Array([0, 2, 1])))
+    const box = [-0.5, -0.5, -0.5, 0.5, -0.5, -0.5, 0, 0.5, 0, 0, -0.5, 0.5]
+    const shapes = [ColliderDesc.ball(0.5), ColliderDesc.cuboid(0.5, 0.5, 0.5), ColliderDesc.capsule(0.5, 0.3), ColliderDesc.cylinder(0.5, 0.3), ColliderDesc.convexHull(new Float32Array(box))]
+    shapes.forEach((shape, i) => {
+      const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(i * 0.9 - 2, 0.9, 0))
+      if (shape) world.createCollider(shape.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS), body)
+    })
+    const walker = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(4, 1.4, 0))
+    const legs = world.createCollider(ColliderDesc.capsule(0.5, 0.3), walker)
+    const controller = world.createCharacterController(0.01)
+    for (let i = 0; i < 3; i++) {
+      controller.computeColliderMovement(legs, { x: 0.1, y: -0.1, z: 0 })
+      const move = controller.computedMovement()
+      walker.setNextKinematicTranslation({ x: 4 + move.x, y: 1.4 + move.y, z: move.z })
+      world.step(events)
+      events.drainCollisionEvents(() => {})
+    }
+    world.castRay(new RAPIER.Ray({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }), 10, true)
+    events.free()
+    world.free()
+    return true
+  } catch {
+    // Only a head start: the game's own world says what is wrong.
+    return false
+  }
+}
+
 const RIGID_BODY_TYPE: Record<BodyKind, RAPIER.RigidBodyType> = {
   dynamic: RAPIER.RigidBodyType.Dynamic,
   static: RAPIER.RigidBodyType.Fixed,

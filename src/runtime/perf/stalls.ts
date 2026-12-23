@@ -8,15 +8,18 @@
  * What nobody noted is told by the frame's stages (game code, physics...), by the browser's own list of
  * long scripts (long-animation-frame: which function), or is left as the graphics card or the computer.
  */
+import type { LongStop } from '../../shared/play'
 import { STAGE_LABELS, STAGE_NAMES, type StageName } from './profile'
 
 /** A frame that took longer than this to come is kept (the readout's "stutter" too). */
 export const STALL_MS = 50
+/** From here on a person sees the game stop: told in the readout and to the agent. */
+export const STOP_MS = 100
 /** Long frames kept, the first ones: what happens early (first uses) matters most. */
 const KEPT = 200
 
 /** What held up a frame, in the order they are told. */
-export type StallKind = 'program' | 'texture' | 'buffer' | 'readback' | 'effect' | 'model' | 'sprite' | 'sound' | 'scene' | 'memory'
+export type StallKind = 'program' | 'texture' | 'buffer' | 'readback' | 'effect' | 'model' | 'sprite' | 'sound' | 'scene' | 'memory' | 'driver'
 
 export interface StallCause {
   kind: StallKind | 'stage' | 'script' | 'elsewhere'
@@ -26,6 +29,8 @@ export interface StallCause {
   count: number
   /** What it was for, in words: the object, the file, what changed. */
   what: string[]
+  /** For kind "stage": which one. */
+  stage?: StageName
 }
 
 export interface Stall {
@@ -62,6 +67,8 @@ export class StallRecorder {
   /** How many there were (the list keeps the first ones). */
   count = 0
   worst: Stall | null = null
+  /** How many over STOP_MS, scenes being read left out. */
+  stops = 0
   /** A scene is loading: its long frames are marked. */
   loading: () => boolean = () => false
 
@@ -130,9 +137,20 @@ export class StallRecorder {
     this.earlier.clear()
   }
 
+  /** The longest stop so far, for the stats (undefined: none worth telling). */
+  longest(): LongStop | undefined {
+    const { worst } = this
+    if (!worst || worst.ms < STOP_MS) return undefined
+    return {
+      ms: Math.round(worst.ms), at: Math.round(worst.at / 100) / 10, count: this.stops,
+      causes: worst.causes.map(({ kind, ms, stage, what }) => ({ kind, ms, ...(stage && { stage }), what: what.map((w) => w.slice(0, 200)) })),
+    }
+  }
+
   reset(): void {
     this.list.length = 0
     this.count = 0
+    this.stops = 0
     this.worst = null
     this.first = 0
     this.frame = 0
@@ -151,7 +169,7 @@ export class StallRecorder {
     let stage = 0
     for (let i = 0; i < this.stages.length; i++) if (this.stages[i]! > this.stages[stage]!) stage = i
     const longest = this.stages[stage]!
-    if (longest > Math.max(15, known * 1.5)) causes.push({ kind: 'stage', ms: round(longest), count: 1, what: [STAGE_LABELS[STAGE_NAMES[stage] as StageName]] })
+    if (longest > Math.max(15, known * 1.5)) causes.push({ kind: 'stage', ms: round(longest), count: 1, what: [STAGE_LABELS[STAGE_NAMES[stage] as StageName]], stage: STAGE_NAMES[stage] as StageName })
     // The game's own work was short: the graphics card was busy, most likely with what was new a frame ago.
     if (this.work < ms * 0.5) {
       const what = [...this.earlier.values()].flatMap((n) => [...n.what].map((w) => `${n.kind} just before: ${w}`))
@@ -160,6 +178,7 @@ export class StallRecorder {
     causes.sort((a, b) => b.ms - a.ms)
     const stall: Stall = { at: Math.round(this.last - this.first), frame: this.frame, ms: round(ms), workMs: round(this.work), loading: this.loading(), causes }
     this.count++
+    if (!stall.loading && ms >= STOP_MS) this.stops++
     if (this.list.length < KEPT) this.list.push(stall)
     if (!stall.loading && (!this.worst || stall.ms > this.worst.ms)) this.worst = stall
     stamps.set(stall, this.last)
@@ -196,53 +215,3 @@ const round = (v: number) => Math.round(v * 10) / 10
 export const stalls = new StallRecorder()
 // For the devtools console and scripts/smooth-bench.mjs (like window.__foliageProfile).
 if (typeof window !== 'undefined') (window as unknown as { __foliageStalls?: StallRecorder }).__foliageStalls = stalls
-
-// --- why a shader was built ------------------------------------------------------------------------
-
-/** The numbers in three's program key after its shader and defines, in order (WebGLPrograms.getProgramCacheKeyParameters); a test keeps them in step. */
-export const KEY_PARAMETERS = [
-  'precision', 'outputColorSpace', 'envMapMode', 'envMapPMREM', 'envMapMaxLod', 'envMapSize', 'mapUv', 'alphaMapUv', 'lightMapUv', 'aoMapUv', 'bumpMapUv', 'normalMapUv',
-  'displacementMapUv', 'emissiveMapUv', 'metalnessMapUv', 'roughnessMapUv', 'anisotropyMapUv', 'clearcoatMapUv', 'clearcoatNormalMapUv', 'clearcoatRoughnessMapUv',
-  'diffuseRoughnessMapUv', 'iridescenceMapUv', 'iridescenceThicknessMapUv', 'sheenColorMapUv', 'sheenRoughnessMapUv', 'specularMapUv', 'specularColorMapUv',
-  'specularIntensityMapUv', 'transmissionMapUv', 'thicknessMapUv', 'combine', 'fogExp2', 'sizeAttenuation', 'morphTargetsCount', 'numSunLights', 'numDirLights', 'numPointLights',
-  'numSpotLights', 'numSpotLightMaps', 'numHemiLights', 'numRectAreaLights', 'numSunLightShadows', 'numDirLightShadows', 'numPointLightShadows', 'numSpotLightShadows',
-  'numSpotLightShadowsWithMaps', 'numLightProbes', 'numLightProbeGrids', 'shadowMapType', 'toneMapping', 'numClippingPlanes', 'numClipIntersection', 'depthPacking',
-] as const
-
-const WORDS: Partial<Record<(typeof KEY_PARAMETERS)[number], string>> = {
-  numSunLights: 'sun lights', numDirLights: 'directional lights', numPointLights: 'point lights', numSpotLights: 'spot lights', numSpotLightMaps: 'spot lights with a picture',
-  numHemiLights: 'sky lights', numRectAreaLights: 'area lights', numSunLightShadows: 'suns with shadows', numDirLightShadows: 'directional lights with shadows',
-  numPointLightShadows: 'point lights with shadows', numSpotLightShadows: 'spot lights with shadows', toneMapping: 'the look', outputColorSpace: 'where it is drawn',
-  mapUv: 'its picture', envMapMode: 'reflections', envMapSize: 'reflections', fogExp2: 'fog', numLightProbes: 'light probes', numLightProbeGrids: 'light probe grids',
-}
-
-/** The parameters of a program key by name; null when it has none (a raw shader). */
-function parametersOf(key: string): { head: string; values: string[]; tail: string } | null {
-  const parts = key.split(',')
-  const from = parts.findIndex((p) => p === 'highp' || p === 'mediump' || p === 'lowp')
-  if (from < 0) return null
-  const to = from + KEY_PARAMETERS.length
-  return { head: parts.slice(0, from).join(), values: parts.slice(from, to), tail: parts.slice(to).join() }
-}
-
-/** What a new program needs that the most alike program made before did not ("point lights 2 to 3"); '' for a kind of shader not seen yet. */
-export function programChange(key: string, others: Iterable<string>): string {
-  const mine = parametersOf(key)
-  if (!mine) return ''
-  let best: string[] | null = null
-  for (const other of others) {
-    const its = other === key ? null : parametersOf(other)
-    if (!its || its.head !== mine.head) continue
-    const changes: string[] = []
-    for (let i = 0; i < KEY_PARAMETERS.length; i++) {
-      const [was, is] = [its.values[i], mine.values[i]]
-      if (was === is) continue
-      const word = WORDS[KEY_PARAMETERS[i]!] ?? KEY_PARAMETERS[i]!
-      changes.push(/^\d+$/.test(was ?? '') && /^\d+$/.test(is ?? '') && word.includes('lights') ? `${word} ${was} to ${is}` : word)
-    }
-    if (its.tail !== mine.tail) changes.push('its features')
-    if (!best || changes.length < best.length) best = changes
-    if (best.length === 1) break
-  }
-  return best ? [...new Set(best)].join(', ') : ''
-}

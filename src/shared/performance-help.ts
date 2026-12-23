@@ -1,7 +1,7 @@
 /** Advice shared by the frame readout, the AI draft and play_game. Keep the
  * wording about what we measured: a short sample cannot prove causality. */
 import type { Quality } from './look/schema'
-import type { GameStats } from './play'
+import type { GameStats, LongStop } from './play'
 
 export interface QualitySample {
   quality: Quality
@@ -45,12 +45,55 @@ const stages: Record<string, [string, string]> = {
   post: ['Screen effects', 'Compare the picture with less bloom or fewer full-screen effects.'],
 }
 
+/** What a stop waited for, and what the game's maker can do when the engine could not prevent it. */
+const waits: Record<string, [string, string]> = {
+  program: ['a new material was made ready for drawing', 'Place one in the scene from the start (it can be hidden), so it is ready before it is needed.'],
+  driver: ['the graphics card was making something ready', 'Place what appears then in the scene from the start (it can be hidden).'],
+  texture: ['a picture was sent to the graphics card', 'Try a smaller picture, or place what uses it in the scene from the start.'],
+  buffer: ['a shape was sent to the graphics card', 'Try a model with less detail, or make it in smaller parts.'],
+  readback: ['the game read the picture back from the graphics card', 'Read it less often, or a smaller part of it.'],
+  effect: ['an effect was made ready', 'Play it once while the scene opens.'],
+  model: ['a model was made ready', 'Place it in the scene from the start (it can be hidden), or use one with less detail.'],
+  sprite: ['a sprite was made ready', 'Place it in the scene from the start (it can be hidden).'],
+  sound: ['a sound was made ready', 'Try a shorter file, or load it when the scene opens.'],
+  scene: ['part of a scene was built', 'Build it in smaller parts, over several frames.'],
+  memory: ['memory was tidied up', 'Reuse objects instead of making new ones every frame.'],
+  script: ['a script outside the game\'s frame ran', 'Spread its work over several frames.'],
+  elsewhere: ['the graphics card or the computer was busy', 'Repeat the same action to see if it comes back. Other programs can cause it too.'],
+}
+
+/** Object and file names come from the game: short, on one line and in quotes. */
+const quoted = (what: string) => {
+  // Not a control character, nor a quote that would end ours.
+  const text = what.replace(/[\p{C}"\u201c\u201d]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  return `"${text.length > 80 ? `${text.slice(0, 79)}…` : text}"`
+}
+
+const long = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} seconds` : `${Math.round(ms)} ms`)
+
+/** The longest stop in plain words, naming what it was for. */
+export function stopAdvice(stop: LongStop): FrameAdvice {
+  const cause = stop.causes[0]
+  const stage = cause?.kind === 'stage' && cause.stage && Object.hasOwn(stages, cause.stage) ? stages[cause.stage] : undefined
+  const wait = cause && Object.hasOwn(waits, cause.kind) ? waits[cause.kind] : undefined
+  const when = `${stop.at < 10 ? stop.at.toFixed(1) : Math.round(stop.at)} s into the game`
+  const names = wait ? cause!.what.slice(0, 3).map(quoted).join(', ') : ''
+  const why = stage ? `Most of it was ${stage[0].toLowerCase()}. ${stage[1]}`
+    : wait ? `Then ${wait[0]}${names ? `: ${names}` : ''}. ${wait[1]}`
+      : 'Repeat the same action to see if it comes back.'
+  return {
+    title: `The game stopped for ${long(stop.ms)}`,
+    detail: `This was ${when}${stop.count > 1 ? `, the longest of ${stop.count} stops` : ''}. ${why}`,
+  }
+}
+
 export function frameAdvice(stats: GameStats): FrameAdvice {
   const b = stats.breakdown
   if (!b || stats.fps <= 0) return { title: 'Waiting for a reading', detail: 'Let the game run for a moment.' }
   const budget = 1000 / 60
   const busy = Math.max(b.cpuMs, b.gpuMs ?? 0)
   if (busy < budget * 0.8) {
+    if (b.stop) return stopAdvice(b.stop)
     if (b.hitches > 0) return {
       title: 'A short stall',
       detail: `The longest frame took ${Math.round(b.worstMs)} ms. Repeat the same action to see if the stall comes back.`,
@@ -101,6 +144,7 @@ export function performanceDraft(stats: GameStats, comparison?: QualityCompariso
     `${Math.round(stats.fps)} fps, CPU ${b.cpuMs.toFixed(1)} ms, GPU ${b.gpuMs === null ? 'unavailable' : b.gpuMs.toFixed(1) + ' ms'}, 95th percentile ${b.p95Ms.toFixed(1)} ms, ${b.hitches} stalls.`,
     `${stats.entities} objects, ${stats.bodies} physics bodies, ${b.drawCalls} draw calls, ${b.triangles} triangles.`,
     `${advice.title}. ${advice.detail}`,
+    ...(b.stop && stopAdvice(b.stop).title !== advice.title ? [Object.values(stopAdvice(b.stop)).join('. ')] : []),
   ]
   const line = (s: QualitySample) => `${s.quality} at ${s.pixels.join(' × ')} took ${s.ms} ms`
   return [

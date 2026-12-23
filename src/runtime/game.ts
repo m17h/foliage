@@ -24,7 +24,7 @@ import { ReplayClock } from './replay-clock'
 import { errorParts, type Host } from './host'
 import type { LoadedControls } from './controls'
 import { bindDomInput, InputState, pollGamepads } from './input'
-import { PhysicsWorld } from './physics/world'
+import { PhysicsWorld, warmPhysics } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
 import { SkyControlImpl } from './sky-control'
@@ -476,6 +476,7 @@ export class GameRuntime implements Game {
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
     if (this.view.look) this.view.look.effects = { lights: (look) => this.effectsHost.lights(look), pass: this.effectsHost.pass }
     // Lit particles take the lights the frame's walk found (no walk of their own).
+    this.view.effectLights = () => (this.effects.givesLight ? this.effectsHost.lightsToCome : 0)
     this.effectsHost.lightList = () => this.view.scan?.lights ?? null
     // An effect with an impact started or burst: shake, flash, hit-stop.
     this.impact = new ImpactDriver({ time: this.clock, events: this.events, settings: { get: (key, fallback) => this.settings.get(key, fallback) } }, () => this.ui)
@@ -1033,6 +1034,7 @@ export class GameRuntime implements Game {
       const preview = !this.firstFrameAt ? this.options.openingAtlas : undefined
       const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
       const loading = this.world.preload(doc, preview)
+      warmPhysics()
       if (this.options.editor && warm.effects.length) {
         // Overlap a small, local read with the level's other images. The
         // generated pixels are optional and never part of a shipped game.
@@ -1703,7 +1705,8 @@ ${error}`)
   private breakdown(seconds: number): FrameBreakdown {
     const summary = (this.lastProfile = frameProfile.summary(seconds))
     const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
-    return toBreakdown(summary, this.view.look.quality, [size.x, size.y])
+    const stop = stalls.longest()
+    return { ...toBreakdown(summary, this.view.look.quality, [size.x, size.y]), ...(stop && { stop }) }
   }
 
   private readonly isLoading = () => this.loading

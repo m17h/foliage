@@ -144,11 +144,24 @@ export interface FrameBreakdown {
   p95Ms: number
   worstMs: number
   hitches: number
+  /** The longest stop since the game started (none over 100 ms: absent), and what it waited for. */
+  stop?: LongStop
   /** JavaScript memory in use, MB (null where unknown). */
   heapMb: number | null
   /** Quality level in effect and the drawing size in pixels. */
   quality: string
   pixels: [number, number]
+}
+
+/** The game stood still for a moment (runtime/perf/stalls.ts). */
+export interface LongStop {
+  ms: number
+  /** Seconds into the game. */
+  at: number
+  /** Stops over 100 ms so far. */
+  count: number
+  /** Longest first: what it was (a StallKind, or a frame stage), how long, and for which objects or files. */
+  causes: { kind: string; ms: number; stage?: string; what: string[] }[]
 }
 
 export interface SnapshotEntity {

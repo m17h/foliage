@@ -172,11 +172,6 @@ export class PlayHands {
 
   /** A shown element of the game's page by its words, its place in a UI document ("ui/shop.ui.json#buy", "#buy") or a selector. */
   private element(name: string): Element | null {
-    const shown = (e: Element) => {
-      const box = e.getBoundingClientRect()
-      const visible = (e as Element & { checkVisibility?(o: object): boolean }).checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true
-      return visible && box.width > 0 && box.height > 0
-    }
     const [doc, node] = name.includes('#') ? [name.slice(0, name.indexOf('#')), name.slice(name.indexOf('#') + 1)] : ['', name]
     const nodes = [...document.querySelectorAll<HTMLElement>('[data-ui-node]')].filter((e) => e.dataset.uiNode === node && (!doc || (e.closest('[data-ui-doc]') as HTMLElement | null)?.dataset.uiDoc === doc) && shown(e))
     if (nodes[0]) return nodes[0]
@@ -197,6 +192,12 @@ export class PlayHands {
     if (this.entity(name)) return null
     const part = all.filter((e) => e.matches(CLICKABLE) && said(e).some((t) => t.includes(wanted)) && shown(e))
     return part.sort((a, b) => text(a).length - text(b).length)[0] ?? null
+  }
+
+  /** What can be clicked right now, for a name that was not found. */
+  private choices(): string {
+    const words = [...new Set([...document.querySelectorAll(CLICKABLE)].filter((e) => e !== this.ctx.canvas && shown(e)).map((e) => (text(e) || e.getAttribute('aria-label') || e.id).slice(0, 40)).filter(Boolean))]
+    return words.length ? `. Buttons there now: ${words.slice(0, 20).map((w) => `"${w}"`).join(', ')}` : '; no button is shown now'
   }
 
   private size(): { width: number; height: number; left: number; top: number } {
@@ -220,7 +221,7 @@ export class PlayHands {
       }
     }
     const world = this.worldOf(at)
-    if (!world) return `nothing on the screen says "${String(at)}", and no object has that id or name`
+    if (!world) return `nothing on the screen says "${String(at)}", and no object has that id or name${this.choices()}`
     const camera = this.ctx.camera()
     camera.updateMatrixWorld()
     const local = world.clone().applyMatrix4(new Matrix4().copy(camera.matrixWorld).invert())
@@ -423,6 +424,12 @@ function slide(element: Element, clientX: number): void {
 /** Made by the running game on the first call that needs hands. */
 export function createPlayHands(context: HandsContext): PlayHands {
   return new PlayHands(context)
+}
+
+const shown = (e: Element): boolean => {
+  const box = e.getBoundingClientRect()
+  const visible = (e as Element & { checkVisibility?(o: object): boolean }).checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true
+  return visible && box.width > 0 && box.height > 0
 }
 
 type OwnCode = (scope: object) => unknown

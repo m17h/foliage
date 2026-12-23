@@ -169,12 +169,13 @@ describe('export game', () => {
       expect(info.strings).toMatchObject({ ProductName: project.name, FileDescription: project.name, OriginalFilename: `${project.name}.exe` })
       expect(info.strings.CompanyName).toBeUndefined()
       expect(info.iconSizes).toEqual([16, 32, 48, 256])
-      // A song is rendered when the project opens in the editor; here it never was.
-      expect(s.notes.filter((note) => !note.startsWith('A song or sound was not ready'))).toEqual([])
+      // The demos carry their songs rendered (npm run demo-music): nothing was missing.
+      expect(s.notes.filter((note) => !note.includes(CREDITS_FILE))).toEqual([])
     }
+    const songs = existsSync(join(project.path, 'music')) ? readdirSync(join(project.path, 'music')).filter((f) => f.endsWith('.song.json')) : []
     const appRoot = join(s.folder, project.name)
     // Electron without its default app and with English only; the README goes along.
-    expect(readdirSync(appRoot).sort()).toEqual([`${project.name}.exe`, 'LICENSES.chromium.html', 'README.txt', 'ffmpeg.dll', 'locales', 'resources'].sort())
+    expect(readdirSync(appRoot).sort()).toEqual([...(songs.length ? [CREDITS_FILE] : []), `${project.name}.exe`, 'LICENSES.chromium.html', 'README.txt', 'ffmpeg.dll', 'locales', 'resources'].sort())
     expect(readdirSync(join(appRoot, 'locales'))).toEqual(['en-US.pak'])
     expect(readdirSync(join(appRoot, 'resources'))).toEqual(['app'])
     const app = join(appRoot, 'resources', 'app')
@@ -194,6 +195,8 @@ describe('export game', () => {
     // The HUD is a UI document the game reads.
     expect(served).toContain('project/ui/hud.ui.json')
     for (const file of served) expect(existsSync(join(game, ...file.split('/')))).toBe(true)
+    expect(served.filter((f) => /^songs\/.*\.json$/.test(f))).toHaveLength(songs.length)
+    if (songs.length) expect(served.some((f) => /^songs\/.*\.ogg$/.test(f))).toBe(true)
     // No editor files, plans or source code.
     expect(served.some((f) => /boards\/|\.board\.json|AGENTS\.md|CLAUDE\.md|foliage\.project\.json|\.foliage|\.ts$|behaviors\//.test(f))).toBe(false)
     // The code: minified, no source map, the demo's behaviors inside.

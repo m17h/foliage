@@ -82,7 +82,7 @@ interface Fresh {
   uniforms: () => unknown
   ready: boolean
   /** Seen in the making for this long. */
-  age: number
+  seenMs: number
   /** Its uniforms were read already. */
   settled: boolean
 }
@@ -355,7 +355,7 @@ export class ProgramGate {
     if (!this.dry && !this.ahead) this.noteBuild(program)
     this.buildStarted = 0
     const real = program.getUniforms
-    const fresh: Fresh = { uniforms: () => real.call(program), ready: false, age: 0, settled: false }
+    const fresh: Fresh = { uniforms: () => real.call(program), ready: false, seenMs: 0, settled: false }
     if (!this.busy) this.lookedAt = performance.now()
     this.busy = true
     const first = () => {
@@ -399,8 +399,8 @@ export class ProgramGate {
       if (fresh.ready) continue
       if (program.isReady?.() === false) {
         making = true
-        fresh.age += passed
-        this.longest = Math.max(this.longest, fresh.age)
+        fresh.seenMs += passed
+        this.longest = Math.max(this.longest, fresh.seenMs)
       } else fresh.ready = true
     }
     if (making) return

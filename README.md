@@ -1452,8 +1452,9 @@ come and go, and prints each long frame with its cause and the steady frame time
 `-- --games storm,castle` takes only some, `-- --project <folder>` plays a copy of any
 project, `-- --where web` or `editor` one place, `-- --gl` times every graphics call for a stop nothing else
 explains, `-- --trace` keeps a CPU profile, `-- --out before.json` keeps the numbers and
-`-- --engine <folder>` plays with the engine of another version (its `src/`, and a `node_modules` beside it), to compare with. The web page runs in Chrome with its
-protection on, as a player's does: shaders can take 10 times as long there as in an automated browser without it.
+`-- --engine <folder>` plays with the engine of another version (its `src/`, and a `node_modules`
+beside it), to compare with. The web page runs in Chrome with its protection on, as a player's does:
+shaders can take 10 times as long there as in an automated browser without it.
 What was found and fixed with it: `docs/research/2026-12-22-smooth-play.md`.
 
 Run `npm run bench:perf -- --startup-memory` separately to sample editor and

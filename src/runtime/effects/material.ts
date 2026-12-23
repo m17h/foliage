@@ -40,6 +40,7 @@ import {
   type Texture,
 } from 'three'
 import type { BlendMode, ParticleAlign, ParticleShape } from '@shared/effects/format'
+import { BAYER4 } from '../render/lattice-hash'
 import { worldFogUniforms, WORLD_FOG_FUNCTIONS } from '../render/world/fog'
 import { ATLAS_COLUMNS, ATLAS_HEIGHT, ATLAS_ROWS, ATLAS_WIDTH, particleAtlas, SHAPE_TILES } from './shapes'
 import { MAX_LOCK_COLORS, paletteUniform } from './pictures'
@@ -333,19 +334,7 @@ vec3 paletteLock( vec3 c ) {
 }
 #endif
 
-float bayer4( vec2 p ) {
-  vec2 q = mod( floor( p ), 4.0 );
-  float i = q.x + q.y * 4.0;
-  // 4x4 Bayer matrix, row by row.
-  float m[ 16 ];
-  m[ 0 ] = 0.0; m[ 1 ] = 8.0; m[ 2 ] = 2.0; m[ 3 ] = 10.0;
-  m[ 4 ] = 12.0; m[ 5 ] = 4.0; m[ 6 ] = 14.0; m[ 7 ] = 6.0;
-  m[ 8 ] = 3.0; m[ 9 ] = 11.0; m[ 10 ] = 1.0; m[ 11 ] = 9.0;
-  m[ 12 ] = 15.0; m[ 13 ] = 7.0; m[ 14 ] = 13.0; m[ 15 ] = 5.0;
-  for ( int k = 0; k < 16; k ++ ) if ( float( k ) == i ) return ( m[ k ] + 0.5 ) / 16.0;
-  return 0.5;
-}
-
+${BAYER4}
 void main() {
   vec2 uv = vUv;
   bool pixel = uPixel.x > 0.5;
@@ -408,11 +397,11 @@ void main() {
     // Hard edge on the art's pixel grid: crisp, never blurred. Fading particles thin out in a coarse
     // 2x2 pattern (not a fine checkerboard), and only near the end of their fade.
     vec2 cellPos = floor( vWorld.xy * uPixel.y * 0.5 ) + floor( vWorld.z * uPixel.y ) * 7.0;
-    float threshold = 0.3 + 0.25 * bayer4( cellPos );
+    float threshold = 0.3 + 0.25 * ( bayer4( cellPos ) + 0.03125 );
     float a = sqrt( alpha );
     if ( uGlowPixel > 0.5 ) {
       // Glowing pixel art: a solid bright core, then a dithered halo in a darker shade (no blur).
-      float halo = 0.22 + 0.22 * bayer4( floor( vWorld.xy * uPixel.y ) );
+      float halo = 0.22 + 0.22 * ( bayer4( vWorld.xy * uPixel.y ) + 0.03125 );
       if ( a > 0.7 ) alpha = 1.0;
       else if ( a > halo ) { alpha = 1.0; color *= 0.42; }
       else alpha = 0.0;

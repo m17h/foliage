@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ShaderChunk } from 'three'
 import { describe, expect, it } from 'vitest'
-import { LATTICE_HASH, latticeHashGlsl } from './lattice-hash'
+import { BAYER4, LATTICE_HASH, latticeHashGlsl } from './lattice-hash'
 
 /** The shader's arithmetic, step by step. */
 function argument(glsl: string, x: number, y: number): number {
@@ -24,8 +24,18 @@ describe('random numbers for cells in shaders', () => {
     expect(ShaderChunk.common).toContain('float latticeHash(')
   })
 
-  it('no shader reads the one-liner at the corners of a grid', () => {
-    // A function of a cell (as noise uses it): the rounding differs from card to card. Used on a pixel or a thing itself it is fine.
+  it('dithering keeps the order of the usual table', () => {
+    const at = (x: number, y: number) => {
+      const [bx, by] = [Math.floor(x / 2), Math.floor(y / 2)]
+      const m = (a: number, b: number) => 2 * a + 3 * b - 4 * a * b
+      return m(x - bx * 2, y - by * 2) * 4 + m(bx, by)
+    }
+    expect(BAYER4).toContain('2.0 * vec2( small.x, big.x ) + 3.0 * vec2( small.y, big.y ) - 4.0 * vec2( small.x, big.x ) * vec2( small.y, big.y )')
+    expect([0, 1, 2, 3].map((y) => [0, 1, 2, 3].map((x) => at(x, y)))).toEqual([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]])
+  })
+
+  it('no shader reads a hash that cards round differently at the corners of a grid', () => {
+    // A function of a cell, read one cell on (as noise does). Used on a pixel or a thing itself it is fine.
     const found: string[] = []
     const look = (dir: string) => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -33,8 +43,9 @@ describe('random numbers for cells in shaders', () => {
         if (entry.isDirectory()) look(path)
         else if (/\.tsx?$/.test(entry.name) && !entry.name.includes('.test.')) {
           const text = readFileSync(path, 'utf8')
-          for (const [, name] of text.matchAll(/float (\w+)\s*\(\s*vec2 \w+\s*\)\s*\{\s*return fract\(\s*sin\(\s*dot\(/g)) {
-            if (new RegExp(`${name}\\(\\s*\\w+ \\+ vec2\\(`).test(text)) found.push(`${entry.name}: ${name}`)
+          for (const [, name, body] of text.matchAll(/float (\w+)\s*\(\s*vec[23] \w+\s*\)\s*\{([^}]*fract\([^}]*)\}/g)) {
+            if (/latticeCell\(|texture|texelFetch/.test(body!)) continue
+            if (new RegExp(`\\b${name}\\(\\s*\\w+ ?\\+ ?(vec[23]\\(|o\\.)`).test(text)) found.push(`${entry.name}: ${name}`)
           }
         }
       }

@@ -5,6 +5,7 @@
  */
 import { DISSOLVE_FRAGMENT, DISSOLVE_VERTEX, DISSOLVE_VERTEX_PARS } from '../sprites/dissolve'
 import { COLOR_CYCLE_GLSL } from '../color-cycle'
+import { BAYER4, LATTICE_CELL } from '../lattice-hash'
 import { SWAY_DISSOLVE_FRAGMENT, SWAY_FRAGMENT, SWAY_VERTEX_PARS } from '../sprites/sway'
 
 export const COLOR_FUNCTIONS = /* glsl */ `
@@ -20,8 +21,9 @@ export const COLOR_FUNCTIONS = /* glsl */ `
 `
 
 export const NOISE_FUNCTIONS = /* glsl */ `
+  ${LATTICE_CELL}
   float hash12( vec2 p ) {
-    vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+    vec3 p3 = fract( vec3( latticeCell( p ).xyx ) * 0.1031 );
     p3 += dot( p3, p3.yzx + 33.33 );
     return fract( ( p3.x + p3.y ) * p3.z );
   }
@@ -420,6 +422,26 @@ export const FILL_FRAGMENT = /* glsl */ `
     vec2 seed = vec2( uSeed * 7.13, uSeed * 3.71 );
     vec3 col = toLinear( uColor );
     float a = 1.0;
+    // Fog, clouds and rays read the noise twice at most: worked out once here for all three, not in each of them (a
+    // graphics driver takes every reading apart on its own, which took most of the time to prepare this shader).
+    vec2 at1 = vec2( 0.0 );
+    vec2 at2 = vec2( 0.0 );
+    if ( uKind == 2 || uKind == 3 ) {
+      float s = max( uScale, 0.1 );
+      at1 = vec2( p.x / s, p.y / ( s * ( uKind == 3 ? 0.6 : 0.42 ) ) ) + seed;
+      at1 += vec2( uTime * 0.035 * uSpeed, uTime * 0.008 * uSpeed );
+      at2 = at1 * 0.5 - vec2( uTime * 0.02 * uSpeed, 0.0 );
+    } else if ( uKind > 4 ) {
+      float ang = radians( uAngle );
+      float across = p.x * cos( ang ) + p.y * sin( ang );
+      float s = max( uScale, 0.1 );
+      at1 = vec2( across / s + uTime * 0.02 * uSpeed, 0.37 ) + seed;
+      at2 = vec2( across / ( s * 3.1 ) - uTime * 0.013 * uSpeed, 4.1 ) + seed;
+    }
+    float n1 = 0.0;
+    float n2 = 0.0;
+    if ( uKind == 2 || uKind == 3 || uKind > 4 ) n1 = fbm( at1 );
+    if ( uKind == 2 || uKind > 4 ) n2 = fbm( at2 );
     if ( uKind == 0 ) {
       a = 1.0;
     } else if ( uKind == 1 ) {
@@ -438,11 +460,7 @@ export const FILL_FRAGMENT = /* glsl */ `
       col = toLinear( g );
     } else if ( uKind == 2 || uKind == 3 ) {
       bool clouds = uKind == 3;
-      float s = max( uScale, 0.1 );
-      vec2 np = vec2( p.x / s, p.y / ( s * ( clouds ? 0.6 : 0.42 ) ) ) + seed;
-      np += vec2( uTime * 0.035 * uSpeed, uTime * 0.008 * uSpeed );
-      float n = fbm( np );
-      if ( !clouds ) n = mix( n, fbm( np * 0.5 - vec2( uTime * 0.02 * uSpeed, 0.0 ) ), 0.4 );
+      float n = clouds ? n1 : mix( n1, n2, 0.4 );
       float thr = 1.0 - uAmount * 0.9;
       float w = clouds ? 0.02 + 0.2 * uSoft : 0.05 + 0.35 * uSoft;
       a = smoothstep( thr - w, thr + w, n ) * band( p.y );
@@ -454,11 +472,7 @@ export const FILL_FRAGMENT = /* glsl */ `
       float inner = mix( 0.95, 0.15, uAmount );
       a = smoothstep( inner, inner + 0.04 + 0.85 * uSoft, d );
     } else {
-      float ang = radians( uAngle );
-      float across = p.x * cos( ang ) + p.y * sin( ang );
-      float s = max( uScale, 0.1 );
-      float b = fbm( vec2( across / s + uTime * 0.02 * uSpeed, 0.37 ) + seed );
-      b = mix( b, fbm( vec2( across / ( s * 3.1 ) - uTime * 0.013 * uSpeed, 4.1 ) + seed ), 0.35 );
+      float b = mix( n1, n2, 0.35 );
       float w = 0.03 + 0.25 * uSoft;
       float beam = smoothstep( 0.62 - w, 0.62 + w, b );
       float fade = uThickness > 0.0 ? band( p.y ) : mix( 0.15, 1.0, q.y );
@@ -638,18 +652,7 @@ export const SCREEN_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
 
   float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
-  float bayer4( vec2 p ) {
-    vec2 q = mod( floor( p ), 4.0 );
-    int i = int( q.x ) + int( q.y ) * 4;
-    float m[ 16 ];
-    m[ 0 ] = 0.0; m[ 1 ] = 8.0; m[ 2 ] = 2.0; m[ 3 ] = 10.0;
-    m[ 4 ] = 12.0; m[ 5 ] = 4.0; m[ 6 ] = 14.0; m[ 7 ] = 6.0;
-    m[ 8 ] = 3.0; m[ 9 ] = 11.0; m[ 10 ] = 1.0; m[ 11 ] = 9.0;
-    m[ 12 ] = 15.0; m[ 13 ] = 7.0; m[ 14 ] = 13.0; m[ 15 ] = 5.0;
-    float v = 0.0;
-    for ( int k = 0; k < 16; k++ ) if ( k == i ) v = m[ k ];
-    return v / 16.0;
-  }
+  ${BAYER4}
 
   void main() {
     vec2 uv = vUv;

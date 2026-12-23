@@ -76,8 +76,8 @@ float surfNoise3( vec3 x ) {
   vec3 i = floor( x );
   vec3 f = fract( x );
   f = f * f * ( 3.0 - 2.0 * f );
-  vec3 a = fract( i * 0.3183099 + 0.1 ) * 17.0;
-  vec3 b = fract( ( i + 1.0 ) * 0.3183099 + 0.1 ) * 17.0;
+  vec3 a = fract( latticeCell( i ) * 0.3183099 + 0.1 ) * 17.0;
+  vec3 b = fract( latticeCell( i + 1.0 ) * 0.3183099 + 0.1 ) * 17.0;
   vec4 y = vec4( a.y, b.y, a.y, b.y );
   vec4 z = vec4( a.z, a.z, b.z, b.z );
   vec4 n = mix( fract( a.x * y * z * ( a.x + y + z ) ), fract( b.x * y * z * ( b.x + y + z ) ), f.x );

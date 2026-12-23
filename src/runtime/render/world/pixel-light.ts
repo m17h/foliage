@@ -20,6 +20,7 @@
  */
 import { ShaderChunk, Vector4 } from 'three'
 import { needExtra, shaderHas } from '../extras'
+import '../lattice-hash'
 
 /** x: tones (0 off); y: painted texture amount (0 off); z: meters per art pixel (ortho) or per meter of depth (perspective); w: 1 ortho. */
 export const worldPixelLightUniforms = {
@@ -99,7 +100,7 @@ const PARS = /* glsl */ `
 		varying vec3 vPixelRound;
 	#endif
 	float worldPixelHash( vec3 p ) {
-		p = fract( p * 0.3183099 + 0.1 );
+		p = fract( latticeCell( p ) * 0.3183099 + 0.1 );
 		p *= 17.0;
 		return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) );
 	}

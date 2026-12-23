@@ -58,7 +58,7 @@ transformed += (vec3(0.0, -uDroop, 0.0) + uDrag) * aLayer * aLayer * uLen;`,
         '#include <common>',
         `#include <common>
 uniform float uDensity, uFlash, uTint, uTime, uWet; uniform vec3 uTop, uBelly, uGlow; varying float vLay; varying vec3 vFur;
-float fHash(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+float fHash(vec3 p) { p = fract(latticeCell(p) * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 float fNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(fHash(i), fHash(i + vec3(1,0,0)), f.x), mix(fHash(i + vec3(0,1,0)), fHash(i + vec3(1,1,0)), f.x), f.y),
              mix(mix(fHash(i + vec3(0,0,1)), fHash(i + vec3(1,0,1)), f.x), mix(fHash(i + vec3(0,1,1)), fHash(i + vec3(1,1,1)), f.x), f.y), f.z); }`,

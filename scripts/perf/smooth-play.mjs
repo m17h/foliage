@@ -4,7 +4,20 @@
  * (`everything`), then lights that come and go (`lights`). Sent as text: nothing here may use this module's scope.
  */
 
-/* global window, document, performance, requestAnimationFrame, PointerEvent, MouseEvent */
+/* global window, document, performance, requestAnimationFrame, PointerEvent, MouseEvent, WebGL2RenderingContext */
+
+/** Every shader made from now on is one no driver has seen: a factor just over 1 that nobody can see, another in every run. */
+export function uniqueShaders(salt) {
+  const context = WebGL2RenderingContext.prototype
+  const real = context.shaderSource
+  const factor = (1 + salt).toFixed(7)
+  context.shaderSource = function (shader, code) {
+    const result = code.includes('pc_fragColor') ? `pc_fragColor.rgb *= ${factor};` : code.includes('gl_Position') ? `gl_Position *= ${factor};` : ''
+    const end = code.lastIndexOf('}')
+    return real.call(this, shader, result && end > 0 ? code.slice(0, end) + result + code.slice(end) : code)
+  }
+}
+
 export function installPlayer(everyCall) {
   const game = window.__game
   // For stalls nothing else explains: which WebGL call waited (every call is timed, so frame times are not true).

@@ -1449,13 +1449,14 @@ over 100 ms is told in plain words under Frame time and in the performance advic
 run `npm run bench:smooth`: it plays the demos, test projects and (where they are) benchmark games by
 script, in the editor and as web exports, shows everything in the project once, lets lights
 come and go, and prints each long frame with its cause and the steady frame time.
-`-- --games storm,castle` takes only some, `-- --project <folder>` plays a copy of any
+`-- --first-run` plays as on a computer whose graphics driver has not seen the game's shaders (it keeps
+them between runs otherwise, also with empty settings), `-- --games storm,castle` takes only some, `-- --project <folder>` plays a copy of any
 project, `-- --where web` or `editor` one place, `-- --gl` times every graphics call for a stop nothing else
 explains, `-- --trace` keeps a CPU profile, `-- --out before.json` keeps the numbers and
 `-- --engine <folder>` plays with the engine of another version (its `src/`, and a `node_modules`
 beside it), to compare with. The web page runs in Chrome with its protection on, as a player's does:
 shaders can take 10 times as long there as in an automated browser without it.
-What was found and fixed with it: `docs/research/2026-12-22-smooth-play.md`.
+What was found and fixed with it: `docs/research/2026-12-22-smooth-play.md` and `2026-12-23-first-run.md`.
 
 Run `npm run bench:perf -- --startup-memory` separately to sample editor and
 process memory during open and first Play. Samples roughly 50 ms apart can miss

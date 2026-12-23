@@ -352,6 +352,7 @@ export class ProgramGate {
 
   private adopt(program: Program): void {
     this.room--
+    this.counted++
     // One more user than there are: three never throws it away (see the file comment).
     if (program.usedTimes !== undefined && (this.watched?.length ?? 0) < KEEP_PROGRAMS) program.usedTimes++
     if (!this.dry && !this.ahead) this.noteBuild(program)
@@ -441,6 +442,14 @@ export class ProgramGate {
     return programs.reduce((n, p) => n + (before.has(p) ? 0 : 1), 0)
   }
 
+  private counted = 0
+  private onCount: ((ready: number, asked: number) => void) | null = null
+  /** Tells how many of the programs asked for from now on are ready, while `whenReady` waits for them (null: no more). */
+  count(onCount: ((ready: number, asked: number) => void) | null): void {
+    this.counted = 0
+    this.onCount = onCount
+  }
+
   /** Programs asked for that cannot be used yet without waiting. */
   get pending(): number {
     let n = 0
@@ -499,6 +508,7 @@ export class ProgramGate {
         this.settleOne(fresh)
         if (performance.now() - slice > SLICE_MS) break
       }
+      this.onCount?.(this.counted - this.unsettled().length, this.counted)
       if (waiting && waiting <= few && waiting === this.unsettled().length) return true
       if ((waiting || !list.length) && performance.now() > end) return false
       await new Promise((resolve) => setTimeout(resolve, waiting || !list.length ? 10 : 0))

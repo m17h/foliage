@@ -9,6 +9,7 @@ import {
   Box3,
   Color,
   DirectionalLight,
+  DoubleSide,
   InstancedMesh,
   Mesh,
   Object3D,
@@ -30,7 +31,7 @@ import { sunAmong, WorldLook } from './world/world-look'
 import { advanceMaterialTime } from './materials/library'
 import { CrowdRenderer } from './crowd'
 import { emptyRoom, fits, lightKind, LightRoom, type LightKind, type Room } from './light-room'
-import { AT_ONCE, materialLoading, ProgramGate, uploadTextures } from './warmup'
+import { AT_ONCE, materialLoading, ProgramGate, programSignature, uploadTextures } from './warmup'
 import { matrixVersion, SceneScan, updateWorldMatrices, useFastMatrices } from './scan'
 import { frameProfile, STAGE } from '../perf/profile'
 import { beginRendererFrame, endRendererFrame, profileRenderer } from '../perf/renderer'
@@ -50,6 +51,8 @@ const SHADOW_FOCUS_RADIUS = 40
 
 /** A scene start waits this long for a material's file and pictures, then starts without them. */
 const SETTLE_MS = 20_000
+/** Things made ready while the game runs whose shaders are asked for with one frame. */
+const SOON_AT_ONCE = 8
 
 const _box = new Box3()
 const _meshBox = new Box3()
@@ -224,6 +227,10 @@ export class GameRenderer {
   /** Studio light for a scene that will ask for it as it starts, without freezing the loading screen while its shaders compile. */
   async prepareStudio(environment: Environment, mode: SceneMode): Promise<void> {
     if (mode !== '3d' || environment.sky || environment.fog || environment.look || this.envTarget || this.contextLost) return
+    await this.makeStudio()
+  }
+
+  private async makeStudio(): Promise<void> {
     this.mark?.('studio')
     const target = await prepareEnvironment(this.renderer)
     if (this.envTarget || this.contextLost) return target.dispose()
@@ -237,9 +244,11 @@ export class GameRenderer {
     this.scan.update(this.scene, this.crowd.group)
     // A 2D scene can still show a lit model. Check before both shader warm-up
     // and drawing, including newly visible objects and material replacements.
-    if (!this.envTarget && !this.look.active3d && this.scan.meshes.some(needsStudioLight)) {
-      this.ensureStudioEnvironment()
-    }
+    if (this.wantsStudio()) this.ensureStudioEnvironment()
+  }
+
+  private wantsStudio(): boolean {
+    return !this.envTarget && !this.look.active3d && this.scan.meshes.some(needsStudioLight)
   }
 
   private watchPixelRatio(): void {
@@ -385,7 +394,10 @@ export class GameRenderer {
       this.look.draw(camera, this.background)
       this.gate.holding = null
       if (this.gate.heldShadows) this.redrawStillShadows()
-      if (live) this.lights.advance(camera)
+      if (live) {
+        this.lights.advance(camera)
+        this.askSoon(camera)
+      }
     } finally {
       this.gate.holding = null
       this.lights.end()
@@ -465,12 +477,13 @@ export class GameRenderer {
    * as `render` runs it, with nothing drawn (warmup.ts), and what is hidden or out of view is asked for
    * too. What only turned up meanwhile gets another round. Resolves when the programs are ready, or
    * after `timeoutMs`; anything still missing then is left out until it is ready instead of freezing the game.
+   * `again`: the scene was made ready before, and changed since (`changedSince`).
    */
   async precompile(
     camera: PerspectiveCamera | OrthographicCamera,
     prepare?: (camera: PerspectiveCamera | OrthographicCamera) => void,
     settle?: (timeoutMs: number) => Promise<unknown>,
-    timeoutMs = 120_000,
+    { timeoutMs = 120_000, again = false, onProgress }: { timeoutMs?: number; again?: boolean; onProgress?: (ready: number, asked: number) => void } = {},
   ): Promise<{ programs: number; ms: number }> {
     const started = performance.now()
     const renderer = this.renderer
@@ -478,7 +491,9 @@ export class GameRenderer {
     if (stopped()) return { programs: 0, ms: 0 }
     const left = () => Math.max(0, timeoutMs - (performance.now() - started))
     this.lights.live = false
-    this.lights.reset(this.expectedLights())
+    if (!again) this.lights.reset(this.expectedLights())
+    this.gate.count(onProgress ?? null)
+    this.laterOther = []
     let programs = 0
     const until = started + Math.min(timeoutMs, SETTLE_MS)
     for (let round = 0; round < 4 && left() > 0; round++) {
@@ -493,7 +508,11 @@ export class GameRenderer {
         await new Promise((resolve) => setTimeout(resolve, 10))
       }
       // The page draws once more first: what it shows meanwhile (the loading screen) needs the same compilers.
-      if (!round) await nextFrames(3, 250)
+      if (!round && !again) await nextFrames(3, 250)
+      if (stopped()) break
+      // A lit model in a 2D scene: its studio light in the background as well.
+      this.scan.update(this.scene, this.crowd.group)
+      if (this.wantsStudio()) await this.makeStudio()
       if (stopped()) break
       let made = 0
       do {
@@ -509,7 +528,23 @@ export class GameRenderer {
         await uploadTextures(renderer, drawn, stopped)
       }
     }
+    this.gate.count(null)
+    this.readyFor = this.signature()
+    if (this.look.flat2d?.active) this.laterOther = this.unseen()
     return { programs, ms: performance.now() - started }
+  }
+
+  /** What was in the scene when its shaders were last made ready. */
+  private readyFor = 0
+  private signature(): number {
+    updateWorldMatrices(this.scene)
+    this.scan.update(this.scene, this.crowd.group)
+    return programSignature(this.scan)
+  }
+
+  /** Whether things came, went or changed since `precompile`, so that the next frame may need more shaders. */
+  changedSince(): boolean {
+    return !this.contextLost && this.signature() !== this.readyFor
   }
 
   /** Something in the scene waits for its material's file or pictures, or the sky for its picture. */
@@ -542,10 +577,12 @@ export class GameRenderer {
         try {
           // Three makes shadow shaders for the lights of whatever was drawn last: the indoor cover (none)
           // on frames that draw it again, the scene itself on the others.
-          if (this.look.indoor?.on) this.look.draw(camera, this.background)
+          // How 2D layers are drawn is known once they were.
+          const flat = this.look.flat2d?.active === true
+          if (this.look.indoor?.on || flat) this.look.draw(camera, this.background)
           // Hidden things and what is out of view: the same frame, had they been in it.
           this.look.compile(unseen, camera)
-          this.look.draw(camera, this.background)
+          if (!flat) this.look.draw(camera, this.background)
         } finally {
           undo()
           this.lights.end()
@@ -572,6 +609,8 @@ export class GameRenderer {
     this.scene.traverse((o) => {
       const mesh = o as Mesh & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean }
       if (!(mesh.isMesh || mesh.isPoints || mesh.isLine || mesh.isSprite) || !mesh.material || replaced.has(o)) return
+      // Never drawn (what clicks find where a thing has no picture).
+      if (!(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.visible)) return
       list.push(mesh.isMesh && this.crowd.wouldInstance(mesh) ? new InstancedMesh(mesh.geometry, mesh.material, 1) : o)
     })
     return list
@@ -604,39 +643,59 @@ export class GameRenderer {
   }
 
   /**
-   * Starts compiling one object's shaders the way a 2D scene with layers draws
-   * them (the canvas and a layer's own picture), without waiting: effects warmed
-   * at scene start, so the first coin's sparkle doesn't compile mid-game. The
-   * scene start is not held up; 3D scenes compile them in `precompile`.
+   * Asks for the shaders of something that will be drawn later (effects made ready while the game runs), in the
+   * background: a few with each frame. Its textures (the particle atlas) go to the GPU now.
    */
-  compileSoon(object: Object3D, camera: PerspectiveCamera | OrthographicCamera): void {
-    const renderer = this.renderer
+  compileSoon(object: Object3D): void {
     if (this.contextLost) return
-    // Their textures (the particle atlas) go to the GPU now too, in any scene, instead of on their first draw.
     const textures = new Set<Texture>()
     object.traverse((o) => {
       const material = (o as Mesh).material as (Material & { uniforms?: Record<string, { value: unknown }> }) | undefined
-      for (const u of Object.values(material?.uniforms ?? {})) if ((u?.value as Texture | null)?.isTexture) textures.add(u.value as Texture)
+      if (!material) return
+      this.soon.push(o)
+      for (const u of Object.values(material.uniforms ?? {})) if ((u?.value as Texture | null)?.isTexture) textures.add(u.value as Texture)
     })
     for (const texture of textures) {
       try {
-        renderer.initTexture(texture)
+        this.renderer.initTexture(texture)
       } catch {
         // Uploaded on first draw instead.
       }
     }
-    if (typeof renderer.compileAsync !== 'function' || !this.look.flat2d.active) return
-    const saved = renderer.getRenderTarget()
+    this.options.onChange?.()
+  }
+
+  private soon: Object3D[] = []
+  /** What a 2D scene draws, to be asked for the other way too (a layer that is faded or tinted later). */
+  private laterOther: Object3D[] = []
+  private readonly askedOther = new Set<string>()
+
+  /** After a frame of the game, between `lights.begin` and `end`: asks for what is needed later, a little at a time and only while nothing waits. */
+  private askSoon(camera: PerspectiveCamera | OrthographicCamera): void {
+    const { gate } = this
+    if (!this.soon?.length && !this.laterOther?.length) return
+    const saved = this.renderer.getRenderTarget()
+    gate.ahead = true
     try {
-      const size = renderer.getDrawingBufferSize(new Vector2())
-      for (const target of this.look.flat2d.compileTargets(size.x, size.y)) {
-        renderer.setRenderTarget(target)
-        renderer.compileAsync(object, camera, this.scene).catch(() => undefined)
+      if (this.soon.length) this.look.compile(this.soon.splice(0, SOON_AT_ONCE), camera)
+      else if (!gate.held && gate.settle(1) === 0) {
+        const end = performance.now() + 1
+        while (this.laterOther.length && performance.now() < end) {
+          const object = this.laterOther.pop() as Mesh
+          const materials = Array.isArray(object.material) ? object.material : [object.material]
+          const key = `${object.type}${materials.map((m) => `${m.id}.${m.side === DoubleSide ? '' : m.version}`).join()}`
+          if (this.askedOther.has(key)) continue
+          this.askedOther.add(key)
+          this.look.compile([object], camera, undefined, 'other')
+          break
+        }
+        if (!this.laterOther.length) this.askedOther.clear()
       }
     } catch {
       // A shader that fails here fails (and is reported) when it is drawn.
     } finally {
-      renderer.setRenderTarget(saved)
+      gate.ahead = false
+      this.renderer.setRenderTarget(saved)
     }
   }
 

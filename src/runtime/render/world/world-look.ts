@@ -655,19 +655,26 @@ export class WorldLook {
   /**
    * Asks for the shaders `objects` need to be drawn this frame, shown or not (between `beginFrame` and
    * `endFrame`; warmup.ts): each into the target it is drawn into, with the lights it is drawn with.
+   * `other`: 2D layers the other way than they are drawn now (LayerCompositor.compileTargets).
    */
-  compile(objects: readonly Object3D[], camera: Camera, scene: Scene = this.scene): void {
+  compile(objects: readonly Object3D[], camera: Camera, scene: Scene = this.scene, which: 'now' | 'other' = 'now'): void {
     const { renderer } = this
     const target = this.frameTarget()
     const pass = target && this.effects?.pass?.compile ? this.effects.pass : null
     const isEffect = (o: Object3D) => 'effectHeavy' in o.userData
     const size = renderer.getDrawingBufferSize(_size2)
-    for (const t of target === undefined ? this.flat2d.compileTargets(size.x, size.y) : [target]) {
-      renderer.setRenderTarget(t)
-      compileObjects(renderer, pass ? objects.filter((o) => !isEffect(o)) : objects, camera, scene)
-      // Effects are drawn after the scene, with none of its lights.
-      pass?.compile?.(renderer, objects.filter(isEffect), camera, scene)
+    if (target === undefined) {
+      for (const t of this.flat2d.compileTargets(objects, size.x, size.y, which)) {
+        renderer.setRenderTarget(t.target)
+        compileObjects(renderer, t.objects, camera, scene)
+      }
+      return
     }
+    if (which === 'other') return
+    renderer.setRenderTarget(target)
+    compileObjects(renderer, pass ? objects.filter((o) => !isEffect(o)) : objects, camera, scene)
+    // Effects are drawn after the scene, with none of its lights.
+    pass?.compile?.(renderer, objects.filter(isEffect), camera, scene)
   }
 
   /**

@@ -107,6 +107,8 @@ import { swapShownColors, swapShownWords } from './live-words'
 import { attachScreens, type ScreensImpl } from './ui-doc/screens'
 
 const STATS_INTERVAL_MS = 500
+/** What a scene's first update made is waited for at most this long before it opens anyway. */
+const OPENING_MS = 20_000
 /**
  * The browser stops (or slows to about one a second) animation frames in
  * the game's frame while the editor window is minimized, even with the
@@ -181,6 +183,10 @@ export interface GameRuntimeOptions {
   fixedReplay?: boolean
   hasOptionalFile?: (path: string) => boolean
   markStartup?(phase: string): void
+  /** How many of the shaders the scene needs are ready, while they are made. */
+  onProgress?(ready: number, asked: number): void
+  /** The game's first picture is on the screen. */
+  onShown?(): void
   /** The editor's already drawn tiles for the opening scene, if available. */
   openingAtlas?: AtlasMaker
   /** Where the save lives (default: the page's storage, one key per game). */
@@ -351,6 +357,7 @@ export class GameRuntime implements Game {
       sceneTransition: () => sceneTransition(this),
       url: projectUrl,
       warn: (message) => this.warn(message),
+      loading: () => this.loading,
     })
     if (options.editor && typeof getComputedStyle === 'function') this.hudBoxes = new HudBoxReporter(this.ui, (boxes, size) => this.host.post({ type: 'ui-boxes', boxes, size }))
 
@@ -924,6 +931,7 @@ export class GameRuntime implements Game {
     const fade = loadTransitionOf(options, sceneTransition(this), (message) => this.warn(`game.loadScene: ${message}`))
     const covered = typeof options?.covered === 'function' ? options.covered : null
     this.loading = true
+    this.loads++
     const run = this.loadChain.then(async () => {
       // The world stands still (`loading`) while the view fades out; the new scene shows once it is built.
       if (fade) await this.coverScreen(fade, options?.instant === true)
@@ -1005,7 +1013,7 @@ export class GameRuntime implements Game {
     const sounds = [...new Set([...more.sounds, ...plans.flatMap((p) => p.sounds), ...used.sounds, ...carried])]
     const heard = this.soundSystem.preload(sounds).catch(() => undefined)
     if (!this.loading) {
-      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
+      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming)
       await heard
     }
     return sounds.length
@@ -1061,9 +1069,9 @@ export class GameRuntime implements Game {
       const sounds = await this.makeReady(this.asked.map((a) => a.plan), warm)
       const t4 = performance.now()
       // Shaders compile in the background, several at once, before the first frame (not one by one inside it).
-      const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms)).catch(() => undefined)
-      if (this.effects.warmedCount) this.view.compileSoon(this.effects.warming, this.active)
+      const compiled = await this.view.precompile?.(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms), { onProgress: this.options.onProgress }).catch(() => undefined)
       this.effects.endWarm()
+      this.opening = true
       this.lastLoad = { parseMs: t1 - t0, preloadMs: t2 - t1, buildMs: t3 - t2, warmMs: t4 - t3, warmed: { effects: this.effects.warmedCount, sounds }, compileMs: performance.now() - t4, programs: compiled?.programs ?? 0 }
     } catch (error) {
       this.report(error, undefined, true)
@@ -1072,6 +1080,36 @@ export class GameRuntime implements Game {
       this.loading = false
       for (const { done } of this.asked.splice(0)) done()
     }
+  }
+
+  /** A scene was built and its first update has not run yet. */
+  private opening = false
+  private loads = 0
+
+  /**
+   * The first update of a scene is where game code builds a good part of it (levels, crowds, effects). The
+   * shaders of that are made before anything is shown, like the scene's own: the game stands still at that very
+   * first moment instead of opening with things missing. Whether there was anything to wait for.
+   */
+  private finishOpening(): boolean {
+    this.opening = false
+    if (this.options.replay || !this.view.changedSince?.()) return false
+    this.loading = true
+    const load = this.loads
+    const opened = async () => {
+      try {
+        // (Another scene was asked for in that first update: that one instead.)
+        if (load === this.loads) await this.view.precompile(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms), { again: true, timeoutMs: OPENING_MS, onProgress: this.options.onProgress })
+      } catch {
+        // What fails here fails (and is reported) when it is drawn.
+      } finally {
+        if (load === this.loads) this.loading = false
+        this.clock.resetFrameTime()
+        this.needsRender = true
+      }
+    }
+    this.loadChain = this.loadChain.then(opened)
+    return true
   }
 
   /** Builds a parsed scene and starts it. */
@@ -1663,7 +1701,10 @@ ${error}`)
     const ended = performance.now()
     frameProfile.endFrame(ended)
     stalls.end(ended, frameProfile.totals)
-    if (this.totalFrames === 0) this.firstFrameAt = performance.timeOrigin + ended
+    if (!this.firstFrameAt && !this.loading) {
+      this.firstFrameAt = performance.timeOrigin + ended
+      this.options.onShown?.()
+    }
     this.statsWork += ended - started
     this.statsFrames++
     this.totalFrames++
@@ -1722,6 +1763,7 @@ ${error}`)
     this.reach?.frame()
     let stepped = false
     if (clock.paused) {
+      this.opening = false
       if (!this.stepRequested) {
         this.input.endFrame()
         if (this.needsRender) this.render()
@@ -1734,6 +1776,7 @@ ${error}`)
     if (!this.options.replay) this.input.updateGamepads(pollGamepads())
     this.hands?.frame()
     if (!runFrame(this, plan, this.isLoading)) return
+    if (this.opening && this.finishOpening()) return
     // Hit-stops end and flashes fade on real time.
     this.impact.frame(clock.unscaledDelta)
     // A slider's value that something changed right back is told to the editor (once).

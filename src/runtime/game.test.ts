@@ -104,6 +104,49 @@ describe('GameRuntime', () => {
     }
   })
 
+  it('opens a scene once the shaders of what its first update built are ready, and not later than that', async () => {
+    await initPhysics()
+    fakeDom()
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    vi.stubGlobal('fetch', async () => Response.json({ format: 'foliage.scene', version: 1, name: 'Cave', mode: '2d', gravity: [0, 0, 0], entities: [] }))
+    const host = { post: vi.fn(), listen: () => () => {}, error: vi.fn() } as unknown as Host
+    const runtime = new GameRuntime({ projectName: 'Demo', registry: buildRegistry([]), host, container: { appendChild() {} } as never, printError: () => {} })
+    const render = vi.spyOn(runtime.view, 'render')
+    let ready = () => {}
+    const precompile = vi.fn((..._: unknown[]) => Promise.resolve())
+    let changed = true
+    Object.assign(runtime.view, { precompile, changedSince: () => changed })
+    try {
+      await runtime.loadScene('scenes/cave.scene.json')
+      precompile.mockImplementation(() => new Promise<void>((resolve) => { ready = resolve }))
+      const updates = vi.spyOn(runtime.world, 'update')
+      runtime.tick(0)
+      await Promise.resolve()
+      expect(precompile).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.objectContaining({ again: true }))
+      runtime.tick(17)
+      runtime.tick(34)
+      expect(updates).toHaveBeenCalledTimes(1)
+      expect(render).not.toHaveBeenCalled()
+      ready()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      runtime.tick(1000)
+      expect(updates).toHaveBeenCalledTimes(2)
+      // The wait is not game time.
+      expect(runtime.clock.elapsed).toBeLessThan(0.05)
+      expect(render).toHaveBeenCalledTimes(1)
+      runtime.tick(1017)
+      expect(precompile).toHaveBeenCalledTimes(2)
+      // Nothing new in the first update: no wait.
+      changed = false
+      precompile.mockImplementation(() => Promise.resolve())
+      await runtime.loadScene('scenes/cave.scene.json')
+      runtime.tick(2000)
+      expect(render).toHaveBeenCalledTimes(3)
+    } finally {
+      runtime.dispose()
+    }
+  })
+
   it('constructs (the renderer sizes itself before the runtime has it) and fits cameras', async () => {
     await initPhysics()
     fakeDom()

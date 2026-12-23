@@ -65,7 +65,7 @@ export async function prepareEnvironment(renderer: WebGLRenderer, timeoutMs = 30
   const room = new RoomEnvironment()
   const gate = ProgramGate.of(renderer)
   gate.dryRun(() => pmrem.fromScene(room, 0.04).dispose())
-  await gate.whenReady(timeoutMs)
+  await gate.whenReady(timeoutMs, undefined, { quiet: false })
   const target = pmrem.fromScene(room, 0.04)
   room.dispose()
   pmrem.dispose()

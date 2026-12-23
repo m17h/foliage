@@ -129,11 +129,13 @@ describe('GameRuntime', () => {
       expect(render).not.toHaveBeenCalled()
       ready()
       await new Promise((resolve) => setTimeout(resolve, 0))
+      // Its first frame.
+      expect(render).toHaveBeenCalledTimes(1)
       runtime.tick(1000)
       expect(updates).toHaveBeenCalledTimes(2)
       // The wait is not game time.
       expect(runtime.clock.elapsed).toBeLessThan(0.05)
-      expect(render).toHaveBeenCalledTimes(1)
+      expect(render).toHaveBeenCalledTimes(2)
       runtime.tick(1017)
       expect(precompile).toHaveBeenCalledTimes(2)
       // Nothing new in the first update: no wait.
@@ -141,7 +143,7 @@ describe('GameRuntime', () => {
       precompile.mockImplementation(() => Promise.resolve())
       await runtime.loadScene('scenes/cave.scene.json')
       runtime.tick(2000)
-      expect(render).toHaveBeenCalledTimes(3)
+      expect(render).toHaveBeenCalledTimes(4)
     } finally {
       runtime.dispose()
     }

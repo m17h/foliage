@@ -380,8 +380,12 @@ export class ProgramGate {
     this.fresh.set(program, fresh)
   }
 
+  /** Programs that are ready are used at once, all in one frame, whatever the driver still does (the first frame of a scene, before it is shown). */
+  eager = false
+
   /** Whether drawing with a new program for the first time holds nothing up. */
   private usable(program: Program, fresh: Fresh): boolean {
+    if (this.eager) return fresh.ready || program.isReady?.() !== false
     return this.quiet() && (fresh.settled || performance.now() >= this.nextUseAt) && (fresh.ready || program.isReady?.() !== false)
   }
 
@@ -450,6 +454,32 @@ export class ProgramGate {
     this.onCount = onCount
   }
 
+  /** Whether the driver may still be at work on programs it called ready (SLOW_MS). */
+  get behind(): boolean {
+    return !this.quiet()
+  }
+
+  /**
+   * Resolves once everything drawn so far has really been drawn: with it, a slow driver is done with the programs
+   * it needed, and new ones need not wait for it. (A page asks without waiting; the graphics process may be held up.)
+   */
+  async drawn(timeoutMs: number): Promise<void> {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext
+    const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (!sync) return
+    gl.flush()
+    const end = performance.now() + timeoutMs
+    let done = false
+    while (!done && performance.now() < end && !gl.isContextLost()) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      done = gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED
+    }
+    gl.deleteSync(sync)
+    if (!done || this.busy) return
+    this.slow = false
+    this.quietAt = -Infinity
+  }
+
   /** Programs asked for that cannot be used yet without waiting. */
   get pending(): number {
     let n = 0
@@ -490,15 +520,16 @@ export class ProgramGate {
   /**
    * Resolves once every program asked for is ready, and used a first time (a little at a time), so that
    * the next frame starts at once; or after `timeoutMs`. Returns whether all were. `few`: once no more
-   * than this many are left.
+   * than this many are left. `quiet`: also once the driver had time to finish (SLOW_MS); without, the caller
+   * draws with them and waits for `drawn`, which knows instead of guessing but may hold up the page.
    */
-  async whenReady(timeoutMs: number, stopped: () => boolean = () => false, few = 0): Promise<boolean> {
+  async whenReady(timeoutMs: number, stopped: () => boolean = () => false, { few = 0, quiet = true }: { few?: number; quiet?: boolean } = {}): Promise<boolean> {
     const end = performance.now() + timeoutMs
     let slice = performance.now()
     for (;;) {
       if (stopped()) return false
       const list = this.unsettled()
-      if (!list.length && (few || this.quiet())) return true
+      if (!list.length && (few || !quiet || this.quiet())) return true
       let waiting = 0
       for (const [program, fresh] of list) {
         if (program.isReady?.() === false) {

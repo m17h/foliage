@@ -518,7 +518,7 @@ export class GameRenderer {
       do {
         // The camera and lights are as they were: the frame only has more left to ask for.
         made += this.dryFrame(camera)
-        await this.gate.whenReady(left(), stopped, this.gate.more ? Math.floor(AT_ONCE * 0.75) : 0)
+        await this.gate.whenReady(left(), stopped, { few: this.gate.more ? Math.floor(AT_ONCE * 0.75) : 0, quiet: false })
       } while (this.gate.more && left() > 0 && !stopped())
       programs += made
       if (!made) break
@@ -545,6 +545,23 @@ export class GameRenderer {
   /** Whether things came, went or changed since `precompile`, so that the next frame may need more shaders. */
   changedSince(): boolean {
     return !this.contextLost && this.signature() !== this.readyFor
+  }
+
+  /**
+   * The first frame of a scene (`draw` calls `render`), with every shader that is ready. Resolves once a driver
+   * that is slow with new shaders has really drawn it, so that this happens before the scene is shown and its
+   * time runs. Null when there is nothing to wait for.
+   */
+  drawFirst(draw: () => void, timeoutMs: number): Promise<void> | null {
+    const { gate } = this
+    const behind = gate.behind
+    gate.eager = true
+    try {
+      draw()
+    } finally {
+      gate.eager = false
+    }
+    return behind && !this.contextLost ? gate.drawn(timeoutMs) : null
   }
 
   /** Something in the scene waits for its material's file or pictures, or the sky for its picture. */

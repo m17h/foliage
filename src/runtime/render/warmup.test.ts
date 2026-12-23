@@ -253,6 +253,42 @@ describe('something new while the game runs', () => {
   })
 })
 
+it('draws the first frame of a scene with everything ready, and knows when a slow driver is done with it', async () => {
+  const f = fake()
+  const a = f.mesh('a')
+  let status = 0
+  Object.assign(f.renderer, {
+    getContext: () => ({ fenceSync: () => ({}), flush: vi.fn(), isContextLost: () => false, getSyncParameter: () => status, SIGNALED: 1, deleteSync: vi.fn() }),
+  })
+  const now = vi.spyOn(performance, 'now')
+  let t = 1000
+  now.mockImplementation(() => (t += 0.01))
+  try {
+    f.gate.dryRun(() => f.draw(a))
+    f.gate.holding = f.scene
+    for (; t < 2500; t += 16) void f.gate.behind
+    f.ready.add('a')
+    // Made slowly: it is ready, and the driver may still be at work.
+    expect(await f.gate.whenReady(1000, undefined, { quiet: false })).toBe(true)
+    expect(f.gate.behind).toBe(true)
+    f.draw(a)
+    expect(f.drawn).toEqual([])
+    f.gate.eager = true
+    f.draw(a)
+    f.gate.eager = false
+    expect(f.drawn).toEqual(['a of a'])
+    let done = false
+    const drawn = f.gate.drawn(1000).then(() => { done = true })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(done).toBe(false)
+    status = 1
+    await drawn
+    expect(f.gate.behind).toBe(false)
+  } finally {
+    now.mockRestore()
+  }
+})
+
 it('knows when what is drawn may need other shaders', () => {
   const material = new MeshStandardMaterial()
   const scan = { signature: 5, meshes: [new Mesh(new BoxGeometry(), material)] }

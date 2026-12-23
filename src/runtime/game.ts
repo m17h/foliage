@@ -1089,23 +1089,36 @@ export class GameRuntime implements Game {
   /**
    * The first update of a scene is where game code builds a good part of it (levels, crowds, effects). The
    * shaders of that are made before anything is shown, like the scene's own: the game stands still at that very
-   * first moment instead of opening with things missing. Whether there was anything to wait for.
+   * first moment instead of opening with things missing. Then its first frame is drawn, and a graphics driver
+   * that is slow with new shaders gets the time to really do so. Whether there was anything to wait for.
    */
   private finishOpening(): boolean {
     this.opening = false
-    if (this.options.replay || !this.view.changedSince?.()) return false
+    if (this.options.replay) return false
+    const { view } = this
+    const more = view.changedSince?.() === true
+    const draw = () => {
+      if (view.drawFirst) return view.drawFirst(() => this.render(), OPENING_MS)
+      this.render()
+      return null
+    }
+    const behind = more ? null : draw()
+    if (!more && !behind) return true
     this.loading = true
     const load = this.loads
     const opened = async () => {
       try {
         // (Another scene was asked for in that first update: that one instead.)
-        if (load === this.loads) await this.view.precompile(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms), { again: true, timeoutMs: OPENING_MS, onProgress: this.options.onProgress })
+        if (load !== this.loads) return
+        if (more) {
+          await view.precompile(this.active, this.prepareRender, (ms) => this.materials.whenSettled(ms), { again: true, timeoutMs: OPENING_MS, onProgress: this.options.onProgress })
+          await draw()
+        } else await behind
       } catch {
         // What fails here fails (and is reported) when it is drawn.
       } finally {
         if (load === this.loads) this.loading = false
         this.clock.resetFrameTime()
-        this.needsRender = true
       }
     }
     this.loadChain = this.loadChain.then(opened)

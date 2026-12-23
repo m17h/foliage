@@ -1539,6 +1539,11 @@ Codex, with far more control.
   20 s). Lit shaders now have spare places for lights, nothing on screen waits for a shader, and a slow graphics driver is given
   its time. In eleven games, frames over 0.1 s went from 57 to 15 in the editor and from 61 to 13 and 9 in Chrome; eight games have none in the editor.
   Demos carry their rendered songs (8.3 MB). `npm run bench:smooth`, `docs/research/2026-12-22-smooth-play.md`.
+- [ ] **M12 The very first run is quick too.** Found 2026-12-23: the graphics driver keeps shaders between runs, so M11's "empty settings" runs were not first runs.
+  With every shader made unique, the two new demos in protected Chrome take 13 to 24 s to the first frame and then stand still for 9 to 32 s more (old and new engine alike;
+  known shaders: 2 to 4 s and under 1 s). It is Direct3D 11 + this NVIDIA driver + the protected graphics process: unprotected 2 to 3 s, and Vulkan (`--use-angle=vulkan`, still
+  protected) 1 to 2 s. But under Vulkan the sea of A Slight Chance of Me is drawn in hard squares, so it cannot just be switched on. Wanted: a benchmark that is truly a first
+  run, the editor and desktop exports on the quickest safe route with a fallback, and web games that open fast and do not freeze after the loading screen.
 - [ ] M11 follow-ups: the benchmark shooter still freezes for seconds on the owner's PC, and two demos sometimes do in their first seconds: the NVIDIA driver is slow
   over new shaders inside the browser's protected graphics process. The owner decides whether Foliage may turn that protection off (much
   rarer freezes, less safety with projects from strangers). Try a PC with another graphics card, and this one with an emptied shader cache.

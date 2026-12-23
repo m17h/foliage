@@ -19,6 +19,7 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  type Light,
   type Material,
   type Texture,
   type WebGLRenderTarget,
@@ -28,6 +29,7 @@ import { configureRenderer, createEnvironment, prepareEnvironment, ENVIRONMENT_I
 import { sunAmong, WorldLook } from './world/world-look'
 import { advanceMaterialTime } from './materials/library'
 import { CrowdRenderer } from './crowd'
+import { emptyRoom, fits, lightKind, LightRoom, type LightKind, type Room } from './light-room'
 import { AT_ONCE, materialLoading, ProgramGate, uploadTextures } from './warmup'
 import { matrixVersion, SceneScan, updateWorldMatrices, useFastMatrices } from './scan'
 import { frameProfile, STAGE } from '../perf/profile'
@@ -136,6 +138,11 @@ export class GameRenderer {
   private compilePostScene = false
   /** Shaders are made in the background; new things wait for theirs without freezing the game (warmup.ts). */
   readonly gate: ProgramGate
+  /** Lights come and go without new shaders (light-room.ts). */
+  readonly lights: LightRoom
+  /** Point lights that effects may bring later (runtime/effects/host.ts): the scene's shaders have places for them from the start. */
+  effectLights: () => number = () => 0
+  private readonly frameLights: Light[] = []
 
   constructor(
     private readonly container: HTMLElement,
@@ -167,6 +174,7 @@ export class GameRenderer {
       onChange: () => options.onChange?.(),
       onError: options.onError,
       meshes: () => this.scan.meshes,
+      allows: (light) => this.lights.allows(light),
     })
     // The sun may move every frame (a day cycle): refresh its light from the sky at most 10 times a second.
     this.look.captureInterval = 0.1
@@ -176,6 +184,21 @@ export class GameRenderer {
     this.scene.add(this.ambient)
     this.scene.environmentIntensity = ENVIRONMENT_INTENSITY
     this.crowd = new CrowdRenderer(this.scene, this.scene)
+    this.lights = new LightRoom({
+      scene: this.scene,
+      gate: this.gate,
+      objects: () => this.drawable(),
+      compile: (objects, from, stage) => {
+        const saved = renderer.getRenderTarget()
+        try {
+          this.look.compile(objects, from, stage)
+        } finally {
+          renderer.setRenderTarget(saved)
+        }
+      },
+      signature: () => this.scan.signature,
+      budget: () => this.crowd.lightBudget,
+    })
     // WebGLRenderer updates the scene's matrices in every render(): only what moved is recomputed.
     useFastMatrices(this.scene)
 
@@ -336,12 +359,13 @@ export class GameRenderer {
       advanceMaterialTime(seconds)
     }
     this.lastRender = now
+    // Something new (not in a comparison's still pictures) waits for its shader without holding up the frame.
+    const live = frozenAt === undefined
+    this.lights.live = live
     const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
     this.look.beginFrame(camera, sun, this.casterRadius, frozenAt ?? now)
     t = performance.now()
     profile.add(STAGE.look, t - now)
-    // Something new (not in a comparison's still pictures) waits for its shader without holding up the frame.
-    const live = frozenAt === undefined
     this.crowd.gentle = live
     this.crowd.begin(camera, this.scan)
     u = performance.now()
@@ -350,15 +374,21 @@ export class GameRenderer {
     const auto = this.scene.matrixWorldAutoUpdate
     this.scene.matrixWorldAutoUpdate = false
     try {
+      this.gate.held = 0
+      this.gate.heldShadows = 0
+      this.lights.begin(this.lightsNow(), camera)
       // Enabling a look while playing changes every visible material from
       // screen to HDR output. Submit those shaders together before drawing
       // the first object, just as at scene startup.
       if (this.compilePostScene) this.compileScene(camera)
-      this.gate.held = 0
       this.gate.holding = live ? this.scene : null
       this.look.draw(camera, this.background)
+      this.gate.holding = null
+      if (this.gate.heldShadows) this.redrawStillShadows()
+      if (live) this.lights.advance(camera)
     } finally {
       this.gate.holding = null
+      this.lights.end()
       if (this.gate.held) this.options.onChange?.()
       this.scene.matrixWorldAutoUpdate = auto
       t = performance.now()
@@ -368,6 +398,47 @@ export class GameRenderer {
       profile.add(STAGE.instancing, performance.now() - t)
       endRendererFrame(renderer)
     }
+  }
+
+  /** Every light of the frame, the look's own included, as they are now (some step back for others: crowd.ts). */
+  private lightsNow(): readonly Light[] {
+    const list = this.frameLights
+    list.length = 0
+    for (const light of this.scan.lights) list.push(light)
+    for (const light of this.look.ownLights) if (!list.includes(light)) list.push(light)
+    return list
+  }
+
+  /** Shadow maps that are drawn once and kept, when something in them still waited for its shader: once more. */
+  private redrawStillShadows(): void {
+    for (const light of this.scan.lights) {
+      const shadow = light.castShadow ? (light as Light & { shadow?: { autoUpdate: boolean; needsUpdate: boolean } }).shadow : undefined
+      if (shadow && !shadow.autoUpdate) shadow.needsUpdate = true
+    }
+  }
+
+  /** Everything that can be drawn, shown or not. */
+  private drawable(): Object3D[] {
+    const list: Object3D[] = []
+    this.scene.traverse((o) => {
+      const mesh = o as Mesh & { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean }
+      if ((mesh.isMesh || mesh.isPoints || mesh.isLine || mesh.isSprite) && mesh.material) list.push(o)
+    })
+    return list
+  }
+
+  /** Places for every light the scene has, lit or not, as many of them as may shine at once, and for those of its effects. */
+  private expectedLights(): Room {
+    const room = emptyRoom()
+    this.scene.traverse((o) => {
+      const kind = (o as Light).isLight && o !== this.look.replacedSun ? lightKind(o as Light) : null
+      if (kind) room[kind]++
+    })
+    room.point += this.effectLights()
+    // Past the budget the nearest shine (crowd.ts); those with shadows always do.
+    const left = Math.max(0, this.crowd.lightBudget - room.pointShadow - room.spotShadow - room.spotMapShadow)
+    for (const kind of ['point', 'spot', 'spotMap'] as const satisfies readonly LightKind[]) room[kind] = Math.min(room[kind], left)
+    return room
   }
 
   /** Enabling a look: every visible material's program for the new target, asked for together (the actual draw target, so they match the draw). */
@@ -406,6 +477,8 @@ export class GameRenderer {
     const stopped = () => this.contextLost
     if (stopped()) return { programs: 0, ms: 0 }
     const left = () => Math.max(0, timeoutMs - (performance.now() - started))
+    this.lights.live = false
+    this.lights.reset(this.expectedLights())
     let programs = 0
     const until = started + Math.min(timeoutMs, SETTLE_MS)
     for (let round = 0; round < 4 && left() > 0; round++) {
@@ -460,6 +533,10 @@ export class GameRenderer {
         const sun = sunAmong(this.scan.directional, this.environment?.sky?.sun)
         this.look.beginFrame(camera, sun, this.casterRadius, performance.now())
         this.crowd.begin(camera, this.scan)
+        // More lights since the last round (an effect's, the sun's cascades): their places too.
+        const expected = this.expectedLights()
+        if (!fits(expected, this.lights.room)) this.lights.reset(expected)
+        this.lights.begin(this.lightsNow(), camera)
         const unseen = this.unseen()
         const undo = this.showCastersInShadows()
         try {
@@ -471,6 +548,7 @@ export class GameRenderer {
           this.look.draw(camera, this.background)
         } finally {
           undo()
+          this.lights.end()
           this.look.endFrame()
           this.crowd.end()
           renderer.setRenderTarget(saved)
@@ -586,6 +664,7 @@ export class GameRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost, false)
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored, false)
     this.envTarget?.dispose()
+    this.lights.dispose()
     this.crowd.dispose()
     this.look.dispose()
     this.renderer.dispose()

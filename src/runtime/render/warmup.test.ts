@@ -8,12 +8,14 @@ function fake() {
   const waited: string[] = []
   const ready = new Set<string>()
   const programs: { name: string; getUniforms(): unknown; isReady(): boolean }[] = []
+  /** Called when a program is used a first time. */
+  const used = { first: () => {} }
   const program = (name: string) => {
     let p = programs.find((x) => x.name === name)
     if (!p) {
       p = {
         name,
-        getUniforms: () => { if (!ready.has(name)) waited.push(name); return {} },
+        getUniforms: () => { if (!ready.has(name)) waited.push(name); used.first(); return {} },
         isReady: () => ready.has(name),
       }
       programs.push(p)
@@ -40,7 +42,7 @@ function fake() {
     return m
   }
   const draw = (m: Mesh, material = m.material as Material, into: Object3D | null = scene) => (renderer.renderBufferDirect as (...a: unknown[]) => void)(camera, into, m.geometry, material, m, null)
-  return { renderer: renderer as unknown as WebGLRenderer & typeof renderer, gate, scene, camera, mesh, draw, drawn, waited, ready, programs }
+  return { renderer: renderer as unknown as WebGLRenderer & typeof renderer, gate, scene, camera, mesh, draw, drawn, waited, ready, programs, used }
 }
 
 describe('asking for shaders without drawing', () => {
@@ -140,6 +142,29 @@ describe('something new while the game runs', () => {
     expect(f.drawn).toHaveLength(4)
   })
 
+  it('once on screen is drawn with what it had until its new shader is ready, and its shadow alone waits', () => {
+    const f = fake()
+    const state = new Map<object, object>()
+    Object.assign(f.renderer, { properties: { get: (m: object) => { if (!state.has(m)) state.set(m, { currentProgram: {} }); return state.get(m) } } })
+    f.gate.holding = f.scene
+    f.ready.add('a').add('shadow a')
+    const a = f.mesh('a')
+    const before = a.material
+    f.draw(a, before, null)
+    f.draw(a)
+    // It gets another material (a hit flash, a costume) whose shader nobody made yet.
+    a.material = new MeshStandardMaterial({ name: 'flash' })
+    f.draw(a, a.material, null)
+    f.draw(a)
+    expect(f.waited).toEqual([])
+    expect(f.gate.heldShadows).toBe(1)
+    expect(f.drawn).toEqual(['shadow a of a', 'a of a', 'a of a'])
+    f.ready.add('flash')
+    f.draw(a)
+    expect(f.drawn.at(-1)).toBe('flash of a')
+    expect(f.waited).toEqual([])
+  })
+
   it('is drawn anyway when its shader takes too long', () => {
     const f = fake()
     const a = f.mesh('a')
@@ -150,8 +175,81 @@ describe('something new while the game runs', () => {
     expect(f.drawn).toEqual([])
     now.mockReturnValue(12_000)
     f.draw(a)
+    expect(f.drawn).toEqual([])
+    now.mockReturnValue(32_000)
+    f.draw(a)
     now.mockRestore()
     expect(f.drawn).toEqual(['a of a'])
+  })
+
+  it('is not all used for the first time in one frame when each takes its time', () => {
+    const f = fake()
+    const a = f.mesh('a')
+    const b = f.mesh('b')
+    f.gate.holding = f.scene
+    let t = 1000
+    f.used.first = () => { t += 30 }
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => t)
+    try {
+      f.draw(a)
+      f.draw(b)
+      f.ready.add('a').add('b')
+      t = 1050
+      f.draw(a)
+      f.draw(b)
+      expect(f.drawn).toEqual(['a of a'])
+      t += 16
+      f.draw(b)
+      expect(f.drawn).toEqual(['a of a', 'b of b'])
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('waits for a slow graphics driver to finish before anything draws with a new shader', () => {
+    const f = fake()
+    const a = f.mesh('a')
+    const b = f.mesh('b')
+    const c = f.mesh('c')
+    f.gate.holding = f.scene
+    const now = vi.spyOn(performance, 'now')
+    try {
+      now.mockReturnValue(1000)
+      f.draw(a)
+      f.draw(b)
+      // Quick: whatever is ready is shown, also while others are being made.
+      now.mockReturnValue(1100)
+      f.ready.add('a')
+      f.draw(a)
+      expect(f.drawn).toEqual(['a of a'])
+      f.ready.add('b')
+      now.mockReturnValue(1150)
+      f.draw(b)
+      expect(f.drawn).toHaveLength(2)
+      // Slow: one took 1.2 s. The driver still works on it after it says it is ready.
+      f.draw(c)
+      for (let t = 1160; t <= 2350; t += 16) {
+        now.mockReturnValue(t)
+        f.draw(c)
+      }
+      now.mockReturnValue(2360)
+      f.ready.add('c')
+      f.draw(c)
+      now.mockReturnValue(4000)
+      f.draw(c)
+      expect(f.drawn).toHaveLength(2)
+      expect(f.gate.settle(5)).toBe(1)
+      // What is on screen goes on being drawn.
+      f.draw(a)
+      expect(f.drawn).toHaveLength(3)
+      now.mockReturnValue(4400)
+      f.draw(c)
+      expect(f.drawn.at(-1)).toBe('c of c')
+      expect(f.waited).toEqual([])
+      expect(f.gate.waits).toBe(0)
+    } finally {
+      now.mockRestore()
+    }
   })
 })
 

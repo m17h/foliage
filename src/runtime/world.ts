@@ -1091,6 +1091,21 @@ export class SceneWorld {
     }
   }
 
+  /** What is known about the clips of characters' motion libraries (tens of milliseconds each, once) is found while the scene loads, not when they first move. */
+  prepareModels(): void {
+    for (const entity of this.modelEntities) {
+      const view = entity.model!.view
+      for (const library of view.model?.motion?.libraries ?? []) {
+        try {
+          if (library.source) library.facts()
+        } catch {
+          // Told where the clips are used.
+        }
+      }
+      view.driver?.prepare?.()
+    }
+  }
+
   /** Advances model animations by `dt` seconds of game time, then moves entities attached to bones. */
   animateModels(dt: number): void {
     if (this.modelEntities.size === 0) return

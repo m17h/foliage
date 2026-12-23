@@ -153,6 +153,11 @@ export class CharacterAnimator {
     this.template = null
   }
 
+  /** Looks at the model's clips now (tens of milliseconds for a big library, once) instead of in its first frame. */
+  prepare(): void {
+    this.refresh()
+  }
+
   /** Which clip plays in each situation, how it was chosen, and plain warnings (null until the model loads). */
   get setup(): Assignment | null {
     this.refresh()

@@ -144,11 +144,24 @@ export interface FrameBreakdown {
   p95Ms: number
   worstMs: number
   hitches: number
+  /** The longest stop since the game started (none over 100 ms: absent), and what it waited for. */
+  stop?: LongStop
   /** JavaScript memory in use, MB (null where unknown). */
   heapMb: number | null
   /** Quality level in effect and the drawing size in pixels. */
   quality: string
   pixels: [number, number]
+}
+
+/** The game stood still for a moment (runtime/perf/stalls.ts). */
+export interface LongStop {
+  ms: number
+  /** Seconds into the game. */
+  at: number
+  /** Stops over 100 ms so far. */
+  count: number
+  /** Longest first: what it was (a StallKind, or a frame stage), how long, and for which objects or files. */
+  causes: { kind: string; ms: number; stage?: string; what: string[] }[]
 }
 
 export interface SnapshotEntity {
@@ -482,6 +495,8 @@ export type HandsAsk =
   | { do: 'run'; code: string }
   /** Answers once the code returns something true, or after `ms`. */
   | { do: 'until'; code: string; ms: number }
+  /** Answers once the game has run for `ms`: time it stood still in one long frame does not count. */
+  | { do: 'pass'; ms: number }
   | { do: 'mouse'; at?: GamePointAt; to?: GamePointAt; button?: 'left' | 'right' | 'middle'; wheel?: number; ms: number; aspect?: number }
   /** Keeps turning the view onto something until `let-go`. */
   | { do: 'aim'; at: GamePointAt }

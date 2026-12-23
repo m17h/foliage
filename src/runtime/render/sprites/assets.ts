@@ -43,7 +43,7 @@ import { KIT2D_SPRITE_PREFIX, kitSheetAsync, kitSpriteProblem, parseKitSprite } 
 import { onPaletteChange } from '@shared/kit2d/palette'
 import { resolveClip, type FrameUv, type ResolvedClip } from './math'
 import { browserPixels, imageSource, isRigAssetKey, parseRigAssetKey, RigLibrary, type RigSheetInfo } from './rig'
-import { prepareSheet, type SpriteImage } from './textures'
+import { forgetUnpacked, prepareSheet, rememberFile, unpack, type SpriteImage } from './textures'
 import { lazyOpaque, type OpaqueRect } from './fit'
 import { addSpriteDissolve } from './dissolve'
 import { addSway } from './sway'
@@ -90,17 +90,31 @@ export const browserSpriteIO: SpriteAssetIO = {
     if (!response.ok) throw new Error(response.status === 404 ? 'file not found' : `HTTP ${response.status}`)
     return response.text()
   },
-  loadImage(url) {
-    return new Promise((resolve, reject) => {
-      const image = new Image()
-      // Served with CORS headers; anonymous lets the loader read pixels back (alpha dilation).
-      image.crossOrigin = 'anonymous'
-      image.decoding = 'async'
-      image.onload = () => resolve(image)
-      image.onerror = () => reject(new Error('file not found or not a valid image'))
-      image.src = url
-    })
+  async loadImage(url) {
+    // The file itself, so that it can be unpacked in the background (textures.ts); an <img> when it cannot be read as one.
+    const file = /^(data|blob):/.test(url) ? null : await fetch(url).then((r) => (r.ok ? r.blob() : null), () => null)
+    if (!file) return loadElement(url)
+    const local = URL.createObjectURL(file)
+    try {
+      const image = await loadElement(local)
+      rememberFile(image, file)
+      return image
+    } finally {
+      URL.revokeObjectURL(local)
+    }
   },
+}
+
+function loadElement(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    // Served with CORS headers; anonymous lets the loader read pixels back.
+    image.crossOrigin = 'anonymous'
+    image.decoding = 'async'
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error('file not found or not a valid image'))
+    image.src = url
+  })
 }
 
 function withVersion(url: string, version: number): string {
@@ -526,7 +540,9 @@ export class SpriteAssets {
       if (resolved) clips.set(name, resolved)
       else problems.push(`animation "${name}" has no valid frames and is ignored`)
     }
+    if (sheet.filter === 'smooth') await unpack([image, normal])
     const prepared = prepareSheet(image, normal, frames, sheet.filter)
+    forgetUnpacked([image, normal])
     return {
       data: {
         sheet,

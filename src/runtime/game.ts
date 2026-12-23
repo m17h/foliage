@@ -24,7 +24,7 @@ import { ReplayClock } from './replay-clock'
 import { errorParts, type Host } from './host'
 import type { LoadedControls } from './controls'
 import { bindDomInput, InputState, pollGamepads } from './input'
-import { PhysicsWorld } from './physics/world'
+import { PhysicsWorld, warmPhysics } from './physics/world'
 import { PrimitiveLibrary } from './render/primitives'
 import { GameRenderer } from './render/renderer'
 import { SkyControlImpl } from './sky-control'
@@ -91,6 +91,7 @@ import type { Navigation } from './api'
 import { navigationApi } from './nav'
 import { NavOverlay } from './nav/overlay'
 import { frameProfile, toBreakdown, type FrameSummary } from './perf/profile'
+import { stalls } from './perf/stalls'
 import type { FrameBreakdown } from '@shared/play'
 import type { QualityComparison } from '@shared/performance-help'
 import { measureQuality } from './perf/quality-comparison'
@@ -475,6 +476,7 @@ export class GameRuntime implements Game {
     // Effects light up after the frame's sun is final, and draw after the scene (soft, half resolution).
     if (this.view.look) this.view.look.effects = { lights: (look) => this.effectsHost.lights(look), pass: this.effectsHost.pass }
     // Lit particles take the lights the frame's walk found (no walk of their own).
+    this.view.effectLights = () => (this.effects.givesLight ? this.effectsHost.lightsToCome : 0)
     this.effectsHost.lightList = () => this.view.scan?.lights ?? null
     // An effect with an impact started or burst: shake, flash, hit-stop.
     this.impact = new ImpactDriver({ time: this.clock, events: this.events, settings: { get: (key, fallback) => this.settings.get(key, fallback) } }, () => this.ui)
@@ -584,7 +586,10 @@ export class GameRuntime implements Game {
     this.disposers.push(this.host.listen((message) => this.onHostMessage(message)))
     // Play in the editor records what happens between objects (the event trace); exported games don't.
     if (options.editor) startTrace(this, () => this.clock.elapsed, { bus: this.events })
+    stalls.reset()
+    stalls.loading = () => this.loading
     const onVisibility = () => {
+      stalls.skip()
       if (!this.replayClock) this.clock.resetFrameTime()
       if (document.hidden) {
         this.input.releaseReal()
@@ -1029,6 +1034,7 @@ export class GameRuntime implements Game {
       const preview = !this.firstFrameAt ? this.options.openingAtlas : undefined
       const warm = sceneWarmList(doc, (name) => this.options.registry.byName.get(name)?.info)
       const loading = this.world.preload(doc, preview)
+      warmPhysics()
       if (this.options.editor && warm.effects.length) {
         // Overlap a small, local read with the level's other images. The
         // generated pixels are optional and never part of a shipped game.
@@ -1047,6 +1053,7 @@ export class GameRuntime implements Game {
       const t2 = performance.now()
       await this.view.prepareStudio?.(doc.environment, doc.mode)
       this.startScene(path, doc)
+      this.world.prepareModels()
       const t3 = performance.now()
       // What the scene will spawn and play the first time something happens (a coin's sparkle and chime):
       // built and decoded now, so that moment doesn't freeze (runtime/warm.ts).
@@ -1645,6 +1652,7 @@ ${error}`)
   private readonly driveFrame = (now: number): void => {
     const started = performance.now()
     frameProfile.beginFrame(started)
+    stalls.begin(started, frameProfile.totals)
     try {
       this.tick(now)
     } catch (error) {
@@ -1654,6 +1662,7 @@ ${error}`)
     this.picture?.frame()
     const ended = performance.now()
     frameProfile.endFrame(ended)
+    stalls.end(ended, frameProfile.totals)
     if (this.totalFrames === 0) this.firstFrameAt = performance.timeOrigin + ended
     this.statsWork += ended - started
     this.statsFrames++
@@ -1697,7 +1706,8 @@ ${error}`)
   private breakdown(seconds: number): FrameBreakdown {
     const summary = (this.lastProfile = frameProfile.summary(seconds))
     const size = this.view.renderer.getDrawingBufferSize(this._drawingBuffer)
-    return toBreakdown(summary, this.view.look.quality, [size.x, size.y])
+    const stop = stalls.longest()
+    return { ...toBreakdown(summary, this.view.look.quality, [size.x, size.y]), ...(stop && { stop }) }
   }
 
   private readonly isLoading = () => this.loading
@@ -1802,6 +1812,7 @@ ${error}`)
       return null
     } finally {
       this.comparing = false
+      stalls.skip()
       this.statsStart += performance.now() - started
       this.clock.resetFrameTime()
       this.needsRender = true

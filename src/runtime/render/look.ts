@@ -29,6 +29,7 @@ import { makeTransparentSort } from './sprites/stand-sort'
 import { ProgramGate } from './warmup'
 // World fog replaces three's fog chunks before any material compiles (no effect without scene fog).
 import './world/fog'
+import './light-chunks'
 
 /** Strength of the neutral studio environment used for PBR reflections. */
 export const ENVIRONMENT_INTENSITY = 0.32

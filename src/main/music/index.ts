@@ -8,6 +8,7 @@ import { handSound, playInstrument, programRuntime, runProgramJob, shutdownInstr
 import { keepRuns } from './program-runs'
 import { projectSoundUses } from './sound-uses'
 import { readPackage } from './packages'
+import { openRenderStore } from './render-store'
 import { pruneSongRenders, saveSongRender } from './song-cache'
 import { openTrackStore } from './track-store'
 
@@ -16,14 +17,28 @@ declare const __APP_VERSION__: string
 export { shutdownInstrumentSandbox }
 
 export function registerMusic(): void {
+  const renders = openRenderStore(join(app.getPath('userData'), 'song-renders'))
   handle('song:saveRender', async (render, files) => {
     const project = getCurrentProject()
     if (!project) return { ok: false, error: 'No project is open.' }
     try {
       await saveSongRender(project.path, render, files)
+      // For the next project with this song. Only a cache: a full disk must not stop it.
+      void renders.keep(render, files).catch(() => undefined)
       return { ok: true, value: null }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  handle('song:recallRender', async (path, key) => {
+    const project = getCurrentProject()
+    const kept = project && typeof path === 'string' ? await renders.recall(path, String(key)) : null
+    if (!project || !kept) return null
+    try {
+      await saveSongRender(project.path, kept.render, kept.files)
+      return kept.render
+    } catch {
+      return null
     }
   })
   handle('song:prune', async (songs) => {

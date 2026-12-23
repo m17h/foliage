@@ -3932,13 +3932,16 @@ scenarios.push({
 import { artDirectionScenario } from './art-direction.mjs'
 scenarios.push(artDirectionScenario)
 
-import { musicScenario } from './music.mjs'
-scenarios.push(musicScenario)
+import { earlyPlayScenario, musicScenario } from './music.mjs'
+scenarios.push(musicScenario, earlyPlayScenario)
 import { soundsPageScenario } from './sounds-page.mjs'
 scenarios.push(soundsPageScenario)
 
 import { platformerScenario } from './platformer.mjs'
 scenarios.push(platformerScenario)
+
+import { smoothPlayScenario } from './smooth-play.mjs'
+scenarios.push(smoothPlayScenario)
 
 import { demoGameScenarios } from './demo-games.mjs'
 scenarios.push(...demoGameScenarios)

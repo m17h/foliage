@@ -23,6 +23,7 @@ import {
   Vector3,
   Vector4,
   type Camera,
+  type Light,
   type Scene,
   type Texture,
   type WebGLRenderer,
@@ -80,6 +81,8 @@ export interface WorldLookOptions {
   skyLayer?: number
   /** The frame's visible meshes (render/scan.ts): what indoor light's cover map is drawn from. */
   meshes?: () => readonly Mesh[]
+  /** Whether the shaders in use have a place for a light the look adds by itself (render/light-room.ts); if not it is asked again next frame. */
+  allows?: (light: Light) => boolean
 }
 
 interface SavedLight {
@@ -351,7 +354,7 @@ export class WorldLook {
     if (!this.active3d) {
       this.sky.mesh.visible = false
       this.scene.fog = null
-      if (this.mode === '3d' && sun && sun.castShadow && casterRadius > CASCADE_SCENE_RADIUS) this.useCascades(sun, null)
+      if (this.mode === '3d' && this.wantsCascades(sun, casterRadius)) this.useCascades(sun, null)
       else this.removeCascades()
       this.hasSkyLight = false
       this.effects?.lights(this)
@@ -425,7 +428,7 @@ export class WorldLook {
       }
       sun.shadow.radius = q.shadowRadius
     }
-    if (sun && sun.castShadow && casterRadius > CASCADE_SCENE_RADIUS) this.useCascades(sun, q)
+    if (this.wantsCascades(sun, casterRadius)) this.useCascades(sun, q)
     else this.removeCascades()
 
     // Sky.
@@ -651,8 +654,8 @@ export class WorldLook {
    * Asks for the shaders `objects` need to be drawn this frame, shown or not (between `beginFrame` and
    * `endFrame`; warmup.ts): each into the target it is drawn into, with the lights it is drawn with.
    */
-  compile(objects: readonly Object3D[], camera: Camera): void {
-    const { renderer, scene } = this
+  compile(objects: readonly Object3D[], camera: Camera, scene: Scene = this.scene): void {
+    const { renderer } = this
     const target = this.frameTarget()
     const pass = target && this.effects?.pass?.compile ? this.effects.pass : null
     const isEffect = (o: Object3D) => 'effectHeavy' in o.userData
@@ -722,6 +725,22 @@ export class WorldLook {
 
   private hiddenSun: DirectionalLight | null = null
 
+  /** The lights the look itself adds to the scene now (the sun's cascades, the shade's fill). */
+  get ownLights(): Light[] {
+    return [this.sunLight, this.fill].filter((l): l is SunLight | HemisphereLight => l?.parent === this.scene)
+  }
+
+  /** Big worlds. Once on, also until the shaders have a place for the sun itself again. */
+  private wantsCascades(sun: DirectionalLight | null, casterRadius: number): sun is DirectionalLight {
+    if (!sun?.castShadow) return false
+    return casterRadius > CASCADE_SCENE_RADIUS || (this.sunLight?.parent === this.scene && this.options.allows?.(sun) === false)
+  }
+
+  /** The sun that cascades stand in for this frame. */
+  get replacedSun(): DirectionalLight | null {
+    return this.hiddenSun
+  }
+
   /** Big worlds: a cascaded sun light stands in for the sun this frame. */
   private useCascades(sun: DirectionalLight, quality: QualitySettings | null): void {
     const q = quality ?? QUALITY.medium
@@ -732,6 +751,8 @@ export class WorldLook {
       light.castShadow = true
       this.sunLight = light
     }
+    // Until the shaders for it are ready, the sun itself shines on (its shadows around the camera).
+    if (light.parent !== this.scene && this.options.allows?.(light) === false) return
     if (light.parent !== this.scene) this.scene.add(light)
     // Direction: a SunLight shines from its position toward the origin.
     _v.setFromMatrixPosition(sun.matrixWorld)
@@ -809,7 +830,7 @@ export class WorldLook {
     this.fill.color.copy(_fillSky).multiplyScalar(addUp * Math.PI)
     this.fill.groundColor.copy(_fillGround).multiplyScalar(addDown * Math.PI)
     this.fill.intensity = 1
-    if (this.fill.parent !== this.scene) this.scene.add(this.fill)
+    if (this.fill.parent !== this.scene && this.options.allows?.(this.fill) !== false) this.scene.add(this.fill)
   }
 
   private removeCascades(): void {

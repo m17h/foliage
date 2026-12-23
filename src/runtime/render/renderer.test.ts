@@ -3,7 +3,15 @@ import { AmbientLight, Color, Mesh, MeshBasicMaterial, MeshLambertMaterial, Mesh
 import { DEFAULT_ENVIRONMENT, type Environment } from '@shared/scene'
 import { defaultLook } from '@shared/look/schema'
 import { GameRenderer, needsStudioLight } from './renderer'
+import { emptyRoom } from './light-room'
 import { SceneScan } from './scan'
+
+/** The parts of a renderer a frame walks through, doing nothing. */
+const idle = () => ({
+  lights: { live: false, room: emptyRoom(), reset() {}, begin() {}, end() {}, advance() {} },
+  crowd: { begin() {}, end() {}, replaced: [], wouldInstance: () => false, lightBudget: 12 },
+  effectLights: () => 0, frameLights: [],
+})
 
 describe('retiring a Play canvas', () => {
   it.each(['active', 'lost', 'unsupported'])('releases an owned context once after disposing its users (%s)', async (state) => {
@@ -18,14 +26,14 @@ describe('retiring a Play canvas', () => {
         compileAsync: track('late compile'),
       },
       canvas: { removeEventListener: track('unlisten'), remove: track('remove') },
-      envTarget: { dispose: track('lighting') }, look: { dispose: track('look') }, crowd: { dispose: track('crowd') },
+      envTarget: { dispose: track('lighting') }, look: { dispose: track('look') }, crowd: { dispose: track('crowd') }, lights: { dispose: track('lights') },
     })
     vi.stubGlobal('window', { removeEventListener: track('resize') })
     try {
       view.dispose()
       view.dispose()
       expect(await view.precompile(new PerspectiveCamera())).toEqual({ programs: 0, ms: 0 })
-      expect(events).toEqual(['resize', 'unlisten', 'unlisten', 'lighting', 'crowd', 'look', 'renderer', ...(state === 'active' ? ['release'] : []), 'remove'])
+      expect(events).toEqual(['resize', 'unlisten', 'unlisten', 'lighting', 'lights', 'crowd', 'look', 'renderer', ...(state === 'active' ? ['release'] : []), 'remove'])
     } finally {
       vi.unstubAllGlobals()
     }
@@ -58,13 +66,13 @@ it('starts a scene once its materials are read, asking for each shader in its fi
   const asked: boolean[] = []
   const events: string[] = []
   const look = {
-    active3d: true, imagesLoading: false, beginFrame() {}, endFrame() {}, forgetCaptures() { events.push('sky light again') },
+    active3d: true, ownLights: [], replacedSun: null, imagesLoading: false, beginFrame() {}, endFrame() {}, forgetCaptures() { events.push('sky light again') },
     compile(objects: Mesh[]) { for (const o of objects) asked.push((o.material as MeshStandardMaterial).userData.loading) }, draw() {},
   }
   const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
     renderer: { getRenderTarget: () => null, setRenderTarget() {}, shadowMap: {} }, look, scene, scan: new SceneScan(), directional: [], background: new Color(),
     gate: { more: false, dryRun(frame: () => void) { frame(); return asked.length === 1 ? 1 : 0 }, whenReady: async () => { events.push('ready'); return true } },
-    crowd: { begin() {}, end() {}, replaced: [], wouldInstance: () => false },
+    ...idle(),
   })
   // Preparing a frame gives the object a copy of its material, which loads again.
   let prepared = 0
@@ -90,7 +98,7 @@ it('submits HDR scene programs once on live activation and skips work already do
     compile: vi.fn(() => events.push('compile ' + target)),
   }
   const look = {
-    usesPost: false, active3d: true,
+    usesPost: false, active3d: true, ownLights: [], replacedSun: null,
     setEnvironment(env: Environment) { this.usesPost = !!env.look },
     frameTarget: () => 'hdr',
     beginFrame() {}, endFrame() {}, advance() {}, forgetCaptures() {}, imagesLoading: false,
@@ -103,7 +111,7 @@ it('submits HDR scene programs once on live activation and skips work already do
   const view: GameRenderer = Object.assign(Object.create(GameRenderer.prototype), {
     renderer, look, gate, options: {}, scene: new Scene(), scan: new SceneScan(), directional: [],
     ambient: new AmbientLight(), background: new Color(), applyQuality() {},
-    crowd: { begin() {}, end() {}, replaced: [], wouldInstance: () => false },
+    ...idle(),
   })
   const env = { ...DEFAULT_ENVIRONMENT, look: defaultLook() }
   view.setEnvironment(env)

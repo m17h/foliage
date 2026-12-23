@@ -102,12 +102,18 @@ export class EffectsHost {
   /**
    * Effect lights: a fixed set (2 on Low, 4 on Medium, 8 on High) placed each frame at the effects nearest the
    * camera. Every lit surface pays for every light, so fifty fires must not mean fifty lights; and the number
-   * stays the same while effects come and go, so materials never recompile.
+   * stays the same while effects come and go. The scene's shaders keep places for them from its start
+   * (render/light-room.ts), so the first one does not hold up the game.
    */
   private poolSize = 4
   private readonly lightPool: PointLight[] = []
   private readonly lightGroup = new Group()
   private readonly candidates: { view: EffectView; score: number }[] = []
+
+  /** Pool lights that are still to come once an effect gives light. */
+  get lightsToCome(): number {
+    return Math.max(0, this.poolSize - this.lightPool.length)
+  }
 
   private placeLights(camera: Camera, scene: Scene | null): void {
     const list = this.candidates
@@ -121,7 +127,7 @@ export class EffectsHost {
       list.push({ view, score: light.intensity / (1 + d2 * 0.05) })
     }
     if (list.length === 0 && this.lightPool.length === 0) return
-    // The pool exists from the first lit effect on (one recompile), sized by Quality.
+    // The pool exists from the first lit effect on, sized by Quality.
     while (this.lightPool.length < this.poolSize) {
       const light = new PointLight(0xffffff, 0, 1, 2)
       light.name = 'Effect light'

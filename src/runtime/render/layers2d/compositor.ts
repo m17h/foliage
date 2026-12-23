@@ -933,6 +933,8 @@ export class Flat2DRenderer {
     if (shadowSettings) this.shadowsFor().begin()
     this.scene.traverseVisible((object) => {
       if ((object as Light).isLight) {
+        // Places kept in the shaders (render/light-room.ts), not lights.
+        if (object.userData.standIn) return
         lights.push({ light: object as Light, layer: layerOf(object) })
         return
       }

@@ -551,6 +551,13 @@ export class EffectsManager implements Effects {
     this.warmGroup.removeFromParent()
   }
 
+  /** Some effect of this scene gives light (known ahead: its shaders keep places for it, render/light-room.ts). */
+  get givesLight(): boolean {
+    for (const view of this.warmed.values()) if (view.doc.light) return true
+    for (const view of this.context.host.views()) if (view.doc.light) return true
+    return false
+  }
+
   /** Effects warmed for this scene (tests, the play report). */
   get warmedCount(): number {
     return this.warmed.size

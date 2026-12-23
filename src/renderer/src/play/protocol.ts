@@ -59,6 +59,12 @@ const BreakdownSchema = z.object({
   p95Ms: finite.min(0),
   worstMs: finite.min(0),
   hitches: finite.min(0),
+  stop: z.object({
+    ms: finite.min(0),
+    at: finite.min(0),
+    count: finite.min(0),
+    causes: z.array(z.object({ kind: capped(20), ms: finite.min(0), stage: capped(20).optional(), what: z.array(capped(200)).max(8) })).max(12),
+  }).optional().catch(undefined),
   heapMb: finite.min(0).nullable(),
   quality: capped(20),
   pixels: z.tuple([finite.min(0), finite.min(0)]),

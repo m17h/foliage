@@ -24,11 +24,11 @@ export interface SongAudioFile {
   data: Uint8Array
 }
 
-const folderOf = (projectRoot: string): string => join(projectRoot, PROJECT_DATA_DIR, SONG_CACHE_FOLDER)
+export const songCacheFolder = (projectRoot: string): string => join(projectRoot, PROJECT_DATA_DIR, SONG_CACHE_FOLDER)
 
 /** The cached file by its name, or null for a name the cache never has. */
 export function songCachePath(projectRoot: string, name: string): string | null {
-  return SONG_CACHE_FILE.test(name) ? join(folderOf(projectRoot), name) : null
+  return SONG_CACHE_FILE.test(name) ? join(songCacheFolder(projectRoot), name) : null
 }
 
 async function put(folder: string, name: string, data: string | Uint8Array): Promise<void> {
@@ -47,7 +47,7 @@ export async function saveSongRender(projectRoot: string, render: AnyRender, fil
   const id = songRenderId(renderOf(render))
   const own = renderFiles(render)
   if (own.some((file) => !files.some((f) => f.name === file) || !file.startsWith(`${id}.`))) throw new Error('That is not a rendered song or sound.')
-  const folder = folderOf(projectRoot)
+  const folder = songCacheFolder(projectRoot)
   await mkdir(folder, { recursive: true })
   // Rendered again from the song file at any time, so it never belongs in the project's history.
   await writeFile(join(folder, '.gitignore'), '*\n', { flag: 'wx' }).catch(() => undefined)
@@ -60,8 +60,8 @@ export async function saveSongRender(projectRoot: string, render: AnyRender, fil
 /** Forgets the renders of songs that are gone. */
 export async function pruneSongRenders(projectRoot: string, songs: readonly string[]): Promise<void> {
   const ids = new Set(songs.map(songRenderId))
-  for (const name of await readdir(folderOf(projectRoot)).catch(() => [])) {
-    if (SONG_CACHE_FILE.test(name) && !ids.has(name.slice(0, name.indexOf('.')))) await rm(join(folderOf(projectRoot), name), { force: true }).catch(() => undefined)
+  for (const name of await readdir(songCacheFolder(projectRoot)).catch(() => [])) {
+    if (SONG_CACHE_FILE.test(name) && !ids.has(name.slice(0, name.indexOf('.')))) await rm(join(songCacheFolder(projectRoot), name), { force: true }).catch(() => undefined)
   }
 }
 
@@ -106,7 +106,7 @@ export interface ReadySong {
 
 /** What the game needs to play a song, or null when it has never been rendered. */
 export async function readSongRender(projectRoot: string, song: string): Promise<ReadySong | null> {
-  const folder = folderOf(projectRoot)
+  const folder = songCacheFolder(projectRoot)
   const id = songRenderId(song)
   try {
     const render: unknown = JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8'))
@@ -133,5 +133,20 @@ export async function readSongRender(projectRoot: string, song: string): Promise
     }
   } catch {
     return null
+  }
+}
+
+/**
+ * Whether a description in the cache (`<id>.json`) is of the song as it is written now. The game only gets
+ * those: a song that changed while the project was closed is silent for a moment, never its old self.
+ */
+export async function isCurrentRender(projectRoot: string, name: string): Promise<boolean> {
+  try {
+    const render: unknown = JSON.parse(await readFile(join(songCacheFolder(projectRoot), name), 'utf8'))
+    if (!isAnyRender(render)) return false
+    const song = renderOf(render)
+    return `${songRenderId(song)}.json` === name && (await readSongRender(projectRoot, song))?.fresh === true
+  } catch {
+    return false
   }
 }

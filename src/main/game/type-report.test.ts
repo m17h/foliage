@@ -66,7 +66,8 @@ export default defineBehavior({
     expect(text).toContain("behaviors/Hero.ts:6:")
     expect(text).toContain("'jumpHieght'")
     expect(await typeReportAfterChange(root, ['notes.md'])).toBeNull()
-  })
+    // The first check starts the compiler: over 20 s on a busy machine.
+  }, 60_000)
 
   it('gives check_game_code the errors and play_game one line', async () => {
     const summary = await checkTypesForBuild(root, { ok: true, errors: [], warnings: [] })

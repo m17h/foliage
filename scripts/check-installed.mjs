@@ -100,6 +100,9 @@ try {
   step('Checks for Claude Code', true, `${claude === 'ready' ? 'found and ready (chat box shown)' : claude === 'missing' ? 'not installed: the panel shows "Connect Claude Code" with install steps' : 'installed but signed out: the panel says how to sign in'}; ${relative(root, await cdp.shot('3-claude'))}`)
 
   // 4. Pixel Studio: new picture, draw a stroke
+  // The loading screen covers the window until the project is ready; a click on it goes nowhere.
+  await cdp.waitFor(`!document.querySelector('[data-testid=project-loading]')`, 'the loading screen to go', 90_000)
+  await sleep(500)
   await cdp.click(`button[aria-label='Add object']`)
   await cdp.click({ text: 'New pixel art', selector: '[role=menuitem]' })
   await cdp.waitFor(`document.querySelector('[role=dialog]')?.textContent.includes('New pixel art')`, 'the New pixel art dialog')

@@ -1505,8 +1505,9 @@ Codex, with far more control.
     Next: effects, after the owner has listened.
   - [x] d. **Sound written freely, with control around it** (2026-12-22, 1f83a270; `docs/design/2026-12-22-sound-as-code.md`,
     `docs/research/2026-12-22-sound-as-code-fresh-agents.md`). One program makes a song or an effect however the agent likes; Foliage keeps
-    name, loop, takes, sliders, parts, score, swap and compare. Before a public release: check the licence of the Internet Archive
-    recordings (Red Library) again.
+    name, loop, takes, sliders, parts, score, swap and compare. The licence of the Internet Archive recordings (Red Library) was
+    checked again on 2026-12-26: the archive lists them as CC0 1.0 and nothing found disputes it. Not known: who first recorded each sound (the
+    person who saved them says their origins are "mostly lost").
   - [x] The owner listened (2026-12-22): "the music I heard and especially from new 5 courier is so good"; other tracks "really great too",
     but at moments a weird sound or instrument plays too often, or notes feel out of tune.
   - [x] e. Songs in tune, and point at a moment (2026-12-22, 987d9787; `docs/research/2026-12-22-in-tune.md`). Our muted guitar, several recorded
@@ -2597,3 +2598,5 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   the engine from the working tree (both sides were the new one); all numbers in the doc are from the repeat against the old engine.
 - 2026-12-23: 4m M12, the very first run, on `t3/first-run-shader-speed`. Not the sandbox or Direct3D as such: an NVIDIA driver walks through its shader store for every new shader,
   and the one of our test programs was full. Fewer shaders, the wait moved behind the loading screen, noise without seams (the square foam under Vulkan), Vulkan not used.
+- 2026-12-26: Prepared 0.6.0 (Windows): everything in 4m so far (music and sound, hand control, tags, freer agents, smoother games, two new
+  demos). The owner chose to release before the work on 3D surfaces.

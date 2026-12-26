@@ -2600,3 +2600,6 @@ Plain had 8 games because plain platformer-1 was lost to a harness error.
   and the one of our test programs was full. Fewer shaders, the wait moved behind the loading screen, noise without seams (the square foam under Vulkan), Vulkan not used.
 - 2026-12-26: Prepared 0.6.0 (Windows): everything in 4m so far (music and sound, hand control, tags, freer agents, smoother games, two new
   demos). The owner chose to release before the work on 3D surfaces.
+- 2026-12-26 — Released 0.6.0 (Windows). GitHub's unit tests and install test passed on the released commit; both new demos played, and songs were made
+  from nothing, in the packaged app. Two checks had been too quick for a slow machine (fixed). Not tried: an update from 0.5.4 (`check-release.mjs` needs a PC
+  without Foliage installed).

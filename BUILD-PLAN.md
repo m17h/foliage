@@ -1452,8 +1452,12 @@ Codex, with far more control.
 - [x] **M1 Find what limits quality** (2026-12-26; `docs/reviews/2026-12-21-three-way/README.md`). The same 2D, 2.5D and 3D
   prompts in three arms on the same model: plain Claude Code, Foliage today, Foliage without stock art and recipes. Nine builds.
   The owner's blind picks: farm Foliage, castle plain, shooter plain. That was the engine of 2026-12-21, before M2 to M12.
-- [ ] M1 follow-up (proposed, waits for the owner's yes): the castle and the shooter again with today's engine, same words and model,
-  blind against the plain games that won. Until then nothing shows that the bar is met for 2.5D and 3D.
+  The shooter won on dirt, puddles and texture on ground and walls; the castle was almost a tie with Foliage.
+- [ ] M1 follow-up (proposed, waits for the owner's yes), 3D surfaces first: puddles that lie in the ground instead of white cutouts of the
+  sky; dirt, damp and wear that show at a distance and follow how a thing is built (seams, edges, drips, low spots); variation over
+  tens of meters; baked light as a choice. All as layers a person can change by hand; checked on several kinds of 3D game.
+- [ ] Then the shooter again with that engine, same words and model, blind against the plain game that won; the castle after it.
+  Until then nothing shows that the bar is met for 3D.
 - [x] **M2 Fix the instructions** (2026-12-22, c82ed529; `docs/research/2026-12-22-new-instructions.md`). What the player sees is made for
   the game; six general steps instead of genre recipes; judge the wide picture and fix the weakest thing until it holds up. Six games
   from one message each, no stock art in any. Built before the owner's blind picks, at their word; the picks still check it.

@@ -4,6 +4,17 @@
 > Shooter: plain Claude Code. So plain won two of three against Foliage as it was on 2026-12-21, before
 > M2 to M12. One build per arm, so this is a direction, not a score. The farm pick goes against my own
 > opinion below, which had plain first.
+>
+> **Why, in the owner's words:** the shooter won on its textures, "dirt and puddles and stuff like that on
+> the ground and on the walls". In the castle, C (Foliage) was almost tied with B.
+>
+> **What the shooter's files show.** Plain painted its own concrete, deck and metal in code, and the wear follows
+> how the thing is built: board seams, drips below each tie hole, streaks from the top edge, water lying in
+> the low spots of the whole deck. It mixes in the same texture at two larger scales against repeats, and
+> its light was baked in Blender. The Foliage agent did use layered materials (rust, wet, grime) and 20 decals, 6 of them
+> puddles, but the result reads as even noise: the layers hardly show, and `builtin:puddle` mirrors the bright sky
+> as a flat white cutout. So the tools were found and used; their look is what fell short. Material files
+> have fields for own textures (color, bumps, shine), but none for baked light.
 
 **Question:** does Foliage make games worse than plain Claude Code, and why?
 

@@ -1449,9 +1449,11 @@ and a one-prompt shooter came out as 4 scene objects with its level, enemies, gu
 reach of the hand tools. The goal in `CLAUDE.md` changed with this: as good as plain Claude Code or
 Codex, with far more control.
 
-- [ ] **M1 Find what limits quality.** The same 2D, 2.5D and 3D prompts in three arms on the same
-  model: plain Claude Code, Foliage today, Foliage without stock art and recipes. Nine builds. The
-  owner picks winners blind.
+- [x] **M1 Find what limits quality** (2026-12-26; `docs/reviews/2026-12-21-three-way/README.md`). The same 2D, 2.5D and 3D
+  prompts in three arms on the same model: plain Claude Code, Foliage today, Foliage without stock art and recipes. Nine builds.
+  The owner's blind picks: farm Foliage, castle plain, shooter plain. That was the engine of 2026-12-21, before M2 to M12.
+- [ ] M1 follow-up (proposed, waits for the owner's yes): the castle and the shooter again with today's engine, same words and model,
+  blind against the plain games that won. Until then nothing shows that the bar is met for 2.5D and 3D.
 - [x] **M2 Fix the instructions** (2026-12-22, c82ed529; `docs/research/2026-12-22-new-instructions.md`). What the player sees is made for
   the game; six general steps instead of genre recipes; judge the wide picture and fix the weakest thing until it holds up. Six games
   from one message each, no stock art in any. Built before the owner's blind picks, at their word; the picks still check it.
